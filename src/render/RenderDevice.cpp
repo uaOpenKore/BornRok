@@ -1,7 +1,10 @@
 #include "render/RenderDevice.hpp"
 
 #include <bgfx/bgfx.h>
+#include "render/BgfxCompat.hpp"
+#if !UARO_BGFX_SWAPCHAIN_API
 #include <bgfx/platform.h>  // bgfx::setPlatformData (surface re-acquire on Android resume)
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -83,7 +86,12 @@ struct BgfxLogCallback : public bgfx::CallbackI {
         std::filesystem::rename(tmp, path, ec);  // whole file or nothing, even if we die mid-write
         if (ec) std::filesystem::remove(tmp, ec);
     }
+#if UARO_BGFX_SWAPCHAIN_API
+    void screenShot(const char*, uint32_t, uint32_t, uint32_t, bgfx::TextureFormat::Enum, const void*, uint32_t,
+                    bool) override {}
+#else
     void screenShot(const char*, uint32_t, uint32_t, uint32_t, const void*, uint32_t, bool) override {}
+#endif
     void captureBegin(uint32_t, uint32_t, uint32_t, bgfx::TextureFormat::Enum, bool) override {}
     void captureEnd() override {}
     void captureFrame(const void*, uint32_t) override {}
@@ -121,18 +129,23 @@ void logRenderCaps() {
               vendorName(caps->vendorId), caps->deviceId);
     log::info("render: maxTextureSize={} maxFBAttachments={} numGPUs={}", caps->limits.maxTextureSize,
               caps->limits.maxFBAttachments, caps->numGPUs);
-#ifdef BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME
+#if BGFX_API_VERSION >= 147
+    // bgfx #3793 (API 147): the Vulkan descriptor pools grow on demand (S. 2026-11-29, the big-town crash)
+    log::info("render: bgfx API {}, Vulkan descriptor pools grow on demand", BGFX_API_VERSION);
+#elif defined(BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME)
     // vcpkg-ports/bgfx: the Vulkan descriptor pool that ran dry in big towns (S. 2026-11-29)
-    log::info("render: bgfx patched, Vulkan descriptor sets {} per frame", BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME);
+    log::info("render: bgfx API {} patched, Vulkan descriptor sets {} per frame", BGFX_API_VERSION,
+              BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME);
 #else
-    log::info("render: stock bgfx, Vulkan descriptor sets 1024 per frame (vcpkg-ports/bgfx not used)");
+    log::info("render: stock bgfx API {}, Vulkan descriptor sets 1024 per frame (vcpkg-ports/bgfx not used)",
+              BGFX_API_VERSION);
 #endif
     auto fmt2d = [&](bgfx::TextureFormat::Enum f) {
         return (caps->formats[f] & BGFX_CAPS_FORMAT_TEXTURE_2D) != 0;
     };
     log::info("render: tex2d BGRA8={} RGBA8={} A8={} ; instancing={} compute={}",
               fmt2d(bgfx::TextureFormat::BGRA8), fmt2d(bgfx::TextureFormat::RGBA8),
-              fmt2d(bgfx::TextureFormat::A8), (caps->supported & BGFX_CAPS_INSTANCING) != 0,
+              fmt2d(bgfx::TextureFormat::A8), bgfxc::hasInstancing(caps),
               (caps->supported & BGFX_CAPS_COMPUTE) != 0);
 }
 
@@ -181,12 +194,8 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
         init.type = kTypes[cfg.renderer];
     }
 #endif
-    init.resolution.width = static_cast<u32>(width_);
-    init.resolution.height = static_cast<u32>(height_);
     glNoMsaa_ = init.type == bgfx::RendererType::OpenGL;
-    init.resolution.reset = resetFlags();
-    init.platformData.nwh = nw.nwh;
-    init.platformData.ndt = nw.ndt;
+    bgfxc::initWindow(init, nw.nwh, nw.ndt, static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
     init.callback = &g_bgfxCallback;  // route bgfx's own trace/fatal into our console log
 
     log::info("render: bgfx::init requested type={} {}x{} reset=MSAAx{}{}{}",
@@ -213,7 +222,7 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
     // AMD driver's sRGB-capable window encodes it a second time. Without MSAA nothing is converted.
     if (bgfx::getRendererType() == bgfx::RendererType::OpenGL && !glNoMsaa_) {
         glNoMsaa_ = true;
-        if (msaaResetFlag(msaa_)) bgfx::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
+        if (msaaResetFlag(msaa_)) bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
     }
     if (glNoMsaa_ && msaaResetFlag(msaa_)) log::info("render: MSAA off on OpenGL (its MSAA back buffer brightens the picture)");
 
@@ -280,12 +289,15 @@ void RenderDevice::reacquire(const NativeWindow& nw) {
     // was destroyed while backgrounded. Re-point bgfx at the fresh handle and reset -- this rebuilds the
     // swap chain (and the offscreen HDR/FSR/grade targets), fixing the permanent black screen after
     // minimise -> restore (S. 2026-08-06). Mirrors resize()'s reset + target rebuild.
+#if UARO_BGFX_SWAPCHAIN_API
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags(), nw.nwh);  // a new nwh moves it
+#else
     bgfx::PlatformData pd{};
     pd.ndt = nw.ndt;
     pd.nwh = nw.nwh;
     bgfx::setPlatformData(pd);
-    bgfx::reset(static_cast<u32>(width_), static_cast<u32>(height_),
-                resetFlags());
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
+#endif
     bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
     if (hdrActive()) createHdrTarget();
     if (fsrActive()) createFsrTargets();
@@ -301,8 +313,7 @@ void RenderDevice::resize(int width, int height) {
     width_ = width;
     height_ = height;
     recomputeRenderSize();
-    bgfx::reset(static_cast<u32>(width_), static_cast<u32>(height_),
-                resetFlags());
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
     bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
     if (hdrActive()) createHdrTarget();  // resize the offscreen targets to match
     if (fsrActive()) createFsrTargets();
@@ -593,7 +604,7 @@ void RenderDevice::createReflectTarget() {
     reflectFb_ = bgfx::createFrameBuffer(2, a, true);
     reflectFrames_ = 0;  // not sampleable until the mirror pass has drawn into it (reflectSampleable)
     const bgfx::Caps* caps = bgfx::getCaps();
-    if (caps && (caps->supported & BGFX_CAPS_TEXTURE_BLIT))
+    if (bgfxc::hasTextureBlit(caps))
         reflectCopy_ = bgfx::createTexture2D(static_cast<u16>(reflectW_), static_cast<u16>(reflectH_), false, 1,
                                              bgfx::TextureFormat::RGBA8,
                                              BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
@@ -761,8 +772,7 @@ void RenderDevice::setGodrayMode(int mode) {
 void RenderDevice::setVsync(bool on) {
     if (!inited_ || on == vsync_) return;
     vsync_ = on;
-    bgfx::reset(static_cast<u32>(width_), static_cast<u32>(height_),
-                resetFlags());
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
     bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
 }
 
@@ -775,7 +785,7 @@ void RenderDevice::setMsaa(int samples) {
     if (samples == msaa_) return;
     msaa_ = samples;
     if (!inited_) return;
-    bgfx::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
     bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
     log::info("render: MSAA x{}", msaaResetFlag(msaa_) ? msaa_ : 0);
 }
@@ -884,7 +894,7 @@ void RenderDevice::beginFrame() {
             // last frame's reflection -> the copy the water samples; blits run before view 0's draws, outside its
             // render pass (the first frame of a new target has nothing to copy yet)
             if (bgfx::isValid(reflectCopy_) && reflectFrames_ >= 1)
-                bgfx::blit(0, reflectCopy_, 0, 0, bgfx::getTexture(reflectFb_, 0));
+                bgfxc::blitWhole(0, reflectCopy_, bgfx::getTexture(reflectFb_, 0));
         }
     } else {
         bgfx::setViewFrameBuffer(kReflectView, BGFX_INVALID_HANDLE);

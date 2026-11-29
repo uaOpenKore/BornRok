@@ -96,8 +96,43 @@ if(APPLE)
   )
 endif()
 
+# The bgfx this build links: BGFX_API_VERSION from its defines.h, and the dir of its own bgfx_shader.sh.
+# bgfx 1.15x+ (vcpkg-ports/bgfx is 1.172, S. 2026-11-29) dropped the GLSL 120 profile (the lowest is 330) and its
+# shaderc wants the bgfx_shader.sh of the same version; the old vcpkg 1.129 keeps 120 and assets/shaders' copy.
+function(_client_bgfx_api OUTVAR OUTINC)
+  set(_api 0)
+  set(_shinc "")
+  if(TARGET bgfx::bgfx)
+    get_target_property(_incs bgfx::bgfx INTERFACE_INCLUDE_DIRECTORIES)
+    foreach(_i IN LISTS _incs)
+      if(EXISTS "${_i}/bgfx/defines.h")
+        file(STRINGS "${_i}/bgfx/defines.h" _l REGEX "define BGFX_API_VERSION UINT32_C")
+        string(REGEX MATCH "UINT32_C\\(([0-9]+)\\)" _m "${_l}")
+        if(CMAKE_MATCH_1)
+          set(_api ${CMAKE_MATCH_1})
+        endif()
+        if(EXISTS "${_i}/bgfx/bgfx_shader.sh")
+          set(_shinc "${_i}/bgfx")
+        endif()
+      endif()
+    endforeach()
+  endif()
+  set(${OUTVAR} ${_api} PARENT_SCOPE)
+  set(${OUTINC} "${_shinc}" PARENT_SCOPE)
+endfunction()
+
 function(client_compile_shaders TARGET)
   cmake_parse_arguments(ARG "" "VARYING" "SHADERS" ${ARGN})
+  _client_bgfx_api(_bgfx_api _bgfx_shinc)
+  set(_profiles ${_CLIENT_SHADER_PROFILES})
+  set(_shader_includes "")
+  if(_bgfx_api GREATER_EQUAL 150)
+    list(TRANSFORM _profiles REPLACE "^glsl\\|linux\\|120\\|120$" "glsl|linux|330|330")
+    if(_bgfx_shinc)
+      list(APPEND _shader_includes -i "${_bgfx_shinc}")
+    endif()
+  endif()
+  list(APPEND _shader_includes -i "${UARO_CLIENT_ROOT}/assets/shaders")
 
   # Prebuilt-shaders path: no shaderc, just deploy the existing .bin next to the exe.
   if(CLIENT_PREBUILT_SHADERS)
@@ -165,7 +200,7 @@ function(client_compile_shaders TARGET)
       set(_profile_idx 3)
     endif()
 
-    foreach(_p IN LISTS _CLIENT_SHADER_PROFILES)
+    foreach(_p IN LISTS _profiles)
       string(REPLACE "|" ";" _parts "${_p}")
       list(GET _parts 0 _sub)
       list(GET _parts 1 _plat)
@@ -181,7 +216,7 @@ function(client_compile_shaders TARGET)
                 --platform ${_plat}
                 -p ${_prof}
                 --varyingdef "${ARG_VARYING}"
-                -i "${UARO_CLIENT_ROOT}/assets/shaders"
+                ${_shader_includes}
         DEPENDS "${_src}" "${ARG_VARYING}"
         COMMENT "shaderc ${_name} -> ${_sub}"
         VERBATIM)

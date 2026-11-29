@@ -1,4 +1,5 @@
 #include "game/GameScene.hpp"
+#include "render/BgfxCompat.hpp"
 #include "resource/EmbeddedReference.hpp"
 
 #include "net/RxCursor.hpp"
@@ -2301,7 +2302,7 @@ void GameScene::initOverlayPass(Application& app) {
     // bgfx::gl::...::submit on the query on entering the world (S. ZTE 8050 / Mali log); the x-ray that
     // consumes the result is already disabled on Android, so nothing is lost.
     feetOcclusionOk_ = bgfx::isValid(overlayProg_) &&
-                       (bgfx::getCaps()->supported & BGFX_CAPS_OCCLUSION_QUERY) != 0;
+                       bgfxc::hasOcclusionQuery(bgfx::getCaps());
 #if defined(__ANDROID__)
     feetOcclusionOk_ = false;
 #endif

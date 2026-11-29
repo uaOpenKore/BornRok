@@ -563,13 +563,16 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
         // Prontera alone made 2734 draws a frame with no mirror at all and crashed the same way (S. 2026-11-29,
         // 0.0.121), so vcpkg-ports/bgfx patches the pool to BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME; a bgfx
         // built without that patch keeps the old 900.
-#ifdef BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME
+        // bgfx API 147+ grows its descriptor pools on demand (#3793): no budget at all there.
+#if BGFX_API_VERSION >= 147
+        constexpr int kVkFrameDraws = -1;
+#elif defined(BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME)
         constexpr int kVkFrameDraws = BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME - 512;
 #else
         constexpr int kVkFrameDraws = 900;
 #endif
         int budget = -1;
-        if (bgfx::getRendererType() == bgfx::RendererType::Vulkan) {
+        if (kVkFrameDraws > 0 && bgfx::getRendererType() == bgfx::RendererType::Vulkan) {
             const bgfx::Stats* st = bgfx::getStats();
             const int others = st ? static_cast<int>(st->numDraw) - lastReflDraws_ : 0;
             budget = std::max(0, kVkFrameDraws - std::max(0, others) - static_cast<int>(map_.ground.batches.size()));

@@ -560,11 +560,19 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
         // the null set crashed the AMD driver (S. 2026-11-23, the validation layer: "vkUpdateDescriptorSets():
         // pDescriptorWrites[0].dstSet is VK_NULL_HANDLE"). So on Vulkan the mirror pass gets what is left of a
         // per-frame budget after the last frame's other draws, nearest models first.
+        // Prontera alone made 2734 draws a frame with no mirror at all and crashed the same way (S. 2026-11-29,
+        // 0.0.121), so vcpkg-ports/bgfx patches the pool to BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME; a bgfx
+        // built without that patch keeps the old 900.
+#ifdef BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME
+        constexpr int kVkFrameDraws = BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME - 512;
+#else
+        constexpr int kVkFrameDraws = 900;
+#endif
         int budget = -1;
         if (bgfx::getRendererType() == bgfx::RendererType::Vulkan) {
             const bgfx::Stats* st = bgfx::getStats();
             const int others = st ? static_cast<int>(st->numDraw) - lastReflDraws_ : 0;
-            budget = std::max(0, 900 - std::max(0, others) - static_cast<int>(map_.ground.batches.size()));
+            budget = std::max(0, kVkFrameDraws - std::max(0, others) - static_cast<int>(map_.ground.batches.size()));
             static int logged = 0;
             if (logged < 3 && st && st->numDraw > 0) {  // the headroom, for the record
                 ++logged;

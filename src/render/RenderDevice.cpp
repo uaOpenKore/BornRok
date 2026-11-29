@@ -121,6 +121,12 @@ void logRenderCaps() {
               vendorName(caps->vendorId), caps->deviceId);
     log::info("render: maxTextureSize={} maxFBAttachments={} numGPUs={}", caps->limits.maxTextureSize,
               caps->limits.maxFBAttachments, caps->numGPUs);
+#ifdef BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME
+    // vcpkg-ports/bgfx: the Vulkan descriptor pool that ran dry in big towns (S. 2026-11-29)
+    log::info("render: bgfx patched, Vulkan descriptor sets {} per frame", BGFX_UARO_VK_DESCRIPTOR_SETS_PER_FRAME);
+#else
+    log::info("render: stock bgfx, Vulkan descriptor sets 1024 per frame (vcpkg-ports/bgfx not used)");
+#endif
     auto fmt2d = [&](bgfx::TextureFormat::Enum f) {
         return (caps->formats[f] & BGFX_CAPS_FORMAT_TEXTURE_2D) != 0;
     };

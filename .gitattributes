@@ -12,3 +12,6 @@
 *.desktop text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+
+# vcpkg overlay-port patches apply to the LF sources of the downloaded tarball: a CRLF checkout breaks them.
+*.patch -text

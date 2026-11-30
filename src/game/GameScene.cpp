@@ -4459,6 +4459,9 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeMyVendingList(rx.data(), rx.size(), aid, items) != 0) {
                     myVend_ = std::move(items);
                     myVendOpen_ = true;
+                    myVendStart_.clear();
+                    for (const auto& v : myVend_) myVendStart_[v.index] = v.amount;
+                    myVendZeny0_ = zeny_;
                 }
                 break;
             }
@@ -4468,9 +4471,8 @@ void GameScene::pumpStream(Application& app) {
                     const u16 idx = static_cast<u16>(p[2] | (p[3] << 8));
                     const u16 amt = static_cast<u16>(p[4] | (p[5] << 8));
                     for (auto it = myVend_.begin(); it != myVend_.end(); ++it)
-                        if (it->index == idx) {
-                            if (amt >= it->amount) myVend_.erase(it);
-                            else it->amount = static_cast<u16>(it->amount - amt);
+                        if (it->index == idx) {  // a sold-out ware stays listed (0 left) for 'sold N of M'
+                            it->amount = amt >= it->amount ? 0 : static_cast<u16>(it->amount - amt);
                             break;
                         }
                 }
@@ -6549,6 +6551,8 @@ void GameScene::pumpStream(Application& app) {
                         tradeOpen_ = true;
                         tradeMine_.clear();
                         tradeTheirs_.clear();
+                        tradeTheirsAt_.clear();
+                        tradeTheirZenyAt_ = tradeMyLockAt_ = -1.0;
                         tradeMyZeny_ = tradeTheirZeny_ = 0;
                         tradeMyLock_ = tradeTheirLock_ = false;
                         tradeZenyField_.value = "0";
@@ -6571,8 +6575,13 @@ void GameScene::pumpStream(Application& app) {
             case net::PKT_ZC_EXCHANGE_ADD: {  // 0xe9: the partner put something in (nameid 0 = zeny)
                 net::TradeAddItem ti;
                 if (net::decodeTradeAdd(rx.data(), rx.size(), ti) != 0) {
-                    if (ti.nameid == 0) tradeTheirZeny_ = ti.amount;
-                    else tradeTheirs_.push_back(ti);
+                    if (ti.nameid == 0) {
+                        tradeTheirZeny_ = ti.amount;
+                        tradeTheirZenyAt_ = time_;
+                    } else {
+                        tradeTheirs_.push_back(ti);
+                        tradeTheirsAt_.push_back(time_);
+                    }
                 }
                 break;
             }
@@ -6599,8 +6608,12 @@ void GameScene::pumpStream(Application& app) {
             case net::PKT_ZC_EXCHANGE_LOCK: {  // 0xec: a side locked in (0 = me, 1 = the partner)
                 u8 who = 0;
                 if (net::decodeTradeLock(rx.data(), rx.size(), who) != 0) {
-                    if (who == 0) tradeMyLock_ = true;
-                    else tradeTheirLock_ = true;
+                    if (who == 0) {
+                        tradeMyLock_ = true;
+                        tradeMyLockAt_ = time_;
+                    } else {
+                        tradeTheirLock_ = true;
+                    }
                 }
                 break;
             }
@@ -16365,6 +16378,29 @@ void GameScene::render(Application& app) {
                     scroll = std::clamp(static_cast<int>(f * static_cast<float>(maxS) + 0.5f), 0, maxS);
                 }
             };
+            // Sell protection (uaRO-HD 3.0.24): an item with a card in it or refined +5 and up goes into the
+            // cart only on a second add within 5 s; the first one arms it and says why at the bottom.
+            auto sellGuard = [&](int i) {
+                if (buy || i < 0 || i >= n) return true;
+                auto iv = inventory_.find(shopSell_[i].index);
+                if (iv == inventory_.end()) return true;
+                const net::InvItem& it = iv->second;
+                const bool special = it.cards[0] == 0x00FF || it.cards[0] == 0x00FE || it.cards[0] == 0x0100;
+                bool card = false;
+                if (!special)
+                    for (int k = 0; k < 4; ++k) card = card || it.cards[k] != 0;
+                if (!card && it.refine < 5) return true;
+                if (sellArmIdx_ == i && time_ <= sellArmUntil_) {
+                    sellArmIdx_ = -1;
+                    return true;
+                }
+                sellArmIdx_ = i;
+                sellArmUntil_ = time_ + 5.0;
+                shopMsg_ = card ? "It has a card in it: add it again to sell it"
+                                : "It is refined +" + std::to_string(it.refine) + ": add it again to sell it";
+                shopMsgUntil_ = sellArmUntil_;
+                return false;
+            };
             // LEFT: every shop / sellable item. Double-click -> add to the cart.
             for (int d = 0; d < rn; ++d) {
                 const int drow = d - shopScroll_;
@@ -16399,7 +16435,7 @@ void GameScene::render(Application& app) {
                 font.draw(sb, lpx + paneW - font.width(pz, 0.95f) - 8.0f, ry + 16.0f, 0.95f,
                           ui::color::kZeny, pz);
                 if (hov && app.input().mouseDoubleClick && !dropDialogOpen_ &&
-                    i < static_cast<int>(shopQty_.size())) {
+                    i < static_cast<int>(shopQty_.size()) && sellGuard(i)) {
                     if (!buy && (owned <= 1 || sellAll_)) {
                         shopQty_[i] = owned;  // single, or "sell all" -> whole stack, skip the qty dialog
                     } else {  // buy, or a stackable sell -> ask for the quantity
@@ -16460,7 +16496,8 @@ void GameScene::render(Application& app) {
                         ui::imageScaled(sb, *ic, static_cast<float>(uin.mouseX) - 16.0f,
                                         static_cast<float>(uin.mouseY) - 16.0f, 32.0f, 32.0f);
                 if (uin.mouseReleased) {
-                    if (shopDragOn_ && app.input().hit(rpx, listTop, paneW, listH) && shopDragIdx_ < n) {
+                    if (shopDragOn_ && app.input().hit(rpx, listTop, paneW, listH) && shopDragIdx_ < n &&
+                        sellGuard(shopDragIdx_)) {
                         const int i = shopDragIdx_;
                         const int owned = rowOwned(i);
                         if (!buy && (owned <= 1 || sellAll_)) {
@@ -16658,7 +16695,22 @@ void GameScene::render(Application& app) {
         // Footer: total (left) + buy + cancel (right).
         font.draw(sb, bx + pad, by + bh - 30.0f, 1.3f, ui::color::kZeny,
                   "Total : " + std::to_string(total) + " Zeny");
-        if (ui::button(sb, font, uin, bx + bw - 200.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.buy"), 1.5f)) {
+        // Weight after the purchase, in the server's tenths (uaRO-HD 3.0.24): a cart the server would refuse for
+        // weight shows red under the window and Buy is off.
+        long addW = 0;
+        for (int i = 0; i < static_cast<int>(vendingQty_.size()) && i < n; ++i)
+            if (vendingQty_[i] > 0)
+                addW += static_cast<long>(std::max(0, embedded_item_weight(vendingItems_[i].nameid))) * vendingQty_[i];
+        const long afterW = static_cast<long>(weight_) + addW;
+        const bool tooHeavy = cartCount > 0 && maxWeight_ > 0 && afterW > maxWeight_;
+        if (cartCount > 0) {
+            char wb[96];
+            std::snprintf(wb, sizeof(wb), "Weight after purchase: %ld.%ld / %d", afterW / 10, afterW % 10, maxWeight_ / 10);
+            font.draw(sb, bx + pad, by + bh + 4.0f, 1.0f, tooHeavy ? ui::rgba(255, 90, 80, 255) : ui::rgba(230, 230, 230, 255),
+                      std::string(wb) + (tooHeavy ? "  - too heavy" : ""));
+        }
+        if (ui::button(sb, font, uin, bx + bw - 200.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.buy"), 1.5f, !tooHeavy) &&
+            !tooHeavy) {
             std::vector<net::VendBuyEntry> order;
             for (int i = 0; i < static_cast<int>(vendingQty_.size()) && i < n; ++i)
                 if (vendingQty_[i] > 0)
@@ -16732,8 +16784,12 @@ void GameScene::render(Application& app) {
                 vendAddQtyField_.value = std::to_string(it.amount);
                 vendAddQtyField_.caret = vendAddQtyField_.value.size();
                 vendAddQtyField_.maxLen = 6;
-                vendAddPriceField_.value.clear();
-                vendAddPriceField_.caret = 0;
+                if (!vendPricesLoaded_) vendPricesLoad();
+                {
+                    auto vp = vendPrices_.find(it.nameid);  // the price it had last time (uaRO-HD 3.0.24)
+                    vendAddPriceField_.value = vp != vendPrices_.end() ? std::to_string(vp->second) : std::string();
+                }
+                vendAddPriceField_.caret = vendAddPriceField_.value.size();
                 vendAddPriceField_.maxLen = 9;
             }
             if (hov && !already && uin.mousePressed && shopDragIdx_ < 0 && !vendAddOpen_ &&
@@ -16783,8 +16839,12 @@ void GameScene::render(Application& app) {
                         vendAddQtyField_.value = std::to_string(dit.amount);
                         vendAddQtyField_.caret = vendAddQtyField_.value.size();
                         vendAddQtyField_.maxLen = 6;
-                        vendAddPriceField_.value.clear();
-                        vendAddPriceField_.caret = 0;
+                        if (!vendPricesLoaded_) vendPricesLoad();
+                        {
+                            auto vp = vendPrices_.find(dit.nameid);  // the price it had last time (uaRO-HD 3.0.24)
+                            vendAddPriceField_.value = vp != vendPrices_.end() ? std::to_string(vp->second) : std::string();
+                        }
+                        vendAddPriceField_.caret = vendAddPriceField_.value.size();
                         vendAddPriceField_.maxLen = 9;
                     }
                 }
@@ -16804,6 +16864,10 @@ void GameScene::render(Application& app) {
             } else {
                 conn_.send(net::buildVendingOpenStore(vendNameField_.value, vendSell_));
                 vendSetupOpen_ = false;
+                if (!vendPricesLoaded_) vendPricesLoad();
+                for (const auto& e : vendSell_)  // remember the prices for the next shop (uaRO-HD 3.0.24)
+                    if (auto c = cart_.find(e.index); c != cart_.end()) vendPrices_[c->second.nameid] = e.price;
+                vendPricesSave();
             }
         }
         if (ui::button(sb, font, app.input(), bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.cancel_lc"), 1.5f))
@@ -16857,7 +16921,7 @@ void GameScene::render(Application& app) {
         const float pad = 12.0f, rh = 28.0f, isz = 22.0f, bw = 280.0f;
         const int n = static_cast<int>(myVend_.size());
         const int visRows = std::clamp(n, 1, 12);
-        const float bh = ui::kTitleBarH + static_cast<float>(visRows) * rh + 48.0f;
+        const float bh = ui::kTitleBarH + static_cast<float>(visRows) * rh + 48.0f + 20.0f;
         float bx = 24.0f, by = 80.0f;
         ScopedLayer layerPopup9(*this, sb, uin, 100 + (POPUP_MY_SHOP), false);
         const float cy = popupWindow(POPUP_MY_SHOP, bx, by, bw, bh, tr("vend.my_shop"));
@@ -16869,10 +16933,19 @@ void GameScene::render(Application& app) {
                 ui::imageScaled(sb, *ic, bx + 8.0f, ry + 2.0f, isz, isz);
             font.draw(sb, bx + 8.0f + isz + 6.0f, ry + 4.0f, 1.0f, ui::color::kWinText,
                       app.itemDb().name(v.nameid));
-            const std::string info = "x" + std::to_string(v.amount) + "   " + std::to_string(v.price) + "z";
+            const auto st0 = myVendStart_.find(v.index);
+            const int total = st0 != myVendStart_.end() ? st0->second : v.amount;
+            const int sold = std::max(0, total - static_cast<int>(v.amount));
+            const std::string info = (sold > 0 ? "sold " + std::to_string(sold) + "/" + std::to_string(total)
+                                               : "x" + std::to_string(v.amount)) +
+                                     "   " + std::to_string(v.price) + "z";
             font.draw(sb, bx + bw - font.width(info, 1.0f) - 12.0f, ry + 4.0f, 1.0f,
-                      ui::color::kWinTextDim, info);
+                      v.amount == 0 ? ui::rgba(60, 150, 60, 255) : ui::color::kWinTextDim, info);
         }
+        // Earned: the zeny the shop brought (the server pays it with its vending tax taken off).
+        const long earned = static_cast<long>(zeny_) - static_cast<long>(myVendZeny0_);
+        font.draw(sb, bx + 10.0f, by + bh - 56.0f, 1.0f, ui::color::kZeny,
+                  "Earned: " + std::to_string(std::max(0L, earned)) + " z");
         if (ui::button(sb, font, app.input(), bx + (bw - 100.0f) * 0.5f, by + bh - 34.0f, 100.0f, 26.0f,
                        tr("win.close"), 1.5f)) {
             conn_.send(net::buildVendingCloseStore());
@@ -20259,9 +20332,22 @@ void GameScene::render(Application& app) {
             for (usize i = 0; i < tradeMine_.size() && i < static_cast<usize>(rows); ++i)
                 drawOffer(lpx, static_cast<int>(i), tradeMine_[i].nameid, tradeMine_[i].amount,
                           tradeMine_[i].refine);
-            for (usize i = 0; i < tradeTheirs_.size() && i < static_cast<usize>(rows); ++i)
+            // Anti-scam (uaRO-HD 3.0.24): what the partner put in or changed within 5 s before my OK, or after
+            // it, is framed red (before my OK: anything added in the last 5 s), with a note under the window.
+            auto late = [&](double at) {
+                if (at < 0.0) return false;
+                return tradeMyLockAt_ >= 0.0 ? at >= tradeMyLockAt_ - 5.0 : at >= time_ - 5.0;
+            };
+            bool anyLate = false;
+            for (usize i = 0; i < tradeTheirs_.size() && i < static_cast<usize>(rows); ++i) {
                 drawOffer(rpx, static_cast<int>(i), tradeTheirs_[i].nameid, tradeTheirs_[i].amount,
                           tradeTheirs_[i].refine);
+                if (i < tradeTheirsAt_.size() && late(tradeTheirsAt_[i])) {
+                    ui::border(sb, rpx + 1.0f, listTop + static_cast<float>(i) * rowH + 1.0f, paneW - 2.0f, rowH - 2.0f,
+                               ui::rgba(220, 40, 40, 255));
+                    anyLate = true;
+                }
+            }
             const float zy = listTop + listH + 3.0f;
             const bool zHov = uin.hit(lpx, zy, paneW, 18.0f);
             if (zHov && !tradeMyLock_) ui::panel(sb, lpx, zy, paneW, 18.0f, ui::rgba(80, 130, 220, 40));
@@ -20279,6 +20365,14 @@ void GameScene::render(Application& app) {
             }
             font.draw(sb, rpx + 2.0f, zy + 3.0f, 0.9f, ui::color::kZeny,
                       "get others: " + std::to_string(tradeTheirZeny_) + "z");
+            if (late(tradeTheirZenyAt_)) {
+                ui::border(sb, rpx, zy, paneW, 18.0f, ui::rgba(220, 40, 40, 255));
+                anyLate = true;
+            }
+            if (anyLate)  // under the window, so it does not push the buttons
+                font.draw(sb, bx + pad, by + bh + 4.0f, 0.9f, ui::rgba(255, 90, 80, 255),
+                          tradeMyLockAt_ >= 0.0 ? "Red: changed 5 s before your OK or after it - check before Trade!"
+                                                : "Red: just changed by the partner - check before OK!");
             const float bty = by + bh - 30.0f, btw = 76.0f;
             const bool bothLocked = tradeMyLock_ && tradeTheirLock_;
             if (ui::button(sb, font, uin, bx + pad, bty, btw, 24.0f, tradeMyLock_ ? (tr("common.ok") + " [v]") : tr("common.ok"),
@@ -20759,6 +20853,28 @@ std::string GameScene::itemTitle(Application& app, u16 nameid, const u16 cards[4
 void GameScene::drawMakerSuffix(SpriteBatch& sb, const Font& font, float x, float y, float scale, const u16 cards[4]) {
     const std::string mk = makerName(cards);
     if (!mk.empty()) font.draw(sb, x, y, scale, ui::rgba(90, 150, 255, 255), " " + mk + "'s");
+}
+
+static std::string vendPricesPath() {
+    std::string root = fs::data_dir();
+    if (!root.empty() && (root.back() == '/' || root.back() == '\\')) root.pop_back();
+    return (std::filesystem::path(root) / "settings" / "vendprices.txt").string();
+}
+
+void GameScene::vendPricesLoad() {
+    vendPricesLoaded_ = true;
+    std::ifstream f(vendPricesPath());
+    unsigned id = 0, price = 0;
+    while (f >> id >> price)
+        if (id > 0 && id < 65536 && price > 0) vendPrices_[static_cast<u16>(id)] = price;
+}
+
+void GameScene::vendPricesSave() const {
+    std::error_code ec;
+    const std::filesystem::path p(vendPricesPath());
+    std::filesystem::create_directories(p.parent_path(), ec);
+    std::ofstream f(p, std::ios::trunc);
+    for (const auto& [id, price] : vendPrices_) f << id << ' ' << price << '\n';
 }
 
 std::string GameScene::mvpPath() const {

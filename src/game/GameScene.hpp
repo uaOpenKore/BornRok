@@ -1171,6 +1171,14 @@ private:
     std::vector<net::TradeAddItem> tradeTheirs_; // items the partner offered (from 0xe9)
     u32 tradeMyZeny_ = 0, tradeTheirZeny_ = 0;   // zeny each side offered
     bool tradeMyLock_ = false, tradeTheirLock_ = false;  // each side pressed OK (locked in)
+    // Anti-scam (uaRO-HD 3.0.24): when each partner item / the partner's zeny came in, and when I locked, so what
+    // the partner put in or changed 5 s before my OK or after it is framed red.
+    std::vector<double> tradeTheirsAt_;
+    // NPC sell protection (uaRO-HD 3.0.24): an item with a card or refined +5 and up needs a second add within
+    // 5 s; sellArmIdx_ is the sell-list row armed by the first one.
+    int sellArmIdx_ = -1;
+    double sellArmUntil_ = 0.0;
+    double tradeTheirZenyAt_ = -1.0, tradeMyLockAt_ = -1.0;
     ui::TextField tradeZenyField_;       // my zeny offer (sent on Enter)
 
     // NPC dialog: a script-driven say/next/close/menu/input exchange opened by RMB on an NPC.
@@ -1301,6 +1309,12 @@ private:
     int vendSetupScroll_ = 0;                  // cart list scroll in the setup window
     ui::TextField vendNameField_;              // the shop name
     std::vector<net::VendSellEntry> vendSell_; // staged wares (cart index + amount + price)
+    // The last price each item was put up for in my shop (uaRO-HD 3.0.24): the add modal starts from it.
+    // settings/vendprices.txt, "<nameid> <price>" per line; loaded on first use.
+    std::unordered_map<u16, u32> vendPrices_;
+    bool vendPricesLoaded_ = false;
+    void vendPricesLoad();
+    void vendPricesSave() const;
     // Add-a-ware modal (opened by clicking a cart item in the setup): pick the qty + unit price.
     bool vendAddOpen_ = false;
     u16 vendAddIdx_ = 0;                        // cart wire-index being added
@@ -1311,6 +1325,10 @@ private:
     // 0x137 decrements as they sell; a Close button takes the shop down (CZ_REQ_CLOSESTORE 0x12e).
     bool myVendOpen_ = false;
     std::vector<net::VendItem> myVend_;
+    // uaRO-HD 3.0.24 'my shop': each ware's amount when the shop opened (index -> amount) and my zeny then, so
+    // the panel shows 'sold N of M' and what the shop has earned (the zeny change: the server's vending tax included).
+    std::unordered_map<u16, u16> myVendStart_;
+    u32 myVendZeny0_ = 0;
 
     // Drag-to-cart inside the buy/sell + vending windows (S.: "за пиктограмку — драг-н-дроп").
     // A self-contained drag (NOT the inventory dragSrc_ system): grab a showcase row, drop it on

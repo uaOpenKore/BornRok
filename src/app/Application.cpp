@@ -1160,10 +1160,10 @@ int Application::pickAutoRenderer() {
         stdfs::remove(marker, ec);
     }
 #if defined(_WIN32)
-    // Vulkan, D3D11, D3D12, OpenGL (S. 2026-11-30: Vulkan by default -- less CPU, the AMD descriptor-pool crash is
-    // fixed in 0.0.133). Safe rollback: a Vulkan run that crashes is marked in autobad and the next start
-    // picks D3D11; a Vulkan that does not even start falls back inside RenderDevice::init.
-    static const int kOrder[] = {3, 1, 2, 4};
+    // D3D11, Vulkan, D3D12, OpenGL. S. 2026-11-30 evening: back to D3D11 first -- it loads the GPU less, and
+    // the first frame after a map load stalls 0.3 s on D3D11 vs ~1 s on Vulkan (pipeline creation). (Vulkan was
+    // first from 0.0.135 to 0.0.152.) A crashed backend is still skipped via autobad.
+    static const int kOrder[] = {1, 3, 2, 4};
 #elif defined(__APPLE__)
     static const int kOrder[] = {5};           // Metal
 #else

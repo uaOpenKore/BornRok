@@ -15666,6 +15666,7 @@ void GameScene::render(Application& app) {
     drawMvpTimers(app);    // below the status icons (S. 2026-11-24: it sat under them, unreadable)
     if (!dead_ && !menuOpen_) drawTargetCard(app);
     if (huntOpen_) drawHuntPanel(app);
+    drawQuestTracker(app);
     // Auto-attack panel (#76): a bottom-right column -- Auto HP / Auto SP / Filter / AutoAttack (top
     // to bottom). AutoAttack toggles the nearest-mob attack; the other three open their windows (WIP).
     if (!dead_ && !menuOpen_ && !dialogOpen_ && shopMode_ == ShopMode::None) {
@@ -19033,27 +19034,11 @@ void GameScene::render(Application& app) {
             // per objective (mob name + progress). Inactive quests (state 0) are hidden.
             // Quest titles (id -> name): baked in from the server quest_db, overridable via the VFS
             // (data/quest_title.txt, <id>\t<title> per line). Loaded once on first open.
-            if (!questTitlesLoaded_) {
-                questTitlesLoaded_ = true;
-                auto parseTitles = [&](const std::string& blob) {
-                    std::size_t i = 0;
-                    while (i < blob.size()) {
-                        const std::size_t tab = blob.find('\t', i);
-                        if (tab == std::string::npos) break;
-                        std::size_t nl = blob.find('\n', tab);
-                        if (nl == std::string::npos) nl = blob.size();
-                        const u32 id = static_cast<u32>(std::strtoul(blob.substr(i, tab - i).c_str(), nullptr, 10));
-                        if (id) questTitles_[id] = blob.substr(tab + 1, nl - tab - 1);
-                        i = nl + 1;
-                    }
-                };
-                parseTitles(embedded_quest_titles());
-                if (auto b = app.vfs().read("data/quest_title.txt"))  // content-maker override
-                    parseTitles(std::string(b->begin(), b->end()));
-            }
+            if (!questTitlesLoaded_) questTitlesLoad(app);
             std::string doneMark = tr("quest.done");
             if (doneMark == "quest.done") doneMark = "Done";  // fallback if a language lacks the key
-            struct QLine { std::string text; bool header; bool done; };
+            if (!questTrackLoaded_) questTrackLoad();
+            struct QLine { std::string text; bool header; bool done; u32 id = 0; };
             std::vector<QLine> lines;
             int activeCount = 0;
             for (const auto& q : quests_) {
@@ -19063,7 +19048,7 @@ void GameScene::render(Application& app) {
                 std::string head = (tit != questTitles_.end()) ? tit->second
                                                                : ("Quest #" + std::to_string(q.id));
                 if (q.state == 2) head += "  (" + doneMark + ")";
-                lines.push_back({head, true, q.state == 2});
+                lines.push_back({head, true, q.state == 2, q.id});
                 for (const auto& o : q.objectives) {
                     const std::string nm = o.name.empty() ? ("mob " + std::to_string(o.mobId)) : o.name;
                     std::string prog = std::to_string(o.count);
@@ -19082,6 +19067,16 @@ void GameScene::render(Application& app) {
                     const QLine& L = lines[static_cast<usize>(i)];
                     const u32 col = L.header ? ui::color::kWinAccent
                                              : (L.done ? ui::rgba(120, 200, 120, 255) : ui::color::kWinText);
+                    if (L.header) {  // a title: click pins / unpins it on the screen (the tracker)
+                        const bool tracked = questTracked_.count(L.id) != 0;
+                        font.draw(sb, bx + bw - 64.0f, y, 0.9f,
+                                  tracked ? ui::rgba(255, 200, 40, 255) : ui::color::kWinTextDim,
+                                  tracked ? "tracked" : "track");
+                        if (uin.mousePressed && app.input().hit(bx + 4.0f, y, bw - 8.0f, rowH)) {
+                            if (tracked) questTracked_.erase(L.id); else questTracked_.insert(L.id);
+                            questTrackSave();
+                        }
+                    }
                     font.draw(sb, cx, y, L.header ? 1.15f : 1.0f, col, L.text);
                 }
                 y += rowH;
@@ -21333,6 +21328,80 @@ void GameScene::drawTargetCard(Application& app) {
         if (in.mousePressed) refOpenAt(0, mob->id);
     }
     uiBlockRects_.push_back({x, y, w, h});  // a click on the card is not a walk under it
+}
+
+static std::string questTrackPath() {
+    std::string root = fs::data_dir();
+    if (!root.empty() && (root.back() == '/' || root.back() == '\\')) root.pop_back();
+    return (std::filesystem::path(root) / "settings" / "questtrack.txt").string();
+}
+
+void GameScene::questTrackLoad() {
+    questTrackLoaded_ = true;
+    std::ifstream f(questTrackPath());
+    unsigned long id = 0;
+    while (f >> id)
+        if (id > 0) questTracked_.insert(static_cast<u32>(id));
+}
+
+void GameScene::questTrackSave() const {
+    std::error_code ec;
+    const std::filesystem::path p(questTrackPath());
+    std::filesystem::create_directories(p.parent_path(), ec);
+    std::ofstream f(p, std::ios::trunc);
+    for (const u32 id : questTracked_) f << id << '\n';
+}
+
+void GameScene::questTitlesLoad(Application& app) {
+    questTitlesLoaded_ = true;
+    auto parseTitles = [&](const std::string& blob) {
+        std::size_t i = 0;
+        while (i < blob.size()) {
+            const std::size_t tab = blob.find('\t', i);
+            if (tab == std::string::npos) break;
+            std::size_t nl = blob.find('\n', tab);
+            if (nl == std::string::npos) nl = blob.size();
+            const u32 id = static_cast<u32>(std::strtoul(blob.substr(i, tab - i).c_str(), nullptr, 10));
+            if (id) questTitles_[id] = blob.substr(tab + 1, nl - tab - 1);
+            i = nl + 1;
+        }
+    };
+    parseTitles(embedded_quest_titles());
+    if (auto b = app.vfs().read("data/quest_title.txt"))  // content-maker override
+        parseTitles(std::string(b->begin(), b->end()));
+}
+
+void GameScene::drawQuestTracker(Application& app) {
+    if (!questTrackLoaded_) questTrackLoad();
+    if (questTracked_.empty()) return;
+    if (!questTitlesLoaded_) questTitlesLoad(app);
+    struct TLine { std::string text; u32 col; float scale; };
+    std::vector<TLine> lines;
+    for (const auto& q : quests_) {
+        if (q.state == 0 || !questTracked_.count(q.id)) continue;
+        const auto tit = questTitles_.find(q.id);
+        std::string head = tit != questTitles_.end() ? tit->second : "Quest #" + std::to_string(q.id);
+        if (q.state == 2) head += "  (done)";
+        lines.push_back({head, ui::rgba(255, 225, 60, 255), 0.95f});
+        for (const auto& o : q.objectives) {
+            std::string prog = std::to_string(o.count);
+            if (o.need) prog += "/" + std::to_string(o.need);
+            const bool done = o.need && o.count >= o.need;
+            lines.push_back({"  " + (o.name.empty() ? "mob " + std::to_string(o.mobId) : o.name) + " : " + prog,
+                             done ? ui::rgba(120, 220, 120, 255) : ui::rgba(225, 225, 230, 255), 0.9f});
+        }
+    }
+    if (lines.empty()) return;
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    const float rowH = 15.0f, w = 260.0f, h = 6.0f + rowH * static_cast<float>(lines.size());
+    const float x = 8.0f, y = static_cast<float>(lastViewH_) / app.uiScale() * 0.27f;
+    ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 150));
+    float ry = y + 3.0f;
+    for (const TLine& l : lines) {
+        font.draw(sb, x + 6.0f, ry, l.scale, l.col, l.text);
+        ry += rowH;
+    }
 }
 
 void GameScene::drawHuntPanel(Application& app) {

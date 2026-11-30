@@ -197,7 +197,15 @@ private:
         huntHits_.push_back({time_, static_cast<u32>(dmg)});
         huntTouched_.insert(dst);
     }
-    void drawHuntPanel(Application& app);  // last settings/online/<login>.txt heartbeat (OnlineMark.hpp)  // the attacked monster at the top centre (uaRO-HD's target card)  // settings/<login>-<charName>.cfg ("" if unknown)
+    void drawHuntPanel(Application& app);
+    // Quest tracker (uaRO-HD's "Tracking", S.): quests pinned in the journal (click a title) show their
+    // objectives on the screen. settings/questtrack.txt.
+    std::set<u32> questTracked_;
+    bool questTrackLoaded_ = false;
+    void questTrackLoad();
+    void questTrackSave() const;
+    void drawQuestTracker(Application& app);
+    void questTitlesLoad(Application& app);  // quest id -> title: baked quest_db + data/quest_title.txt  // last settings/online/<login>.txt heartbeat (OnlineMark.hpp)  // the attacked monster at the top centre (uaRO-HD's target card)  // settings/<login>-<charName>.cfg ("" if unknown)
     void loadHotbar(Application& app);   // restore the quick-slot layout from disk on entry
     void saveHotbar(Application& app);   // mark the layout dirty (debounced); write happens in update()
     void writeHotbar(Application& app);  // actually write the layout to disk (the real save)

@@ -12470,6 +12470,8 @@ void GameScene::update(Application& app, double dt) {
         const bool kbMove = app.session().walkMode && (wsX != 0 || wsY != 0) && !menuOpen_ && !chatSearchFocused_ &&
                             !refSearchFocused_;
         float kbDx = 0.0f, kbDz = 0.0f;
+        if (!kbMove) kbHoldStart_ = -1.0;
+        else if (kbHoldStart_ < 0.0) kbHoldStart_ = time_;
         if (kbMove) {
             const Vec4 c0 = lastVp_ * Vec4{playerPos_.x, playerPos_.y, playerPos_.z, 1.0f};
             const float wl = std::sqrt(static_cast<float>(wsX * wsX + wsY * wsY));
@@ -12552,7 +12554,9 @@ void GameScene::update(Application& app, double dt) {
                 // gliding the char all the way to the far cell — "чар продолжает бежать" (S.). With a
                 // 4-cell lead the overshoot after release is at most ~4 cells (classic-RO feel).
                 u16 tcx = pcx, tcy = pcy;
-                for (float d = 1.0f; d <= 2.0f; d += 1.0f) {  // max 2-cell lead (S.: короткие пробежки)
+                // A fresh tap of the walk keys leads ONE cell (0.5 world units); held past 0.2 s the usual lead.
+                const float lead = (kbWalk && time_ - kbHoldStart_ < 0.2) ? 0.5f : 2.0f;
+                for (float d = 0.5f; d <= lead; d += 0.5f) {  // max 2-unit lead (S.: короткие пробежки)
                     u16 tx = 0, ty = 0;
                     const Vec3 p{playerPos_.x + fdx * d, playerPos_.y, playerPos_.z + fdz * d};
                     if (!worldToCell(p, tx, ty)) break;
@@ -16684,11 +16688,23 @@ void GameScene::render(Application& app) {
                 if (app.input().mousePressed && app.input().hit(chx, chy, 240.0f, 18.0f))
                     sellAll_ = !sellAll_;
             }
-            // Footer: total (left) + buy/sell + cancel (right).
-            font.draw(sb, bx + pad, by + bh - 30.0f, 1.3f, ui::color::kZeny,
-                      "Total : " + std::to_string(total) + " Zeny");
+            // Footer: total (left) + buy/sell + cancel (right). A buy the server would refuse -- more zeny than I
+            // have, or over my weight limit (the server's tenths) -- is red and Buy is off (uaRO-HD 3.0.18: "в
+            // корзину больше не положить того, на что не хватает зени или веса").
+            bool cantBuy = false;
+            std::string why;
+            if (buy && cartCount > 0) {
+                long addW = 0;
+                for (int i = 0; i < static_cast<int>(shopQty_.size()) && i < n; ++i)
+                    if (shopQty_[i] > 0)
+                        addW += static_cast<long>(std::max(0, embedded_item_weight(shopBuy_[i].nameid))) * shopQty_[i];
+                if (total > static_cast<long>(zeny_)) { cantBuy = true; why = "not enough zeny"; }
+                else if (maxWeight_ > 0 && static_cast<long>(weight_) + addW > maxWeight_) { cantBuy = true; why = "too heavy"; }
+            }
+            font.draw(sb, bx + pad, by + bh - 30.0f, 1.3f, cantBuy ? ui::rgba(220, 60, 50, 255) : ui::color::kZeny,
+                      "Total : " + std::to_string(total) + " Zeny" + (cantBuy ? "  (" + why + ")" : std::string()));
             if (ui::button(sb, font, app.input(), bx + bw - 200.0f, by + bh - 36.0f, 90.0f, 28.0f,
-                           buy ? "buy" : "sell", 1.5f)) {
+                           buy ? "buy" : "sell", 1.5f, !cantBuy) && !cantBuy) {
                 if (buy) {
                     std::vector<net::ShopBuyEntry> order;
                     for (int i = 0; i < static_cast<int>(shopQty_.size()) && i < n; ++i)

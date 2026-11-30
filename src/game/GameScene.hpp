@@ -1183,6 +1183,9 @@ private:
     // New units' sprite loads share a budget per frame (S. 2026-11-30: a crowd of ~45 on map entry loaded in one
     // 250-350 ms frame): over it, a unit waits for retryActorSprites in the next frames, invisible meanwhile.
     double spawnLoadMs_ = 0.0;
+    // When the walk-mode keys went down (uaRO-HD 3.0.20: a short tap is one step -- the first request led 3-6
+    // cells, so one tap ran the character off).
+    double kbHoldStart_ = -1.0;
     static constexpr double kSpawnLoadBudgetMs = 12.0;
     double sellArmUntil_ = 0.0;
     double tradeTheirZenyAt_ = -1.0, tradeMyLockAt_ = -1.0;

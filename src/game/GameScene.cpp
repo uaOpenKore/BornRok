@@ -15021,6 +15021,15 @@ void GameScene::render(Application& app) {
             }
         }
         // Vending shop titles: always shown above a vending player (gold, like the refs).
+        // Drawn far-to-near (by clip w = distance along the view), so a nearer plaque covers a farther one,
+        // and only the topmost plaque under the cursor is hovered/clicked (S. 2026-11-30: "дальний наезжает
+        // на ближний" -- the map's hash order drew them in any order and a click hit every overlapped one).
+        struct VendPlaque {
+            u32 gid;
+            float depth, ax, ay, vsc, bx0, by0, bw0, bh0, lineStep;
+            std::vector<std::string> lines;
+        };
+        std::vector<VendPlaque> plaques;
         for (const auto& [gid, title] : vendingNames_) {
             auto it = actors_.find(gid);
             if (it == actors_.end() || title.empty()) continue;  // vendor not in view
@@ -15031,36 +15040,50 @@ void GameScene::render(Application& app) {
             // distance -> rasterises no fragment -> the occlusion query reports "not visible" -> the plaque
             // vanished even with nothing in front of it (S.: "шильдик пропадает на среднем отдалении, его
             // ничего не перекрывает"). Reverted; a correct occlusion pass needs a distance-scaled probe.
-            const float ax = (c.x / c.w * 0.5f + 0.5f) * uiW;
-            const float ay = (1.0f - (c.y / c.w * 0.5f + 0.5f)) * uiH;
+            VendPlaque v;
+            v.gid = gid;
+            v.depth = c.w;
+            v.ax = (c.x / c.w * 0.5f + 0.5f) * uiW;
+            v.ay = (1.0f - (c.y / c.w * 0.5f + 0.5f)) * uiH;
             // Scale the plaque with camera distance so it shrinks when zoomed out instead of
             // cluttering the view (S.: "масштабирование шильдиков вендинга на зуме -- при большом
             // отдалении неудобно"). Sprites are ~1/zoom on screen, so track that; floor it so the
             // text stays readable and cap at the default 1.95 so it never grows past the base size.
-            const float vsc = std::clamp(1.95f / zoom_, 0.85f, 1.95f);
+            v.vsc = std::clamp(1.95f / zoom_, 0.85f, 1.95f);
             // Wrap to <=2 lines past 20 glyphs; the box hugs the longest line, +2px on every
             // edge so the text is not cramped (S.). White подложка with dark text + a dark
             // frame for contrast on it (S.: backdrop white, not black; was white-on-black).
-            const std::vector<std::string> lines = vendTitleLines(title);
-            const float lineStep = font.lineHeight(vsc);
+            v.lines = vendTitleLines(title);
+            v.lineStep = font.lineHeight(v.vsc);
             float tw = 0.0f;
-            for (const auto& ln : lines) tw = std::max(tw, font.width(ln, vsc));
-            const float bx0 = ax - tw * 0.5f - 9.0f, by0 = ay - 5.0f;
-            const float bw0 = tw + 18.0f, bh0 = static_cast<float>(lines.size() - 1) * lineStep + 28.0f;
-            const bool hov = uin.hit(bx0, by0, bw0, bh0) && !overWindowPrev(uin.mouseX, uin.mouseY);
-            sb.draw(bx0, by0, bw0, bh0,
+            for (const auto& ln : v.lines) tw = std::max(tw, font.width(ln, v.vsc));
+            v.bx0 = v.ax - tw * 0.5f - 9.0f;
+            v.by0 = v.ay - 5.0f;
+            v.bw0 = tw + 18.0f;
+            v.bh0 = static_cast<float>(v.lines.size() - 1) * v.lineStep + 28.0f;
+            plaques.push_back(std::move(v));
+        }
+        std::sort(plaques.begin(), plaques.end(), [](const VendPlaque& a, const VendPlaque& b) { return a.depth > b.depth; });
+        int hovIdx = -1;  // the nearest plaque under the cursor (drawn last of those it overlaps)
+        if (!overWindowPrev(uin.mouseX, uin.mouseY))
+            for (int i = 0; i < static_cast<int>(plaques.size()); ++i)
+                if (uin.hit(plaques[i].bx0, plaques[i].by0, plaques[i].bw0, plaques[i].bh0)) hovIdx = i;
+        for (int i = 0; i < static_cast<int>(plaques.size()); ++i) {
+            const VendPlaque& v = plaques[i];
+            const bool hov = i == hovIdx;
+            sb.draw(v.bx0, v.by0, v.bw0, v.bh0,
                     hov ? ui::rgba(255, 244, 205, 245) : ui::rgba(248, 248, 248, 235));  // white подложка
-            ui::border(sb, bx0, by0, bw0, bh0, ui::rgba(70, 60, 45, 235));  // dark frame (reads on white)
-            for (usize li = 0; li < lines.size(); ++li)
-                font.draw(sb, ax - font.width(lines[li], vsc) * 0.5f,
-                          ay + static_cast<float>(li) * lineStep, vsc, ui::rgba(40, 30, 15, 255),
-                          lines[li]);  // dark text, centered per line
+            ui::border(sb, v.bx0, v.by0, v.bw0, v.bh0, ui::rgba(70, 60, 45, 235));  // dark frame (reads on white)
+            for (usize li = 0; li < v.lines.size(); ++li)
+                font.draw(sb, v.ax - font.width(v.lines[li], v.vsc) * 0.5f,
+                          v.ay + static_cast<float>(li) * v.lineStep, v.vsc, ui::rgba(40, 30, 15, 255),
+                          v.lines[li]);  // dark text, centered per line
             // The подложка is the click hotspot: it swallows the world click and, when clicked, opens the
             // vendor's shop (CZ_REQ_BUY_FROMMC) — gid is the vendor AID. Not when a window lies over it.
-            uiBlockRects_.push_back({bx0, by0, bw0, bh0, true});
+            uiBlockRects_.push_back({v.bx0, v.by0, v.bw0, v.bh0, true});
             if (hov && uin.mousePressed && !vendingOpen_ && shopMode_ == ShopMode::None &&
                 !dialogOpen_ && !dead_)
-                conn_.send(net::buildVendingOpen(gid));
+                conn_.send(net::buildVendingOpen(v.gid));
         }
         // Chat rooms over their owner: a title bar (blue public / gold private); click to join (#78).
         for (const auto& [gid, room] : chatRooms_) {

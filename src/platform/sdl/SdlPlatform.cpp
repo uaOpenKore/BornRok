@@ -275,6 +275,7 @@ bool Platform::pump(InputState& state) {
     state.mousePressed = state.mouseReleased = state.mouseDoubleClick = false;
     state.closeRequested = false;
     state.keyGrave = false;
+    state.keySpace = false;
     state.appResumed = false;  // one-frame edge; appSuspended is a level that persists across pumps
     state.wheel = 0.0f;
     state.mouseDX = state.mouseDY = 0;
@@ -347,6 +348,7 @@ bool Platform::pump(InputState& state) {
                 if (!(e.key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL))) {  // walk mode keys (physical position)
                     switch (e.key.scancode) {
                         case SDL_SCANCODE_GRAVE: if (!e.key.repeat) state.keyGrave = true; break;
+                        case SDL_SCANCODE_SPACE: if (!e.key.repeat) state.keySpace = true; break;
                         case SDL_SCANCODE_W: state.wHeld = true; break;
                         case SDL_SCANCODE_A: state.aHeld = true; break;
                         case SDL_SCANCODE_S: state.sHeld = true; break;

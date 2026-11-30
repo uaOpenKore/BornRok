@@ -4498,6 +4498,7 @@ void GameScene::pumpStream(Application& app) {
                         // monsters attacking the master (GetOwnerEnemy) and enemies on the homun itself
                         // (GetMyEnemyA). (#148)
                         if (ad.dst != 0) actorTarget_[ad.src] = ad.dst;
+                        if (ad.dst == app.session().accountId) hitMeAt_[ad.src] = time_;  // walk-mode targeting
                         if (ad.src == app.session().accountId) {
                             playerAttackStart_ = time_;
                             playerAttackUntil_ = time_ + kAttackAnimSecs;
@@ -12122,7 +12123,49 @@ void GameScene::update(Application& app, double dt) {
 
     // Tab toggles the minimap overlay (RO binds the minimap to Tab; the key is unused
     // elsewhere in-game).
-    if (in.keyTab && !chatFocused_) minimapOpen_ = !minimapOpen_;
+    if (in.keyTab && !chatFocused_ && !app.session().walkMode) minimapOpen_ = !minimapOpen_;
+    // Walk-mode combat (uaRO-HD 3.0.24 '3D combat', stages 1-2): Tab pins the next target -- first the
+    // monsters that hit me in the last 8 s (latest first), then the nearest ones; Space attacks the pinned
+    // target, or with none: whoever hits me, else the nearest monster (not a far one under the cursor).
+    if (app.session().walkMode && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && !dead_ &&
+        !dialogOpen_ && haveAuth_ && (in.keyTab || in.keySpace)) {
+        auto alive = [&](u32 gid) {
+            auto it = actors_.find(gid);
+            return it != actors_.end() && it->second.dyingUntil <= 0 && isMobActor(gid);
+        };
+        std::vector<std::pair<double, u32>> order;  // (sort key, gid): attackers first, then by distance
+        for (auto it = hitMeAt_.begin(); it != hitMeAt_.end();) {
+            if (time_ - it->second > 8.0 || !alive(it->first)) { it = hitMeAt_.erase(it); continue; }
+            order.push_back({-1e6 - it->second, it->first});  // the latest hit sorts first
+            ++it;
+        }
+        for (const auto& [gid, a] : actors_) {
+            if (hitMeAt_.count(gid) || !alive(gid)) continue;
+            const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
+            const float d2 = dx * dx + dz * dz;
+            if (d2 > 15.0f * 15.0f * 0.25f) continue;  // ~15 cells around (a GAT cell = 0.5 world units)
+            order.push_back({static_cast<double>(d2), gid});
+        }
+        std::sort(order.begin(), order.end());
+        if (in.keyTab && !order.empty()) {
+            usize k = 0;
+            for (usize i = 0; i < order.size(); ++i)
+                if (order[i].second == padTarget_) { k = (i + 1) % order.size(); break; }
+            padTarget_ = order[k].second;
+            plateGid_ = padTarget_;
+        }
+        if (in.keySpace) {
+            if (padTarget_ && !alive(padTarget_)) padTarget_ = 0;
+            const u32 t = padTarget_ ? padTarget_ : (order.empty() ? 0 : order.front().second);
+            if (t) {
+                padTarget_ = t;
+                plateGid_ = t;
+                attackTarget_ = t;
+                conn_.send(net::buildAttack(t, 0x07));
+                faceActor(t);
+            }
+        }
+    }
     // Character-window hotkeys (the classic RO Alt+letter keymap, like roBrowser). These keys are only
     // set while Alt is held (a physical-scancode combo, never text input), so they fire even with the
     // chat focused (S.: "когда активен чат, клавишесочетания с alt должны работать").
@@ -12318,8 +12361,8 @@ void GameScene::update(Application& app, double dt) {
     // letter); while on, W A S D lead the character relative to the screen and are not hotbar keys.
     if (in.keyGrave && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && haveAuth_) {
         app.session().walkMode = !app.session().walkMode;
-        chatLog_.push_back({app.session().walkMode ? "Walk mode ON: W A S D move the character (` to turn off)"
-                                                   : "Walk mode OFF: W A S D are hotbar keys again",
+        chatLog_.push_back({app.session().walkMode ? "Walk mode ON: W A S D move, Space attacks, Tab picks a target (` to turn off)"
+                                                   : "Walk mode OFF: W A S D are hotbar keys again, Tab toggles the minimap",
                             kChatServer});
     }
     if (worldInput && !chatFocused_ && !dead_ && !dialogOpen_ && haveAuth_) {

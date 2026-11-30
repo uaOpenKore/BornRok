@@ -1177,6 +1177,9 @@ private:
     // NPC sell protection (uaRO-HD 3.0.24): an item with a card or refined +5 and up needs a second add within
     // 5 s; sellArmIdx_ is the sell-list row armed by the first one.
     int sellArmIdx_ = -1;
+    // Walk-mode combat (uaRO-HD 3.0.24 '3D combat'): when each unit last swung at me, so Space / Tab take the
+    // ones hitting me first; the pinned target is padTarget_ (drawn with the pad's frame and nameplate).
+    std::unordered_map<u32, double> hitMeAt_;
     double sellArmUntil_ = 0.0;
     double tradeTheirZenyAt_ = -1.0, tradeMyLockAt_ = -1.0;
     ui::TextField tradeZenyField_;       // my zeny offer (sent on Enter)

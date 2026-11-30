@@ -10686,7 +10686,78 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
             playerAttackUntil_ = time_ + kSkillAnimSecs;
         }
     }
-    if (inf & INF_TARGET) {  // attack / support / ground: resolve the target with the next click
+    if ((inf & INF_TARGET) && app.session().walkMode && !app.input().ctrl && !(inf & INF_SELF)) {
+        // Walk mode (uaRO-HD 3.0.24 '3D combat', stage 3): the skill picks its own target, no aiming; Ctrl with
+        // the key still aims by hand. Attack skill -> the pinned target, else whoever hits me, else the nearest
+        // monster; support -> the pinned player, else me; ground: a protective one (Safety Wall, Pneuma,
+        // Sanctuary) under me, an offensive one on the monster with the most others around it.
+        skillTargetId_ = id;
+        skillTargetLevel_ = level;
+        skillTargetInf_ = inf;
+        const u32 self = app.session().accountId;
+        auto alive = [&](u32 gid) {
+            auto it = actors_.find(gid);
+            return it != actors_.end() && it->second.dyingUntil <= 0 && isMobActor(gid);
+        };
+        auto near = [&](const Vec3& p, float cells) {
+            const float dx = p.x - playerPos_.x, dz = p.z - playerPos_.z;
+            return dx * dx + dz * dz <= cells * cells * 0.25f;  // a GAT cell = 0.5 world units
+        };
+        auto autoMob = [&]() -> u32 {
+            if (padTarget_ && alive(padTarget_)) return padTarget_;
+            u32 best = 0;
+            double bestAt = -1.0;
+            for (const auto& [gid, at] : hitMeAt_)
+                if (time_ - at <= 8.0 && alive(gid) && at > bestAt) { bestAt = at; best = gid; }
+            if (best) return best;
+            float bd = 1e30f;
+            for (const auto& [gid, a] : actors_) {
+                if (!alive(gid) || !near(a.pos, 15.0f)) continue;
+                const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
+                if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; best = gid; }
+            }
+            return best;
+        };
+        bool done = false;
+        if (inf & INF_ATTACK) {
+            if (const u32 t = autoMob()) {
+                padTarget_ = plateGid_ = t;
+                queueSkill(t, false, 0, 0);
+                done = true;
+            }
+        } else if (inf & INF_SUPPORT) {
+            u32 t = self;
+            if (padTarget_ && padTarget_ != self)
+                if (auto it = actors_.find(padTarget_); it != actors_.end() && it->second.info.pc) t = padTarget_;
+            queueSkill(t, false, 0, 0);
+            done = true;
+        } else if (inf & (INF_GROUND | INF_TRAP)) {
+            static const u16 kUnderMe[] = {12, 25, 70};  // Safety Wall, Pneuma, Sanctuary
+            u16 cx = 0, cy = 0;
+            if (std::find(std::begin(kUnderMe), std::end(kUnderMe), id) != std::end(kUnderMe)) {
+                if (worldToCell(playerPos_, cx, cy)) { queueSkill(0, true, cx, cy); done = true; }
+            } else {
+                u32 best = 0;
+                int bestN = 0;
+                for (const auto& [gid, a] : actors_) {
+                    if (!alive(gid) || !near(a.pos, 15.0f)) continue;
+                    int n = 0;  // monsters within ~2 cells of this one (itself included)
+                    for (const auto& [g2, b] : actors_) {
+                        if (!alive(g2)) continue;
+                        const float dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+                        if (dx * dx + dz * dz <= 2.0f * 2.0f * 0.25f) ++n;
+                    }
+                    if (n > bestN || (n == bestN && gid == padTarget_)) { bestN = n; best = gid; }
+                }
+                if (best)
+                    if (auto it = actors_.find(best); it != actors_.end() && worldToCell(it->second.pos, cx, cy)) {
+                        queueSkill(0, true, cx, cy);
+                        done = true;
+                    }
+            }
+        }
+        if (!done) skillTargeting_ = true;  // nothing to auto-pick: aim by hand as usual
+    } else if (inf & INF_TARGET) {  // attack / support / ground: resolve the target with the next click
         skillTargeting_ = true;
         skillTargetId_ = id;
         skillTargetLevel_ = level;

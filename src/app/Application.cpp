@@ -380,7 +380,9 @@ int Application::run(const AppConfig& cfg) {
             const prof::Snapshot ps = prof::take();
             const double avgBefore = hitchAvgMs;
             hitchAvgMs = hitchAvgMs <= 0.0 ? workMs : hitchAvgMs * 0.95 + workMs * 0.05;
-            if (hitchMs_ > 0 && workMs >= hitchMs_) {
+            // A freeze = over the threshold AND well above the usual frame: a steady 33 ms frame (a 30 fps cap / vsync
+            // in present) is not one (S. 2026-11-30 log: dozens of 'freeze 33 ms (usual 33 ms)' lines).
+            if (hitchMs_ > 0 && workMs >= hitchMs_ && (avgBefore <= 0.0 || workMs >= avgBefore * 1.5)) {
                 if (std::chrono::duration<double>(workEnd - hitchWin).count() >= 1.0) {
                     hitchWin = workEnd;
                     hitchLines = 0;

@@ -52,7 +52,25 @@ float g_contentSpriteScale = 1.0f;
 // the <base>.png.d/<i>.webp frames so the .act still animates. Frame i maps to the .spr's frame index
 // i (contiguous), so SpriteComposer's rgba fallback resolves each .act layer's sprIndex. Returns null
 // if neither a .spr nor any .png.d frame exists.
+// Every sprite file loadSprOrPngd made, by base path (null = neither a .spr nor any .png.d frame): the next
+// look with the same body / head / headgear copies it instead of probing the archives again -- a WebP part
+// tried 2 names per frame plus 16 trailing misses for each of its two frame kinds, so one new look cost
+// hundreds of archive lookups, ~100-250 ms (S. 2026-11-30 hitch log, 0.0.147). The copy is cheap: a WebP
+// frame holds only its encoded bytes (shared) until it is drawn. Cleared with the sprite caches.
+std::unordered_map<std::string, std::shared_ptr<const Sprite>> s_sprFileCache;
+
+std::shared_ptr<Sprite> loadSprOrPngdUncached(const Vfs& vfs, const std::string& base);
+
 std::shared_ptr<Sprite> loadSprOrPngd(const Vfs& vfs, const std::string& base) {
+    auto it = s_sprFileCache.find(base);
+    if (it == s_sprFileCache.end()) {
+        std::shared_ptr<const Sprite> made = loadSprOrPngdUncached(vfs, base);
+        it = s_sprFileCache.emplace(base, std::move(made)).first;
+    }
+    return it->second ? std::make_shared<Sprite>(*it->second) : nullptr;  // a copy: parts get dyed in place
+}
+
+std::shared_ptr<Sprite> loadSprOrPngdUncached(const Vfs& vfs, const std::string& base) {
     if (auto bs = vfs.readQuiet(base + ".spr")) return mk(Sprite::parse(*bs));
     const std::string dir = base + ".png.d/";
     // Frames of one kind, contiguous from 0: "<prefix><i>.webp" (or .png). Gaps become empty frames so
@@ -1303,6 +1321,7 @@ void CharacterActor::clearSharedCache() {
     s_metaCache.clear();
     s_ovrDirCache.clear();
     s_ovrLookCache.clear();
+    s_sprFileCache.clear();
 }
 
 void CharacterActor::clearActorCache() {
@@ -1331,6 +1350,7 @@ void CharacterActor::clearActorCache() {
         if (isMob(it->first)) it = s_metaCache.erase(it); else ++it;
     }
     s_ovrDirCache.clear();  // keyed by asset dir, not by look: just drop it all, it refills on use
+    s_sprFileCache.clear();  // the same (by file path): the next map's mobs fill it again
     for (auto it = s_ovrLookCache.begin(); it != s_ovrLookCache.end();) {
         if (isMob(it->first)) it = s_ovrLookCache.erase(it); else ++it;
     }

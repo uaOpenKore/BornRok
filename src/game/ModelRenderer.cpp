@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <functional>
 #include <thread>
@@ -234,6 +235,14 @@ bool ModelRenderer::load(Application& app, const MapData& map) {
 
     // Every texture the map's models name: read here (the VFS stays on this thread), decoded and prepared
     // on all cores, uploaded on first use below.
+    using LoadClock = std::chrono::steady_clock;
+    auto tLap = LoadClock::now();
+    auto lapMs = [&tLap]() {
+        const auto now = LoadClock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - tLap).count();
+        tLap = now;
+        return ms;
+    };
     std::unordered_map<std::string, PreparedTex> prepared;
     {
         std::vector<std::string> names;
@@ -257,6 +266,7 @@ bool ModelRenderer::load(Application& app, const MapData& map) {
         for (auto& t : pool) t.join();
         for (usize i = 0; i < names.size(); ++i) prepared[names[i]] = std::move(results[i]);
     }
+    const double msTex = lapMs();  // read + decode + key + mips (the uploads land in 'meshes', on first use)
     std::unordered_map<std::string, bgfx::TextureHandle> texCache;
     auto getTexture = [&](const std::string& name) -> bgfx::TextureHandle {
         auto it = texCache.find(name);
@@ -485,59 +495,101 @@ bool ModelRenderer::load(Application& app, const MapData& map) {
         }
     }
 
+    const double msMeshes = lapMs();
     normalsBuilt_ = false;
     if (g_normalsFactor > 0.001f) buildNormals(app);  // relief maps only while Normals is on
+    const double msNormals = lapMs();
 
     ready_ = true;
-    log::info("ModelRenderer: {} model(s), {} placement(s), {} texture(s) ready", models_.size(), placed_.size(),
-              textures_.size());
+    log::info("ModelRenderer: {} model(s), {} placement(s), {} texture(s) ready ({:.0f} ms: textures {:.0f}, meshes {:.0f}, "
+              "relief maps {:.0f})",
+              models_.size(), placed_.size(), textures_.size(), msTex + msMeshes + msNormals, msTex, msMeshes, msNormals);
     return true;
 }
 
 void ModelRenderer::buildNormals(Application& app) {
     freeNormals();
     // Optional companion normal map ("<name>_n.png"), one per texture name; invalid = none. With no
-    // hand-authored map, derive the relief from the diffuse's own luminance (S.: "bump из яркости") —
+    // hand-authored map, derive the relief from the diffuse's own luminance (S.: "bump из яркости") --
     // dark seams become grooves; a real _n.png always wins.
-    std::unordered_map<std::string, bgfx::TextureHandle> nrmCache;
-    auto getNormal = [&](const std::string& name) -> bgfx::TextureHandle {
-        auto it = nrmCache.find(name);
-        if (it != nrmCache.end()) return it->second;
-        bgfx::TextureHandle h = BGFX_INVALID_HANDLE;
+    // Every texture name the batches use: the files are read here (the VFS stays on this thread), decoded +
+    // turned into relief + mip-chained on all cores, uploaded below (S. 2026-11-30 hitch log: Prontera's
+    // models took 7.4 s, most of it this, one texture after another).
+    std::vector<std::string> names;
+    {
+        std::unordered_map<std::string, bool> seen;
+        auto collect = [&](const std::vector<Batch>& batches) {
+            for (const Batch& b : batches)
+                if (!b.texName.empty() && seen.emplace(b.texName, true).second) names.push_back(b.texName);
+        };
+        for (const Model& m : models_) {
+            collect(m.batches);
+            for (const AnimNode& an : m.animNodes) collect(an.batches);
+        }
+    }
+    struct NrmJob {
+        std::vector<u8> bytes;  // the hand-made _n map, else the diffuse
+        bool authored = false;
+        Image img;              // decoded result (authored: as-is, generated: the relief)
+        std::vector<u8> chain;  // mip chain for a generated relief
+    };
+    std::vector<NrmJob> jobs(names.size());
+    for (usize i = 0; i < names.size(); ++i) {
         // Optional companion normal map: try _n.webp then _n.png, QUIETLY. Its absence is normal (most
         // tiles ship none, and all content is .webp), so it must NOT spam the missing-resource log for a
-        // _n.png that only exists as .webp — or not at all (S.: "в лог не должно писаться, если webp").
-        {
-            const std::string np = normalMapPath("data/texture/" + name);  // ..._n.png
-            std::optional<std::vector<u8>> nb;
-            if (np.size() > 4) nb = app.vfs().readQuiet(np.substr(0, np.size() - 4) + ".webp");
-            if (!nb) nb = app.vfs().readQuiet(np);
-            if (nb) h = uploadBmp(*nb);
+        // _n.png that only exists as .webp -- or not at all (S.: "в лог не должно писаться, если webp").
+        const std::string np = normalMapPath("data/texture/" + names[i]);  // ..._n.png
+        std::optional<std::vector<u8>> nb;
+        if (np.size() > 4) nb = app.vfs().readQuiet(np.substr(0, np.size() - 4) + ".webp");
+        if (!nb) nb = app.vfs().readQuiet(np);
+        if (nb) {
+            jobs[i].bytes = std::move(*nb);
+            jobs[i].authored = true;
+        } else if (auto bytes = app.vfs().readPreferPng("data/texture/" + names[i])) {  // hi-res diffuse -> bump
+            jobs[i].bytes = std::move(*bytes);
         }
-        if (!bgfx::isValid(h)) {
-            if (auto bytes = app.vfs().readPreferPng("data/texture/" + name))  // hi-res .png diffuse -> bump
-                if (auto img = decodeImage(*bytes); img && img->valid()) {
+    }
+    {
+        std::atomic<usize> next{0};
+        auto work = [&] {
+            for (usize i; (i = next.fetch_add(1)) < jobs.size();) {
+                NrmJob& j = jobs[i];
+                if (j.bytes.empty() || j.authored) continue;  // an authored map goes through uploadBmp below
+                if (auto img = decodeImage(j.bytes); img && img->valid()) {
                     downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));  // same cap as the diffuse
-                    const Image gen = normalFromLuminance(*img, 3.0f);  // x2 base; scaled live by g_normalsFactor
-                    if (gen.valid()) {
-                        const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
-                                          BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
-                        const std::vector<u8> chain = buildMipChain(gen.rgba, gen.width, gen.height);
-                        h = bgfx::createTexture2D(static_cast<u16>(gen.width),
-                                                  static_cast<u16>(gen.height), true, 1,
-                                                  bgfx::TextureFormat::RGBA8, flags,
-                                                  bgfx::copy(chain.data(),
-                                                             static_cast<u32>(chain.size())));
-                    }
+                    j.img = normalFromLuminance(*img, 3.0f);  // x2 base; scaled live by g_normalsFactor
+                    if (j.img.valid()) j.chain = buildMipChain(j.img.rgba, j.img.width, j.img.height);
                 }
+                j.bytes.clear();
+                j.bytes.shrink_to_fit();
+            }
+        };
+        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < nThreads && t < jobs.size(); ++t) pool.emplace_back(work);
+        work();
+        for (auto& t : pool) t.join();
+    }
+    std::unordered_map<std::string, bgfx::TextureHandle> nrmCache;
+    for (usize i = 0; i < names.size(); ++i) {
+        NrmJob& j = jobs[i];
+        bgfx::TextureHandle h = BGFX_INVALID_HANDLE;
+        if (j.authored) {
+            h = uploadBmp(j.bytes);
+        } else if (j.img.valid() && !j.chain.empty()) {
+            const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
+                              BGFX_SAMPLER_MAG_ANISOTROPIC;
+            h = bgfx::createTexture2D(static_cast<u16>(j.img.width), static_cast<u16>(j.img.height), true, 1,
+                                      bgfx::TextureFormat::RGBA8, flags,
+                                      bgfx::copy(j.chain.data(), static_cast<u32>(j.chain.size())));
         }
         if (bgfx::isValid(h)) normals_.push_back(h);
-        nrmCache.emplace(name, h);
-        return h;
-    };
+        nrmCache.emplace(names[i], h);
+    }
     auto fill = [&](std::vector<Batch>& batches) {
         for (Batch& b : batches)
-            if (!b.texName.empty()) b.nrm = getNormal(b.texName);
+            if (!b.texName.empty())
+                if (auto it = nrmCache.find(b.texName); it != nrmCache.end()) b.nrm = it->second;
     };
     for (Model& m : models_) {
         fill(m.batches);

@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <future>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,7 @@ public:
     // Call once per frame: a map's ~200 textures uploaded in its first frame froze the screen for up to 1.5 s
     // (S. 2026-11-30 hitch log, 'present'); now they arrive over the first frames instead.
     void pumpUploads(u64& budgetBytes);
+    void pumpNormals(u64& budgetBytes);  // the background relief maps (buildNormals), when they are done
 
 private:
     struct PendingTex {
@@ -105,6 +107,17 @@ private:
     std::vector<bgfx::TextureHandle> textures_;  // owned; deduplicated per name
     std::vector<bgfx::TextureHandle> normals_;   // owned relief maps (only while Normals is on)
     bool normalsBuilt_ = false;
+    // Relief maps are built in the background (S. 2026-11-30: 1.2 s of Prontera's 2.9 s load): buildNormals reads
+    // the files and starts the work; pumpUploads takes the result when it is done and uploads it in portions,
+    // pointing each batch at its map. Until then a batch draws with the flat normal.
+    struct NrmReady {
+        std::string name;
+        u16 w = 0, h = 0;
+        bool mips = false;
+        std::vector<u8> data;  // RGBA or the mip chain; empty = no relief for this texture
+    };
+    std::future<std::vector<NrmReady>> nrmFuture_;
+    std::vector<NrmReady> pendingNrm_;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;  // u_fade.x: per-draw alpha (camera-occlude fade)

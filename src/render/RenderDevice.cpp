@@ -63,7 +63,12 @@ struct BgfxLogCallback : public bgfx::CallbackI {
         if (cacheDir_.empty()) return 0;
         std::error_code ec;
         const auto n = std::filesystem::file_size(cachePath(id), ec);
-        return (ec || n == 0 || n > kMaxCacheBlob) ? 0 : static_cast<uint32_t>(n);
+        const uint32_t sz = (ec || n == 0 || n > kMaxCacheBlob) ? 0 : static_cast<uint32_t>(n);
+        // Hit / miss per blob (S. 2026-11-30: the first frame after a map load stalls ~1 s on Vulkan vs 0.3 s on
+        // D3D11 -- pipeline creation; this shows whether the on-disk cache is used). Runs on bgfx's thread.
+        log::info("bgfx cache: {} {:016x}{}", sz ? "hit" : "miss", static_cast<unsigned long long>(id),
+                  sz ? " (" + std::to_string(sz) + " bytes)" : std::string());
+        return sz;
     }
     bool cacheRead(uint64_t id, void* data, uint32_t size) override {
         if (cacheDir_.empty()) return false;
@@ -85,6 +90,8 @@ struct BgfxLogCallback : public bgfx::CallbackI {
         }
         std::filesystem::rename(tmp, path, ec);  // whole file or nothing, even if we die mid-write
         if (ec) std::filesystem::remove(tmp, ec);
+        log::info("bgfx cache: write {:016x} ({} bytes){}", static_cast<unsigned long long>(id), size,
+                  ec ? " FAILED" : "");
     }
 #if UARO_BGFX_SWAPCHAIN_API
     void screenShot(const char*, uint32_t, uint32_t, uint32_t, bgfx::TextureFormat::Enum, const void*, uint32_t,

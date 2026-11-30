@@ -5,6 +5,7 @@
 #include "net/RxCursor.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <cctype>
 #include <cmath>
@@ -3870,7 +3871,11 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
             log::warn("game: no sprite name for view class {}; mob/NPC sprite wrong/missing", e.class_);
         if (npcName) {
             a.spriteName = npcName;  // remember for the failed-load retry (retryActorSprites)
-            a.sprite.loadActor(app.vfs(), npcName, e.class_);  // class picks 몬스터 vs npc folder
+            if (spawnLoadMs_ < kSpawnLoadBudgetMs) {  // over this frame's budget: retryActorSprites loads it later
+                const auto t0 = std::chrono::steady_clock::now();
+                a.sprite.loadActor(app.vfs(), npcName, e.class_);  // class picks 몬스터 vs npc folder
+                spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            }
             // ROeM mobs/NPC (feat/content-sources): remember the model name; the draw loop
             // swaps the billboard for the 3D model when the category is ROeM and RoM.zip has
             // it. NPC sprite names carry a "<n>_<m|f|etc>_" prefix (4_f_kafra1) that RoM
@@ -3895,10 +3900,13 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
                 a.romName = std::move(rn);
             }
         }
-        else if (!hiddenView && e.pc)
+        else if (!hiddenView && e.pc && spawnLoadMs_ < kSpawnLoadBudgetMs) {  // over budget: loaded by the retry
+            const auto t0 = std::chrono::steady_clock::now();
             a.sprite.load(app.vfs(), e.class_, e.sex, e.hair, e.headBottom, e.headMid, e.headTop,
                           (e.option & 0x20) != 0, e.weapon, e.shield,
                           e.hairColor, e.clothesColor);  // OPTION_RIDING -> peco; + weapon + shield
+            spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        }
                                       // (peco class ids 13/21/4014/4022 are normalised to base+riding
                                       // in load()); hair/cloth dye .pal applied like the local player (#86)
         // Latch "tried" only once the sprite actually loaded. A PC sprite that fails to load
@@ -12755,10 +12763,13 @@ void GameScene::update(Application& app, double dt) {
         // doubling to every 2 s. A sprite that doesn't exist at all (docs/missing-sprites-audit.md lists
         // 154 views) used to be re-probed EVERY frame - .spr + up to 64 .webp/.png frame probes + .act,
         // each through every candidate path and archive, hundreds of file lookups per frame per unit.
+        spawnLoadMs_ = 0.0;  // a new frame: the new-unit sprite load budget starts over (see upsertActor)
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
             if (a.spriteTried || a.sprite.ready()) continue;
             if (!a.spriteRetry.due(time_)) continue;
+            if (spawnLoadMs_ >= kSpawnLoadBudgetMs) break;  // the rest next frame
+            const auto t0 = std::chrono::steady_clock::now();
             if (a.info.pc)
                 a.sprite.load(app.vfs(), a.info.class_, a.info.sex, a.info.hair, a.info.headBottom,
                               a.info.headMid, a.info.headTop, (a.info.option & 0x20) != 0,
@@ -12767,6 +12778,7 @@ void GameScene::update(Application& app, double dt) {
                 a.sprite.loadActor(app.vfs(), a.spriteName, a.info.class_);
             else
                 a.spriteTried = true;  // nothing to load (unknown view) -> don't spin on it
+            spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             if (a.sprite.ready()) a.spriteTried = true;
             else a.spriteRetry.failed(time_);
         }

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "core/Lang.hpp"
+#include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "core/SysMem.hpp"
 #include "formats/Webp.hpp"
@@ -295,6 +296,12 @@ int Application::run(const AppConfig& cfg) {
     double ovCpu0 = readProcessCpuSeconds();
     u64 ovRx0 = ~0ull, ovTx0 = 0;  // network byte totals at the last counter sample
     const unsigned ovCores = std::max(1u, std::thread::hardware_concurrency());
+    // Hitch log (S. 2026-11-30 "фрапает, будто что-то догружает"): every frame whose work ran longer than
+    // hitchMs_ gets one line with its phases and the asset loads that happened inside it (FrameProf).
+    // At most 10 lines per second; the rest are counted and reported with the next line.
+    auto hitchWin = std::chrono::steady_clock::now();
+    int hitchLines = 0, hitchDropped = 0;
+    prof::take();  // drop the boot-time counts
     while (platform_.pump(input_)) {
         const auto frameStart = std::chrono::steady_clock::now();
 
@@ -326,6 +333,7 @@ int Application::run(const AppConfig& cfg) {
         // native window resolution, so no mouse-coordinate scaling is needed here anymore (#111).
 
         const double dt = clock.restart();
+        const auto tUpd = std::chrono::steady_clock::now();
         audio_.update();  // keep BGM looping in every scene (login/char-select/in-game) (#103)
         // Default to a non-world frame; only the in-game 3D scene opts back into render-scale (below,
         // in GameScene::update) so FSR/SSAA never reroutes the UI-only login/char-select/patcher views
@@ -334,6 +342,7 @@ int Application::run(const AppConfig& cfg) {
         scenes_.update(*this, dt);
         scenes_.applyPending(*this);  // process deferred scene pops
 
+        const auto tRender = std::chrono::steady_clock::now();
         render_.beginFrame();
         scenes_.render(*this);
         if (showPerf_) drawPerfOverlay();
@@ -343,7 +352,9 @@ int Application::run(const AppConfig& cfg) {
             audio_.playSfx(vfs_, "\xB9\xF6\xC6\xB0\xBC\xD2\xB8\xAE.wav", 0.6f);
         // Brightness/contrast is now a shader grade in the post pass (RenderDevice::endFrame), so it
         // can raise contrast too -- the old fullscreen overlay (darken/lighten only) is gone.
+        const auto tPresent = std::chrono::steady_clock::now();
         render_.endFrame();
+        const auto tDone = std::chrono::steady_clock::now();
 
         // Native OS keyboard on touch devices (#102): raise it only while a text field is focused
         // (any focused TextField::update set the flag this frame). Desktop keeps text input always on,
@@ -363,6 +374,38 @@ int Application::run(const AppConfig& cfg) {
 
         const auto workEnd = std::chrono::steady_clock::now();
         const double workMs = std::chrono::duration<double, std::milli>(workEnd - frameStart).count();
+        {
+            const prof::Snapshot ps = prof::take();
+            if (hitchMs_ > 0 && workMs >= hitchMs_) {
+                if (std::chrono::duration<double>(workEnd - hitchWin).count() >= 1.0) {
+                    hitchWin = workEnd;
+                    hitchLines = 0;
+                }
+                if (hitchLines < 10) {
+                    ++hitchLines;
+                    auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+                    std::string loads;
+                    for (int c = 0; c < prof::kCount; ++c) {
+                        if (ps.n[c] == 0) continue;
+                        char b[96];
+                        if (ps.bytes[c] > 0)
+                            std::snprintf(b, sizeof(b), " %s %ux %.1fms %.1fMB", prof::name(static_cast<prof::Cat>(c)),
+                                          ps.n[c], ps.us[c] / 1000.0, ps.bytes[c] / 1048576.0);
+                        else
+                            std::snprintf(b, sizeof(b), " %s %ux %.1fms", prof::name(static_cast<prof::Cat>(c)), ps.n[c],
+                                          ps.us[c] / 1000.0);
+                        loads += b;
+                    }
+                    log::info("hitch: {:.0f} ms (pre {:.0f}, update {:.0f}, render {:.0f}, present {:.0f}) |{}{}",
+                              workMs, ms(frameStart, tUpd), ms(tUpd, tRender), ms(tRender, tPresent), ms(tPresent, tDone),
+                              loads.empty() ? std::string(" no asset loads") : loads,
+                              hitchDropped > 0 ? " | +" + std::to_string(hitchDropped) + " more hitches not logged" : "");
+                    hitchDropped = 0;
+                } else {
+                    ++hitchDropped;
+                }
+            }
+        }
         ++perfFrames;
         ++ovFrames;
         if (const double ovSec = std::chrono::duration<double>(workEnd - ovT0).count(); ovSec >= 1.0) {
@@ -752,6 +795,7 @@ void Application::loadConfig() {
             else if (key == "renderer") renderer_ = std::clamp(static_cast<int>(v + 0.5f), 0, 5);  // graphics backend (next start)
             else if (key == "autobad") autoBad_ = static_cast<int>(v + 0.5f) & 0x3f;  // backends Auto skips (crashed)
             else if (key == "showperf") showPerf_ = (v != 0.0f) ? 1 : 0;  // on-screen fps / RAM / CPU
+            else if (key == "hitchlog") hitchMs_ = std::clamp(static_cast<int>(v + 0.5f), 0, 10000);  // 0 = off
             else if (key == "perflog") perfLogSec_ = std::clamp(static_cast<int>(v + 0.5f), 0, 600);  // 0 = off
             else if (key == "uiscale") uiScale_ = std::clamp(v, 1.0f, 2.0f);
             else if (key == "uiscaleauto") uiScaleAuto_ = (v != 0.0f);
@@ -960,6 +1004,7 @@ void Application::saveConfig() const {
     out << "msaa " << msaa_ << "\n";
     out << "texmaxdim " << texMaxDim_ << "\n";
     out << "perflog " << perfLogSec_ << "\n";
+    out << "hitchlog " << hitchMs_ << "\n";
     out << "showperf " << showPerf_ << "\n";
     out << "renderer " << renderer_ << "\n";
     out << "autobad " << autoBad_ << "\n";
@@ -1108,7 +1153,10 @@ int Application::pickAutoRenderer() {
         stdfs::remove(marker, ec);
     }
 #if defined(_WIN32)
-    static const int kOrder[] = {1, 3, 2, 4};  // D3D11, Vulkan, D3D12, OpenGL (S. 2026-11-23: Vulkan loads the GPU 2x)
+    // Vulkan, D3D11, D3D12, OpenGL (S. 2026-11-30: Vulkan by default -- less CPU, the AMD descriptor-pool crash is
+    // fixed in 0.0.133). Safe rollback: a Vulkan run that crashes is marked in autobad and the next start
+    // picks D3D11; a Vulkan that does not even start falls back inside RenderDevice::init.
+    static const int kOrder[] = {3, 1, 2, 4};
 #elif defined(__APPLE__)
     static const int kOrder[] = {5};           // Metal
 #else

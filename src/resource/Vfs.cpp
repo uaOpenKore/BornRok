@@ -1,5 +1,7 @@
 #include "resource/Vfs.hpp"
 
+#include "core/FrameProf.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -227,15 +229,24 @@ void Vfs::reportMiss(const std::string& norm) const {
 }
 
 std::optional<std::vector<u8>> Vfs::read(const std::string& vpath) const {
-    return readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/true);
+    prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
+    auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/true);
+    if (r) prof::addBytes(prof::Vfs, r->size());
+    return r;
 }
 
 std::optional<std::vector<u8>> Vfs::readQuiet(const std::string& vpath) const {
-    return readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/false);
+    prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
+    auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/false);
+    if (r) prof::addBytes(prof::Vfs, r->size());
+    return r;
 }
 
 std::optional<std::vector<u8>> Vfs::readQuietAnySource(const std::string& vpath) const {
-    return readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/false, /*allSources=*/true);
+    prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
+    auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/false, /*allSources=*/true);
+    if (r) prof::addBytes(prof::Vfs, r->size());
+    return r;
 }
 
 std::optional<std::vector<u8>> Vfs::readImpl(const std::string& norm, bool recordMiss,

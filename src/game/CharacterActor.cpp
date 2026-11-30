@@ -1,5 +1,7 @@
 #include "game/CharacterActor.hpp"
 
+#include "core/FrameProf.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -648,6 +650,7 @@ bool CharacterActor::loadHeadgear(const Vfs& vfs, int part, u16 viewId, const st
 bool CharacterActor::load(const Vfs& vfs, u16 classId, u8 sex, u16 hair, u16 headBottom,
                           u16 headMid, u16 headTop, bool riding, u16 weapon, u16 shield,
                           u16 hairColor, u16 clothColor) {
+    prof::Scope ps(prof::Sprite);
     destroy();
     if (!g_charDye) hairColor = clothColor = 0;  // Character Dye off: the sprites' own colours, no palette work
     // Shared-cache identity: every param that changes a composed pixel (job/sex/hair/headgear/mount/
@@ -1007,6 +1010,7 @@ std::string CharacterActor::probeSpriteFiles(const Vfs& vfs, const std::string& 
 
 bool CharacterActor::loadActor(const Vfs& vfs, const std::string& name, int classId,
                                const std::string& actNameIn) {
+    prof::Scope ps(prof::Sprite);
     destroy();
     // Shared-cache identity for a single sprite: its name + folder-selecting classId + optional act
     // name fully determine the pixels, so all same-class mobs (a crowd of porings) share one upload.
@@ -1256,6 +1260,7 @@ void CharacterActor::beginFrame() {
 // -- the same trick as the PNG override and the hi-res map textures. No-op when the toggle is off.
 static void xbrUpscaleFrame(std::vector<u8>& rgba, int& w, int& h) {
     if (!g_xbrUpscale || w <= 0 || h <= 0) return;
+    prof::Scope ps(prof::Xbr);
     if (static_cast<usize>(w) * static_cast<usize>(h) * 4u != rgba.size()) return;  // unexpected: skip
     std::vector<uint32_t> argb(static_cast<usize>(w) * static_cast<usize>(h));
     for (usize i = 0; i < argb.size(); ++i) {
@@ -1289,6 +1294,7 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
         if (s_texFrame < r->second) return failedTex_;
         s_texRetryAt.erase(r);
     }
+    prof::Scope ps(prof::FrameTex);  // hitch log: a frame decoded + uploaded on its first draw
 
     Sprite* sp = (part >= 0 && part < kParts && spr_[part]) ? &*spr_[part] : nullptr;
     Texture t;

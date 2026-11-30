@@ -5,6 +5,7 @@
 
 #include <bgfx/bgfx.h>
 
+#include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "formats/Bmp.hpp"
 #include "formats/Evff.hpp"  // .ezv (EVFF) effects converted to Str and played by the same renderer
@@ -146,6 +147,7 @@ void keyMagenta(std::vector<u8>& rgba, int w, int h) {
 }  // namespace
 
 bool StrEffect::load(const Vfs& vfs, const std::string& name) {
+    prof::Scope ps(prof::Effect);
     const std::string base = "data/texture/effect/";
     std::optional<Str> parsed;
     if (auto bytes = vfs.read(base + name + ".str")) {

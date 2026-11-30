@@ -1,5 +1,7 @@
 #include "game/MapRenderer.hpp"
 
+#include "core/FrameProf.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -79,6 +81,7 @@ std::vector<u8> buildMipChain(const Image& img) {
 } // namespace
 
 bool MapRenderer::load(Application& app, const std::string& mapName) {
+    prof::Scope ps(prof::Map);
     auto md = MapLoader::load(app.vfs(), mapName);
     if (!md) {
         log::error("MapRenderer: failed to load map '{}'", mapName);

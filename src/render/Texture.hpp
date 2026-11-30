@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "core/Types.hpp"
 
@@ -33,6 +34,8 @@ public:
             log::warn("Texture::create: skipped {}x{}, exceeds GPU max texture size {}", w, h, maxSz);
             return;
         }
+        prof::Scope ps(prof::Texture);
+        prof::addBytes(prof::Texture, static_cast<u64>(w) * h * 4);
         const bgfx::Memory* mem = bgfx::copy(rgba8, static_cast<u32>(w) * h * 4);
         u64 flags = BGFX_TEXTURE_NONE;
         if (smooth) flags |= BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;  // bilinear + clamp

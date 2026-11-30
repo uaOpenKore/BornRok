@@ -1,5 +1,7 @@
 #include "audio/Audio.hpp"
 
+#include "core/FrameProf.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -242,6 +244,7 @@ struct Audio::Impl {
         if (const auto it = sfxCache.find(name); it != sfxCache.end())
             return it->second.f32.empty() ? nullptr : &it->second;
         Pcm pcm;
+        prof::Scope ps(prof::Sound);  // hitch log: first-play decode
         // ROeM SFX (#127): when the SFX source is RoM, try its sound banks first — the RO wav
         // name usually matches a bank ("poring_die.wav" -> audio/se/monster/poring_die).
         if (vfs.contentMode(ContentCategory::Sfx) == ContentSource::Rom)

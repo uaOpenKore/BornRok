@@ -11,6 +11,8 @@ const std::vector<u8>& sprRgba(const SprFrame& f) {
         if (auto img = decodeImage(*f.encoded); img && img->valid() && img->width == f.width && img->height == f.height)
             f.pixels = std::move(img->rgba);
         f.encoded.reset();  // decoded (or undecodable: stays empty -> drawn as nothing, as before)
+        if (f.post && !f.pixels.empty()) (*f.post)(f);  // e.g. the dye of this frame
+        f.post.reset();
     }
     return f.pixels;
 }

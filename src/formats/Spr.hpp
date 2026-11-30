@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -25,6 +26,9 @@ struct SprFrame {
     // look no longer decodes all its ~100-200 frames up front (S. 2026-11-30 hitch log: ~80 ms per look).
     mutable std::vector<u8> pixels;
     mutable std::shared_ptr<const std::vector<u8>> encoded;
+    // Work to do on the pixels right after the lazy decode (a WebP dye, formats/SprDye): set instead of
+    // decoding every frame of a dyed look up front (S. 2026-11-30 hitch log: ~50 ms per dyed part).
+    mutable std::shared_ptr<const std::function<void(const SprFrame&)>> post;
 };
 
 // A truecolor frame's RGBA8 pixels, decoding a lazily-loaded (encoded) frame on first use. Game thread.

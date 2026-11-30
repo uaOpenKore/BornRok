@@ -1,6 +1,9 @@
 #include "game/StrEffect.hpp"
 
 #include <algorithm>
+#include <optional>
+#include <thread>
+#include <atomic>
 #include <cmath>
 
 #include <bgfx/bgfx.h>
@@ -189,6 +192,15 @@ bool StrEffect::loadFromStr(const Vfs& vfs, Str str, const std::string& dir) {
 void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
     const std::string base = "data/texture/effect/";
     usize loaded = 0, expected = 0;
+    // The files are read here (the VFS stays on this thread), decoded + magenta-keyed on all cores, uploaded
+    // after: an effect with ~30 hi-res frames took 45-110 ms on its first cast one frame after another (S.
+    // 2026-11-30 hitch log).
+    struct Job {
+        usize li = 0, ti = 0;
+        std::vector<u8> bytes;
+        std::optional<Image> img;
+    };
+    std::vector<Job> jobs;
     for (usize li = 0; li < str_->layers().size(); ++li) {
         const StrLayer& L = str_->layers()[li];
         tex_[li].resize(L.textures.size());
@@ -197,14 +209,35 @@ void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
             auto tb = vfs.readPreferPng(base + dir + L.textures[ti]);  // .str-folder-relative (hi-res .png first)
             if (!tb && !dir.empty()) tb = vfs.readPreferPng(base + L.textures[ti]);  // fallback: effect root
             if (!tb) continue;
-            if (auto img = decodeImage(*tb); img && img->valid()) {
-                keyMagenta(img->rgba, static_cast<int>(img->width),
-                           static_cast<int>(img->height));  // key magenta bg + edge-bleed (no pink halo)
-                tex_[li][ti].create(static_cast<u16>(img->width), static_cast<u16>(img->height),
-                                    img->rgba.data(), /*smooth=*/true);
-                ++loaded;
-            }
+            jobs.push_back({li, ti, std::move(*tb), std::nullopt});
         }
+    }
+    {
+        std::atomic<usize> next{0};
+        auto work = [&] {
+            for (usize i; (i = next.fetch_add(1)) < jobs.size();) {
+                Job& j = jobs[i];
+                if (auto img = decodeImage(j.bytes); img && img->valid()) {
+                    keyMagenta(img->rgba, static_cast<int>(img->width),
+                               static_cast<int>(img->height));  // key magenta bg + edge-bleed (no pink halo)
+                    j.img = std::move(img);
+                }
+                j.bytes.clear();
+                j.bytes.shrink_to_fit();
+            }
+        };
+        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        std::vector<std::thread> pool;
+        if (jobs.size() > 2)
+            for (unsigned t = 1; t < nThreads && t < jobs.size(); ++t) pool.emplace_back(work);
+        work();
+        for (auto& t : pool) t.join();
+    }
+    for (Job& j : jobs) {
+        if (!j.img) continue;
+        tex_[j.li][j.ti].create(static_cast<u16>(j.img->width), static_cast<u16>(j.img->height), j.img->rgba.data(),
+                                /*smooth=*/true);
+        ++loaded;
     }
     log::debug("StrEffect: {} layers, {}/{} textures, maxKey {}", str_->layers().size(), loaded,
                expected, str_->maxKey());

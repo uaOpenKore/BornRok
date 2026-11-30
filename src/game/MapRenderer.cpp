@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <thread>
 
 #include "app/Application.hpp"
@@ -332,41 +333,58 @@ void MapRenderer::buildNormalMaps(Application& app) {
     freeNormalMaps();
     const bool hadCpu = !cpuTexReleased_;
     ensureCpuTextures(app);
-    normalTextures_.reserve(map_.gnd.textures().size());
-    for (usize ti = 0; ti < map_.gnd.textures().size(); ++ti) {
+    const usize n = map_.gnd.textures().size();
+    normalTextures_.reserve(n);
+    // Read the optional _n maps here (the VFS stays on this thread), decode / derive the relief + mips on all
+    // cores, upload after (S. 2026-11-30: 0.6 s for Prontera one tile after another).
+    struct Job {
+        std::optional<std::vector<u8>> nbytes;  // a hand-authored normal map
+        Image img;                              // the decoded / derived relief
+        std::vector<u8> chain;
+    };
+    std::vector<Job> jobs(n);
+    for (usize ti = 0; ti < n; ++ti) {
         const auto& name = map_.gnd.textures()[ti];
-        bgfx::TextureHandle h = flatNrm_;
-        // Optional hand-authored normal map: probe _n.webp then _n.png QUIETLY — most tiles have none, and
+        // Optional hand-authored normal map: probe _n.webp then _n.png QUIETLY -- most tiles have none, and
         // all content ships as .webp, so an absent _n.png must NOT spam the missing-resource log (S.: "в лог
-        // не должно писаться отсутствующая текстура, если её находит по webp — у нас все изображения в webp").
-        std::optional<std::vector<u8>> nbytes;
-        {
-            const std::string np = normalMapPath("data/texture/" + name);  // ..._n.png
-            if (np.size() > 4) nbytes = app.vfs().readQuiet(np.substr(0, np.size() - 4) + ".webp");
-            if (!nbytes) nbytes = app.vfs().readQuiet(np);
-        }
-        if (nbytes) {
-            if (auto img = decodeImage(*nbytes); img && img->valid()) {
-                downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
-                const std::vector<u8> chain = buildMipChain(*img);
-                h = bgfx::createTexture2D(
-                    static_cast<u16>(img->width), static_cast<u16>(img->height), true, 1,
-                    bgfx::TextureFormat::RGBA8, kGroundTexFlags,
-                    bgfx::copy(chain.data(), static_cast<u32>(chain.size())));
+        // не должно писаться отсутствующая текстура, если её находит по webp -- у нас все изображения в webp").
+        const std::string np = normalMapPath("data/texture/" + name);  // ..._n.png
+        if (np.size() > 4) jobs[ti].nbytes = app.vfs().readQuiet(np.substr(0, np.size() - 4) + ".webp");
+        if (!jobs[ti].nbytes) jobs[ti].nbytes = app.vfs().readQuiet(np);
+    }
+    {
+        std::atomic<usize> next{0};
+        auto work = [&] {
+            for (usize ti; (ti = next.fetch_add(1)) < n;) {
+                Job& j = jobs[ti];
+                if (j.nbytes) {
+                    if (auto img = decodeImage(*j.nbytes); img && img->valid()) {
+                        downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
+                        j.img = std::move(*img);
+                    }
+                    j.nbytes.reset();
+                } else if (ti < map_.textures.size() && map_.textures[ti] && map_.textures[ti]->valid()) {
+                    // No hand-authored _n.png: derive relief from the diffuse's own luminance (S.:
+                    // "исходя из яркости пикселя сделать высоту нормали"). Subtle strength -- the dark
+                    // seams of stone/brick become grooves without over-embossing painted detail.
+                    j.img = normalFromLuminance(*map_.textures[ti], 3.0f);  // x2 base; scaled live by g_normalsFactor
+                }
+                if (j.img.valid()) j.chain = buildMipChain(j.img);
             }
-        } else if (ti < map_.textures.size() && map_.textures[ti] && map_.textures[ti]->valid()) {
-            // No hand-authored _n.png: derive relief from the diffuse's own luminance (S.:
-            // "исходя из яркости пикселя сделать высоту нормали"). Subtle strength — the dark
-            // seams of stone/brick become grooves without over-embossing painted detail.
-            const Image gen = normalFromLuminance(*map_.textures[ti], 3.0f);  // x2 base; scaled live by g_normalsFactor
-            if (gen.valid()) {
-                const std::vector<u8> chain = buildMipChain(gen);
-                h = bgfx::createTexture2D(
-                    static_cast<u16>(gen.width), static_cast<u16>(gen.height), true, 1,
-                    bgfx::TextureFormat::RGBA8, kGroundTexFlags,
-                    bgfx::copy(chain.data(), static_cast<u32>(chain.size())));
-            }
-        }
+        };
+        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < nThreads && t < n; ++t) pool.emplace_back(work);
+        work();
+        for (auto& t : pool) t.join();
+    }
+    for (usize ti = 0; ti < n; ++ti) {
+        bgfx::TextureHandle h = flatNrm_;
+        const Job& j = jobs[ti];
+        if (j.img.valid() && !j.chain.empty())
+            h = bgfx::createTexture2D(static_cast<u16>(j.img.width), static_cast<u16>(j.img.height), true, 1,
+                                      bgfx::TextureFormat::RGBA8, kGroundTexFlags,
+                                      bgfx::copy(j.chain.data(), static_cast<u32>(j.chain.size())));
         normalTextures_.push_back(h);
     }
     normalsBuilt_ = true;

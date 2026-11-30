@@ -1,8 +1,10 @@
 #include "game/ModelRenderer.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -108,13 +110,25 @@ std::vector<u8> buildMipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
     return out;
 }
 
-bgfx::TextureHandle uploadBmp(const std::vector<u8>& bytes, const char* dbgName = nullptr) {
+// A model texture decoded and prepared on the CPU (decode, magenta key + despill, size cap, mip chain).
+// Pure CPU work with no bgfx calls, so a map's textures are prepared on all cores; the uploads stay on
+// the game thread (uploadPrepared). Prontera's 209 model textures took ~11 s one by one (S. 2026-11-30).
+struct PreparedTex {
+    Image img;
+    usize keyed = 0;
+    std::vector<u8> chain;  // mip chain for the opaque (mipmapped) ones, else empty
+    std::string logLine;    // the modeltex diagnostic, logged by the game thread
+    bool ok = false;
+};
+
+PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName) {
+    PreparedTex out;
     auto img = decodeImage(bytes);  // BMP/PNG/TGA/JPG by magic (model textures may ship as PNG)
-    if (!img || !img->valid()) return BGFX_INVALID_HANDLE;
+    if (!img || !img->valid()) return out;
     // RO magenta colour key + rim despill (shared with the ground path): punch out the magenta-
     // dominant transparent key AND fade the anti-aliased pink halo a content maker's PNG foliage
     // leaves behind (S.: "вокруг листьев розовый контур"). Edge-local, so real purples survive.
-    const usize keyed = keyAndDespillMagenta(*img);
+    out.keyed = keyAndDespillMagenta(*img);
     // Diagnostic (S.: magenta persists on foliage): prove which model textures hit the despill and how
     // many key texels were punched out. Also scan for OPAQUE magenta-ish pixels that SURVIVED all passes
     // and report the worst one's RGB — that pins the exact colour of the leftover pink so the key/despill
@@ -132,26 +146,39 @@ bgfx::TextureHandle uploadBmp(const std::vector<u8>& bytes, const char* dbgName 
                 if (sp > worst) { worst = sp; wr = p[0]; wg = p[1]; wb = p[2]; }
             }
         }
-        log::info("modeltex {} {}x{} keyed={} residPink={} worst=({},{},{})", dbgName, img->width,
-                  img->height, keyed, resid, wr, wg, wb);
+        out.logLine = "modeltex " + std::string(dbgName) + " " + std::to_string(img->width) + "x" +
+                      std::to_string(img->height) + " keyed=" + std::to_string(out.keyed) + " residPink=" +
+                      std::to_string(resid) + " worst=(" + std::to_string(wr) + "," + std::to_string(wg) + "," +
+                      std::to_string(wb) + ")";
     }
     // Texture size cap (g_texMaxDim, Settings -> Video -> Texture Size): shrink before the upload/mips.
     downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
-    const u16 w = static_cast<u16>(img->width), h = static_cast<u16>(img->height);
     // Alpha-cutout textures (foliage, flags) stay POINT-sampled with no mips: any blend bleeds
     // their thin geometry below the discard cutoff so it frays at distance ("only stumps"). Opaque
     // building textures take mips + anisotropic filtering so they stay crisp far away (S.).
-    if (keyed > 8) {
+    if (out.keyed <= 8) out.chain = buildMipChain(img->rgba, img->width, img->height);
+    out.img = std::move(*img);
+    out.ok = true;
+    return out;
+}
+
+bgfx::TextureHandle uploadPrepared(const PreparedTex& t) {
+    if (!t.ok) return BGFX_INVALID_HANDLE;
+    if (!t.logLine.empty()) log::info("{}", t.logLine);
+    const u16 w = static_cast<u16>(t.img.width), h = static_cast<u16>(t.img.height);
+    if (t.chain.empty()) {
         const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT;
         return bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA8, flags,
-                                     bgfx::copy(img->rgba.data(),
-                                                static_cast<u32>(img->rgba.size())));
+                                     bgfx::copy(t.img.rgba.data(), static_cast<u32>(t.img.rgba.size())));
     }
     const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                       BGFX_SAMPLER_MAG_ANISOTROPIC;
-    const std::vector<u8> chain = buildMipChain(img->rgba, img->width, img->height);
     return bgfx::createTexture2D(w, h, true, 1, bgfx::TextureFormat::RGBA8, flags,
-                                 bgfx::copy(chain.data(), static_cast<u32>(chain.size())));
+                                 bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size())));
+}
+
+bgfx::TextureHandle uploadBmp(const std::vector<u8>& bytes, const char* dbgName = nullptr) {
+    return uploadPrepared(prepareTex(bytes, dbgName));
 }
 } // namespace
 
@@ -205,13 +232,42 @@ bool ModelRenderer::load(Application& app, const MapData& map) {
         .add(bgfx::Attrib::Tangent, 3, bgfx::AttribType::Float)
         .end();
 
+    // Every texture the map's models name: read here (the VFS stays on this thread), decoded and prepared
+    // on all cores, uploaded on first use below.
+    std::unordered_map<std::string, PreparedTex> prepared;
+    {
+        std::vector<std::string> names;
+        std::vector<std::vector<u8>> blobs;
+        for (const Rsm& rsm : map.rsmCache)
+            for (const std::string& n : rsm.textures())
+                if (!n.empty() && prepared.emplace(n, PreparedTex{}).second)
+                    if (auto bytes = app.vfs().readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
+                        names.push_back(n);
+                        blobs.push_back(std::move(*bytes));
+                    }
+        std::vector<PreparedTex> results(names.size());
+        std::atomic<usize> next{0};
+        auto work = [&] {
+            for (usize i; (i = next.fetch_add(1)) < names.size();) results[i] = prepareTex(blobs[i], names[i].c_str());
+        };
+        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < nThreads && t < names.size(); ++t) pool.emplace_back(work);
+        work();
+        for (auto& t : pool) t.join();
+        for (usize i = 0; i < names.size(); ++i) prepared[names[i]] = std::move(results[i]);
+    }
     std::unordered_map<std::string, bgfx::TextureHandle> texCache;
     auto getTexture = [&](const std::string& name) -> bgfx::TextureHandle {
         auto it = texCache.find(name);
         if (it != texCache.end()) return it->second;
         bgfx::TextureHandle h = BGFX_INVALID_HANDLE;
-        // Prefer a hi-res .png model texture over the .bmp (S.); uploadBmp decodes either by magic.
-        if (auto bytes = app.vfs().readPreferPng("data/texture/" + name)) h = uploadBmp(*bytes, name.c_str());
+        if (auto pi = prepared.find(name); pi != prepared.end()) {
+            h = uploadPrepared(pi->second);
+            prepared.erase(pi);  // the CPU copy is not needed once it is on the GPU
+        } else if (auto bytes = app.vfs().readPreferPng("data/texture/" + name)) {
+            h = uploadBmp(*bytes, name.c_str());  // a name no model listed up front (not expected)
+        }
         if (bgfx::isValid(h)) textures_.push_back(h);
         texCache.emplace(name, h);
         return h;

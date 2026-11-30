@@ -93,6 +93,10 @@ std::shared_ptr<Sprite> loadSprOrPngd(const Vfs& vfs, const std::string& base) {
 }
 std::unordered_map<std::string, std::shared_ptr<Sprite>> s_sprCache;
 std::unordered_map<std::string, std::shared_ptr<Action>> s_actCache;
+// Player look -> its PNG/WebP frame overrides (raw bytes, shared): lets a look WITH overrides use the
+// whole-appearance cache too. It used to be skipped for them, so every player of a WebP-pack look was
+// re-read and re-synthesized from scratch, ~90 ms each (S. 2026-11-30 hitch log).
+std::unordered_map<std::string, std::unordered_map<int, std::shared_ptr<const std::vector<u8>>>> s_ovrLookCache;
 // Player whole-appearance cache: appearanceKey_ -> {armed?, idleMotion} render state; the parts live
 // in s_spr/actCache under "<key>#p<idx>". Presence here means the full look was composed before.
 // {armed?, idleMotion, attackMotion}. attackMotion MUST be cached too: it is detected per weapon
@@ -693,6 +697,7 @@ bool CharacterActor::load(const Vfs& vfs, u16 classId, u8 sex, u16 hair, u16 hea
         armed_ = std::get<0>(mi->second) != 0;
         idleMotion_ = std::get<1>(mi->second);
         attackMotion_ = std::get<2>(mi->second);  // restore the per-weapon swing motion (dagger != sword)
+        if (auto oi = s_ovrLookCache.find(appearanceKey_); oi != s_ovrLookCache.end()) pngOverride_ = oi->second;
         return ready();
     }
     const std::string sx = (sex != 0) ? kMale : kFemale;
@@ -977,15 +982,14 @@ bool CharacterActor::load(const Vfs& vfs, u16 classId, u8 sex, u16 hair, u16 hea
     }
     log::debug("CharacterActor: class {} hair {} loaded (head {}, gear {}/{}/{})", classId, hair,
                spr_[1] ? "ok" : "missing", headBottom, headMid, headTop);
-    // Cache this composed look so the next identical player reuses the parsed+dyed parts. Skip a look
-    // that pulled loose PNG frame overrides (#109) -- those are per-actor and can't be shared.
-    if (pngOverride_.empty()) {
-        for (int i = 0; i < kParts; ++i) {
-            s_sprCache[appearanceKey_ + "#p" + std::to_string(i)] = spr_[i];
-            s_actCache[appearanceKey_ + "#p" + std::to_string(i)] = act_[i];
-        }
-        s_metaCache[appearanceKey_] = {armed_ ? 1 : 0, idleMotion_, attackMotion_};
+    // Cache this composed look so the next identical player reuses the parsed+dyed parts. A look with
+    // loose PNG/WebP frame overrides (#109) is cached too: the overrides are shared raw bytes now.
+    for (int i = 0; i < kParts; ++i) {
+        s_sprCache[appearanceKey_ + "#p" + std::to_string(i)] = spr_[i];
+        s_actCache[appearanceKey_ + "#p" + std::to_string(i)] = act_[i];
     }
+    s_metaCache[appearanceKey_] = {armed_ ? 1 : 0, idleMotion_, attackMotion_};
+    if (!pngOverride_.empty()) s_ovrLookCache[appearanceKey_] = pngOverride_;
     return true;
 }
 
@@ -1292,6 +1296,7 @@ void CharacterActor::clearSharedCache() {
     s_actCache.clear();
     s_metaCache.clear();
     s_ovrDirCache.clear();
+    s_ovrLookCache.clear();
 }
 
 void CharacterActor::clearActorCache() {
@@ -1320,6 +1325,9 @@ void CharacterActor::clearActorCache() {
         if (isMob(it->first)) it = s_metaCache.erase(it); else ++it;
     }
     s_ovrDirCache.clear();  // keyed by asset dir, not by look: just drop it all, it refills on use
+    for (auto it = s_ovrLookCache.begin(); it != s_ovrLookCache.end();) {
+        if (isMob(it->first)) it = s_ovrLookCache.erase(it); else ++it;
+    }
 }
 
 void CharacterActor::beginFrame() {

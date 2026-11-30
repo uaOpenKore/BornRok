@@ -33,6 +33,7 @@ void MapScene::render(Application& app) {
     const Mat4 view = Mat4::lookAt(eye, c, Vec3{0, 1, 0});
     const bool homog = bgfx::getCaps()->homogeneousDepth;
     const Mat4 proj = Mat4::perspective(radians(60.0f), aspect, 1.0f, r * 12.0f + 2000.0f, homog);
+    renderer_.pumpUploads();  // the map textures load() deferred, a budget per frame
     renderer_.render(view, proj);
 }
 

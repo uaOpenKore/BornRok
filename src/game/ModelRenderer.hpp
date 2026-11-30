@@ -46,7 +46,20 @@ public:
     void buildNormals(Application& app);
     void freeNormals();
 
+    // Upload textures that load() left as placeholders, at most `budgetBytes` per call (the budget is spent).
+    // Call once per frame: a map's ~200 textures uploaded in its first frame froze the screen for up to 1.5 s
+    // (S. 2026-11-30 hitch log, 'present'); now they arrive over the first frames instead.
+    void pumpUploads(u64& budgetBytes);
+
 private:
+    struct PendingTex {
+        std::string name;
+        u16 w = 0, h = 0;
+        bool mips = false;              // opaque: mip chain + anisotropic; cutout: point, no mips
+        std::vector<u8> data;           // the mip chain or the plain RGBA
+        bgfx::TextureHandle placeholder = BGFX_INVALID_HANDLE;  // 1x1 average colour (cutout: clear)
+    };
+    std::vector<PendingTex> pendingTex_;
     struct Batch {
         bgfx::TextureHandle tex = BGFX_INVALID_HANDLE;
         bgfx::TextureHandle nrm = BGFX_INVALID_HANDLE;  // optional _n.png normal map (#107)

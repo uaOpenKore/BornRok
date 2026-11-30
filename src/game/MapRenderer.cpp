@@ -171,7 +171,13 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
         const auto& img = map_.textures[ti];
         if (img && img->valid()) {
             const Image& keyed = keyedAll[ti];
-            const std::vector<u8>& chain = chains[ti];
+            std::vector<u8>& chain = chains[ti];
+            if (chain.size() >= 4) {  // deferred: the 1x1 average now (the last mip), the real one from pumpUploads
+                textures_.push_back(bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
+                                                          bgfx::copy(chain.data() + chain.size() - 4, 4)));
+                pendingGround_.push_back({ti, static_cast<u16>(keyed.width), static_cast<u16>(keyed.height), std::move(chain)});
+                continue;
+            }
             textures_.push_back(bgfx::createTexture2D(
                 static_cast<u16>(keyed.width), static_cast<u16>(keyed.height), true, 1,
                 bgfx::TextureFormat::RGBA8, kTexFlags,
@@ -431,7 +437,23 @@ void MapRenderer::syncGrass(Application& app) {
     log::info("MapRenderer: grass {}", g_grassEnabled ? (grass_.ready() ? "built" : "none on this map") : "freed");
 }
 
+void MapRenderer::pumpUploads(u64 budgetBytes) {
+    constexpr u64 kTexFlags = kGroundTexFlags;
+    while (!pendingGround_.empty() && budgetBytes > 0) {
+        PendingGround p = std::move(pendingGround_.back());
+        pendingGround_.pop_back();
+        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
+                                                               bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size())));
+        budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
+        if (!bgfx::isValid(real) || p.ti >= textures_.size()) continue;
+        if (bgfx::isValid(textures_[p.ti]) && textures_[p.ti].idx != white_.idx) bgfx::destroy(textures_[p.ti]);
+        textures_[p.ti] = real;
+    }
+    models_.pumpUploads(budgetBytes);
+}
+
 void MapRenderer::destroy() {
+    pendingGround_.clear();  // their placeholders are in textures_, freed below
     for (auto t : textures_)
         if (bgfx::isValid(t) && t.idx != white_.idx) bgfx::destroy(t);
     textures_.clear();

@@ -27,6 +27,9 @@ public:
     // frame - it builds them when Normals gets switched on and frees them when it gets switched off.
     void syncNormals(Application& app);
     void syncGrass(Application& app);  // grass built/freed with its setting (#grass)
+    // Upload the ground and model textures load() left as placeholders, ~budget bytes per frame (S. 2026-11-30:
+    // all of a map's textures in its first frame froze the screen for up to 1.5 s). Call once per frame.
+    void pumpUploads(u64 budgetBytes = 24ull << 20);
 
     // Sets the view 0 transform and submits every ground batch, the models, and the
     // animated water surface (which uses `time` to pick its frame). camPos/playerPos
@@ -62,6 +65,12 @@ private:
     bool cpuTexReleased_ = false;
     void freeNormalMaps();
 
+    struct PendingGround {
+        usize ti = 0;
+        u16 w = 0, h = 0;
+        std::vector<u8> chain;
+    };
+    std::vector<PendingGround> pendingGround_;
     MapData map_;
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it

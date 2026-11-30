@@ -13823,6 +13823,7 @@ void GameScene::render(Application& app) {
             refl.alpha = 0.5f;
             refl.ripple = refl.mode == 2 ? 0.0015f : 0.00075f;  // ~5% of the initial 0.03/0.015
         }
+        renderer_.pumpUploads();  // the map textures load() deferred, a budget per frame
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl);
         vp = proj * view;
         haveVp = true;

@@ -273,8 +273,26 @@ bool ModelRenderer::load(Application& app, const MapData& map) {
         if (it != texCache.end()) return it->second;
         bgfx::TextureHandle h = BGFX_INVALID_HANDLE;
         if (auto pi = prepared.find(name); pi != prepared.end()) {
-            h = uploadPrepared(pi->second);
-            prepared.erase(pi);  // the CPU copy is not needed once it is on the GPU
+            // Deferred: a 1x1 placeholder now (the texture's average colour; a cutout one is clear), the real
+            // upload from pumpUploads over the first frames.
+            PreparedTex& pt = pi->second;
+            if (pt.ok) {
+                if (!pt.logLine.empty()) log::info("{}", pt.logLine);
+                u8 px[4] = {0, 0, 0, 0};
+                if (pt.chain.size() >= 4)  // the last mip level is the 1x1 average
+                    for (int c = 0; c < 4; ++c) px[c] = pt.chain[pt.chain.size() - 4 + c];
+                h = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
+                                          bgfx::copy(px, 4));
+                PendingTex p;
+                p.name = name;
+                p.w = static_cast<u16>(pt.img.width);
+                p.h = static_cast<u16>(pt.img.height);
+                p.mips = !pt.chain.empty();
+                p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
+                p.placeholder = h;
+                pendingTex_.push_back(std::move(p));
+            }
+            prepared.erase(pi);
         } else if (auto bytes = app.vfs().readPreferPng("data/texture/" + name)) {
             h = uploadBmp(*bytes, name.c_str());  // a name no model listed up front (not expected)
         }
@@ -612,7 +630,33 @@ void ModelRenderer::freeNormals() {
     normalsBuilt_ = false;
 }
 
+void ModelRenderer::pumpUploads(u64& budgetBytes) {
+    while (!pendingTex_.empty() && budgetBytes > 0) {
+        PendingTex p = std::move(pendingTex_.back());
+        pendingTex_.pop_back();
+        const u64 flags = p.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
+                                    BGFX_SAMPLER_MAG_ANISOTROPIC)
+                                 : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
+        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, p.mips, 1, bgfx::TextureFormat::RGBA8, flags,
+                                                               bgfx::copy(p.data.data(), static_cast<u32>(p.data.size())));
+        budgetBytes = budgetBytes > p.data.size() ? budgetBytes - p.data.size() : 0;
+        if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays
+        auto swap = [&](std::vector<Batch>& batches) {
+            for (Batch& b : batches)
+                if (b.tex.idx == p.placeholder.idx) b.tex = real;
+        };
+        for (Model& m : models_) {
+            swap(m.batches);
+            for (AnimNode& an : m.animNodes) swap(an.batches);
+        }
+        for (auto& t : textures_)
+            if (t.idx == p.placeholder.idx) t = real;
+        bgfx::destroy(p.placeholder);
+    }
+}
+
 void ModelRenderer::destroy() {
+    pendingTex_.clear();  // their placeholders are in textures_, freed below
     freeNormals();
     placed_.clear();
     for (auto& m : models_) {

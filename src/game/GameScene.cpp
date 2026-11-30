@@ -1904,6 +1904,17 @@ u8 serverItemType(u32 nameid, u8 fallback) {
     return (it != e && it->id == nameid) ? it->type : fallback;
 }
 
+// What an NPC pays for one of the item (the item_db sell price, else half the buy price, as the server
+// does), 0 = unknown / not sellable. Overcharge and Discount are not counted. (uaRO-HD 3.0.24 item card)
+u32 serverItemSellPrice(u32 nameid) {
+    std::size_t n = 0;
+    const ref::Item* all = ref::items(n);
+    const ref::Item* e = all + n;
+    const ref::Item* it = std::lower_bound(all, e, nameid, [](const ref::Item& m, u32 v) { return m.id < v; });
+    if (it == e || it->id != nameid) return 0;
+    return it->sell > 0 ? it->sell : it->buy / 2;
+}
+
 int itemTabBucket(u8 type) {
     switch (type) {
         case 0: case 2: case 11: case 18: return 0;
@@ -15896,12 +15907,25 @@ void GameScene::render(Application& app) {
                 font.draw(sb, x, y + 1.0f, sc, o, s);
                 font.draw(sb, x, y, sc, c, s);
             };
+            // A dark game colour (the server's red "The deal has been canceled.", dark blue) reads badly on the
+            // dark chat backdrop: lift it toward white up to a minimum brightness, keeping its hue (uaRO-HD
+            // 3.0.24, S.: "бери то что нужно в наш клиент").
+            auto readable = [](u32 c) {
+                const float r = static_cast<float>(c & 0xFF), g = static_cast<float>((c >> 8) & 0xFF),
+                            b = static_cast<float>((c >> 16) & 0xFF);
+                const float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+                constexpr float kMinLum = 150.0f;
+                if (lum >= kMinLum) return c;
+                const float t = (kMinLum - lum) / (255.0f - lum);
+                auto up = [t](float v) { return static_cast<u8>(v + (255.0f - v) * t + 0.5f); };
+                return ui::rgba(up(r), up(g), up(b), static_cast<u8>(c >> 24));
+            };
             for (int i = 0; i < kVis; ++i) {
                 const int idx = end - kVis + i;
                 if (idx < 0 || idx >= total) continue;
                 const ChatLine& wl = wrapped[static_cast<usize>(idx)];
                 const float ly = areaY + 2.0f + static_cast<float>(i) * lineH;
-                drawOutlined(cbx + 4.0f, ly, wl.text, wl.color);
+                drawOutlined(cbx + 4.0f, ly, wl.text, readable(wl.color));
                 // "[Item name]" -> a link to the item's card (underlined, brighter under the mouse)
                 for (usize p = wl.text.find('['); p != std::string::npos; p = wl.text.find('[', p + 1)) {
                     const usize q = wl.text.find(']', p + 1);
@@ -18066,8 +18090,10 @@ void GameScene::render(Application& app) {
                     maker = mn.empty() ? std::string("...") : mn + "'s";  // blue, like the list rows (S.)
                 }
                 const float makerH = maker.empty() ? 0.0f : lh + 2.0f;
-                const float dh =
-                    ui::kTitleBarH + picBlock + makerH + static_cast<float>(lines.size()) * lh + pad + 4.0f + cardH;
+                const u32 npcPays = serverItemSellPrice(descItemId_);
+                const float priceH = npcPays > 0 ? lh + 4.0f : 0.0f;
+                const float dh = ui::kTitleBarH + picBlock + makerH + static_cast<float>(lines.size()) * lh + pad +
+                                 4.0f + cardH + priceH;
                 float dx = 24.0f, dy = std::max(70.0f, (static_cast<float>(uiH) - dh) * 0.5f);
                 ScopedLayer layerPopup12(*this, sb, uin, 100 + (POPUP_ITEM_DESC), false);
                 float ty = popupWindow(POPUP_ITEM_DESC, dx, dy, dw, dh,
@@ -18119,6 +18145,10 @@ void GameScene::render(Application& app) {
                         }
                         ty += crowH;
                     }
+                }
+                if (npcPays > 0) {  // the last line: what an NPC shop gives for it (uaRO-HD 3.0.24)
+                    ty += 4.0f;
+                    font.draw(sb, dx + pad, ty, sc, ui::color::kWinTextDim, "NPC pays: " + std::to_string(npcPays) + " z");
                 }
                 uiBlockRects_.push_back({dx, dy, dw, dh});
                 // Second-level window: the description of a card RMB'd inside this popup (S.). Drawn on
@@ -20321,7 +20351,10 @@ void GameScene::render(Application& app) {
     }
     if (dropDialogOpen_) {
         ScopedLayer layerModal(*this, sb, uin, kLayerModal, true);
-        const float dw = 210.0f, dh = 104.0f;
+        // Item quantities get a row of quick picks 1 / 10 / half / all (uaRO-HD 3.0.24); zeny and the Auto
+        // HP/SP percent do not.
+        const bool qtyPicks = dropAction_ != 8 && dropAction_ != 9 && dropAction_ != 10;
+        const float dw = 210.0f, dh = qtyPicks ? 132.0f : 104.0f;
         const float dx = (static_cast<float>(uiW) - dw) * 0.5f;
 #if defined(__ANDROID__)
         const float dy = 24.0f;  // top of screen: the soft keyboard rises from the bottom and would
@@ -20406,8 +20439,22 @@ void GameScene::render(Application& app) {
             ui::panel(sb, qfx, qfy, qfw, 24.0f, ui::rgba(252, 252, 254, 255));
             ui::border(sb, qfx, qfy, qfw, 24.0f, ui::rgba(120, 124, 140, 255));
             dropQtyField_.drawInField(sb, font, qfx + 5.0f, qfy, 24.0f, true, time_);
-            font.draw(sb, dx + 10.0f, dy + 62.0f, 1.0f, ui::color::kWinTextDim,
-                      "max " + std::to_string(dropMax_));
+            float maxY = dy + 62.0f;
+            if (qtyPicks) {
+                const float bwq = (dw - 20.0f - 3.0f * 6.0f) / 4.0f;
+                const int picks[4] = {1, std::min(10, dropMax_), std::max(1, dropMax_ / 2), dropMax_};
+                const char* labels[4] = {"1", "10", "Half", "All"};
+                for (int k = 0; k < 4; ++k)
+                    if (ui::button(sb, font, din, dx + 10.0f + static_cast<float>(k) * (bwq + 6.0f), dy + 62.0f, bwq,
+                                   22.0f, labels[k], 1.2f)) {
+                        q = picks[k];
+                        dropQtyField_.value = std::to_string(q);
+                        dropQtyField_.caret = dropQtyField_.value.size();
+                        dropQty_ = std::max(1, q);
+                    }
+                maxY = dy + 88.0f;
+            }
+            font.draw(sb, dx + 10.0f, maxY, 1.0f, ui::color::kWinTextDim, "max " + std::to_string(dropMax_));
             if (app.gamepadMode() && din.pad.north) dropDialogOpen_ = false;  // Y cancels
             const bool ok = ui::button(sb, font, din, dx + (dw - 64.0f) * 0.5f, dy + dh - 28.0f, 64.0f,
                                        22.0f, tr("common.ok"), 1.5f) ||

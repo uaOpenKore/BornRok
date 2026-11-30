@@ -17360,7 +17360,8 @@ void GameScene::render(Application& app) {
                                                           : std::clamp(total, 3, 12);
             const float filterH = 24.0f;  // filter/sort row inserted between titlebar and tabs (S.)
             const float headH = kSkinTitleH + filterH + 24.0f;  // title bar + filter row + tab row
-            const float bh = headH + static_cast<float>(visRows) * rowH + 6.0f;
+            const float footH = 28.0f;  // "Store all Etc" / "Take all (tab)" (uaRO-HD 3.0.24)
+            const float bh = headH + static_cast<float>(visRows) * rowH + 6.0f + footH;
             winPlace(WIN_STORAGE, std::max(12.0f, fW - bw * 2.0f - 24.0f), 64.0f);  // left of the bag
             const float bx = winPos_[WIN_STORAGE].x, by = winPos_[WIN_STORAGE].y;
             winRect_[WIN_STORAGE][0] = bx; winRect_[WIN_STORAGE][1] = by;
@@ -17402,6 +17403,19 @@ void GameScene::render(Application& app) {
                 font.draw(sb, txp + (tabW - font.width(tabs[t], 1.1f)) * 0.5f, tabY + 3.0f, 1.1f,
                           act ? ui::color::kWinText : ui::color::kWinTextDim, tabs[t]);
                 if (uin.mousePressed && app.input().hit(txp, tabY, tabW, tabH)) storageTab_ = t;
+            }
+            // Footer (uaRO-HD 3.0.24): put every Etc item from the bag in, or take everything on this tab out.
+            {
+                const float fy = by + bh - footH + 2.0f, fbw = (bw - 18.0f) * 0.5f;
+                if (ui::button(sb, font, uin, bx + 6.0f, fy, fbw, 22.0f, "Store all Etc", 1.1f)) {
+                    std::vector<const net::InvItem*> etc;
+                    buildItemView(inventory_, 2, "", 0, /*skipEquipped*/ true, app.itemDb(), etc);
+                    for (const net::InvItem* it : etc)
+                        if (it->amount > 0 && it->equipPos == 0) conn_.send(net::buildStorageStore(it->index, it->amount));
+                }
+                if (ui::button(sb, font, uin, bx + 12.0f + fbw, fy, fbw, 22.0f, "Take all (this tab)", 1.1f))
+                    for (const net::InvItem* it : view)
+                        if (it->amount > 0) conn_.send(net::buildStorageRetrieve(it->index, it->amount));
             }
             // Vertical list: [icon + count] then the item name, one per row (S.: "иконка с
             // количеством, рядом название, следующий ниже"), with the scrollbar on the right.

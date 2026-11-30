@@ -21,6 +21,7 @@ int dyeTruecolorFromGuide(Sprite& webp, const Sprite& guide, const std::array<Sp
     int done = 0;
     for (usize f = 0; f < n; ++f) {
         SprFrame& wf = frames[f];
+        sprRgba(wf);  // a lazily-loaded WebP frame: decode it to dye it
         const SprFrame& gf = gframes[f];
         if (gf.width == 0 || gf.height == 0 || wf.width == 0 || wf.pixels.size() < usize(wf.width) * wf.height * 4)
             continue;

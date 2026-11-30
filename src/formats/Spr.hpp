@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -19,8 +20,15 @@ std::optional<std::array<SprPalColor, 256>> parsePal(const std::vector<u8>& byte
 struct SprFrame {
     u16 width = 0;
     u16 height = 0;
-    std::vector<u8> pixels;  // indexed: 1 byte/pixel; rgba: 4 bytes/pixel (RGBA8)
+    // indexed: 1 byte/pixel; rgba: 4 bytes/pixel (RGBA8). A synthetic WebP-pack frame starts EMPTY with its
+    // file bytes in `encoded` (width/height from the header): sprRgba() decodes it on first use, so a new
+    // look no longer decodes all its ~100-200 frames up front (S. 2026-11-30 hitch log: ~80 ms per look).
+    mutable std::vector<u8> pixels;
+    mutable std::shared_ptr<const std::vector<u8>> encoded;
 };
+
+// A truecolor frame's RGBA8 pixels, decoding a lazily-loaded (encoded) frame on first use. Game thread.
+const std::vector<u8>& sprRgba(const SprFrame& f);
 
 // Parsed RO sprite: palette-indexed frames, optional truecolor frames, and the
 // 256-colour palette. Frame rendering happens later (v3/v5); this is the decode.

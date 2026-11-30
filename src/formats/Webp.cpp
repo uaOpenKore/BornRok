@@ -20,6 +20,19 @@ bool Webp::supported() {
 #endif
 }
 
+bool Webp::info(const std::vector<u8>& bytes, u32& w, u32& h) {
+#if defined(CLIENT_WITH_WEBP)
+    int iw = 0, ih = 0;
+    if (bytes.size() < 12 || !WebPGetInfo(bytes.data(), bytes.size(), &iw, &ih) || iw <= 0 || ih <= 0) return false;
+    w = static_cast<u32>(iw);
+    h = static_cast<u32>(ih);
+    return true;
+#else
+    (void)bytes; (void)w; (void)h;
+    return false;
+#endif
+}
+
 std::optional<Image> Webp::decode(const std::vector<u8>& bytes) {
 #if defined(CLIENT_WITH_WEBP)
     if (bytes.size() < 12) return std::nullopt;

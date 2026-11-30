@@ -124,6 +124,21 @@ usize keyAndDespillMagenta(Image& img) {
     return keyed;
 }
 
+bool imageSize(const std::vector<u8>& bytes, u32& w, u32& h) {
+    if (bytes.size() >= 24 && bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') {
+        auto be32 = [&](usize o) {
+            return (u32(bytes[o]) << 24) | (u32(bytes[o + 1]) << 16) | (u32(bytes[o + 2]) << 8) | u32(bytes[o + 3]);
+        };
+        w = be32(16);  // IHDR is always the first chunk: width @16, height @20
+        h = be32(20);
+        return w > 0 && h > 0 && w < 65536 && h < 65536;
+    }
+    if (bytes.size() >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F' &&
+        bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P')
+        return Webp::info(bytes, w, h);
+    return false;
+}
+
 std::optional<Image> decodeImage(const std::vector<u8>& bytes) {
     if (bytes.size() >= 8 && bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' &&
         bytes[3] == 'G')

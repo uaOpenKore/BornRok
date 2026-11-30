@@ -66,14 +66,20 @@ std::shared_ptr<Sprite> loadSprOrPngd(const Vfs& vfs, const std::string& base) {
             if (!bytes) { frames.emplace_back(); ++misses; continue; }  // gap -> empty frame keeps i aligned
             misses = 0;
             SprFrame fr;
-            if (auto img = decodeImage(*bytes); img && img->valid()) {
+            u32 w = 0, h = 0;
+            if (imageSize(*bytes, w, h)) {  // header only: the pixels are decoded on first use (sprRgba)
+                fr.width = static_cast<u16>(w);
+                fr.height = static_cast<u16>(h);
+                fr.encoded = std::make_shared<const std::vector<u8>>(std::move(*bytes));
+            } else if (auto img = decodeImage(*bytes); img && img->valid()) {  // other formats: decode now
                 fr.width = static_cast<u16>(img->width);
                 fr.height = static_cast<u16>(img->height);
                 fr.pixels = std::move(img->rgba);
             }
             frames.push_back(std::move(fr));
         }
-        while (!frames.empty() && frames.back().pixels.empty()) frames.pop_back();  // drop trailing miss padding
+        while (!frames.empty() && frames.back().pixels.empty() && !frames.back().encoded)
+            frames.pop_back();  // drop trailing miss padding
         return frames;
     };
     // The .spr's INDEXED frames are unpacked as <i>.*, its TRUECOLOR frames as t<i>.* (tools/sprbatch.cpp).
@@ -1440,7 +1446,7 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
         const auto& frames = indexed ? sp->indexedFrames() : sp->rgbaFrames();
         if (static_cast<usize>(idx) < frames.size()) {
             const SprFrame& fr = frames[idx];
-            std::vector<u8> rgba = indexed ? sp->indexedToRgba(idx) : fr.pixels;
+            std::vector<u8> rgba = indexed ? sp->indexedToRgba(idx) : sprRgba(fr);
             if (indexed && effectFolderSprite_)
                 keyMagentaRgba(rgba);  // 이펙트/ effect .spr: magenta bg at a non-zero index -> transparent
             if (!indexed) {
@@ -1502,7 +1508,7 @@ Texture& CharacterActor::frameNrmTex(int part, int idx, bool indexed) {
             if (fr.width > 0 && fr.height > 0) {
                 src.width = fr.width;
                 src.height = fr.height;
-                src.rgba = indexed ? sp->indexedToRgba(idx) : fr.pixels;
+                src.rgba = indexed ? sp->indexedToRgba(idx) : sprRgba(fr);
             }
         }
     }
@@ -1696,7 +1702,7 @@ float CharacterActor::bodyContentBottomPx(int action, int frame) {
             if (static_cast<usize>(q.sprIndex) >= frames.size()) continue;
             const SprFrame& fr = frames[q.sprIndex];
             if (fr.width == 0 || fr.height == 0) continue;
-            const std::vector<u8> rgba = q.indexed ? sp->indexedToRgba(q.sprIndex) : fr.pixels;
+            const std::vector<u8> rgba = q.indexed ? sp->indexedToRgba(q.sprIndex) : sprRgba(fr);
             const int W = fr.width, H = fr.height;
             if (static_cast<usize>(W) * H * 4 > rgba.size()) continue;
             int lowest = -1;  // lowest row (from top) that has any visible pixel

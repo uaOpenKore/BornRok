@@ -1,9 +1,19 @@
 #include "formats/Spr.hpp"
 
 #include "core/Log.hpp"
+#include "formats/ImageIO.hpp"
 #include "core/io/ByteBuffer.hpp"
 
 namespace uaro {
+
+const std::vector<u8>& sprRgba(const SprFrame& f) {
+    if (f.pixels.empty() && f.encoded) {
+        if (auto img = decodeImage(*f.encoded); img && img->valid() && img->width == f.width && img->height == f.height)
+            f.pixels = std::move(img->rgba);
+        f.encoded.reset();  // decoded (or undecodable: stays empty -> drawn as nothing, as before)
+    }
+    return f.pixels;
+}
 
 namespace {
 

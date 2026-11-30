@@ -12,6 +12,8 @@ namespace uaro {
 // decoder (keeps 8-bit palette + magenta-key handling), else TGA. Lets any texture slot accept the
 // high-colour formats a GRF editor / roBrowser ship (PNG) alongside the classic RO BMP/TGA.
 std::optional<Image> decodeImage(const std::vector<u8>& bytes);
+// The pixel size of a PNG or WebP from its header only (no decode); false for other formats / bad data.
+bool imageSize(const std::vector<u8>& bytes, u32& w, u32& h);
 
 // Punch out the RO magenta colour key (#ff00ff, incl. slightly-off dither/compression variants) to
 // alpha 0, then DESPILL the anti-aliased rim: a leaf/flag edge painted over magenta keeps a pink

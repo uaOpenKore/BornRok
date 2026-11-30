@@ -1334,6 +1334,12 @@ private:
     bool vendPricesLoaded_ = false;
     void vendPricesLoad();
     void vendPricesSave() const;
+    // Favorite items (uaRO-HD 3.0.24): item ids starred in the bag; their own bag tab, never sold to an NPC,
+    // kept in the bag by "Store all Etc". settings/favorites.txt.
+    std::set<u16> favItems_;
+    bool favLoaded_ = false;
+    void favLoad();
+    void favSave() const;
     // Add-a-ware modal (opened by clicking a cart item in the setup): pick the qty + unit price.
     bool vendAddOpen_ = false;
     u16 vendAddIdx_ = 0;                        // cart wire-index being added

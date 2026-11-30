@@ -1931,7 +1931,7 @@ int itemTabBucket(u8 type) {
 // localized item name. Returns pointers into `src`; valid only until `src` is next mutated.
 void buildItemView(const std::unordered_map<u16, net::InvItem>& src, int tab,
                    const std::string& filter, int sortMode, bool skipEquipped, ItemDb& db,
-                   std::vector<const net::InvItem*>& out) {
+                   std::vector<const net::InvItem*>& out, const std::set<u16>* fav = nullptr) {
     out.clear();
     std::string q = filter;  // ASCII-lowercase; Cyrillic bytes pass through so exact-case RU still matches
     for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -1949,7 +1949,7 @@ void buildItemView(const std::unordered_map<u16, net::InvItem>& src, int tab,
         const net::InvItem& it = kv.second;
         if (it.amount == 0) continue;
         if (skipEquipped && it.equipPos != 0) continue;
-        if (itemTabBucket(it.type) != tab) continue;
+        if (tab == 3 ? !(fav && fav->count(it.nameid)) : itemTabBucket(it.type) != tab) continue;  // 3 = Favorites
         std::string nm = db.name(it.nameid);
         if (!q.empty()) {
             std::string low = nm;
@@ -12183,7 +12183,7 @@ void GameScene::update(Application& app, double dt) {
                 for (int wi = 0; wi < WIN_COUNT; ++wi) {
                     if (!winShown_[wi] || !focusInWin(wi)) continue;
                     switch (wi) {
-                        case WIN_INVENTORY: cyc(invTab_, 3); break;
+                        case WIN_INVENTORY: cyc(invTab_, 4); break;
                         case WIN_STORAGE: cyc(storageTab_, 3); break;
                         case WIN_CART: cyc(cartTab_, 3); break;
                         case WIN_FRIENDS: cyc(friendTab_, 2); break;
@@ -16580,6 +16580,12 @@ void GameScene::render(Application& app) {
                 auto iv = inventory_.find(shopSell_[i].index);
                 if (iv == inventory_.end()) return true;
                 const net::InvItem& it = iv->second;
+                if (!favLoaded_) favLoad();
+                if (favItems_.count(it.nameid)) {  // a favorite is never sold (uaRO-HD 3.0.24)
+                    shopMsg_ = "It is in your Favorites: unstar it in the bag to sell it";
+                    shopMsgUntil_ = time_ + 5.0;
+                    return false;
+                }
                 const bool special = it.cards[0] == 0x00FF || it.cards[0] == 0x00FE || it.cards[0] == 0x0100;
                 bool card = false;
                 if (!special)
@@ -17243,8 +17249,9 @@ void GameScene::render(Application& app) {
             // Same list look as the storage (S.: "инвентарь оформить как хранилище"): one item per
             // row [icon + count] + name; the window is sized to the active tab so it fills (no gap).
             std::vector<const net::InvItem*> view;  // filtered + sorted list for the active tab (S.)
+            if (!favLoaded_) favLoad();
             buildItemView(inventory_, invTab_, invFilter_.value, invSort_, /*skipEquipped*/ true,
-                          app.itemDb(), view);
+                          app.itemDb(), view, &favItems_);
             const int total = static_cast<int>(view.size());
             const int visRows = winRows_[WIN_INVENTORY] > 0 ? std::clamp(winRows_[WIN_INVENTORY], 3, 20)
                                                             : std::clamp(total, 3, 12);
@@ -17276,10 +17283,10 @@ void GameScene::render(Application& app) {
                 if (ui::button(sb, font, uin, bx + bw - sortW - pad, ffy, sortW, ffh, sortLbl, 1.1f))
                     invSort_ ^= 1;
             }
-            // Item-type tabs (Usable / Equip / Etc).
-            const std::string invTabs[3] = {tr("inv.usable"), tr("inv.equip"), tr("inv.etc")};
-            const float tabW = bw / 3.0f, tabY = cy + filterH + 2.0f, tabH = 18.0f;
-            for (int t = 0; t < 3; ++t) {
+            // Item-type tabs (Usable / Equip / Etc) + Favorites (uaRO-HD 3.0.24).
+            const std::string invTabs[4] = {tr("inv.usable"), tr("inv.equip"), tr("inv.etc"), "Favorites"};
+            const float tabW = bw / 4.0f, tabY = cy + filterH + 2.0f, tabH = 18.0f;
+            for (int t = 0; t < 4; ++t) {
                 const float txp = bx + static_cast<float>(t) * tabW;
                 const bool act = invTab_ == t;
                 ui::panel(sb, txp + 1.0f, tabY, tabW - 2.0f, tabH,
@@ -17312,6 +17319,18 @@ void GameScene::render(Application& app) {
                     descItemId_ = it.nameid;
                     for (int k = 0; k < 4; ++k) descCards_[k] = it.cards[k];  // carded equips in the bag/storage/cart
                 }
+                // Favorite star at the row's right end: gold when starred, dim on hover; a click toggles it.
+                const bool fav = favItems_.count(it.nameid) != 0;
+                const float stx = bx + bw - 34.0f;
+                const bool starHov = app.input().hit(stx - 2.0f, ry + 4.0f, 20.0f, rowH - 8.0f);
+                if (fav || hov)
+                    font.draw(sb, stx, ry + 3.0f, 2.0f,
+                              fav ? ui::rgba(255, 200, 40, 255) : ui::rgba(200, 200, 200, starHov ? 200 : 90), "*");
+                const bool starClick = starHov && uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_;
+                if (starClick) {
+                    if (fav) favItems_.erase(it.nameid); else favItems_.insert(it.nameid);
+                    favSave();
+                }
                 if (const ui::UiImage* ic = itemIcon(app, it.nameid))
                     ui::imageScaled(sb, *ic, bx + 6.0f, ry + 3.0f, isz, isz);
                 if (it.amount > 1)
@@ -17321,7 +17340,7 @@ void GameScene::render(Application& app) {
                 font.draw(sb, bx + 6.0f + isz + 8.0f, ry + 8.0f, 1.2f,
                           itemNameColor(it.nameid, it.cards, it.identified != 0), label);  // element colour, grey if unidentified
                 drawMakerSuffix(sb, font, bx + 6.0f + isz + 8.0f + font.width(label, 1.2f), ry + 8.0f, 1.2f, it.cards);
-                if (hov && uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_) {
+                if (hov && uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_ && !starClick) {
                     if (multiClick(1, it.index, uin)) continue;  // Ctrl/Shift: select, no drag
                     dragSrc_ = 1;  // bag -> drag onto equip = wear, onto storage = store, onto map = drop
                     dragIndex_ = it.index;
@@ -17461,8 +17480,10 @@ void GameScene::render(Application& app) {
                 if (ui::button(sb, font, uin, bx + 6.0f, fy, fbw, 22.0f, "Store all Etc", 1.1f)) {
                     std::vector<const net::InvItem*> etc;
                     buildItemView(inventory_, 2, "", 0, /*skipEquipped*/ true, app.itemDb(), etc);
-                    for (const net::InvItem* it : etc)
-                        if (it->amount > 0 && it->equipPos == 0) conn_.send(net::buildStorageStore(it->index, it->amount));
+                    if (!favLoaded_) favLoad();
+                    for (const net::InvItem* it : etc)  // a favorite stays in the bag
+                        if (it->amount > 0 && it->equipPos == 0 && !favItems_.count(it->nameid))
+                            conn_.send(net::buildStorageStore(it->index, it->amount));
                 }
                 if (ui::button(sb, font, uin, bx + 12.0f + fbw, fy, fbw, 22.0f, "Take all (this tab)", 1.1f))
                     for (const net::InvItem* it : view)
@@ -21108,6 +21129,28 @@ void GameScene::vendPricesSave() const {
     std::filesystem::create_directories(p.parent_path(), ec);
     std::ofstream f(p, std::ios::trunc);
     for (const auto& [id, price] : vendPrices_) f << id << ' ' << price << '\n';
+}
+
+static std::string favPath() {
+    std::string root = fs::data_dir();
+    if (!root.empty() && (root.back() == '/' || root.back() == '\\')) root.pop_back();
+    return (std::filesystem::path(root) / "settings" / "favorites.txt").string();
+}
+
+void GameScene::favLoad() {
+    favLoaded_ = true;
+    std::ifstream f(favPath());
+    unsigned id = 0;
+    while (f >> id)
+        if (id > 0 && id < 65536) favItems_.insert(static_cast<u16>(id));
+}
+
+void GameScene::favSave() const {
+    std::error_code ec;
+    const std::filesystem::path p(favPath());
+    std::filesystem::create_directories(p.parent_path(), ec);
+    std::ofstream f(p, std::ios::trunc);
+    for (const u16 id : favItems_) f << id << '\n';
 }
 
 std::string GameScene::mvpPath() const {

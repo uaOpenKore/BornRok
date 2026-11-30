@@ -5,6 +5,8 @@
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
+#include <deque>
+#include <map>
 #include <vector>
 
 #include "app/Scene.hpp"
@@ -175,7 +177,27 @@ private:
     void mvpAnnounce(const std::string& text);  // "[MVP] <name> was defeated [by <player> ]on <map>. Back in H:MM:SS."
     void drawMvpTimers(Application& app);
     void drawTargetCard(Application& app);
-    double onlineMarkT_ = -10.0;  // last settings/online/<login>.txt heartbeat (OnlineMark.hpp)  // the attacked monster at the top centre (uaRO-HD's target card)  // settings/<login>-<charName>.cfg ("" if unknown)
+    double onlineMarkT_ = -10.0;
+    // Hunt panel (uaRO-HD's "Hunt", S.): /hunt toggles it; damage per second (10 s / 1 min), base exp per hour as
+    // % of the level and the time to the next one, zeny per hour (net), what I killed. Counts from opening / reset.
+    bool huntOpen_ = false;
+    double huntStart_ = 0.0;
+    std::deque<std::pair<double, u32>> huntHits_;  // my damage dealt: (time, amount), the last minute
+    double huntExp_ = 0.0;                         // base exp gained, across level-ups
+    long long huntZeny_ = 0;                       // net zeny change
+    std::unordered_set<u32> huntTouched_;          // monsters I hit (their death counts as my kill)
+    std::map<std::string, int> huntKills_;
+    int huntKillsTotal_ = 0;
+    void huntReset() {
+        huntStart_ = time_; huntHits_.clear(); huntExp_ = 0.0; huntZeny_ = 0;
+        huntTouched_.clear(); huntKills_.clear(); huntKillsTotal_ = 0;
+    }
+    void huntHit(u32 dst, i64 dmg) {
+        if (!huntOpen_ || dmg <= 0) return;
+        huntHits_.push_back({time_, static_cast<u32>(dmg)});
+        huntTouched_.insert(dst);
+    }
+    void drawHuntPanel(Application& app);  // last settings/online/<login>.txt heartbeat (OnlineMark.hpp)  // the attacked monster at the top centre (uaRO-HD's target card)  // settings/<login>-<charName>.cfg ("" if unknown)
     void loadHotbar(Application& app);   // restore the quick-slot layout from disk on entry
     void saveHotbar(Application& app);   // mark the layout dirty (debounced); write happens in update()
     void writeHotbar(Application& app);  // actually write the layout to disk (the real save)

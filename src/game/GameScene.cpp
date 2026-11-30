@@ -4020,6 +4020,14 @@ void GameScene::pumpStream(Application& app) {
                 u32 gid = 0;
                 u8 reason = 0;
                 if (net::decodeVanish(rx.data(), rx.size(), gid, reason) != 0) {
+                    if (reason == 1 && huntTouched_.erase(gid)) {  // a monster I hit died: my kill (Hunt panel)
+                        std::string nm;
+                        if (auto nit = names_.find(gid); nit != names_.end()) nm = nit->second;
+                        if (nm.empty())
+                            if (auto ait = actors_.find(gid); ait != actors_.end()) nm = "#" + std::to_string(ait->second.info.class_);
+                        ++huntKills_[nm];
+                        ++huntKillsTotal_;
+                    }
                     // reason 1 = CLR_DEAD: the server sends our own death vanish to us
                     // (AREA includes self) -> raise the respawn window.
                     if (gid == app.session().accountId && reason == 1) {
@@ -4510,6 +4518,7 @@ void GameScene::pumpStream(Application& app) {
                         if (ad.dst != 0) actorTarget_[ad.src] = ad.dst;
                         if (ad.dst == app.session().accountId) hitMeAt_[ad.src] = time_;  // walk-mode targeting
                         if (ad.src == app.session().accountId) {
+                            huntHit(ad.dst, static_cast<i64>(ad.damage) + ad.damage2);
                             playerAttackStart_ = time_;
                             playerAttackUntil_ = time_ + kAttackAnimSecs;
                             // Weapon swing SFX for our own basic attack (#103).
@@ -4739,6 +4748,7 @@ void GameScene::pumpStream(Application& app) {
                 net::SkillDamage sd;
                 if (net::decodeSkillDamage(rx.data(), rx.size(), sd) != 0) {
                     if (sd.dst == app.session().accountId && sd.damage > 0) noteTakenHit(sd.src, sd.skillId, sd.damage);
+                    if (sd.src == app.session().accountId) huntHit(sd.dst, sd.damage);
                     // The caster plays its attack/cast motion, even on a resisted hit (damage 0).
                     if (sd.src != 0) {
                         if (sd.src == app.session().accountId) {
@@ -7623,11 +7633,20 @@ void GameScene::pumpStream(Application& app) {
                         // The rest feed the status window (level/job/zeny/weight + live stats).
                         case net::SP_BASELEVEL: baseLevel_ = v; break;
                         case net::SP_JOBLEVEL: jobLevel_ = v; break;
-                        case net::SP_BASEEXP: baseExp_ = value; break;
+                        case net::SP_BASEEXP:
+                            if (huntOpen_)  // a drop below = a level-up: the rest of the old level + the new value
+                                huntExp_ += value >= baseExp_ ? static_cast<double>(value - baseExp_)
+                                                              : static_cast<double>(value) +
+                                                                    (nextBaseExp_ > baseExp_ ? nextBaseExp_ - baseExp_ : 0);
+                            baseExp_ = value;
+                            break;
                         case net::SP_JOBEXP: jobExp_ = value; break;
                         case net::SP_NEXTBASEEXP: nextBaseExp_ = value; break;
                         case net::SP_NEXTJOBEXP: nextJobExp_ = value; break;
-                        case net::SP_ZENY: zeny_ = value; break;
+                        case net::SP_ZENY:
+                            if (huntOpen_) huntZeny_ += static_cast<long long>(value) - static_cast<long long>(zeny_);
+                            zeny_ = value;
+                            break;
                         case net::SP_WEIGHT: weight_ = v; break;
                         case net::SP_MAXWEIGHT: maxWeight_ = v; break;
                         case net::SP_STATUSPOINT: cstat_.statusPoint = static_cast<u16>(v); break;
@@ -8130,11 +8149,17 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
         }
         return true;
     }
+    if (cmd == "/hunt") {  // the Hunt panel (damage / exp / zeny per hour, kills)
+        huntOpen_ = !huntOpen_;
+        if (huntOpen_) huntReset();
+        return true;
+    }
     if (cmd == "/help" || cmd == "/h" || cmd == "/h1" || cmd == "/h2" || cmd == "/h3") {
         // Print the client's command list to the chat (these used to fall through to public chat).
         chatLog_.push_back({"Command List: /h | /help", kChatServer});
         chatLog_.push_back({"/sit /stand - sit or stand. /w <name> <text> - whisper a player.", kChatServer});
         chatLog_.push_back({"/where - show your current map and cell. /memo - save a Warp Portal point.", kChatServer});
+        chatLog_.push_back({"/hunt - the Hunt panel: damage per second, exp and zeny per hour, kills.", kChatServer});
         chatLog_.push_back({"/invite <name> - invite a player to your party.", kChatServer});
         chatLog_.push_back({"/fx <name> - preview a RoM effect at your feet (for tuning).", kChatServer});
         chatLog_.push_back({"Right-click a player: deal / 1:1 chat / add friend / reject whispers.", kChatServer});
@@ -15640,6 +15665,7 @@ void GameScene::render(Application& app) {
     drawStatusIcons(app);  // active buff/debuff icons under the minimap (S.)
     drawMvpTimers(app);    // below the status icons (S. 2026-11-24: it sat under them, unreadable)
     if (!dead_ && !menuOpen_) drawTargetCard(app);
+    if (huntOpen_) drawHuntPanel(app);
     // Auto-attack panel (#76): a bottom-right column -- Auto HP / Auto SP / Filter / AutoAttack (top
     // to bottom). AutoAttack toggles the nearest-mob attack; the other three open their windows (WIP).
     if (!dead_ && !menuOpen_ && !dialogOpen_ && shopMode_ == ShopMode::None) {
@@ -21307,6 +21333,67 @@ void GameScene::drawTargetCard(Application& app) {
         if (in.mousePressed) refOpenAt(0, mob->id);
     }
     uiBlockRects_.push_back({x, y, w, h});  // a click on the card is not a walk under it
+}
+
+void GameScene::drawHuntPanel(Application& app) {
+    while (!huntHits_.empty() && time_ - huntHits_.front().first > 60.0) huntHits_.pop_front();
+    double d10 = 0.0, d60 = 0.0;
+    for (const auto& h : huntHits_) {
+        d60 += h.second;
+        if (time_ - h.first <= 10.0) d10 += h.second;
+    }
+    const double el = std::max(1.0, time_ - huntStart_);
+    const double dps10 = d10 / std::min(10.0, el), dps60 = d60 / std::min(60.0, el);
+    const double expH = huntExp_ * 3600.0 / el;
+    const double zenyH = static_cast<double>(huntZeny_) * 3600.0 / el;
+    auto num = [](double v) {  // 1234567 -> "1.23M"
+        char b[32];
+        const double a = std::fabs(v);
+        if (a >= 1e9) std::snprintf(b, sizeof(b), "%.2fG", v / 1e9);
+        else if (a >= 1e6) std::snprintf(b, sizeof(b), "%.2fM", v / 1e6);
+        else if (a >= 1e4) std::snprintf(b, sizeof(b), "%.1fk", v / 1e3);
+        else std::snprintf(b, sizeof(b), "%.0f", v);
+        return std::string(b);
+    };
+    auto hms = [](double s) {
+        const long long t = static_cast<long long>(s);
+        char b[32];
+        std::snprintf(b, sizeof(b), "%lld:%02lld:%02lld", t / 3600, t / 60 % 60, t % 60);
+        return std::string(b);
+    };
+    std::vector<std::string> lines;
+    lines.push_back("Damage/s: " + num(dps10) + " (10 s)   " + num(dps60) + " (1 min)");
+    std::string ex = "Base exp/h: " + num(expH);
+    if (nextBaseExp_ > 0) {
+        char b[48];
+        std::snprintf(b, sizeof(b), " (%.1f%% of the level)", expH * 100.0 / nextBaseExp_);
+        ex += b;
+    }
+    lines.push_back(ex);
+    if (nextBaseExp_ > baseExp_ && huntExp_ > 0.0)
+        lines.push_back("Next level in " + hms((nextBaseExp_ - baseExp_) / (huntExp_ / el)));
+    lines.push_back("Zeny/h: " + std::string(zenyH > 0 ? "+" : "") + num(zenyH));
+    std::vector<std::pair<int, std::string>> ks;
+    for (const auto& [nm, n] : huntKills_) ks.push_back({n, nm});
+    std::sort(ks.begin(), ks.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::string kl = "Killed " + std::to_string(huntKillsTotal_);
+    for (size_t i = 0; i < ks.size() && i < 3; ++i) kl += (i ? ", " : ": ") + ks[i].second + " " + std::to_string(ks[i].first);
+    lines.push_back(kl);
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    const InputState& in = app.input();
+    const float rowH = 15.0f, w = 300.0f, h = 22.0f + rowH * static_cast<float>(lines.size()) + 4.0f;
+    const float x = 8.0f, y = static_cast<float>(lastViewH_) / app.uiScale() * 0.42f;
+    ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 195));
+    font.draw(sb, x + 6.0f, y + 3.0f, 0.95f, ui::rgba(255, 225, 60, 255), "Hunt  " + hms(el));
+    if (ui::button(sb, font, in, x + w - 62.0f, y + 2.0f, 40.0f, 16.0f, "reset", 0.85f)) huntReset();
+    if (ui::button(sb, font, in, x + w - 20.0f, y + 2.0f, 16.0f, 16.0f, "x", 0.9f)) huntOpen_ = false;
+    float ry = y + 22.0f;
+    for (const std::string& l : lines) {
+        font.draw(sb, x + 6.0f, ry, 0.9f, ui::rgba(225, 225, 230, 255), l);
+        ry += rowH;
+    }
+    uiBlockRects_.push_back({x, y, w, h});
 }
 
 void GameScene::drawMvpTimers(Application& app) {

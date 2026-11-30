@@ -111,6 +111,35 @@ void Vfs::mountDir(const std::string& dirPath) {
     std::string root = dirPath;
     if (!root.empty() && root.back() != '/' && root.back() != '\\') root.push_back('/');
     dirs_.push_back(std::move(root));
+    std::lock_guard<std::mutex> l(looseDirsMu_);
+    looseDirs_.clear();
+}
+
+// Does the folder that would hold `vpath` exist under the loose root? Cached per folder for the session (a
+// loose override added while the game runs needs a restart to be seen -- a mount/remount clears the cache).
+bool Vfs::looseDirExists(const std::string& root, const std::string& vpath) const {
+    const usize slash = vpath.find_last_of('/');
+    if (slash == std::string::npos) return true;  // a root-level file: just try it
+    const std::string key = root + vpath.substr(0, slash + 1);
+    {
+        std::lock_guard<std::mutex> l(looseDirsMu_);
+        if (auto it = looseDirs_.find(key); it != looseDirs_.end()) return it->second;
+    }
+    std::error_code ec;
+    bool exists = false;
+#if defined(_WIN32)
+    const int wlen = MultiByteToWideChar(949, 0, key.c_str(), static_cast<int>(key.size()), nullptr, 0);
+    if (wlen > 0) {
+        std::wstring w(static_cast<usize>(wlen), L'\0');
+        MultiByteToWideChar(949, 0, key.c_str(), static_cast<int>(key.size()), w.data(), wlen);
+        exists = std::filesystem::is_directory(std::filesystem::path(w), ec);
+    }
+#else
+    exists = std::filesystem::is_directory(std::filesystem::path(key), ec);
+#endif
+    std::lock_guard<std::mutex> l(looseDirsMu_);
+    looseDirs_[key] = exists;
+    return exists;
 }
 
 int Vfs::mountDataIni(const std::string& iniText, const std::string& baseDir) {
@@ -271,7 +300,8 @@ std::optional<std::vector<u8>> Vfs::readImpl(const std::string& norm, bool recor
     // Probe one candidate path: loose dirs (override everything) then the archive source chain.
     auto probe = [&](const std::string& cand) -> std::optional<std::vector<u8>> {
         for (const auto& root : dirs_)
-            if (auto data = read_loose(root, cand)) return data;
+            if (looseDirExists(root, cand))
+                if (auto data = read_loose(root, cand)) return data;
         for (usize i = 0; i < chainLen; ++i)
             if (auto data = readTagged(cand, chain[i])) return data;
         return std::nullopt;

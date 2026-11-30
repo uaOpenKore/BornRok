@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string>
@@ -53,7 +54,11 @@ public:
 
     // Drop all mounts (loose dirs + ZIP + GRF archives), closing their handles, so the VFS
     // can be rebuilt from scratch — e.g. after the patcher fetches a fresh GRF at runtime.
-    void clear() { dirs_.clear(); zips_.clear(); grfs_.clear(); preloadCache_.clear(); }
+    void clear() {
+        dirs_.clear(); zips_.clear(); grfs_.clear(); preloadCache_.clear();
+        std::lock_guard<std::mutex> l(looseDirsMu_);
+        looseDirs_.clear();
+    }
     // Drop only the warmed file-byte cache (keep the mounts). Called on map-server disconnect (#cache).
     void clearPreloadCache() { preloadCache_.clear(); }
 
@@ -137,6 +142,12 @@ private:
         ContentSource tag;
     };
     std::vector<std::string> dirs_;        // override roots (with trailing '/')
+    // Loose-dir lookups by DIRECTORY: root + "a/b/" -> does that folder exist. A missing file under a folder
+    // that is not there is answered without a filesystem call (S. 2026-11-30 hitch log: ~1000 failed
+    // file opens per new look, ~0.2 ms each, most of them in folders the loose dirs do not have).
+    mutable std::unordered_map<std::string, bool> looseDirs_;
+    mutable std::mutex looseDirsMu_;
+    bool looseDirExists(const std::string& root, const std::string& vpath) const;
     mutable std::vector<ZipMount> zips_;   // mount order = priority (above GRFs)
     mutable std::vector<GrfMount> grfs_;   // mount order = priority
     // Preloaded decompressed file bytes (keyed by normalized vpath) — read() serves these first

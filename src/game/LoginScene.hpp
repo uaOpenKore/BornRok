@@ -60,6 +60,10 @@ private:
     bool sentLogin_ = false;
     std::string status_;
     double time_ = 0.0;
+    // The typed login plays in another window right now (OnlineMark.hpp), checked once a second.
+    bool elsewhere_ = false;
+    double elsewhereT_ = -10.0;
+    void drawElsewhere(Application& app, float x, float y);
     SettingsMenu settings_;  // gear-button settings overlay (Sound/Video/General) (#104)
     bool howtoOpen_ = false;  // "How to create an account" popup (S.): rules from login.howto
     float howtoScroll_ = 0.0f;  // scroll offset (px) for the howto popup body

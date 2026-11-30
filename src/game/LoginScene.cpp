@@ -1,3 +1,4 @@
+#include "game/OnlineMark.hpp"
 #include "game/LoginScene.hpp"
 
 #include <algorithm>
@@ -196,6 +197,10 @@ void LoginScene::pumpReplies(Application& app) {
 
 void LoginScene::update(Application& app, double dt) {
     time_ += dt;
+    if (time_ - elsewhereT_ >= 1.0) {
+        elsewhereT_ = time_;
+        elsewhere_ = onlinemark::elsewhere(user_.value);
+    }
     if (phase_ == Phase::Failed) app.autoRelogChar = 0;  // the auto-reconnect login failed: the player takes over
     InputState in = app.input();  // logical-space copy: all login UI scales with the UI-scale (#134),
     if (app.uiScale() > 1.001f) {  // and login has no 3D world-pick, so nothing needs physical coords
@@ -378,6 +383,17 @@ void LoginScene::renderSkinned(Application& app, const Layout& L) {
         const u32 col = (phase_ == Phase::Failed) ? ui::color::kError : ui::color::kWhite;
         font.draw(sb, L.lx, L.statusY, 1.0f, col, status_);
     }
+    drawElsewhere(app, L.lx, L.ly + L.winH + 4.0f);
+}
+
+void LoginScene::drawElsewhere(Application& app, float x, float y) {
+    if (!elsewhere_) return;
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    const std::string s = "\"" + user_.value + "\" is playing in another window: logging in here disconnects it there";
+    const float w = font.width(s, 1.1f) + 12.0f;
+    ui::panel(sb, x, y, w, 20.0f, ui::rgba(60, 40, 10, 220));
+    font.draw(sb, x + 6.0f, y + 3.0f, 1.1f, ui::rgba(255, 210, 90, 255), s);
 }
 
 void LoginScene::renderFlat(Application& app, const Layout& L) {
@@ -413,6 +429,7 @@ void LoginScene::renderFlat(Application& app, const Layout& L) {
     font.draw(sb, L.lx + 12 * L.txt, L.pwY - 16 * L.txt, 1.5f * L.txt, ui::color::kWinTextDim,
               tr("login.pass"));
     pass_.draw(sb, font, L.pwX, L.pwY, L.pwW, L.pwH, focus_ == 1, time_, "password");
+    drawElsewhere(app, L.lx, L.ly + L.winH + 4.0f);
     ui::button(sb, font, in, L.loginBtnX, L.loginBtnY, L.btnW, L.btnH, tr("login.login"), L.txt);
     ui::button(sb, font, in, L.backBtnX, L.backBtnY, L.btnW, L.btnH, tr("menu.back"), L.txt);
     if (!status_.empty()) {

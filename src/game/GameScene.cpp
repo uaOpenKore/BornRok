@@ -1,6 +1,7 @@
 #include "game/GameScene.hpp"
 #include "render/BgfxCompat.hpp"
 #include "resource/EmbeddedReference.hpp"
+#include "game/OnlineMark.hpp"
 
 #include "net/RxCursor.hpp"
 
@@ -2195,6 +2196,7 @@ void GameScene::onEnter(Application& app) {
 }
 
 void GameScene::onExit(Application& app) {
+    onlinemark::clear(app.session().login);  // this window no longer plays this login
     writeHotbar(app);  // flush the latest layout (incl. any debounced change) immediately on leaving
     conn_.disconnect();
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
@@ -13330,6 +13332,10 @@ void GameScene::update(Application& app, double dt) {
         // whole receive buffer length against 26, so a tick pipelined right behind the login (on a map
         // change, where the scene clock is already > 4s) made the buffer 26+N bytes and the server
         // rejected it as "unknown packet version" and dropped the link (S.: DC on map-server entry).
+        if (phase_ == Phase::InGame && time_ - onlineMarkT_ >= 5.0) {  // "plays in another window" mark
+            onlineMarkT_ = time_;
+            onlinemark::beat(app.session().login);
+        }
         if (phase_ == Phase::InGame && inGameSince_ > 0.0 && time_ - inGameSince_ > 120.0) {
             app.autoRelogTries = 0;
             inGameSince_ = 0.0;

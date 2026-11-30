@@ -13488,9 +13488,41 @@ void GameScene::update(Application& app, double dt) {
             }
         }
     }
+    // Monsters standing on one cell are drawn fanned out, a third of a cell from its middle, each in its own
+    // place (uaRO-HD 3.0.24, S.: "бери то что нужно"): every one is seen and clicked on its own. Only the drawn /
+    // picked position moves and it stays inside the cell, so worldToCell, the game logic and the server still
+    // see the monster where it is; one leaving the heap glides back to its spot. a.pos carries the offset;
+    // a.fanDrawn tells whether a packet re-set a.pos since the last frame.
+    std::unordered_map<u32, std::vector<u32>> heaps;  // cell -> the idle monsters on it
     for (auto& kv : actors_) {
         MapActor& a = kv.second;
-        if (step(a.move, a.pos)) a.info.dir = a.move.endDir;  // idle facing the final step
+        const bool same = a.pos.x == a.fanDrawn.x && a.pos.y == a.fanDrawn.y && a.pos.z == a.fanDrawn.z;
+        Vec3 base = same ? a.pos - a.fan : a.pos;
+        if (step(a.move, base)) a.info.dir = a.move.endDir;  // idle facing the final step
+        a.pos = base;
+        u16 cx = 0, cy = 0;
+        if (!a.move.active && a.dyingUntil <= 0 && isMobActor(kv.first) && worldToCell(base, cx, cy))
+            heaps[(static_cast<u32>(cx) << 16) | cy].push_back(kv.first);
+    }
+    std::unordered_map<u32, Vec3> fanTo;
+    for (auto& h : heaps) {
+        if (h.second.size() < 2) continue;
+        std::sort(h.second.begin(), h.second.end());  // a stable place per monster
+        const float n = static_cast<float>(h.second.size());
+        for (size_t i = 0; i < h.second.size(); ++i) {
+            const float ang = kPi * 0.25f + 2.0f * kPi * static_cast<float>(i) / n;
+            fanTo[h.second[i]] = Vec3{std::cos(ang), 0.0f, std::sin(ang)} * (0.5f / 3.0f);  // a cell is 0.5
+        }
+    }
+    const float fanK = std::min(1.0f, static_cast<float>(dt) * 10.0f);
+    for (auto& kv : actors_) {
+        MapActor& a = kv.second;
+        const auto t = fanTo.find(kv.first);
+        const Vec3 to = t != fanTo.end() ? t->second : Vec3{0, 0, 0};
+        a.fan = a.fan + (to - a.fan) * fanK;
+        if (t == fanTo.end() && std::fabs(a.fan.x) + std::fabs(a.fan.z) < 1e-3f) a.fan = Vec3{0, 0, 0};
+        a.pos = a.pos + a.fan;
+        a.fanDrawn = a.pos;
     }
     // Remove monsters once their death motion has finished playing (deferred from the
     // ZC_VANISH handler so the death animation is visible instead of an instant pop).
@@ -15405,6 +15437,9 @@ void GameScene::render(Application& app) {
         const float sy = (1.0f - (c.y / c.w * 0.5f + 0.5f)) * uiH;
         float y = sy + 4.0f;
         const bool mob = isMobActor(gid);
+        // A monster behind a house / wall / tower: no plate over it (its sprite is hidden there too); through
+        // foliage and fence gaps the feet probe passes, as the monster shows (uaRO-HD 3.0.23).
+        if (mob && feetOccluded(gid)) return;
         // For a monster: a red HP bar (the server packs its HP% into the name reply
         // when show_mob_info is on) above a "Name  Lv.N" label.
         if (mob) {

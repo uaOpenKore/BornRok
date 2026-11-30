@@ -62,6 +62,8 @@ struct MapActor {
     double hurtStart = 0;    // when the flinch began (duration = dmotion from the 0x8a packet)
     double dyingUntil = 0;   // >0: playing the death motion; erase once time passes it
     bool sitting = false;    // sit/stand posture, reconciled from ZC_NOTIFY_ACT (type 2/3)
+    Vec3 fan{0, 0, 0};       // drawn offset of a monster sharing its cell with others (fanned out, see update)
+    Vec3 fanDrawn{0, 0, 0};  // pos as update left it (pos + fan); differs -> a packet re-set pos since
 };
 
 // A skill ground unit we draw as a sprite (currently only the warp-portal swirl).
@@ -566,6 +568,13 @@ private:
     // handle so different probes (feet vs. head plaque) on the same actor don't clash.
     bool occProbe(std::unordered_map<u32, bgfx::OcclusionQueryHandle>& queries, u32 gid, const Vec3& world);
     bool feetTestVisible(u32 gid, const Vec3& feetWorld) { return occProbe(feetQuery_, gid, feetWorld); }
+    // The last feet probe of gid says the feet are behind a wall / house (no probe or no result yet -> false).
+    bool feetOccluded(u32 gid) const {
+        if (!feetOcclusionOk_) return false;
+        const auto it = feetQuery_.find(gid);
+        return it != feetQuery_.end() && bgfx::isValid(it->second) &&
+               bgfx::getResult(it->second, nullptr) == bgfx::OcclusionQueryResult::Invisible;
+    }
     bool plaqueTestVisible(u32 gid, const Vec3& world) { return occProbe(plaqueQuery_, gid, world); }
 
     // Ground-decal pass: flat translucent quads on the terrain (the hovered-cell

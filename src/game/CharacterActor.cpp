@@ -3,6 +3,8 @@
 #include "core/FrameProf.hpp"
 
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -11,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <thread>
 #include <unordered_map>
 
 #include "core/Log.hpp"
@@ -1139,27 +1142,45 @@ void CharacterActor::destroy() {
 // Probe "<base>.png.d/<i>.png" for every indexed frame (#109 level 1). A found PNG replaces the
 // frame's pixels at TEXTURE level only: the quad keeps the .spr logical size (composeFrame reads
 // SprFrame dims), the texture just gets denser — same trick as the hi-res map textures (#108).
+namespace {
+// Raw override bytes per "<base>.png.d/" dir (frame index -> bytes; a dir without overrides maps to an
+// empty set), so the next actor with the same part skips the ~2 archive probes per frame. Cleared with
+// the sprite caches.
+using OverrideSet = std::unordered_map<int, std::shared_ptr<const std::vector<u8>>>;
+std::unordered_map<std::string, std::shared_ptr<const OverrideSet>> s_ovrDirCache;
+}  // namespace
+
 void CharacterActor::loadPngOverrides(const Vfs& vfs, int part, const std::string& base) {
     if (part < 0 || part >= kParts || !spr_[part]) return;
     const std::string dir = base + ".png.d/";
-    const auto& frames = spr_[part]->indexedFrames();
-    int n = 0;
-    for (usize i = 0; i < frames.size(); ++i) {
-        // Optional #109 override -> quiet. Accept either <i>.png or <i>.webp (S.: converted-to-WebP
-        // frames). decodeImage sniffs the actual format by magic bytes, so the extension is only used
-        // to LOCATE the file; a .png that in fact holds WebP bytes also decodes.
-        auto bytes = vfs.readQuiet(dir + std::to_string(i) + ".png");
-        if (!bytes) bytes = vfs.readQuiet(dir + std::to_string(i) + ".webp");
-        if (!bytes) continue;
-        auto img = decodeImage(*bytes);
-        if (!img || !img->valid()) {
-            log::warn("CharacterActor: bad PNG/WebP override {}{}.(png|webp)", dir, i);
-            continue;
+    auto it = s_ovrDirCache.find(dir);
+    if (it == s_ovrDirCache.end()) {
+        auto set = std::make_shared<OverrideSet>();
+        const auto& frames = spr_[part]->indexedFrames();
+        for (usize i = 0; i < frames.size(); ++i) {
+            // Optional #109 override -> quiet. Accept either <i>.png or <i>.webp (S.: converted-to-WebP
+            // frames). decodeImage sniffs the actual format by magic bytes, so the extension is only used
+            // to LOCATE the file; a .png that in fact holds WebP bytes also decodes.
+            auto bytes = vfs.readQuiet(dir + std::to_string(i) + ".png");
+            if (!bytes) bytes = vfs.readQuiet(dir + std::to_string(i) + ".webp");
+            if (bytes) (*set)[static_cast<int>(i)] = std::make_shared<const std::vector<u8>>(std::move(*bytes));
         }
-        pngOverride_[part * 100000 + static_cast<int>(i)] = std::move(*img);
-        ++n;
+        if (!set->empty()) log::info("CharacterActor: {} PNG frame override(s) from {}", set->size(), dir);
+        it = s_ovrDirCache.emplace(dir, std::move(set)).first;
     }
-    if (n) log::info("CharacterActor: {} PNG frame override(s) from {}", n, dir);
+    for (const auto& [i, bytes] : *it->second) pngOverride_[part * 100000 + i] = bytes;
+}
+
+// The decoded override of one frame (#109), or an invalid Image (none / undecodable).
+static Image decodeOverride(const std::unordered_map<int, std::shared_ptr<const std::vector<u8>>>& ovr, int key) {
+    auto ov = ovr.find(key);
+    if (ov == ovr.end() || !ov->second) return {};
+    auto img = decodeImage(*ov->second);
+    if (!img || !img->valid()) {
+        log::warn("CharacterActor: bad PNG/WebP frame override (part {}, frame {})", key / 100000, key % 100000);
+        return {};
+    }
+    return std::move(*img);
 }
 
 // Process-wide shared frame-texture caches (S.): keyed by appearanceKey_ + local frame key, so N
@@ -1182,7 +1203,86 @@ constexpr u64 kTexRetryFrames = 30;   // ~1 s at the 30 fps cap
 constexpr u64 kTexMinIdleFrames = 90; // never release a frame drawn in the last ~3 s
 }  // namespace
 
+static void xbrUpscaleFrame(std::vector<u8>& rgba, int& w, int& h);
+
+namespace {
+// xBR off the game thread (S. 2026-11-30 hitch log: xBR was ~95% of the in-game freezes, 3-8 ms per
+// sprite frame, 30-48 frames when a crowd appears). frameTex uploads the plain frame at once and queues
+// the upscale here; beginFrame swaps the finished 4x textures in a few per frame. A result whose cache
+// entry is gone by then (evicted / map change) is dropped; clearSharedCache drops everything in flight.
+struct XbrTask {
+    std::string key;
+    std::vector<u8> rgba;
+    int w = 0, h = 0;
+};
+class XbrPool {
+public:
+    ~XbrPool() {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        for (auto& t : threads_)
+            if (t.joinable()) t.join();
+    }
+    void push(XbrTask t) {
+        if (threads_.empty()) {  // started on first use, so a session with xBR off never spawns them
+            const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
+            for (unsigned i = 0; i < n; ++i) threads_.emplace_back([this] { run(); });
+        }
+        {
+            std::lock_guard<std::mutex> l(m_);
+            jobs_.push_back(std::move(t));
+        }
+        cv_.notify_one();
+    }
+    void takeDone(std::deque<XbrTask>& into) {
+        std::lock_guard<std::mutex> l(m_);
+        for (auto& t : done_) into.push_back(std::move(t));
+        done_.clear();
+    }
+    void clear() {
+        std::lock_guard<std::mutex> l(m_);
+        jobs_.clear();
+        done_.clear();
+        ++gen_;
+    }
+
+private:
+    void run() {
+        for (;;) {
+            XbrTask t;
+            u64 gen = 0;
+            {
+                std::unique_lock<std::mutex> l(m_);
+                cv_.wait(l, [this] { return stop_ || !jobs_.empty(); });
+                if (stop_) return;
+                t = std::move(jobs_.front());
+                jobs_.pop_front();
+                gen = gen_;
+            }
+            xbrUpscaleFrame(t.rgba, t.w, t.h);
+            std::lock_guard<std::mutex> l(m_);
+            if (!stop_ && gen == gen_) done_.push_back(std::move(t));
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::deque<XbrTask> jobs_;
+    std::vector<XbrTask> done_;
+    std::vector<std::thread> threads_;
+    bool stop_ = false;
+    u64 gen_ = 0;
+};
+XbrPool s_xbrPool;
+std::deque<XbrTask> s_xbrReady;  // finished upscales waiting for their upload (game thread only)
+constexpr int kXbrUploadsPerFrame = 6;
+}  // namespace
+
 void CharacterActor::clearSharedCache() {
+    s_xbrPool.clear();
+    s_xbrReady.clear();
     for (auto& [k, e] : s_frameTex) e.tex.destroy();
     s_frameTex.clear();
     for (auto& [k, e] : s_nrmTex) e.tex.destroy();
@@ -1191,6 +1291,7 @@ void CharacterActor::clearSharedCache() {
     s_sprCache.clear();  // drops the cache's ref; actors still holding a shared_ptr free on their dtor
     s_actCache.clear();
     s_metaCache.clear();
+    s_ovrDirCache.clear();
 }
 
 void CharacterActor::clearActorCache() {
@@ -1218,10 +1319,24 @@ void CharacterActor::clearActorCache() {
     for (auto it = s_metaCache.begin(); it != s_metaCache.end();) {
         if (isMob(it->first)) it = s_metaCache.erase(it); else ++it;
     }
+    s_ovrDirCache.clear();  // keyed by asset dir, not by look: just drop it all, it refills on use
 }
 
 void CharacterActor::beginFrame() {
     ++s_texFrame;
+    // Swap in the xBR upscales the workers finished (a few per frame, so a crowd's batch spreads out).
+    s_xbrPool.takeDone(s_xbrReady);
+    for (int n = 0; n < kXbrUploadsPerFrame && !s_xbrReady.empty(); ++n) {
+        XbrTask t = std::move(s_xbrReady.front());
+        s_xbrReady.pop_front();
+        auto it = s_frameTex.find(t.key);
+        if (it == s_frameTex.end() || t.w <= 0 || t.h <= 0 || t.w > 65535 || t.h > 65535) continue;
+        Texture up;
+        up.create(static_cast<u16>(t.w), static_cast<u16>(t.h), t.rgba.data(), /*smooth=*/true);
+        if (!up.valid()) continue;  // GPU refused the 4x one: keep the plain frame
+        it->second.tex.destroy();   // bgfx frees it after the frames already submitted have rendered
+        it->second.tex = up;
+    }
     const usize budget = static_cast<usize>(std::max(256, g_spriteTexBudget));
     const usize total = s_frameTex.size() + s_nrmTex.size();
     if (total <= budget) return;
@@ -1259,8 +1374,7 @@ void CharacterActor::beginFrame() {
 // LOGICAL size (SprFrame.width/height / the override dims) for geometry, so only the texture gets denser
 // -- the same trick as the PNG override and the hi-res map textures. No-op when the toggle is off.
 static void xbrUpscaleFrame(std::vector<u8>& rgba, int& w, int& h) {
-    if (!g_xbrUpscale || w <= 0 || h <= 0) return;
-    prof::Scope ps(prof::Xbr);
+    if (w <= 0 || h <= 0) return;
     if (static_cast<usize>(w) * static_cast<usize>(h) * 4u != rgba.size()) return;  // unexpected: skip
     std::vector<uint32_t> argb(static_cast<usize>(w) * static_cast<usize>(h));
     for (usize i = 0; i < argb.size(); ++i) {
@@ -1302,16 +1416,16 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
     if (indexed) {
         // PNG frame override (#109): replaces the palette expansion for this frame. Truecolor,
         // so .pal dyes don't recolour it (documented CM limitation).
-        if (auto ov = pngOverride_.find(key); ov != pngOverride_.end()) {
-            std::vector<u8> rgba = ov->second.rgba;
-            keyBlackBackground(rgba, static_cast<int>(ov->second.width),
-                               static_cast<int>(ov->second.height));  // webp exported w/ opaque black bg -> transparent
-            bleedEdges(rgba, static_cast<int>(ov->second.width),
-                       static_cast<int>(ov->second.height));
-            int tw = static_cast<int>(ov->second.width), th = static_cast<int>(ov->second.height);
-            xbrUpscaleFrame(rgba, tw, th);  // #xbr: denser texture, logical quad size unchanged
+        if (Image ov = decodeOverride(pngOverride_, key); ov.valid()) {
+            std::vector<u8> rgba = std::move(ov.rgba);
+            keyBlackBackground(rgba, static_cast<int>(ov.width),
+                               static_cast<int>(ov.height));  // webp exported w/ opaque black bg -> transparent
+            bleedEdges(rgba, static_cast<int>(ov.width), static_cast<int>(ov.height));
+            const int tw = static_cast<int>(ov.width), th = static_cast<int>(ov.height);
             t.create(static_cast<u16>(tw), static_cast<u16>(th), rgba.data(), /*smooth=*/true);
             uploaded = true;
+            if (g_xbrUpscale && t.valid())  // #xbr: the 4x texture replaces this one when a worker is done
+                s_xbrPool.push({skey, std::move(rgba), tw, th});
         }
     }
     if (sp && !uploaded) {
@@ -1331,10 +1445,12 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
             }
             if (fr.width > 0 && fr.height > 0 && !rgba.empty()) {
                 bleedEdges(rgba, static_cast<int>(fr.width), static_cast<int>(fr.height));
-                int tw = static_cast<int>(fr.width), th = static_cast<int>(fr.height);
-                xbrUpscaleFrame(rgba, tw, th);  // #xbr: fr.width/height stay logical for composeFrame
+                const int tw = static_cast<int>(fr.width), th = static_cast<int>(fr.height);
                 t.create(static_cast<u16>(tw), static_cast<u16>(th), rgba.data(), /*smooth=*/true);
                 uploaded = true;
+                // #xbr: the 4x texture replaces this one when a worker is done (fr.width/height stay
+                // logical for composeFrame, so only the texture gets denser)
+                if (g_xbrUpscale && t.valid()) s_xbrPool.push({skey, std::move(rgba), tw, th});
             }
         }
     }
@@ -1368,7 +1484,7 @@ Texture& CharacterActor::frameNrmTex(int part, int idx, bool indexed) {
     // expansion) and derive the normal map from its luminance (S.: sprite relief).
     Image src;
     if (indexed) {
-        if (auto ov = pngOverride_.find(key); ov != pngOverride_.end()) src = ov->second;
+        src = decodeOverride(pngOverride_, key);
     }
     Sprite* sp = (part >= 0 && part < kParts && spr_[part]) ? &*spr_[part] : nullptr;
     if (!src.valid() && sp) {

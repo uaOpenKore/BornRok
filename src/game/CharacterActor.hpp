@@ -266,7 +266,9 @@ private:
     std::shared_ptr<Action> act_[kParts];
     std::shared_ptr<Imf> imf_;   // optional data/imf/<job>_<sex>.imf: per-frame body layer/attach adj
     std::string appearanceKey_;                   // identity string (all pixel-affecting load params) -> shared-cache prefix
-    std::unordered_map<int, Image> pngOverride_;  // part*100000 + indexed idx -> decoded PNG (#109)
+    // part*100000 + indexed idx -> the override's raw PNG/WebP bytes (#109). Decoded on the frame's first
+    // draw, not at load: decoding every frame of a WebP pack up front cost ~80 ms per new look (hitch log).
+    std::unordered_map<int, std::shared_ptr<const std::vector<u8>>> pngOverride_;
     Texture failedTex_;  // invalid placeholder returned UNCACHED when a frame upload fails, so the
                          // next frame retries instead of caching a dead handle that hides the unit (#95)
     bool frameInterp_ = false;  // smooth frame interpolation for this sprite (S., set per frame by caller)

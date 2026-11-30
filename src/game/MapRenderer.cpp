@@ -3,8 +3,11 @@
 #include "core/FrameProf.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <limits>
+#include <thread>
 
 #include "app/Application.hpp"
 #include "core/Log.hpp"
@@ -30,6 +33,10 @@ constexpr u64 kGroundTexFlags = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_
 void xbrUpscaleImage(Image& img) {
     if (!g_xbrUpscale || !img.valid()) return;
     const int w = static_cast<int>(img.width), h = static_cast<int>(img.height);
+    // A tile that is already hi-res (texture_x4 pack: 1024 px instead of RO's 256) gains nothing from a
+    // pixel-art upscale -- it only became a 4096x4096 texture (64 MB + mips each) and most of a 25 s map
+    // load (S. 2026-11-30 hitch log). xBR stays for the original-size tiles.
+    if (w > 256 || h > 256) return;
     if (static_cast<usize>(w) * static_cast<usize>(h) * 4u != img.rgba.size()) return;
     std::vector<uint32_t> argb(static_cast<usize>(w) * static_cast<usize>(h));
     for (usize i = 0; i < argb.size(); ++i) {
@@ -82,7 +89,17 @@ std::vector<u8> buildMipChain(const Image& img) {
 
 bool MapRenderer::load(Application& app, const std::string& mapName) {
     prof::Scope ps(prof::Map);
+    using LoadClock = std::chrono::steady_clock;
+    const auto tLoad0 = LoadClock::now();
+    auto lapMs = [](LoadClock::time_point& t) {
+        const auto now = LoadClock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - t).count();
+        t = now;
+        return ms;
+    };
+    auto tLap = tLoad0;
     auto md = MapLoader::load(app.vfs(), mapName);
+    const double msRead = lapMs(tLap);
     if (!md) {
         log::error("MapRenderer: failed to load map '{}'", mapName);
         return false;
@@ -122,16 +139,38 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
             if (img && img->valid()) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
     constexpr u64 kTexFlags = kGroundTexFlags;
     textures_.reserve(map_.textures.size());
-    for (const auto& img : map_.textures) {
+    // Key + xBR + mip chain of every tile on all cores (pure CPU work on independent images); the
+    // uploads below stay on this thread (bgfx calls).
+    std::vector<Image> keyedAll(map_.textures.size());
+    std::vector<std::vector<u8>> chains(map_.textures.size());
+    {
+        std::atomic<usize> next{0};
+        auto work = [&] {
+            for (usize i; (i = next.fetch_add(1)) < map_.textures.size();) {
+                const auto& img = map_.textures[i];
+                if (!img || !img->valid()) continue;
+                // Punch out the magenta colour-key (#ff00ff) to alpha 0 so fs_ground can discard it —
+                // RO's floating walkways/platforms use it for their transparent border (S.: "розовый
+                // должен быть прозрачным") — and despill the anti-aliased rim so a PNG override with
+                // soft edges over magenta doesn't leave a pink halo (shared with the model path).
+                Image keyed = *img;
+                keyAndDespillMagenta(keyed);
+                xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
+                chains[i] = buildMipChain(keyed);
+                keyedAll[i] = std::move(keyed);
+            }
+        };
+        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < nThreads && t < map_.textures.size(); ++t) pool.emplace_back(work);
+        work();
+        for (auto& t : pool) t.join();
+    }
+    for (usize ti = 0; ti < map_.textures.size(); ++ti) {
+        const auto& img = map_.textures[ti];
         if (img && img->valid()) {
-            // Punch out the magenta colour-key (#ff00ff) to alpha 0 so fs_ground can discard it —
-            // RO's floating walkways/platforms use it for their transparent border (S.: "розовый
-            // должен быть прозрачным") — and despill the anti-aliased rim so a PNG override with
-            // soft edges over magenta doesn't leave a pink halo (shared with the model path).
-            Image keyed = *img;
-            keyAndDespillMagenta(keyed);
-            xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
-            const std::vector<u8> chain = buildMipChain(keyed);
+            const Image& keyed = keyedAll[ti];
+            const std::vector<u8>& chain = chains[ti];
             textures_.push_back(bgfx::createTexture2D(
                 static_cast<u16>(keyed.width), static_cast<u16>(keyed.height), true, 1,
                 bgfx::TextureFormat::RGBA8, kTexFlags,
@@ -140,6 +179,9 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
             textures_.push_back(white_);
         }
     }
+    keyedAll.clear();
+    chains.clear();
+    const double msGround = lapMs(tLap);
 
     // Optional normal maps (#107): for each ground tile texture, try <name>_n.png. Missing
     // maps fall back to flatNrm_ (tangent-space up) so the shader's slot-2 sampler is always
@@ -244,10 +286,19 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
     log::info("MapRenderer: '{}' ready ({} verts, {} textures, {} batches)", mapName,
               map_.ground.vertices.size(), map_.textures.size(), map_.ground.batches.size());
 
+    const double msOther = lapMs(tLap);
     models_.load(app, map_);  // RSM objects (best-effort; ground renders regardless)
+    const double msModels = lapMs(tLap);
     water_.load(app, map_);   // animated water surface (best-effort; skipped if none)
+    const double msWater = lapMs(tLap);
     grassLoaded_ = false;
     syncGrass(app);  // ground-grass billboards on grassy cells (best-effort; #grass) -- only while Grass is on
+    const double msGrass = lapMs(tLap);
+    // Where a slow map load goes (S. 2026-11-30: Prontera took 25 s).
+    log::info("MapRenderer: '{}' loaded in {:.0f} ms (files {:.0f}, ground textures {:.0f}, lightmap/normals {:.0f}, "
+              "models {:.0f}, water {:.0f}, grass {:.0f})",
+              mapName, std::chrono::duration<double, std::milli>(LoadClock::now() - tLoad0).count(), msRead, msGround,
+              msOther, msModels, msWater, msGrass);
     return true;
 }
 

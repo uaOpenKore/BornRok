@@ -298,9 +298,11 @@ int Application::run(const AppConfig& cfg) {
     const unsigned ovCores = std::max(1u, std::thread::hardware_concurrency());
     // Hitch log (S. 2026-11-30 "фрапает, будто что-то догружает"): every frame whose work ran longer than
     // hitchMs_ gets one line with its phases and the asset loads that happened inside it (FrameProf).
-    // At most 10 lines per second; the rest are counted and reported with the next line.
+    // Each line shows the frame's time next to the running average frame, so a freeze reads at a glance.
+    // At most 20 lines per second; the rest are counted and reported with the next line.
     auto hitchWin = std::chrono::steady_clock::now();
     int hitchLines = 0, hitchDropped = 0;
+    double hitchAvgMs = 0.0;  // running average frame work time (EMA), the baseline a freeze is compared with
     prof::take();  // drop the boot-time counts
     while (platform_.pump(input_)) {
         const auto frameStart = std::chrono::steady_clock::now();
@@ -376,12 +378,14 @@ int Application::run(const AppConfig& cfg) {
         const double workMs = std::chrono::duration<double, std::milli>(workEnd - frameStart).count();
         {
             const prof::Snapshot ps = prof::take();
+            const double avgBefore = hitchAvgMs;
+            hitchAvgMs = hitchAvgMs <= 0.0 ? workMs : hitchAvgMs * 0.95 + workMs * 0.05;
             if (hitchMs_ > 0 && workMs >= hitchMs_) {
                 if (std::chrono::duration<double>(workEnd - hitchWin).count() >= 1.0) {
                     hitchWin = workEnd;
                     hitchLines = 0;
                 }
-                if (hitchLines < 10) {
+                if (hitchLines < 20) {
                     ++hitchLines;
                     auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
                     std::string loads;
@@ -396,8 +400,9 @@ int Application::run(const AppConfig& cfg) {
                                           ps.us[c] / 1000.0);
                         loads += b;
                     }
-                    log::info("hitch: {:.0f} ms (pre {:.0f}, update {:.0f}, render {:.0f}, present {:.0f}) |{}{}",
-                              workMs, ms(frameStart, tUpd), ms(tUpd, tRender), ms(tRender, tPresent), ms(tPresent, tDone),
+                    log::info("hitch: freeze {:.1f} ms (usual frame {:.1f} ms; pre {:.1f}, update {:.1f}, render {:.1f}, "
+                              "present {:.1f}) |{}{}",
+                              workMs, avgBefore, ms(frameStart, tUpd), ms(tUpd, tRender), ms(tRender, tPresent), ms(tPresent, tDone),
                               loads.empty() ? std::string(" no asset loads") : loads,
                               hitchDropped > 0 ? " | +" + std::to_string(hitchDropped) + " more hitches not logged" : "");
                     hitchDropped = 0;
@@ -795,7 +800,7 @@ void Application::loadConfig() {
             else if (key == "renderer") renderer_ = std::clamp(static_cast<int>(v + 0.5f), 0, 5);  // graphics backend (next start)
             else if (key == "autobad") autoBad_ = static_cast<int>(v + 0.5f) & 0x3f;  // backends Auto skips (crashed)
             else if (key == "showperf") showPerf_ = (v != 0.0f) ? 1 : 0;  // on-screen fps / RAM / CPU
-            else if (key == "hitchlog") hitchMs_ = std::clamp(static_cast<int>(v + 0.5f), 0, 10000);  // 0 = off
+            else if (key == "hitchms") hitchMs_ = std::clamp(static_cast<int>(v + 0.5f), 0, 10000);  // 0 = off
             else if (key == "perflog") perfLogSec_ = std::clamp(static_cast<int>(v + 0.5f), 0, 600);  // 0 = off
             else if (key == "uiscale") uiScale_ = std::clamp(v, 1.0f, 2.0f);
             else if (key == "uiscaleauto") uiScaleAuto_ = (v != 0.0f);
@@ -1004,7 +1009,7 @@ void Application::saveConfig() const {
     out << "msaa " << msaa_ << "\n";
     out << "texmaxdim " << texMaxDim_ << "\n";
     out << "perflog " << perfLogSec_ << "\n";
-    out << "hitchlog " << hitchMs_ << "\n";
+    out << "hitchms " << hitchMs_ << "\n";
     out << "showperf " << showPerf_ << "\n";
     out << "renderer " << renderer_ << "\n";
     out << "autobad " << autoBad_ << "\n";

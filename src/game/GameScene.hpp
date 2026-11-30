@@ -173,7 +173,8 @@ private:
     void mvpSave() const;
     void mvpDied(u16 mob, const std::string& name);
     void mvpAnnounce(const std::string& text);  // "[MVP] <name> was defeated [by <player> ]on <map>. Back in H:MM:SS."
-    void drawMvpTimers(Application& app);  // settings/<login>-<charName>.cfg ("" if unknown)
+    void drawMvpTimers(Application& app);
+    void drawTargetCard(Application& app);  // the attacked monster at the top centre (uaRO-HD's target card)  // settings/<login>-<charName>.cfg ("" if unknown)
     void loadHotbar(Application& app);   // restore the quick-slot layout from disk on entry
     void saveHotbar(Application& app);   // mark the layout dirty (debounced); write happens in update()
     void writeHotbar(Application& app);  // actually write the layout to disk (the real save)

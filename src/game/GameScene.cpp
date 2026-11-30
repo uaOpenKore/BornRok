@@ -11051,6 +11051,7 @@ void GameScene::drawHotbar(Application& app) {
     if (!chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && !in.ctrl && !(inventoryOpen_ && invFilterFocus_) && !(storageOpen_ && storageFilterFocus_) &&
         bindEditIndex_ < 0 && in.hotkeyRow >= 0 && in.hotkeyRow < 5 && in.hotkeyCol >= 0 &&
         in.hotkeyCol < 12 &&
+        !(dialogOpen_ && dialogMode_ == DialogMode::Menu && in.hotkeyRow == 4) &&  // 1..9 pick an NPC menu entry
         !(app.session().walkMode && ((in.hotkeyRow == 1 && in.hotkeyCol == 1) ||       // W
                                      (in.hotkeyRow == 2 && in.hotkeyCol <= 2))))       // A S D
         useHotSlot(in.hotkeyRow, in.hotkeyCol);
@@ -11918,7 +11919,20 @@ void GameScene::update(Application& app, double dt) {
         };
         if (in.keyUp) step(-1);
         if (in.keyDown) step(+1);
-        if (in.keyEnter && dialogMenuSel_ >= 0 &&
+        // 1..9 on the number row pick the Nth entry (uaRO-HD 3.0.24; blank server entries are skipped).
+        if (in.hotkeyRow == 4 && in.hotkeyCol >= 0 && in.hotkeyCol < 9) {
+            int want = in.hotkeyCol, shown = -1;
+            for (int k = 0; k < static_cast<int>(dialogMenu_.size()); ++k)
+                if (!dialogMenu_[k].empty() && ++shown == want) {
+                    dialogMenuSel_ = k;
+                    conn_.send(net::buildNpcMenu(dialogNpc_, static_cast<u8>(k + 1)));
+                    dialogText_.clear();
+                    dialogMenu_.clear();
+                    dialogMode_ = DialogMode::None;
+                    break;
+                }
+        }
+        if (dialogMode_ == DialogMode::Menu && in.keyEnter && dialogMenuSel_ >= 0 &&
             dialogMenuSel_ < static_cast<int>(dialogMenu_.size()) &&
             !dialogMenu_[dialogMenuSel_].empty()) {
             conn_.send(net::buildNpcMenu(dialogNpc_, static_cast<u8>(dialogMenuSel_ + 1)));
@@ -15883,7 +15897,17 @@ void GameScene::render(Application& app) {
                 chatWrapKey_ = wrapKey;
                 std::vector<ChatLine>& wrapped = chatWrapped_;
                 wrapped.clear();
-                for (const auto& src : chatLog_) {
+                // A line repeated back to back shows once with "(x2)", "(x3)"... (uaRO-HD 3.0.24: spammed
+                // system lines like "You cannot carry more" no longer push the chat away).
+                for (usize li = 0; li < chatLog_.size(); ++li) {
+                    const ChatLine& orig = chatLog_[li];
+                    usize rep = 1;
+                    while (li + 1 < chatLog_.size() && chatLog_[li + 1].text == orig.text &&
+                           chatLog_[li + 1].color == orig.color) {
+                        ++li;
+                        ++rep;
+                    }
+                    const ChatLine src{rep > 1 ? orig.text + "  (x" + std::to_string(rep) + ")" : orig.text, orig.color};
                     if (!filt.empty() && lowerA(src.text).find(filt) == std::string::npos) continue;  // search
                     std::string cur, word;
                     auto flush = [&]() {
@@ -16190,8 +16214,10 @@ void GameScene::render(Application& app) {
             y += textH + 8.0f;
         }
         if (dialogMode_ == DialogMode::Menu) {
+            int shownNo = 0;  // 1..9: the number-row key that picks this entry (shown at the row's left)
             for (usize i = 0; i < dialogMenu_.size(); ++i) {
                 if (dialogMenu_[i].empty()) continue;  // blank entry: still counts for the index
+                ++shownNo;
                 const float rw = bw - pad * 2.0f;
                 // Hovering a row makes it the active one (keeps mouse + keyboard in sync); the
                 // active row gets a blue frame behind the button (S.: default-active + arrows/Enter).
@@ -16204,6 +16230,9 @@ void GameScene::render(Application& app) {
                 const bool picked = ui::button(sb, font, app.input(), bx + pad, y, rw, rowH, "", 1.5f);
                 const float tw = coloredVisW(dialogMenu_[i]);
                 drawColored(bx + pad + (rw - tw) * 0.5f, y + (rowH - 8.0f * 1.5f) * 0.5f, 0.0f, dialogMenu_[i]);
+                if (shownNo <= 9)
+                    font.draw(sb, bx + pad + 6.0f, y + (rowH - 8.0f * 1.2f) * 0.5f, 1.2f, ui::color::kWinTextDim,
+                              std::to_string(shownNo));
                 if (picked) {
                     conn_.send(net::buildNpcMenu(dialogNpc_, static_cast<u8>(i + 1)));  // 1-based
                     dialogText_.clear();
@@ -17507,6 +17536,18 @@ void GameScene::render(Application& app) {
                         const int reps = uin.shift ? 10 : 1;  // Shift = +10 (server clamps to pool)
                         for (int r = 0; r < reps; ++r)
                             conn_.send(net::buildStatChange(static_cast<u16>(net::SP_STR + i)));
+                    }
+                } else if (need[i] > 0) {
+                    // Not affordable: a grey "+" that says what is missing under the mouse (uaRO-HD 3.0.24).
+                    const float pbs = 13.0f * S, pbx = bx + 100.0f * S, pby = y - 1.0f * S;
+                    st::roundedFill(sb, pbx, pby, pbs, pbs, 3.0f * S, st::withOpacity(st::kFaint, 0.45f));
+                    font.draw(sb, pbx + 3.5f * S, pby + 1.5f * S, 0.70f * S, st::kText, "+");
+                    if (uin.hit(pbx, pby, pbs, pbs)) {
+                        const std::string tip = "Needs " + std::to_string(need[i]) + " points, you have " +
+                                                std::to_string(cstat_.statusPoint);
+                        const float tw = font.width(tip, 0.8f) + 12.0f;
+                        ui::panel(sb, pbx + pbs + 4.0f, pby - 2.0f, tw, 18.0f, ui::rgba(0, 0, 0, 220));
+                        font.draw(sb, pbx + pbs + 10.0f, pby + 1.0f, 0.8f, ui::rgba(255, 225, 120, 255), tip);
                     }
                 }
             }

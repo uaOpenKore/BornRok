@@ -790,9 +790,9 @@ std::vector<u8> buildPetRename(const std::string& name);  // 0x1a5 (26B)
 // runs out, deletes the item from the inventory (ZC_CASH_ITEM_DELETE 0x299).
 usize decodeRentalTime(const u8* p, usize n, u16& nameid, u32& seconds);  // 0x298 (8B)
 usize decodeRentalExpired(const u8* p, usize n, u16& invIndex, u16& nameid);  // 0x299 (6B): index is +2
-std::vector<u8> buildHomAttack(u32 targetGid);     // 0x233 (11B): sic the homun on a target
-std::vector<u8> buildHomMoveToMaster();            // 0x234 (6B): recall the homun to the master
-std::vector<u8> buildHomMoveTo(u16 x, u16 y);      // 0x232 (9B): walk the homun to a cell (AI Move)
+std::vector<u8> buildHomAttack(u32 targetGid, u32 id = 0);  // 0x233 (11B): sic the homun (id 0) / the merc (its gid) on a target
+std::vector<u8> buildHomMoveToMaster(u32 id = 0);   // 0x234 (6B): recall the homun (id 0) / the merc (its gid)
+std::vector<u8> buildHomMoveTo(u16 x, u16 y, u32 id = 0);  // 0x232 (9B): walk the homun (id 0) / the merc (its gid) to a cell
 usize decodeGuildPositionNames(const u8* p, usize n, std::vector<GuildPosition>& out);  // 0x166
 usize decodeGuildPositionInfo(const u8* p, usize n, std::vector<GuildPosition>& out);    // 0x160
 usize decodeGuildExpelList(const u8* p, usize n, std::vector<GuildExpel>& out);          // 0x163

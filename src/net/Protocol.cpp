@@ -1398,26 +1398,26 @@ std::vector<u8> buildPetRename(const std::string& name) {
     return w.data();
 }
 
-std::vector<u8> buildHomAttack(u32 targetGid) {
-    ByteWriter w;  // S 0233 <id>.L <target>.L <action>.B (11B); server uses only <target>
+std::vector<u8> buildHomAttack(u32 targetGid, u32 id) {
+    ByteWriter w;  // S 0233 <id>.L <target>.L <action>.B (11B); <id> = the merc's gid -> the merc, else the homun
     w.u16le(0x0233);
-    w.u32le(0);
+    w.u32le(id);
     w.u32le(targetGid);
     w.u8v(0);
     return w.data();
 }
 
-std::vector<u8> buildHomMoveToMaster() {
-    ByteWriter w;  // S 0234 <id>.L (6B); server recalls the homun to the master, ignores <id>
+std::vector<u8> buildHomMoveToMaster(u32 id) {
+    ByteWriter w;  // S 0234 <id>.L (6B); <id> = the merc's gid -> the merc comes back, else the homun
     w.u16le(0x0234);
-    w.u32le(0);
+    w.u32le(id);
     return w.data();
 }
 
-std::vector<u8> buildHomMoveTo(u16 x, u16 y) {
+std::vector<u8> buildHomMoveTo(u16 x, u16 y, u32 id) {
     ByteWriter w;  // S 0232 <id>.L <dest>.3B (9B); server (clif_parse_HomMoveTo) reads dest at off 6
     w.u16le(0x0232);
-    w.u32le(0);  // <id> ignored; server acts on sd->hd
+    w.u32le(id);  // 0 = the homun (sd->hd); the merc's gid = the merc (server [mercmove], as the official client)
     w.u8v(static_cast<u8>(x >> 2));                         // standard 3-byte cell pack (as 0x85/0xa7)
     w.u8v(static_cast<u8>((x << 6) | ((y >> 4) & 0x3f)));
     w.u8v(static_cast<u8>(y << 4));

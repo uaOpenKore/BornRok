@@ -1824,6 +1824,17 @@ TEST_CASE(protocol_homun_skills) {
     const B rec = net::buildHomMoveToMaster();
     CHECK_EQ(rec.size(), 6u);
     CHECK_EQ(net::peekId(rec), 0x0234);
+    // The mercenary gets the same commands with its gid at offset 2 (server [mercmove]).
+    const u32 mgid = 0x0A0B0C0Du;
+    auto at2 = [](const B& b) { return static_cast<u32>(b[2] | (b[3] << 8) | (b[4] << 16) | (b[5] << 24)); };
+    CHECK_EQ(at2(net::buildHomMoveToMaster(mgid)), mgid);
+    CHECK_EQ(at2(net::buildHomAttack(0x11223344, mgid)), mgid);
+    const B mv = net::buildHomMoveTo(156, 180, mgid);
+    CHECK_EQ(mv.size(), 9u);
+    CHECK_EQ(at2(mv), mgid);
+    CHECK_EQ((mv[6] << 2) | (mv[7] >> 6), 156);
+    CHECK_EQ(((mv[7] & 0x3f) << 4) | (mv[8] >> 4), 180);
+    CHECK_EQ(at2(net::buildHomMoveTo(156, 180)), 0u);  // the homun: id 0 as before
 }
 
 TEST_CASE(protocol_cart) {

@@ -12685,21 +12685,31 @@ void GameScene::update(Application& app, double dt) {
                 // no-drag release). buildHomAttack (0x233) tells the server; the AI then engages.
                 // Use the cursor MAGNET (like normal mob targeting) — a pixel-exact pick was too strict
                 // and often missed, so Ctrl+RMB "didn't give the homun an attack command" (S. 2026-07-26).
-                const u32 ctrlMob = (in.ctrl && homunActive_) ? pickActor(in.mouseX, in.mouseY, kCursorMagnet) : 0;
+                // The mercenary takes the same commands with its gid in the packet (S. 2026-12-01: "має працювати
+                // як у гомункулуса"); its AI runs on the server, which holds it at the cell for a few seconds.
+                const bool mercCmd = mercActive_ && mercInfo_.gid != 0;
+                const bool petCmd = homunActive_ || mercCmd;
+                const u32 ctrlMob = (in.ctrl && petCmd) ? pickActor(in.mouseX, in.mouseY, kCursorMagnet) : 0;
                 if (ctrlMob && isMobActor(ctrlMob)) {
-                    conn_.send(net::buildHomAttack(ctrlMob));  // Ctrl+RMB on a mob -> sic the homun on it
-                    homunManualTarget_ = ctrlMob;  // lock the AI onto it until it dies (S.)
-                    homunManualUntil_ = 0.0;
+                    if (homunActive_) {
+                        conn_.send(net::buildHomAttack(ctrlMob));  // Ctrl+RMB on a mob -> sic the homun on it
+                        homunManualTarget_ = ctrlMob;  // lock the AI onto it until it dies (S.)
+                        homunManualUntil_ = 0.0;
+                    }
+                    if (mercCmd) conn_.send(net::buildHomAttack(ctrlMob, mercInfo_.gid));
                 }
                 // Ctrl+RMB on empty ground -> walk the homun to that cell (S. 2026-07-26: "гом должен
                 // переходить в эту клетку"). Only with a homun out and no mob under the magnet; a Ctrl+RMB
                 // *drag* still tilts the camera (this is the no-drag release). 0x232 = the AI's Move cmd.
-                else if (in.ctrl && homunActive_) {
+                else if (in.ctrl && petCmd) {
                     u16 hcx = 0, hcy = 0;
                     if (screenToCell(in.mouseX, in.mouseY, hcx, hcy)) {
-                        conn_.send(net::buildHomMoveTo(hcx, hcy));
-                        homunManualTarget_ = 0;               // ordered to move -> drop any attack lock
-                        homunManualUntil_ = time_ + 4.0;      // don't let the AI interrupt the walk (S.)
+                        if (homunActive_) {
+                            conn_.send(net::buildHomMoveTo(hcx, hcy));
+                            homunManualTarget_ = 0;               // ordered to move -> drop any attack lock
+                            homunManualUntil_ = time_ + 4.0;      // don't let the AI interrupt the walk (S.)
+                        }
+                        if (mercCmd) conn_.send(net::buildHomMoveTo(hcx, hcy, mercInfo_.gid));
                     }
                 }
                 // A second RMB click within 0.4s resets the camera to the default view

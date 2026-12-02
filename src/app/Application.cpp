@@ -810,7 +810,8 @@ void Application::loadConfig() {
             else if (key == "padinvly") padInvertLY_ = (v != 0.0f);
             else if (key == "padinvrx") padInvertRX_ = (v != 0.0f);
             else if (key == "padinvry") padInvertRY_ = (v != 0.0f);
-            else if (key == "mouseinvx") mouseInvertX_ = (v != 0.0f);  // RMB camera-orbit options (ESC>General)
+            else if (key == "mouseinvx") mouseInvertX_ = (v != 0.0f);
+            else if (key == "mousesmooth") mouseSmooth_ = (v != 0.0f);  // RMB camera-orbit options (ESC>General)
             else if (key == "mouseinvy") mouseInvertY_ = (v != 0.0f);
             else if (key == "mouselocky") mouseLockY_ = (v != 0.0f);
             else if (key == "animinterp") animInterp_ = (v != 0.0f);  // sprite frame interpolation (S.)
@@ -1022,6 +1023,7 @@ void Application::saveConfig() const {
         << "padinvrx " << (padInvertRX_ ? 1 : 0) << "\n"
         << "padinvry " << (padInvertRY_ ? 1 : 0) << "\n"
         << "mouseinvx " << (mouseInvertX_ ? 1 : 0) << "\n"
+        << "mousesmooth " << (mouseSmooth_ ? 1 : 0) << "\n"
         << "mouseinvy " << (mouseInvertY_ ? 1 : 0) << "\n"
         << "mouselocky " << (mouseLockY_ ? 1 : 0) << "\n"
         << "animinterp " << (animInterp_ ? 1 : 0) << "\n"

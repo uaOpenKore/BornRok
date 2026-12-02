@@ -874,6 +874,8 @@ private:
     bool refOpen_ = false;
     int refTab_ = 0;               // 0 monsters, 1 items, 2 locations, 3 elements, 4 world map
     std::string refMap_;           // selected location (tab 2)
+    float orbitPendAz_ = 0.0f, orbitPendPitch_ = 0.0f;  // RMB orbit not yet applied (smooth mouse turn)
+    float orbitMaxPitch_ = 0.5236f;                     // the tilt limit of the last drag (30 deg)
     int refEleLv_ = 1;             // the element table's defense level (tab 3)
     ui::UiImage worldMapImg_;      // worldmap.jpg (tab 4), loaded on the tab's first draw, shrunk to <= 2048 px
     bool worldMapTried_ = false;

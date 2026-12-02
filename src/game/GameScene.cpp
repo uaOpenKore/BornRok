@@ -2150,6 +2150,7 @@ void GameScene::onEnter(Application& app) {
     baseExp_ = s.baseExp;  // and the exp/zeny: the load-end burst only sends NEXT-exp, so without
     jobExp_ = s.jobExp;    // these the exp bars + zeny read 0 until the first kill (S. report)
     zeny_ = s.zeny;
+    orbitPendAz_ = orbitPendPitch_ = 0.0f;  // a smooth turn in flight does not carry over
     azimuth_ = kPi;        // direction snaps to default south->north on (re)entry
     pitch_ = s.camPitch;   // but zoom + pitch carry over from the last scene/session, so a
     zoom_ = s.camZoom;     // relogin keeps the view the player set (S.: "зум и угол остаются")
@@ -8024,6 +8025,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     dialogText_.clear();
     dialogMenu_.clear();
     dead_ = false;
+    orbitPendAz_ = orbitPendPitch_ = 0.0f;  // a smooth turn in flight does not carry over
     azimuth_ = kPi;  // a warp snaps only the DIRECTION back to default south->north;
                      // zoom + pitch stay as the player set them (S.: "при смене карты зум и
                      // угол остаются такие же, только выставляется направление")
@@ -12685,10 +12687,25 @@ void GameScene::update(Application& app, double dt) {
             const bool lockY = app.mouseLockY();
             const float sX = app.mouseInvertX() ? -1.0f : 1.0f;
             const float sY = app.mouseInvertY() ? -1.0f : 1.0f;
-            azimuth_ += in.mouseDX * 0.01f * sX;  // horizontal ALWAYS orbits
-            const float maxPitch = radians(app.cameraLockActive() ? 43.0f : (in.ctrl ? 45.0f : 30.0f));
-            if (!lockY || in.ctrl || in.shift)    // Lock Y: vertical tilt only while Ctrl/Shift held
-                pitch_ = std::clamp(pitch_ - in.mouseDY * 0.005f * sY, -maxPitch, maxPitch);
+            // Smooth turn (uaRO-HD 3.0.24-beta.127, ESC>General): mouse motion reaches the frames unevenly (2-4x
+            // jumps, empty frames mid-turn), so the drag goes into a pending turn the camera follows with a ~9 ms
+            // lag below -- a double step is shared with the next frame. Off: applied at once, as before.
+            const bool smooth = app.mouseSmooth();
+            (smooth ? orbitPendAz_ : azimuth_) += in.mouseDX * 0.01f * sX;  // horizontal ALWAYS orbits
+            orbitMaxPitch_ = radians(app.cameraLockActive() ? 43.0f : (in.ctrl ? 45.0f : 30.0f));
+            if (!lockY || in.ctrl || in.shift) {  // Lock Y: vertical tilt only while Ctrl/Shift held
+                if (smooth) orbitPendPitch_ -= in.mouseDY * 0.005f * sY;
+                else pitch_ = std::clamp(pitch_ - in.mouseDY * 0.005f * sY, -orbitMaxPitch_, orbitMaxPitch_);
+            }
+        }
+        if (orbitPendAz_ != 0.0f || orbitPendPitch_ != 0.0f) {
+            const float k = 1.0f - std::exp(-static_cast<float>(dt) / 0.009f);
+            const float da = std::abs(orbitPendAz_) < 1e-4f ? orbitPendAz_ : orbitPendAz_ * k;
+            const float dp = std::abs(orbitPendPitch_) < 1e-4f ? orbitPendPitch_ : orbitPendPitch_ * k;
+            azimuth_ += da;
+            orbitPendAz_ -= da;
+            pitch_ = std::clamp(pitch_ + dp, -orbitMaxPitch_, orbitMaxPitch_);
+            orbitPendPitch_ -= dp;
         }
         // RMB click (as opposed to an orbit drag) on an NPC opens its dialog. We treat
         // a release with little accumulated motion as a click.

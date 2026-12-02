@@ -76,6 +76,41 @@ DelDialog delDialog(float W, float H) {
     return d;
 }
 
+// Shown once a character is created (S. 2026-12-02): NPC dialogs are translated server-side and the
+// language is picked at the Sorceress (start map new_zone01 and Prontera), so tell the new player where.
+// One box for every supported language at once: the client UI itself stays English.
+const char* const kLangNoticeLines[] = {
+    "To change the language of NPC dialogs, talk to",
+    "the Sorceress at the starting location or in Prontera.",
+    "",
+    "Щоб змінити мову діалогів NPC, поговоріть",
+    "із Sorceress на стартовій локації або в Prontera.",
+    "",
+    "Чтобы сменить язык диалогов NPC, поговорите",
+    "с Sorceress на стартовой локации или в Prontera.",
+};
+constexpr float kLangNoticeLineH = 16.0f;
+
+struct NoticeDialog {
+    float x, y, w, h, okX, btnY, bw, bh, textY;
+};
+NoticeDialog noticeDialog(Font& font, float W, float H) {
+    NoticeDialog d{};
+    float tw = font.width("NPC dialog language", 1.5f);
+    for (const char* l : kLangNoticeLines) tw = std::max(tw, font.width(l, 1.0f));
+    const float lines = static_cast<float>(sizeof(kLangNoticeLines) / sizeof(kLangNoticeLines[0]));
+    d.w = tw + 40.0f;
+    d.bw = 92.0f;
+    d.bh = 28.0f;
+    d.textY = 48.0f;
+    d.h = d.textY + lines * kLangNoticeLineH + 14.0f + d.bh + 14.0f;
+    d.x = (W - d.w) * 0.5f;
+    d.y = (H - d.h) * 0.5f;
+    d.btnY = d.y + d.h - d.bh - 14.0f;
+    d.okX = d.x + (d.w - d.bw) * 0.5f;
+    return d;
+}
+
 // Character-creation dialog geometry: a centred box with a name field, a 6-row
 // stat distributor (label + [-] value [+]), a remaining-points readout and
 // Create/Cancel. Shared by update() (hit-test) and render() (draw) so they agree.
@@ -410,8 +445,14 @@ void CharSelectScene::update(Application& app, double dt) {
         ui::osk().enabled = ui::osk().active = false;
     }
 
-    // Modal delete-confirmation dialog swallows all other input until resolved.
-    if (confirmDelete_) {
+    // Modal language notice after a new character: OK / Enter / Esc / A / B closes it.
+    if (langNotice_) {
+        const NoticeDialog d = noticeDialog(app.font(), L.W, L.H);
+        if (in.keyEnter || in.escape || in.closeRequested || in.pad.south || in.pad.east ||
+            (in.mousePressed && in.hit(d.okX, d.btnY, d.bw, d.bh)))
+            langNotice_ = false;
+    } else if (confirmDelete_) {
+        // Modal delete-confirmation dialog swallows all other input until resolved.
         const DelDialog d = delDialog(L.W, L.H);
         const bool valid = delIdx_ >= 0 && delIdx_ < static_cast<int>(chars_.size());
         // Type the account e-mail; Enter in the field confirms (S.: "для удаления нужен ввод
@@ -822,6 +863,7 @@ void CharSelectScene::pumpMake(Application& app) {
             page_ = chars_.back().slot / 3;
             phase_ = Phase::Select;
             status_ = trf("st.created", {nc.name});
+            langNotice_ = true;
             return;
         }
         if (id == net::PKT_HC_REFUSE_MAKECHAR) {
@@ -929,6 +971,32 @@ void CharSelectScene::renderCreateDialog(Application& app) {
     ui::button(sb, font, in, d.cancelX, d.btnY, d.bw, d.bh, tr("common.cancel"), 1.5f);
 }
 
+void CharSelectScene::renderLangNotice(Application& app) {
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    InputState in = app.input();  // logical-space copy so UI hit-tests match the scaled canvas (#134)
+    if (app.uiScale() > 1.001f) {
+        in.mouseX = static_cast<int>(in.mouseX / app.uiScale());
+        in.mouseY = static_cast<int>(in.mouseY / app.uiScale());
+    }
+    const float W = static_cast<float>(app.render().width()) / app.uiScale();   // logical canvas (#134)
+    const float H = static_cast<float>(app.render().height()) / app.uiScale();
+    const NoticeDialog d = noticeDialog(font, W, H);
+
+    sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
+    ui::panel(sb, d.x, d.y, d.w, d.h, ui::color::kWinBody);
+    ui::border(sb, d.x, d.y, d.w, d.h, ui::color::kWinBorder);
+    const char* title = "NPC dialog language";
+    font.draw(sb, d.x + (d.w - font.width(title, 1.5f)) * 0.5f, d.y + 16.0f, 1.5f, ui::color::kWinText,
+              title);
+    float y = d.y + d.textY;
+    for (const char* l : kLangNoticeLines) {
+        font.draw(sb, d.x + 20.0f, y, 1.0f, ui::color::kWinText, l);
+        y += kLangNoticeLineH;
+    }
+    ui::button(sb, font, in, d.okX, d.btnY, d.bw, d.bh, tr("common.ok"), 1.5f);
+}
+
 void CharSelectScene::render(Application& app) {
     SpriteBatch& sb = app.sprites();
     if (!sb.ready()) return;
@@ -946,6 +1014,7 @@ void CharSelectScene::render(Application& app) {
         renderFlat(app, L);
     if (confirmDelete_) renderDeleteDialog(app);
     if (creating_) renderCreateDialog(app);
+    if (langNotice_) renderLangNotice(app);
     if (ui::osk().active) ui::oskRender(sb, app.font(), L.W, L.H);  // gamepad on-screen keyboard, on top
     sb.end();
 }

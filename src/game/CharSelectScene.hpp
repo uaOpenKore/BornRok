@@ -43,6 +43,7 @@ private:
     void renderDeleteDialog(Application& app);      // modal "delete <name>?" overlay
     void pumpMake(Application& app);                // handle HC make-char accept/refuse
     void renderCreateDialog(Application& app);      // modal "create character" overlay
+    void renderLangNotice(Application& app);        // modal "how to change the NPC dialog language"
     void openCreate(int absSlot);                   // open the create form for an absolute slot
     bool createValid() const;                       // stats satisfy the server's CZ_MAKE_CHAR rules
     int statPointsLeft() const;                     // 30 - sum(stats); OK enabled only when 0
@@ -66,6 +67,7 @@ private:
     bool confirmDelete_ = false;  // the delete-confirmation dialog is open
     int delIdx_ = -1;  // index into chars_ pending deletion (while dialog/WaitDelete)
     bool creating_ = false;       // the character-creation dialog is open
+    bool langNotice_ = false;     // after a new character: where to switch the NPC dialog language (S.)
     ui::TextField makeName_;      // name input for the new character
     ui::TextField deleteEmail_;   // account-email input the server requires to delete a character
     int makeSlot_ = 0;            // target (absolute) slot for the new character

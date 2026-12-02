@@ -413,6 +413,16 @@ TEST_CASE(protocol_actor_pc_walk) {
     CHECK_EQ(a.y, 110);
     CHECK_EQ(a.toX, 105);
     CHECK_EQ(a.toY, 112);
+    // A MONSTER walking into view comes in the same 0x22c (eAthena clif_set_unit_walking): not a PC, or it is
+    // drawn as a novice body (Marin 1242 on xmas_fild01). Base jobs / 4001+ stay PCs.
+    at16(b, 16, 1242);
+    CHECK_EQ(net::decodeActorEntry(b.data(), b.size(), a), 64u);
+    CHECK(!a.pc);
+    CHECK(a.walking);
+    CHECK_EQ(a.class_, 1242);
+    at16(b, 16, 0);  // novice
+    CHECK_EQ(net::decodeActorEntry(b.data(), b.size(), a), 64u);
+    CHECK(a.pc);
 }
 
 TEST_CASE(protocol_actor_npc) {

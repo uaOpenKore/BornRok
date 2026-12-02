@@ -1825,7 +1825,10 @@ usize decodeActorEntry(const u8* p, usize n, ActorEntry& out) {
         }
         case PKT_ZC_PC_MOVEENTRY: {  // 0x22c (64) — walking
             if (n < 64) return 0;
-            out.pc = true;
+            // Not only players: eAthena's clif_set_unit_walking sends EVERY unit that walks into view with
+            // 0x22c (PACKETVER >= 7, "non-player sprites only require a few fields"). Taking it as a PC drew a
+            // walking mob as a NOVICE body until it stopped (S. 2026-12-02: Marin / Sasquatch on xmas_fild01).
+            // A player job is what the server's pcdb_checkid passes: the base jobs (< 45) or 4001.. (2nd/trans).
             out.walking = true;
             out.gid = rd32(p, 2);
             out.speed = rd16(p, 6);  // ms/cell
@@ -1833,6 +1836,7 @@ usize decodeActorEntry(const u8* p, usize n, ActorEntry& out) {
             out.opt2 = rd16(p, 10);  // health-state bits — sprite tint
             out.option = rd32(p, 12);
             out.class_ = rd16(p, 16);
+            out.pc = out.class_ < 45 || (out.class_ >= 4001 && out.class_ < 4500);
             out.hair = rd16(p, 18);
             out.weapon = rd16(p, 20);
             out.shield = rd16(p, 22);

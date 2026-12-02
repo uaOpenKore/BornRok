@@ -77,28 +77,66 @@ DelDialog delDialog(float W, float H) {
 }
 
 // Shown once a character is created (S. 2026-12-02): NPC dialogs are translated server-side and the
-// language is picked at the Sorceress (start map new_zone01 and Prontera), so tell the new player where.
-// One box for every supported language at once: the client UI itself stays English.
-const char* const kLangNoticeLines[] = {
-    "To change the language of NPC dialogs, talk to",
-    "the Sorceress at the starting location or in Prontera.",
-    "",
-    "Щоб змінити мову діалогів NPC, поговоріть",
-    "із Sorceress на стартовій локації або в Prontera.",
-    "",
-    "Чтобы сменить язык диалогов NPC, поговорите",
-    "с Sorceress на стартовой локации или в Prontera.",
-};
+// language is picked at the Sorceress (start map new_zone01 and Prontera), so tell the new player where,
+// in the client's UI language (charselect.lang_title / charselect.lang_notice in every texts/*.cfg).
 constexpr float kLangNoticeLineH = 16.0f;
+constexpr float kLangNoticeTextW = 380.0f;
+
+// Greedy word wrap to maxW at `scale`: breaks at the last space that fits, or between codepoints when a
+// line has no space (CJK, Thai). Explicit "\n" in the text starts a new line.
+std::vector<std::string> wrapText(Font& font, const std::string& s, float scale, float maxW) {
+    std::vector<std::string> out;
+    std::string line;
+    usize lastSpace = std::string::npos;  // byte offset in `line` of the last space
+    usize i = 0;
+    while (i < s.size()) {
+        if (s[i] == '\n') {
+            out.push_back(line);
+            line.clear();
+            lastSpace = std::string::npos;
+            ++i;
+            continue;
+        }
+        usize n = 1;  // UTF-8 sequence length of the codepoint at i
+        const auto c = static_cast<unsigned char>(s[i]);
+        if (c >= 0xF0) n = 4; else if (c >= 0xE0) n = 3; else if (c >= 0xC0) n = 2;
+        const std::string cp = s.substr(i, n);
+        i += n;
+        if (!line.empty() && font.width(line + cp, scale) > maxW) {
+            if (cp == " ") {  // the overflowing char is the space itself: just break here
+                out.push_back(line);
+                line.clear();
+                lastSpace = std::string::npos;
+                continue;
+            }
+            if (lastSpace != std::string::npos) {
+                out.push_back(line.substr(0, lastSpace));
+                line = line.substr(lastSpace + 1);
+            } else {
+                out.push_back(line);
+                line.clear();
+            }
+            lastSpace = std::string::npos;
+            for (usize k = 0; k < line.size(); ++k)
+                if (line[k] == ' ') lastSpace = k;
+        }
+        if (cp == " ") lastSpace = line.size();
+        line += cp;
+    }
+    if (!line.empty()) out.push_back(line);
+    return out;
+}
 
 struct NoticeDialog {
     float x, y, w, h, okX, btnY, bw, bh, textY;
+    std::vector<std::string> lines;
 };
 NoticeDialog noticeDialog(Font& font, float W, float H) {
     NoticeDialog d{};
-    float tw = font.width("NPC dialog language", 1.5f);
-    for (const char* l : kLangNoticeLines) tw = std::max(tw, font.width(l, 1.0f));
-    const float lines = static_cast<float>(sizeof(kLangNoticeLines) / sizeof(kLangNoticeLines[0]));
+    d.lines = wrapText(font, tr("charselect.lang_notice"), 1.0f, kLangNoticeTextW);
+    float tw = font.width(tr("charselect.lang_title"), 1.5f);
+    for (const std::string& l : d.lines) tw = std::max(tw, font.width(l, 1.0f));
+    const float lines = static_cast<float>(d.lines.size());
     d.w = tw + 40.0f;
     d.bw = 92.0f;
     d.bh = 28.0f;
@@ -986,11 +1024,11 @@ void CharSelectScene::renderLangNotice(Application& app) {
     sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
     ui::panel(sb, d.x, d.y, d.w, d.h, ui::color::kWinBody);
     ui::border(sb, d.x, d.y, d.w, d.h, ui::color::kWinBorder);
-    const char* title = "NPC dialog language";
+    const std::string title = tr("charselect.lang_title");
     font.draw(sb, d.x + (d.w - font.width(title, 1.5f)) * 0.5f, d.y + 16.0f, 1.5f, ui::color::kWinText,
               title);
     float y = d.y + d.textY;
-    for (const char* l : kLangNoticeLines) {
+    for (const std::string& l : d.lines) {
         font.draw(sb, d.x + 20.0f, y, 1.0f, ui::color::kWinText, l);
         y += kLangNoticeLineH;
     }

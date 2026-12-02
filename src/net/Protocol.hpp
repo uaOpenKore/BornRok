@@ -509,7 +509,13 @@ std::vector<u8> buildCharDelete(u32 charId, const std::string& email);
 // sums str+int / agi+luk / vit+dex each <= 10 (5/5/5/5/5/5 is the always-valid default).
 std::vector<u8> buildMakeChar(const std::string& name, u8 str, u8 agi, u8 vit, u8 int_, u8 dex,
                               u8 luk, u8 slot, u16 hairStyle, u16 hairColor);
-std::vector<u8> buildWantToConnection(u32 accountId, u32 charId, u32 loginId1, u32 tick, u8 sex);
+// uiLang: the UI language code (texts/<code>.cfg name). A known one goes to the server in byte 8 of the map login
+// (see clientLangIndex) so it can ask a new character's NPC dialog language with the client's one marked.
+std::vector<u8> buildWantToConnection(u32 accountId, u32 charId, u32 loginId1, u32 tick, u8 sex,
+                                      const std::string& uiLang = "");
+// 1-based index of a UI language code in the fixed list shared with the server (npc F_ClientLangName); 0 = unknown.
+// Append-only: a new language goes at the end, never reorder.
+u8 clientLangIndex(const std::string& code);
 std::vector<u8> buildLoadEndAck();
 // The bytes the server never reads in the walk / attack / skill-on-target / tick packets. OpenKore sends zeros there
 // (00 00 44 in the walk); BornRok sends this marker so the server's [PADMETRIC] log can tell BornRok players from

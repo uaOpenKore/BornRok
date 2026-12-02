@@ -115,7 +115,19 @@ static constexpr int kClientBuild = parseClientBuild(UARO_VERSION_STR);
 static constexpr int kClientBuild = 0;
 #endif
 
-std::vector<u8> buildWantToConnection(u32 accountId, u32 charId, u32 loginId1, u32 tick, u8 sex) {
+u8 clientLangIndex(const std::string& code) {
+    static const char* const kClientLangs[] = {
+        "en", "uk", "ru", "ar", "cs", "da", "de", "el", "es", "fi", "fr", "he", "hi", "hu", "id", "it",
+        "ja", "ko", "nb", "nl", "pl", "pt", "ro", "sk", "sr", "sv", "th", "tr", "vi", "zh", "zh_TW",
+    };
+    for (usize i = 0; i < sizeof(kClientLangs) / sizeof(kClientLangs[0]); ++i)
+        if (code == kClientLangs[i]) return static_cast<u8>(i + 1);
+    return 0;
+}
+
+std::vector<u8> buildWantToConnection(u32 accountId, u32 charId, u32 loginId1, u32 tick, u8 sex,
+                                      const std::string& uiLang) {
+    const u8 lang = clientLangIndex(uiLang);
     // S 009b — ServerType8 (uaRO) obfuscated map-login (CZ_ENTER), 26 bytes, matching uOK210
     // Send/ServerType8.pm::sendMapLogin EXACTLY. The server picks sd->packet_ver from this
     // packet's opcode+length, and ONLY a ServerType8 client (0x009b, 26B) gets the full
@@ -128,7 +140,9 @@ std::vector<u8> buildWantToConnection(u32 accountId, u32 charId, u32 loginId1, u
     // 0.0.N.0 here (with the BRK mark below), so the server can log which BornRok version a player uses.
     w.u16le(static_cast<u16>(kClientBuild));
     w.u32le(accountId);
-    w.u8v(0x65);
+    // Byte 8: the original client's 0x65 padding (never read). BornRok sends its UI language index there when it
+    // knows it (capability bit 1 below), so a new character is asked its NPC dialog language with this one marked.
+    w.u8v(lang ? lang : 0x65);
     w.u32le(charId);
     // Bytes 13-16: the original client sends 37 33 36 64 here and the server never read them. BornRok sends "BRK"
     // + a capability byte instead (bit 0: draws the renewal NPC sprites 400-699), so the server shows it the
@@ -136,7 +150,7 @@ std::vector<u8> buildWantToConnection(u32 accountId, u32 charId, u32 loginId1, u
     w.u8v('B');
     w.u8v('R');
     w.u8v('K');
-    w.u8v(0x01);
+    w.u8v(static_cast<u8>(0x01 | (lang ? 0x02 : 0x00)));  // bit 1: byte 8 is the UI language
     w.u32le(loginId1);  // map-login session id
     w.u32le(tick);
     w.u8v(sex);

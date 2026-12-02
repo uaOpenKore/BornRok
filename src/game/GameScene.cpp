@@ -12762,7 +12762,7 @@ void GameScene::update(Application& app, double dt) {
         if (conn_.connected() && !sentEnter_) {
             auto& s = app.session();
             conn_.send(net::buildWantToConnection(s.accountId, s.charId, s.loginId1,
-                                                  clientTick(time_), s.sex));
+                                                  clientTick(time_), s.sex, app.language()));
             sentEnter_ = true;
             phase_ = Phase::WaitAuth;
             status_ = tr("st.entering_map");

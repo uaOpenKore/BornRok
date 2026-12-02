@@ -173,6 +173,24 @@ TEST_CASE(protocol_build_wanttoconnection) {
     CHECK_EQ(p[25], 1);  // sex @25
 }
 
+TEST_CASE(protocol_build_wanttoconnection_ui_language) {
+    // The UI language rides in byte 8 (the original 0x65 padding) as a 1-based index into the fixed list the
+    // server shares (npc F_ClientLangName); capability bit 1 says byte 8 carries it.
+    const B uk = net::buildWantToConnection(2000000, 150001, 0x33, 999, 1, "uk");
+    CHECK_EQ(uk[8], 2);
+    CHECK_EQ(uk[16], 0x03);
+    CHECK_EQ(uk[9] | (uk[10] << 8) | (uk[11] << 16) | (uk[12] << 24), 150001);  // char_id still @9
+    CHECK_EQ(net::buildWantToConnection(1, 2, 3, 4, 1, "en")[8], 1);
+    CHECK_EQ(net::buildWantToConnection(1, 2, 3, 4, 1, "ru")[8], 3);
+    CHECK_EQ(net::buildWantToConnection(1, 2, 3, 4, 1, "de")[8], 7);
+    CHECK_EQ(net::buildWantToConnection(1, 2, 3, 4, 1, "zh_TW")[8], 31);
+    const B xx = net::buildWantToConnection(1, 2, 3, 4, 1, "xx");  // unknown: the original padding, no bit
+    CHECK_EQ(xx[8], 0x65);
+    CHECK_EQ(xx[16], 0x01);
+    CHECK_EQ(net::clientLangIndex("uk"), 2);
+    CHECK_EQ(net::clientLangIndex(""), 0);
+}
+
 TEST_CASE(protocol_build_ch_enter_and_select) {
     const B e = net::buildCHEnter(2000000, 0x11, 0x22, 1, 0);
     CHECK_EQ(e.size(), 17u);

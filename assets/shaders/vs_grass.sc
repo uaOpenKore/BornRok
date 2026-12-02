@@ -13,6 +13,12 @@ uniform vec4 u_spriteBias;
 // (0 disables, so the toggle just zeroes w and the same program keeps drawing).
 uniform vec4 u_wind;
 
+// Appearing at the LOD edge (uaRO-HD 3.0.24-beta.125/126: tufts appear one by one, not in blocks): xy = the
+// player's world XZ, z = the LOD radius, w = the width of the band inside it where tufts thin out (0 = off).
+// a_color0.a carries each tuft's own random threshold (the tint's alpha is not used: the blades are opaque),
+// so across the band the tufts go one at a time, scattered, instead of whole chunks popping at the radius.
+uniform vec4 u_grassFade;
+
 void main()
 {
 	vec3 pos = a_position;
@@ -26,7 +32,14 @@ void main()
 	pos.z += u_wind.y * s;
 	vec4 p = mul(u_modelViewProj, vec4(pos, 1.0));
 	p.z -= u_spriteBias.x * p.w;
+	if (u_grassFade.w > 0.0)
+	{
+		float d = length(a_position.xz - u_grassFade.xy);
+		float keep = clamp((u_grassFade.z - d) / u_grassFade.w, 0.0, 1.0);  // 1 inside, 0 at the radius
+		if (a_color0.a > keep)
+			p = vec4(2.0, 2.0, 2.0, 1.0);  // this tuft is past its turn: every vertex off-screen, nothing drawn
+	}
 	gl_Position = p;
 	v_texcoord0 = a_texcoord0;
-	v_color0 = a_color0;
+	v_color0 = vec4(a_color0.rgb, 1.0);
 }

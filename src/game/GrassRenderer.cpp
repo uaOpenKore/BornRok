@@ -275,6 +275,9 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
             float hmin = c.height[0], hmax = c.height[0];
             for (int k = 1; k < 4; ++k) { hmin = std::min(hmin, c.height[k]); hmax = std::max(hmax, c.height[k]); }
             if (hmax - hmin > 12.0f) continue;
+            // Between a spread of 6 and that cutoff the slope thins the grass out gradually (fewer and shorter
+            // tufts), so a hillside does not end in a sharp grass line (uaRO-HD 3.0.24-beta.128).
+            const float slopeKeep = std::clamp((12.0f - (hmax - hmin)) / 6.0f, 0.0f, 1.0f);
             const u32 tint = texTint[tid];
             for (int k = 0; k < kPerCell; ++k) {
                 // Stratified: sub-cell (sc,sr) + a jittered position inside it -> even coverage.
@@ -289,7 +292,8 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
                 const float wz = static_cast<float>(y) + jz;
                 const int m = std::min(kNumModels - 1,
                                        static_cast<int>(hash01(x, y, 3u + k * 7u) * kNumModels));  // random model
-                const float es = edgeScale(static_cast<float>(x) + jx, static_cast<float>(y) + jz);
+                if (hash01(x, y, 4u + k * 7u) > slopeKeep) continue;  // thinned out by the slope
+                const float es = edgeScale(static_cast<float>(x) + jx, static_cast<float>(y) + jz) * (0.5f + 0.5f * slopeKeep);
                 if (es < 0.05f) continue;  // the very edge of the field: no tuft
                 clumps_.push_back({wx, wz, gy, tint, static_cast<u8>(m), static_cast<u8>(es * 255.0f + 0.5f)});
             }
@@ -307,6 +311,7 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
     fade_ = bgfx::createUniform("u_spriteFade", bgfx::UniformType::Vec4);
     bias_ = bgfx::createUniform("u_spriteBias", bgfx::UniformType::Vec4);
     wind_ = bgfx::createUniform("u_wind", bgfx::UniformType::Vec4);
+    gfade_ = bgfx::createUniform("u_grassFade", bgfx::UniformType::Vec4);
     ready_ = true;
     buildMesh(g_grassHeightFrac);
     log::info("GrassRenderer: {} tufts on {} grassy textures ({}x{}), height frac {}",
@@ -353,12 +358,15 @@ void GrassRenderer::buildMesh(float heightFrac) {
         cMinX = std::min(cMinX, c.x); cMaxX = std::max(cMaxX, c.x);
         cMinZ = std::min(cMinZ, c.z); cMaxZ = std::max(cMaxZ, c.z);
         const float by = c.groundY, ty = c.groundY + h * (c.scale / 255.0f);
-        const u32 col = c.abgr;  // base (rooted) colour = the cell tile's mean grass green
         // Flower head (#grassflowers): a scattered subset gets a bright head colour on the TOP verts only.
         const u32 cellX = static_cast<u32>(c.x * 2.0f), cellZ = static_cast<u32>(c.z * 2.0f);
+        // The alpha byte is the tuft's random turn to appear at the LOD edge (vs_grass u_grassFade); the shader
+        // draws the blades opaque, so the tint's own alpha was unused. 1..255: a tuft at 0 would never go.
+        const u32 turn = (1u + static_cast<u32>(hash01(cellX, cellZ, 0x7du) * 254.0f)) << 24;
+        const u32 col = (c.abgr & 0x00FFFFFFu) | turn;  // base (rooted) colour = the cell tile's mean grass green
         u32 topCol = col;
         if (flowers && hash01(cellX, cellZ, 0x51u) < 0.16f)
-            topCol = flowerColour(static_cast<int>(hash01(cellX, cellZ, 0x9cu) * kNumFlowers) % kNumFlowers);
+            topCol = (flowerColour(static_cast<int>(hash01(cellX, cellZ, 0x9cu) * kNumFlowers) % kNumFlowers) & 0x00FFFFFFu) | turn;
         const float u0 = static_cast<float>(c.model) * uStep, u1 = u0 + uStep;  // this clump's atlas cell
         // Quad A: spans X at the clump's Z (faces +/-Z).
         u32 base = static_cast<u32>(verts.size());
@@ -401,10 +409,12 @@ void GrassRenderer::destroy() {
     if (bgfx::isValid(fade_)) bgfx::destroy(fade_);
     if (bgfx::isValid(bias_)) bgfx::destroy(bias_);
     if (bgfx::isValid(wind_)) bgfx::destroy(wind_);
+    if (bgfx::isValid(gfade_)) bgfx::destroy(gfade_);
     if (bgfx::isValid(program_)) bgfx::destroy(program_);
     vbh_ = BGFX_INVALID_HANDLE; ibh_ = BGFX_INVALID_HANDLE; grassTex_ = BGFX_INVALID_HANDLE;
     sampler_ = BGFX_INVALID_HANDLE; fade_ = BGFX_INVALID_HANDLE; bias_ = BGFX_INVALID_HANDLE;
     wind_ = BGFX_INVALID_HANDLE;
+    gfade_ = BGFX_INVALID_HANDLE;
     program_ = BGFX_INVALID_HANDLE;
     clumps_.clear();
     quadCount_ = 0;
@@ -432,6 +442,8 @@ void GrassRenderer::render(double time, float playerX, float playerZ) {
     // occludes / is occluded correctly. No blending.
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
     const float lodR = g_lodRadius;  // #lod: grass also honours the LOD radius (S.)
+    // the outer fifth of the radius (at least 4 cells) is where tufts thin out one by one (vs_grass)
+    const float gfade[4] = {playerX, playerZ, lodR, lodR > 0.5f ? std::max(4.0f, lodR * 0.2f) : 0.0f};
 
     auto submitRange = [&](u32 start, u32 count) {
         bgfx::setVertexBuffer(0, vbh_);
@@ -440,6 +452,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ) {
         bgfx::setUniform(fade_, fade);
         bgfx::setUniform(bias_, bias);
         bgfx::setUniform(wind_, wind);
+        bgfx::setUniform(gfade_, gfade);
         bgfx::setState(state);
         bgfx::submit(0, program_);
     };

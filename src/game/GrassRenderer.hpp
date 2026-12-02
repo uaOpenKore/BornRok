@@ -47,7 +47,8 @@ private:
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;   // s_tex
     bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;      // u_spriteFade (.x = 1)
     bgfx::UniformHandle bias_ = BGFX_INVALID_HANDLE;      // u_spriteBias (0)
-    bgfx::UniformHandle wind_ = BGFX_INVALID_HANDLE;      // u_wind (xy dir, z time, w amplitude)
+    bgfx::UniformHandle wind_ = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle gfade_ = BGFX_INVALID_HANDLE;     // u_grassFade (xy player, z LOD radius, w band)      // u_wind (xy dir, z time, w amplitude)
     bgfx::TextureHandle grassTex_ = BGFX_INVALID_HANDLE;  // procedural grass-blade sprite
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;

@@ -1,6 +1,12 @@
 #include "resource/GrfData.hpp"
 
+#include <cstdlib>
+
 #include "resource/LuaTables.hpp"
+
+extern "C" {
+#include "lua.h"
+}
 
 namespace uaro {
 
@@ -95,6 +101,47 @@ bool GrfData::load(const Reader& read) {
                 if (!ids.empty()) skillTree_[static_cast<u32>(r.first)] = std::move(ids);
             }
         }
+    }
+
+    // World map boxes: worldtable_main[i] = { group, "map.rsw", x1, y1, x2, y2, WORLD_MSGID[MSI_*], "level" }.
+    // The MSI_* message ids come from the EXE in the original; any MSI_ name stands for itself here, so
+    // worldviewdata_language.lub fills WORLD_MSGID (display names) and the table lub resolves against it.
+    worldMap_.clear();
+    {
+        static const char kMsiProxy[] =
+            "setmetatable(_G, {__index = function(_, k) if type(k) == 'string' and k:sub(1, 4) == 'MSI_' then return k end end})";
+        lt.run(reinterpret_cast<const u8*>(kMsiProxy), sizeof(kMsiProxy) - 1, "msi_proxy");
+    }
+    runLub("worldviewdata/worldviewdata_language.lub", "worldviewdata_language");
+    if (runLub("worldviewdata/worldviewdata_table.lub", "worldviewdata_table")) {
+        lua_State* L = lt.L();
+        lua_getglobal(L, "worldtable_main");
+        if (lua_istable(L, -1)) {
+            for (int i = 1;; ++i) {
+                lua_rawgeti(L, -1, i);
+                if (!lua_istable(L, -1)) { lua_pop(L, 1); break; }
+                auto field = [&](int k) -> std::string {
+                    lua_rawgeti(L, -1, k);
+                    std::string v = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+                    lua_pop(L, 1);
+                    return v;
+                };
+                WorldArea a;
+                a.map = field(2);
+                if (const auto dot = a.map.rfind(".rsw"); dot != std::string::npos) a.map.resize(dot);
+                a.x1 = std::atoi(field(3).c_str()); a.y1 = std::atoi(field(4).c_str());
+                a.x2 = std::atoi(field(5).c_str()); a.y2 = std::atoi(field(6).c_str());
+                a.level = field(8);
+                a.title = field(7);
+                lua_pop(L, 1);
+                if (!a.map.empty() && a.x2 > a.x1 && a.y2 > a.y1) worldMap_.push_back(std::move(a));
+            }
+        }
+        lua_pop(L, 1);
+    }
+    {
+        static const char kNoProxy[] = "setmetatable(_G, nil)";
+        lt.run(reinterpret_cast<const u8*>(kNoProxy), sizeof(kNoProxy) - 1, "msi_proxy_off");
     }
 
     loaded_ = !jobSprite_.empty() || !npcSprite_.empty() || !statusDesc_.empty() || !skillTree_.empty();

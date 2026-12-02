@@ -44,12 +44,23 @@ public:
     // original supplies from its EXE -- GrfData injects it (JobConst) so the lub resolves.
     const std::vector<u16>* skillTree(u16 jobId) const;
 
+    // The world map (worldviewdata_table.lub, `worldtable_main` = Midgard): each field / town's box on
+    // worldmap.jpg (1280x1024 px), with the monsters' level as the original shows it ("70", "" for towns).
+    struct WorldArea {
+        std::string map;  // map name without .rsw (e.g. "prontera")
+        i32 x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+        std::string level;
+        std::string title;  // the region's name as the original shows it ("Prontera Field"), may be ""
+    };
+    const std::vector<WorldArea>& worldMap() const { return worldMap_; }
+
 private:
     bool loaded_ = false;
     std::unordered_map<u32, std::string> jobSprite_;  // player job id -> body sprite folder
     std::unordered_map<u32, std::string> npcSprite_;  // npc/mob class id -> sprite folder
     std::unordered_map<u32, StatusDesc> statusDesc_;  // EFST id -> tooltip text
     std::unordered_map<u32, std::vector<u16>> skillTree_;  // player job id -> learnable skill ids
+    std::vector<WorldArea> worldMap_;
     std::string empty_;
 };
 

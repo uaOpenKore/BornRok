@@ -9981,6 +9981,25 @@ void GameScene::drawMinimap(Application& app) {
     mmY_ = y;
     mmSize_ = kSize;
     mmDrawn_ = true;
+    {  // left of the minimap: the world map and the Reference (S. 2026-12-02: "кнопки для входа в карту и справочник")
+        const InputState& in = app.input();
+        const float bw2 = 46.0f, bh2 = 22.0f, bx2 = x - 3.0f - bw2 - 4.0f;
+        if (ui::button(sb, font, in, bx2, y, bw2, bh2, "World", 0.85f, true)) {
+            if (refOpen_ && refTab_ == 4) refOpen_ = false;
+            else { refOpen_ = true; refTab_ = 4; }
+        }
+        if (ui::button(sb, font, in, bx2, y + bh2 + 4.0f, bw2, bh2, "Info", 0.85f, true)) {
+            if (refOpen_ && refTab_ != 4) refOpen_ = false;
+            else { refOpen_ = true; if (refTab_ == 4) refTab_ = 0; }
+        }
+        const char* tip = in.hit(bx2, y, bw2, bh2) ? "World map" : in.hit(bx2, y + bh2 + 4.0f, bw2, bh2) ? "Reference (Ctrl+F)" : nullptr;
+        if (tip) {
+            const float tw = font.width(tip, 0.9f) + 10.0f;
+            ui::panel(sb, bx2 - tw - 4.0f, in.mouseY - 9.0f, tw, 18.0f, ui::rgba(0, 0, 0, 220));
+            font.draw(sb, bx2 - tw + 1.0f, in.mouseY - 8.0f, 0.9f, ui::color::kText, tip);
+        }
+        uiBlockRects_.push_back({bx2, y, bw2, bh2 * 2.0f + 4.0f});
+    }
     {  // map name + player coordinates above the minimap (S.: "координаты над миникартой")
         u16 ccx = auth_.x, ccy = auth_.y, ctx = 0, cty = 0;
         if (worldToCell(playerPos_, ctx, cty)) { ccx = ctx; ccy = cty; }
@@ -19143,16 +19162,16 @@ void GameScene::render(Application& app) {
             winBlock(bx, by, bw, bh);
             float ty = by + kSkinTitleH + 6.0f;
             // tabs + search
-            static const char* const kTabs[4] = {"Monsters", "Items", "Locations", "Elements"};
-            for (int t = 0; t < 4; ++t) {
-                const float tx = bx + 8.0f + t * 84.0f;
-                if (ui::button(sb, font, uin, tx, ty, 80.0f, 24.0f, kTabs[t], 1.0f, true) && refTab_ != t) {
+            static const char* const kTabs[5] = {"Monsters", "Items", "Locations", "Elements", "World map"};
+            for (int t = 0; t < 5; ++t) {
+                const float tx = bx + 8.0f + t * 78.0f;
+                if (ui::button(sb, font, uin, tx, ty, 74.0f, 24.0f, kTabs[t], 0.95f, true) && refTab_ != t) {
                     refTab_ = t; refScroll_ = 0.0f; refSel_ = 0;
                     if (t == 2 && refMap_.empty()) refMap_ = mapBase_;
                 }
-                if (refTab_ == t) sb.draw(tx, ty + 23.0f, 80.0f, 2.0f, ui::rgba(243, 198, 83, 255));
+                if (refTab_ == t) sb.draw(tx, ty + 23.0f, 74.0f, 2.0f, ui::rgba(243, 198, 83, 255));
             }
-            const float sx0 = bx + 350.0f, sw0 = bw - 358.0f;
+            const float sx0 = bx + 402.0f, sw0 = bw - 410.0f;
             if (uin.mousePressed) refSearchFocused_ = uin.hit(sx0, ty, sw0, 24.0f);
             refSearch_.maxLen = 30;
             refSearch_.draw(sb, font, sx0, ty, sw0, 24.0f, refSearchFocused_, time_,
@@ -19160,9 +19179,36 @@ void GameScene::render(Application& app) {
             ty += 32.0f;
             const float listX = bx + 8.0f, listW = 220.0f, listTop = ty, listBot = by + bh - 8.0f, rowH = 18.0f;
             const float cardX = listX + listW + 10.0f, cardW = bw - (cardX - bx) - 10.0f;
-            ui::panel(sb, listX, listTop, listW, listBot - listTop, ui::rgba(0, 0, 0, 40));
+            if (refTab_ != 4) ui::panel(sb, listX, listTop, listW, listBot - listTop, ui::rgba(0, 0, 0, 40));
             // the filtered list
-            const std::string q = lowerA(refSearch_.value);
+            // typed with a Cyrillic layout on («зщкштп»): search the same keys in Latin («poring»), like uaRO-HD
+            const std::string cyr = [&] {
+                static const std::pair<const char*, char> kKeys[] = {
+                    {"й", 'q'}, {"ц", 'w'}, {"у", 'e'}, {"к", 'r'}, {"е", 't'}, {"н", 'y'}, {"г", 'u'}, {"ш", 'i'},
+                    {"щ", 'o'}, {"з", 'p'}, {"х", '['}, {"ъ", ']'}, {"ї", ']'}, {"ф", 'a'}, {"ы", 's'}, {"і", 's'},
+                    {"в", 'd'}, {"а", 'f'}, {"п", 'g'}, {"р", 'h'}, {"о", 'j'}, {"л", 'k'}, {"д", 'l'}, {"ж", ';'},
+                    {"э", '\''}, {"є", '\''}, {"я", 'z'}, {"ч", 'x'}, {"с", 'c'}, {"м", 'v'}, {"и", 'b'}, {"т", 'n'},
+                    {"ь", 'm'}, {"б", ','}, {"ю", '.'}, {"ё", '`'}, {"ґ", '`'},
+                    {"Й", 'q'}, {"Ц", 'w'}, {"У", 'e'}, {"К", 'r'}, {"Е", 't'}, {"Н", 'y'}, {"Г", 'u'}, {"Ш", 'i'},
+                    {"Щ", 'o'}, {"З", 'p'}, {"Х", '['}, {"Ъ", ']'}, {"Ї", ']'}, {"Ф", 'a'}, {"Ы", 's'}, {"І", 's'},
+                    {"В", 'd'}, {"А", 'f'}, {"П", 'g'}, {"Р", 'h'}, {"О", 'j'}, {"Л", 'k'}, {"Д", 'l'}, {"Ж", ';'},
+                    {"Э", '\''}, {"Є", '\''}, {"Я", 'z'}, {"Ч", 'x'}, {"С", 'c'}, {"М", 'v'}, {"И", 'b'}, {"Т", 'n'},
+                    {"Ь", 'm'}, {"Б", ','}, {"Ю", '.'}, {"Ё", '`'}, {"Ґ", '`'}};
+                const std::string& v = refSearch_.value;
+                std::string out;
+                bool any = false;
+                for (std::size_t i = 0; i < v.size();) {
+                    bool hit = false;
+                    for (const auto& k : kKeys) {
+                        const std::size_t n = std::strlen(k.first);
+                        if (v.compare(i, n, k.first) == 0) { out += k.second; i += n; hit = any = true; break; }
+                    }
+                    if (!hit) out += v[i++];
+                }
+                return any ? out : std::string();
+            }();
+            const std::string q = lowerA(cyr.empty() ? refSearch_.value : cyr);
+            if (!cyr.empty()) font.draw(sb, bx + 120.0f, by + 5.0f, 0.85f, ui::rgba(243, 198, 83, 255), "Cyrillic layout - searching \"" + q + "\"");
             const u32 qid = static_cast<u32>(std::strtoul(refSearch_.value.c_str(), nullptr, 10));
             std::vector<u32> rows;
             static std::size_t nNpc = 0, nWarp = 0;
@@ -19181,8 +19227,8 @@ void GameScene::render(Application& app) {
             if (refTab_ == 2) {
                 for (u32 i = 0; i < kMaps.size(); ++i)
                     if (q.empty() || lowerA(kMaps[i]).find(q) != std::string::npos) rows.push_back(i);
-            } else if (refTab_ == 3) {
-                // the element table has no list
+            } else if (refTab_ == 3 || refTab_ == 4) {
+                // the element table and the world map have no list
             } else if (refTab_ == 0) {
                 for (std::size_t i = 0; i < nMob; ++i) {
                     const ref::Mob& m = kM[i];
@@ -19224,7 +19270,7 @@ void GameScene::render(Application& app) {
                     refCardScroll_ = 0.0f;
                 }
             }
-            if (rows.empty() && refTab_ != 3) font.draw(sb, listX + 6.0f, listTop + 6.0f, 1.0f, ui::color::kWinTextDim, "Nothing found");
+            if (rows.empty() && refTab_ != 3 && refTab_ != 4) font.draw(sb, listX + 6.0f, listTop + 6.0f, 1.0f, ui::color::kWinTextDim, "Nothing found");
             // the card
             float cy2 = listTop - refCardScroll_;
             const float cardTop = listTop, cardBot = listBot;
@@ -19304,6 +19350,71 @@ void GameScene::render(Application& app) {
                         }
                     if (tos.empty()) line("  none", dim);
                 }
+            } else if (refTab_ == 4) {
+                // ---- the world map (uaRO-HD's «Карта мира»): the game's worldmap.jpg with the box of every map the
+                // game's worldviewdata_table.lub places on it (Midgard), only the maps this server has. Hover: the
+                // name and the monsters' level; click: that location's card; the search lights the matching maps.
+                if (!worldMapTried_) {
+                    worldMapTried_ = true;
+                    static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
+                    if (auto bytes = app.vfs().readPreferPng(kUi + "worldmap.jpg"))
+                        if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
+                            // the HD pack's copy is 5120x4096: halve (2x2 box) until it fits a 2048 texture
+                            while (dec->width > 2048 || dec->height > 2048) {
+                                const u32 nw = dec->width / 2, nh = dec->height / 2;
+                                std::vector<u8> half(static_cast<std::size_t>(nw) * nh * 4);
+                                for (u32 yy = 0; yy < nh; ++yy)
+                                    for (u32 xx = 0; xx < nw; ++xx)
+                                        for (int c = 0; c < 4; ++c) {
+                                            const auto px = [&](u32 sx, u32 sy) {
+                                                return static_cast<u32>(dec->rgba[(static_cast<std::size_t>(sy) * dec->width + sx) * 4 + c]);
+                                            };
+                                            half[(static_cast<std::size_t>(yy) * nw + xx) * 4 + c] = static_cast<u8>(
+                                                (px(xx * 2, yy * 2) + px(xx * 2 + 1, yy * 2) + px(xx * 2, yy * 2 + 1) + px(xx * 2 + 1, yy * 2 + 1) + 2) / 4);
+                                        }
+                                dec->rgba.swap(half);
+                                dec->width = nw;
+                                dec->height = nh;
+                            }
+                            worldMapImg_.w = static_cast<int>(dec->width);
+                            worldMapImg_.h = static_cast<int>(dec->height);
+                            worldMapImg_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
+                        }
+                }
+                const float ax = listX, aw = bx + bw - 8.0f - listX, ah = listBot - listTop;
+                const float sc = std::min(aw / 1280.0f, ah / 1024.0f);  // the lub's boxes are in 1280x1024 px
+                const float mw = 1280.0f * sc, mh = 1024.0f * sc, mx = ax + (aw - mw) * 0.5f, my = listTop;
+                if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
+                else ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
+                const auto& areas = app.grfData().worldMap();
+                const std::unordered_set<std::string> have(kMaps.begin(), kMaps.end());
+                const GrfData::WorldArea* hovA = nullptr;
+                for (const auto& a : areas) {
+                    if (!have.count(a.map)) continue;  // a map the world shows but this server has not
+                    const float x1 = mx + a.x1 * sc, y1 = my + a.y1 * sc, w1 = (a.x2 - a.x1) * sc, h1 = (a.y2 - a.y1) * sc;
+                    const bool here = a.map == mapBase_;
+                    const bool found = !q.empty() && lowerA(a.map).find(q) != std::string::npos;
+                    const bool hv = uin.hit(x1, y1, w1, h1);
+                    if (hv) hovA = &a;
+                    const u32 col = here ? ui::rgba(80, 230, 90, 255) : found ? ui::rgba(243, 198, 83, 255)
+                                  : hv ? ui::rgba(255, 255, 255, 230) : ui::rgba(255, 255, 255, 70);
+                    if (here || found || hv) ui::panel(sb, x1, y1, w1, h1, (col & 0x00FFFFFFu) | 0x30000000u);
+                    ui::border(sb, x1, y1, w1, h1, col);
+                }
+                if (const auto it = std::find_if(areas.begin(), areas.end(), [&](const auto& a) { return a.map == mapBase_; });
+                    it == areas.end() && !mapBase_.empty())
+                    font.draw(sb, mx + 6.0f, my + mh - 18.0f, 0.9f, dim, mapBase_ + " is not on this map (a dungeon or an inside)");
+                if (hovA) {
+                    const std::string tip = hovA->map + (hovA->title.empty() ? std::string() : " - " + hovA->title) +
+                                            (hovA->level.empty() ? std::string("  (town)") : "  monsters Lv." + hovA->level) +
+                                            (hovA->map == mapBase_ ? "  - you are here" : "");
+                    const float tw2 = font.width(tip, 1.0f) + 12.0f;
+                    const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
+                    ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
+                    font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, tc, tip);
+                    if (uin.mousePressed) { refTab_ = 2; refMap_ = hovA->map; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
+                }
+                if (areas.empty()) font.draw(sb, mx + 6.0f, my + 6.0f, 1.0f, dim, "No world map data (worldviewdata_table.lub) in the game files.");
             } else if (refTab_ == 3) {
                 // ---- the element table: attack element (rows) on a defense element of the chosen level (columns)
                 line("Damage % by element (attack: rows, target: columns)", gold, 1.1f);

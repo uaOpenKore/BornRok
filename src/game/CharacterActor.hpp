@@ -146,6 +146,9 @@ public:
     // the 2D char-select slots.
     void render(SpriteBatch& sb, float x, float y, float pxPerWorldUnit, u8 dir, double time);
     void renderScaled(SpriteBatch& sb, float x, float y, float scale, double time);
+    // The idle south frame fitted (centred, aspect kept) into the box x,y,w,h, never above maxScale.
+    // false = nothing drawn (not loaded / empty frame).
+    bool renderFit(SpriteBatch& sb, float x, float y, float w, float h, float maxScale);
 
     // Draw a chosen (action, frame) of a single-sprite actor in 2D at (x,y), scaled, for
     // UI sprites like the mouse cursor where the caller drives the action and frame (the

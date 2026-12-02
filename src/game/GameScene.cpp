@@ -21280,7 +21280,7 @@ void GameScene::mvpAnnounce(const std::string& text) {
 
 // The target card (uaRO-HD 3.0.18+, S.: "бери то что нужно"): the monster I attack, at the top centre -- name,
 // level, element (in its colour) with its level, race and size from the embedded Reference, the HP bar the server
-// sends (show_mob_info) and an MVP mark. A click opens its Reference card.
+// sends (show_mob_info) and an MVP mark, with the monster's own sprite on the left. A click opens its Reference card.
 void GameScene::drawTargetCard(Application& app) {
     if (!attackTarget_ || !isMobActor(attackTarget_)) return;
     const auto ait = actors_.find(attackTarget_);
@@ -21307,26 +21307,31 @@ void GameScene::drawTargetCard(Application& app) {
     Font& font = app.font();
     const InputState& in = app.input();
     const float uiW = static_cast<float>(lastViewW_) / app.uiScale();
-    const float w = 280.0f, h = 50.0f, x = (uiW - w) * 0.5f, y = 6.0f;
-    const bool hov = in.hit(x, y, w, h);
-    ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, hov ? 215 : 185));
-    ui::border(sb, x, y, w, h, mob && mob->mvp ? ui::rgba(230, 180, 60, 255) : ui::rgba(90, 90, 100, 255));
+    const float w = 330.0f, h = 56.0f, x0 = (uiW - w) * 0.5f, y = 6.0f;
+    const bool hov = in.hit(x0, y, w, h);
+    ui::panel(sb, x0, y, w, h, ui::rgba(0, 0, 0, hov ? 215 : 185));
+    ui::border(sb, x0, y, w, h, mob && mob->mvp ? ui::rgba(230, 180, 60, 255) : ui::rgba(90, 90, 100, 255));
+    // the picture: the sprite the map already loaded for this monster (idle, facing south), fitted into a square
+    const float pic = h - 8.0f;
+    sb.draw(x0 + 4.0f, y + 4.0f, pic, pic, ui::rgba(28, 28, 34, 200));
+    ait->second.sprite.renderFit(sb, x0 + 5.0f, y + 5.0f, pic - 2.0f, pic - 2.0f, 1.0f);
+    const float x = x0 + pic + 6.0f, tw = w - pic - 6.0f;  // the text column right of the picture
     std::string name;
     if (const auto nit = names_.find(attackTarget_); nit != names_.end() && !nit->second.empty()) name = nit->second;
     else if (mob) name = mob->name;
     const u32 lv = ait->second.info.level > 0 ? ait->second.info.level : (mob ? mob->lv : 0);
     std::string head = (mob && mob->mvp ? "[MVP] " : "") + name + (lv ? "  Lv." + std::to_string(lv) : std::string());
-    font.draw(sb, x + 8.0f, y + 4.0f, 1.3f, ui::rgba(255, 235, 150, 255), head);
+    font.draw(sb, x + 4.0f, y + 4.0f, 1.3f, ui::rgba(255, 235, 150, 255), head);
     if (mob) {
         const int ele = mob->ele % 20, elv = std::max(1, mob->ele / 20);
         const std::string es = std::string(ele < 10 ? kEle[ele] : "?") + " " + std::to_string(elv);
-        font.draw(sb, x + 8.0f, y + 20.0f, 1.0f, ele < 10 ? kEleCol[ele] : ui::color::kWinText, es);
+        font.draw(sb, x + 4.0f, y + 21.0f, 1.0f, ele < 10 ? kEleCol[ele] : ui::color::kWinText, es);
         const std::string rs = std::string(mob->race < 10 ? kRace[mob->race] : "?") + " / " +
                                (mob->size < 3 ? kSize[mob->size] : "?");
-        font.draw(sb, x + 8.0f + font.width(es, 1.0f) + 12.0f, y + 20.0f, 1.0f, ui::rgba(200, 200, 210, 255), rs);
+        font.draw(sb, x + 4.0f + font.width(es, 1.0f) + 12.0f, y + 21.0f, 1.0f, ui::rgba(200, 200, 210, 255), rs);
     }
     if (const auto hit = mobHpPct_.find(attackTarget_); hit != mobHpPct_.end()) {
-        const float bw = w - 16.0f, bh = 8.0f, bx = x + 8.0f, by = y + h - 13.0f;
+        const float bw = tw - 12.0f, bh = 8.0f, bx = x + 4.0f, by = y + h - 13.0f;
         const float frac = std::clamp(hit->second / 100.0f, 0.0f, 1.0f);
         sb.draw(bx, by, bw, bh, ui::rgba(38, 38, 44, 230));
         sb.draw(bx, by, bw * frac, bh, ui::rgba(210, 60, 60, 255));
@@ -21334,10 +21339,10 @@ void GameScene::drawTargetCard(Application& app) {
         font.draw(sb, bx + bw - font.width(pct, 0.85f), by - 13.0f, 0.85f, ui::rgba(230, 230, 230, 255), pct);
     }
     if (hov && mob) {
-        font.draw(sb, x + 8.0f, y + h + 2.0f, 0.9f, ui::rgba(200, 200, 200, 220), "Click: its Reference card");
+        font.draw(sb, x0 + 4.0f, y + h + 2.0f, 0.9f, ui::rgba(200, 200, 200, 220), "Click: its Reference card");
         if (in.mousePressed) refOpenAt(0, mob->id);
     }
-    uiBlockRects_.push_back({x, y, w, h});  // a click on the card is not a walk under it
+    uiBlockRects_.push_back({x0, y, w, h});  // a click on the card is not a walk under it
 }
 
 static std::string questTrackPath() {

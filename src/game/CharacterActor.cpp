@@ -1781,6 +1781,21 @@ void CharacterActor::renderScaled(SpriteBatch& sb, float x, float y, float scale
     drawQuads(sb, quads, x, y, scale);
 }
 
+bool CharacterActor::renderFit(SpriteBatch& sb, float x, float y, float w, float h, float maxScale) {
+    if (!ready() || act_[0]->actions().empty()) return false;
+    std::vector<ComposedQuad> quads;
+    buildQuads(0, 0, quads);
+    float l = 1e9f, t = 1e9f, r = -1e9f, b = -1e9f;
+    for (const ComposedQuad& q : quads) {
+        l = std::min(l, q.x); t = std::min(t, q.y);
+        r = std::max(r, q.x + q.w); b = std::max(b, q.y + q.h);
+    }
+    if (r <= l || b <= t) return false;
+    const float scale = std::min({maxScale, w / (r - l), h / (b - t)});
+    drawQuads(sb, quads, x + (w - (r - l) * scale) * 0.5f - l * scale, y + (h - (b - t) * scale) * 0.5f - t * scale, scale);
+    return true;
+}
+
 bool CharacterActor::hasRenderableBody() const {
     return spr_[0] && act_[0] &&
            (!spr_[0]->indexedFrames().empty() || !spr_[0]->rgbaFrames().empty());

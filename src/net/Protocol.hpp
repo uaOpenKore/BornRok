@@ -115,6 +115,7 @@ enum : u16 {
     PKT_CZ_ACK_SELECT_DEALTYPE  = 0x00c5,  // C->M  picked: type 0 = buy, 1 = sell
     PKT_ZC_PC_PURCHASE_ITEMLIST = 0x00c6,  // M->C  buy list  (var: 11B entries)
     PKT_ZC_PC_SELL_ITEMLIST     = 0x00c7,  // M->C  sell list (var: 10B entries)
+    PKT_ZC_BRK_ITEMINFO         = 0x7b00,  // M->C  uAthena -> BornRok only: items the GRF lacks (var, see GameScene)
     PKT_CZ_PC_PURCHASE_ITEMLIST = 0x00c8,  // C->M  buy these  (var: amount+nameid)
     PKT_CZ_PC_SELL_ITEMLIST     = 0x00c9,  // C->M  sell these (var: index+amount)
     PKT_ZC_PC_PURCHASE_RESULT   = 0x00ca,  // M->C  buy result code  (3B)

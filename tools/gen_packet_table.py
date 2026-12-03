@@ -27,6 +27,13 @@ for line in open(src):
     if m and ver <= 22:
         eff[int(m.group(1), 16)] = int(m.group(2))
 
+# Lengths that differ from packet_db on purpose, and packets only uAthena sends to BornRok (not in packet_db:
+# the server never parses them): kept here so a regeneration doesn't drop them.
+EXTRA = {
+    0x029b: 80, 0x029f: 5,  # mercenary window [uaRO]
+    0x7b00: -1,             # [iteminfo] uAthena -> BornRok 0.0.172+: names/descriptions of items the GRF lacks
+}
+eff.update(EXTRA)
 items = sorted((pid, ln) for pid, ln in eff.items() if pid > 0 and (ln > 0 or ln == -1))
 out = [
     "// GENERATED from uAthena db/packet_db.txt (effective packet_ver 22, the",

@@ -63,6 +63,13 @@ public:
     // Colour codes (^RRGGBB) are kept; the caller strips/uses them. Lines joined with '\n'.
     std::string description(u32 id) const;
 
+    // [iteminfo] The server describes an item the content does not know (uAthena 0x7b00, e.g. the Enchanter's
+    // stones): its name and description win over the GRF's for this session.
+    void setServerInfo(u32 id, std::string name, std::string desc) {
+        names_[id] = std::move(name);
+        desc_[id] = std::move(desc);
+    }
+
     // All known item ids -> display names (for the --view2d "Итем" channel to enumerate the whole DB).
     const std::unordered_map<u32, std::string>& names() const { return names_; }
 

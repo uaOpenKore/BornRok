@@ -6796,6 +6796,27 @@ void GameScene::pumpStream(Application& app) {
                 }
                 break;
             }
+            case net::PKT_ZC_BRK_ITEMINFO: {
+                // [iteminfo] uAthena tells BornRok about items the GRF lacks (S. 2026-12-02: the server gives the info
+                // instead of the GRF): <len>.W <count>.W { <id>.W <namelen>.B <name> <desclen>.W <desc> }*
+                const u8* d = rx.data();
+                const std::size_t n = rx.size();
+                std::size_t o = 6;
+                auto rd16 = [&](std::size_t at) { return static_cast<u16>(d[at] | (d[at + 1] << 8)); };
+                const u16 cnt = n >= 6 ? rd16(4) : 0;
+                for (u16 k = 0; k < cnt && o + 3 <= n; ++k) {
+                    const u16 id = rd16(o);
+                    const std::size_t nl = d[o + 2];
+                    if (o + 3 + nl + 2 > n) break;
+                    std::string name(reinterpret_cast<const char*>(d + o + 3), nl);
+                    const std::size_t dl = rd16(o + 3 + nl);
+                    if (o + 5 + nl + dl > n) break;
+                    std::string desc(reinterpret_cast<const char*>(d + o + 5 + nl), dl);
+                    app.itemDb().setServerInfo(id, std::move(name), std::move(desc));
+                    o += 5 + nl + dl;
+                }
+                break;
+            }
             case net::PKT_ZC_PC_SELL_ITEMLIST: {  // 0xc7: the sell list
                 if (net::decodeSellList(rx.data(), rx.size(), shopSell_) != 0) {
                     shopQty_.assign(shopSell_.size(), 0);

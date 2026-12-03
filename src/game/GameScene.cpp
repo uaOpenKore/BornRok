@@ -16387,7 +16387,10 @@ void GameScene::render(Application& app) {
         // Draw text honouring colour codes. maxW > 0 word-wraps (dialog body); maxW <= 0 draws a
         // single line (menu labels), so codes are zero-width and `dlg`'s stripped wrap still sizes
         // the box. ^000000 resets to the default body colour (RO/roBrowser convention).
-        auto drawColored = [&](float x0, float y0, float maxW, const std::string& s) {
+        // clipTop/clipBot: only lines lying wholly inside are drawn (the scrolled dialog body; there is
+        // no scissor), while the colour state still runs through the skipped ones.
+        auto drawColored = [&](float x0, float y0, float maxW, const std::string& s,
+                               float clipTop = -1e9f, float clipBot = 1e9f) {
             auto hx = [](char c) { return (c <= '9') ? (c - '0') : ((c | 0x20) - 'a' + 10); };
             const u32 defColor = ui::color::kWinText;
             const float spaceW = font.width(" ", 1.5f);
@@ -16398,7 +16401,7 @@ void GameScene::render(Application& app) {
                 std::string seg;
                 auto flush = [&]() {
                     if (!seg.empty()) {
-                        font.draw(sb, x, y, 1.5f, cur, seg);
+                        if (y >= clipTop - 0.5f && y + lh <= clipBot + 0.5f) font.draw(sb, x, y, 1.5f, cur, seg);
                         x += font.width(seg, 1.5f);
                         seg.clear();
                     }
@@ -16435,18 +16438,39 @@ void GameScene::render(Application& app) {
                 lineEmpty = false;
             }
         };
-        const std::string dlg = dialogText_.empty() ? std::string()
-                                                    : wrap(stripColorCodes(dialogText_), bw - pad * 2.0f);
-        int textLines = dlg.empty() ? 0 : 1;
-        for (char c : dlg)
-            if (c == '\n') ++textLines;
         int rows = 0;
         if (dialogMode_ == DialogMode::Menu)
             for (const auto& o : dialogMenu_)
                 if (!o.empty()) ++rows;
-        const float textH = textLines * lh;
         const float actH = (rows > 0) ? rows * (rowH + 4.0f) : 44.0f;
-        const float bh = ui::kTitleBarH + textH + 10.0f + actH + pad;
+        // The window grows with the text + menu up to 60% of the screen; past that the body (text and
+        // menu rows) scrolls under a draggable bar and the Next/Close/OK row stays pinned at the bottom
+        // (S.: "диалоговые окна должны быть со скролбаром" — e.g. a rental NPC listing many items).
+        // A scrolling body wraps 14px narrower to leave the bar its own column.
+        const float capBh = std::max(200.0f, fH * 0.6f);
+        float textW = bw - pad * 2.0f;
+        std::string dlg;
+        int textLines = 0;
+        float natBh = 0.0f;
+        for (int pass = 0; pass < 2; ++pass) {
+            dlg = dialogText_.empty() ? std::string() : wrap(stripColorCodes(dialogText_), textW);
+            textLines = dlg.empty() ? 0 : 1;
+            for (char c : dlg)
+                if (c == '\n') ++textLines;
+            natBh = ui::kTitleBarH + static_cast<float>(textLines) * lh + 10.0f + actH + pad;
+            if (natBh <= capBh) break;
+            textW = bw - pad * 2.0f - 14.0f;
+        }
+        const float textH = textLines * lh;
+        const float bh = std::min(natBh, capBh);
+        const bool menuMode = dialogMode_ == DialogMode::Menu;
+        const float textBlockH = dlg.empty() ? 0.0f : textH + 8.0f;
+        const float contentH = textBlockH + (menuMode ? static_cast<float>(rows) * (rowH + 4.0f) : 0.0f);
+        const int maxScroll = static_cast<int>(natBh - bh + 0.5f);  // the cut-off part of the body
+        {
+            const usize sig = dialogText_.size() * 131u + dialogMenu_.size() * 7u + static_cast<usize>(dialogMode_);
+            if (sig != dialogSig_) { dialogSig_ = sig; dialogScroll_ = 0; dialogSelSeen_ = dialogMenuSel_; }
+        }
         const float bx = (fW - bw) * 0.5f, by = fH - bh - 24.0f;
         std::string title;  // the NPC name sits in the window's title bar
         if (const auto nit = names_.find(dialogNpc_); nit != names_.end()) title = nit->second;
@@ -16476,8 +16500,40 @@ void GameScene::render(Application& app) {
                 dialogMode_ = DialogMode::None;
             }
         }
+        // Scrolled body: [viewTop, viewBot] shows contentH - maxScroll px of the text + menu.
+        const float viewTop = y, viewBot = y + contentH - static_cast<float>(maxScroll);
+        const float rw = textW;  // body width (narrower by the bar's column when it scrolls)
+        if (maxScroll > 0) {
+            if (uin.wheel != 0.0f && app.input().hit(bx, by, bw, bh))
+                dialogScroll_ -= static_cast<int>(uin.wheel * lh * 2.0f);
+            // Keys moved the highlight -> bring that menu row into view (hover only picks visible rows).
+            if (menuMode && dialogMenuSel_ != dialogSelSeen_) {
+                int k = 0;
+                for (int i = 0; i < dialogMenuSel_ && i < static_cast<int>(dialogMenu_.size()); ++i)
+                    if (!dialogMenu_[static_cast<usize>(i)].empty()) ++k;
+                const float rTop = textBlockH + static_cast<float>(k) * (rowH + 4.0f);
+                const float viewH = viewBot - viewTop;
+                if (rTop < static_cast<float>(dialogScroll_)) dialogScroll_ = static_cast<int>(rTop);
+                else if (rTop + rowH > static_cast<float>(dialogScroll_) + viewH)
+                    dialogScroll_ = static_cast<int>(rTop + rowH - viewH + 0.5f);
+            }
+            dialogScroll_ = std::clamp(dialogScroll_, 0, maxScroll);
+            const float trackX = bx + bw - pad - 10.0f, trackH = viewBot - viewTop;
+            const float th = std::max(20.0f, trackH * trackH / std::max(1.0f, contentH));
+            auto thumbY = [&] {
+                return viewTop + (trackH - th) * static_cast<float>(dialogScroll_) / static_cast<float>(maxScroll);
+            };
+            scrollbarInput(uin, app.input().hit(trackX, viewTop, 10.0f, trackH), viewTop, trackH, thumbY(), th,
+                           dialogScroll_, maxScroll);
+            ui::panel(sb, trackX, viewTop, 10.0f, trackH, ui::rgba(0, 0, 0, 60));
+            ui::panel(sb, trackX + 1.0f, thumbY(), 8.0f, th, ui::color::kWinButton);
+        } else {
+            dialogScroll_ = 0;
+        }
+        dialogSelSeen_ = dialogMenuSel_;
+        y -= static_cast<float>(dialogScroll_);
         if (!dlg.empty()) {
-            drawColored(bx + pad, y, bw - pad * 2.0f, dialogText_);
+            drawColored(bx + pad, y, rw, dialogText_, viewTop, viewBot);
             y += textH + 8.0f;
         }
         if (dialogMode_ == DialogMode::Menu) {
@@ -16485,7 +16541,10 @@ void GameScene::render(Application& app) {
             for (usize i = 0; i < dialogMenu_.size(); ++i) {
                 if (dialogMenu_[i].empty()) continue;  // blank entry: still counts for the index
                 ++shownNo;
-                const float rw = bw - pad * 2.0f;
+                if (y < viewTop - 0.5f || y + rowH > viewBot + 0.5f) {  // scrolled out of the body
+                    y += rowH + 4.0f;
+                    continue;
+                }
                 // Hovering a row makes it the active one (keeps mouse + keyboard in sync); the
                 // active row gets a blue frame behind the button (S.: default-active + arrows/Enter).
                 if (app.input().hit(bx + pad, y, rw, rowH)) dialogMenuSel_ = static_cast<int>(i);
@@ -20266,19 +20325,39 @@ void GameScene::render(Application& app) {
         // Rental items window (#79): each ZC_CASH_TIME_COUNTER (0x298) entry with a live countdown;
         // dropped on ZC_CASH_ITEM_DELETE (0x299). Placeholder text when the list is empty.
         if (rentOpen_ && !rentItems_.empty()) {
-            const int rows = static_cast<int>(rentItems_.size());
+            // At most 12 rows; a longer list scrolls (wheel + draggable bar) instead of the window
+            // growing off the screen (S.: "если в аренде много вещей - там список будет очень высокий").
+            const int total = static_cast<int>(rentItems_.size());
+            const int rows = std::min(total, 12), maxRow = total - rows;
             const float rw = 240.0f, rh = ui::kTitleBarH + 16.0f + rows * 20.0f + 30.0f;
             float rxp = static_cast<float>(uiW) - rw - 24.0f, ryp = 90.0f;
             ScopedLayer layerPopup28(*this, sb, uin, 100 + (POPUP_RENT), false);
             const float top = popupWindow(POPUP_RENT, rxp, ryp, rw, rh, tr("win.rental"));
+            if (uin.wheel != 0.0f && uin.hit(rxp, ryp, rw, rh)) rentScroll_ -= static_cast<int>(uin.wheel);
+            rentScroll_ = std::clamp(rentScroll_, 0, maxRow);
+            if (maxRow > 0) {
+                const float trackY = top + 6.0f, trackH = static_cast<float>(rows) * 20.0f;
+                const float th = std::max(20.0f, trackH * static_cast<float>(rows) / static_cast<float>(total));
+                auto thumbY = [&] {
+                    return trackY + (trackH - th) * static_cast<float>(rentScroll_) / static_cast<float>(maxRow);
+                };
+                scrollbarInput(uin, uin.hit(rxp + rw - 16.0f, trackY, 10.0f, trackH), trackY, trackH, thumbY(), th,
+                               rentScroll_, maxRow);
+                ui::panel(sb, rxp + rw - 16.0f, trackY, 10.0f, trackH, ui::rgba(0, 0, 0, 60));
+                ui::panel(sb, rxp + rw - 15.0f, thumbY(), 8.0f, th, ui::color::kWinButton);
+            }
+            const float timeX = rxp + rw - (maxRow > 0 ? 70.0f : 56.0f);
             float ly = top + 8.0f;
+            int ri = 0;
             for (const auto& e : rentItems_) {
+                if (ri++ < rentScroll_) continue;
+                if (ri > rentScroll_ + rows) break;
                 const int left = static_cast<int>(e.second - time_);  // seconds remaining (scene clock)
                 const int mins = left > 0 ? left / 60 : 0, secs = left > 0 ? left % 60 : 0;
                 char t[16];
                 std::snprintf(t, sizeof(t), "%d:%02d", mins, secs);
                 font.draw(sb, rxp + 12.0f, ly, 1.0f, ui::color::kWinText, app.itemDb().name(e.first));
-                font.draw(sb, rxp + rw - 56.0f, ly, 1.0f,
+                font.draw(sb, timeX, ly, 1.0f,
                           left <= 60 ? ui::rgba(230, 90, 90, 255) : ui::color::kWinTextDim, t);
                 ly += 20.0f;
             }

@@ -1010,6 +1010,7 @@ private:
     // Rental items: nameid -> scene time_ at which it expires (from ZC_CASH_TIME_COUNTER 0x298); the
     // Rental window lists them with a live countdown. Removed on ZC_CASH_ITEM_DELETE (0x299).
     std::vector<std::pair<u16, double>> rentItems_;
+    int rentScroll_ = 0;  // first visible row of the rental window (12 rows shown at most)
     bool homunShowSkills_ = false;            // skill-tree sub-panel toggle in the Homun window
     // Homun behavior mode (S.: агрессивный/защита/пассив toggle for console/touch). 2=Aggressive
     // (engage any monster), 1=Defensive (engage only monsters attacking master/homun), 0=Passive
@@ -1290,6 +1291,11 @@ private:
     DialogMode dialogMode_ = DialogMode::None;
     std::vector<std::string> dialogMenu_;  // menu options (when dialogMode_ == Menu)
     int dialogMenuSel_ = 0;  // highlighted menu row (arrow keys move it, Enter picks it)
+    // NPC dialog body scroll (px) once the text + menu outgrow the capped window height; reset when
+    // the page changes (dialogSig_). dialogSelSeen_ = last menu row scrolled into view for the keys.
+    int dialogScroll_ = 0;
+    int dialogSelSeen_ = -1;
+    usize dialogSig_ = 0;
     ui::TextField dialogInput_;  // editable field for Input/InputStr modes (number / recipient name)
     bool rightWasDown_ = false;            // RMB state last frame (click-vs-orbit edge)
     float rightDragDist_ = 0.0f;           // RMB drag accumulated while held (px)

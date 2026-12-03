@@ -11211,7 +11211,7 @@ void GameScene::drawHotbar(Application& app) {
     // attack-nearest + pickup land with the rest of Phase 5). A held shoulder suppresses the mode's own
     // face actions (targeting / menu) -- see updateGamepadTargeting + the nav confirm.
     if (app.gamepadMode() && !chatFocused_ && !dead_ && padMode_ != PadMode::Menu &&
-        !dropDialogOpen_ && !ui::osk().active) {
+        !dropDialogOpen_ && !ui::osk().active && !padDialog_) {
         const bool sh = in.pad.l1 || in.pad.r1 || in.pad.l2 || in.pad.r2;
         if (sh) {
             const int row = (in.pad.l2 || in.pad.r2) ? 0 : 1;
@@ -11974,7 +11974,14 @@ void GameScene::update(Application& app, double dt) {
     // Gamepad on-screen keyboard: while a chat field is focused the pad types into it. Injected
     // keystrokes (in.text / keyBackspace / keyEnter) alias through `in` into the field updates below.
     // While it owns the pad the d-pad/face gamepad blocks lower down are suppressed (see osk().active).
-    const bool padChat = app.gamepadMode() && (chatFocused_ || chatWhisperFocused_);
+    // An open NPC dialog takes the gamepad (S.: "диалоговые окна должны сами брать фокус - особенно для
+    // консолей"): d-pad up/down move the menu row, A picks it / presses Next / Close, B aborts the
+    // dialog, and an input() page drives the on-screen keyboard. The mode / targeting / face-button /
+    // virtual-cursor / menu-nav pad handlers stand down while padDialog_ is set.
+    padDialog_ = app.gamepadMode() && in.pad.connected && dialogOpen_ && !dead_;
+    const bool padChat = app.gamepadMode() &&
+                         (chatFocused_ || chatWhisperFocused_ ||
+                          (padDialog_ && (dialogMode_ == DialogMode::Input || dialogMode_ == DialogMode::InputStr)));
     ui::osk().enabled = ui::osk().active = padChat;
     if (padChat) ui::oskInput(app.inputMutable());
 
@@ -12056,6 +12063,19 @@ void GameScene::update(Application& app, double dt) {
     // Enter advances an open NPC dialog from the keyboard: it presses the on-screen
     // Next button, or Close on the final page — so a player can click through script
     // text without reaching for the mouse (roBrowser binds Enter the same way).
+    // Gamepad twins of the keys (see padDialog_): d-pad = Up/Down, A = Enter, B = abort.
+    const bool padLive = padDialog_ && !ui::osk().active;
+    const bool padPick = padLive && in.pad.south;
+    if (padLive && in.pad.east) {  // B aborts the dialog like the title-bar X
+        if (dialogMode_ == DialogMode::Menu)
+            conn_.send(net::buildNpcMenu(dialogNpc_, 0xff));
+        else
+            conn_.send(net::buildNpcClose(dialogNpc_));
+        dialogText_.clear();
+        dialogMenu_.clear();
+        dialogOpen_ = false;
+        dialogMode_ = DialogMode::None;
+    }
     if (dialogOpen_ && dialogMode_ == DialogMode::Menu && !dialogMenu_.empty()) {
         // Keyboard menu nav (S.): up/down move the active row (skipping the server's blank
         // entries), Enter picks it. Mouse hover/click still work (see the render).
@@ -12066,8 +12086,8 @@ void GameScene::update(Application& app, double dt) {
                 if (!dialogMenu_[dialogMenuSel_].empty()) break;
             }
         };
-        if (in.keyUp) step(-1);
-        if (in.keyDown) step(+1);
+        if (in.keyUp || (padLive && in.pad.dpadUp)) step(-1);
+        if (in.keyDown || (padLive && in.pad.dpadDown)) step(+1);
         // 1..9 on the number row pick the Nth entry (uaRO-HD 3.0.24; blank server entries are skipped).
         if (in.hotkeyRow == 4 && in.hotkeyCol >= 0 && in.hotkeyCol < 9) {
             int want = in.hotkeyCol, shown = -1;
@@ -12081,7 +12101,7 @@ void GameScene::update(Application& app, double dt) {
                     break;
                 }
         }
-        if (dialogMode_ == DialogMode::Menu && in.keyEnter && dialogMenuSel_ >= 0 &&
+        if (dialogMode_ == DialogMode::Menu && (in.keyEnter || padPick) && dialogMenuSel_ >= 0 &&
             dialogMenuSel_ < static_cast<int>(dialogMenu_.size()) &&
             !dialogMenu_[dialogMenuSel_].empty()) {
             conn_.send(net::buildNpcMenu(dialogNpc_, static_cast<u8>(dialogMenuSel_ + 1)));
@@ -12089,7 +12109,7 @@ void GameScene::update(Application& app, double dt) {
             dialogMenu_.clear();
             dialogMode_ = DialogMode::None;
         }
-    } else if (dialogOpen_ && in.keyEnter) {
+    } else if (dialogOpen_ && (in.keyEnter || padPick)) {
         if (dialogMode_ == DialogMode::Next) {
             conn_.send(net::buildNpcNext(dialogNpc_));
             dialogText_.clear();
@@ -12127,7 +12147,7 @@ void GameScene::update(Application& app, double dt) {
     // (S.: "прокинуть управление окнами на геймпад"). Free cursor + A=LMB drives all the existing
     // mouse-hit UI unchanged; leaving all windows reverts to the world control scheme.
     if (app.gamepadMode() && (padMouseMode_ || in.pad.touchActive || anyGameWindowOpen()) &&
-        !ui::osk().active && !dropDialogOpen_ && padMode_ != PadMode::Menu) {
+        !ui::osk().active && !dropDialogOpen_ && padMode_ != PadMode::Menu && !padDialog_) {
         InputState& m = app.inputMutable();
         const float pw = static_cast<float>(app.render().width());
         const float ph = static_cast<float>(app.render().height());
@@ -12157,7 +12177,7 @@ void GameScene::update(Application& app, double dt) {
     // Gamepad mode switching (#102/#115, Phase 1): d-pad picks the base mode, L3/R3 the overlays.
     // Suppressed while the on-screen keyboard owns the pad (typing in chat) or a quantity dialog is
     // open (its d-pad drives the number), so those don't also switch base mode / target.
-    if (!ui::osk().active && !dropDialogOpen_) {
+    if (!ui::osk().active && !dropDialogOpen_ && !padDialog_) {
         updateGamepadModes(app, in);
         updateGamepadTargeting(app, in);  // Phase 3: mob/npc/char selection + face-button actions
     }
@@ -12166,7 +12186,7 @@ void GameScene::update(Application& app, double dt) {
     // ring lands on stable UI. Enabled only in menu mode; buttons everywhere pick it up via ui::button.
     {
         ui::Nav& gnav = ui::nav();
-        gnav.enabled = app.gamepadMode() && padMode_ == PadMode::Menu && !ui::osk().active;
+        gnav.enabled = app.gamepadMode() && padMode_ == PadMode::Menu && !ui::osk().active && !padDialog_;
         // Entering menu mode focuses the "Status" button in the main menu (S.).
         if (gnav.enabled && padPrevMode_ != PadMode::Menu && padStatusCx_ >= 0.0f) {
             gnav.fx = padStatusCx_;

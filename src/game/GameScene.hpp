@@ -1294,6 +1294,7 @@ private:
     // NPC dialog body scroll (px) once the text + menu outgrow the capped window height; reset when
     // the page changes (dialogSig_). dialogSelSeen_ = last menu row scrolled into view for the keys.
     int dialogScroll_ = 0;
+    bool padDialog_ = false;  // an NPC dialog owns the gamepad this frame (world/mode pad handlers stand down)
     int dialogSelSeen_ = -1;
     usize dialogSig_ = 0;
     ui::TextField dialogInput_;  // editable field for Input/InputStr modes (number / recipient name)

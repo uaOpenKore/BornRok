@@ -1195,6 +1195,12 @@ private:
     bool invFilterFocus_ = false;
     int invSort_ = 0;                            // 0 = Group (clump like items), 1 = Alphabet
     int invScroll_ = 0, skillScroll_ = 0;        // wheel scroll offset (rows) for the inv/skill lists
+    // List scrollbar being dragged: the scroll offset its thumb drives (compared only, never read
+    // through) + the cursor's offset from the thumb top at grab time. Cleared on mouse-up.
+    const int* sbDrag_ = nullptr;
+    float sbGrab_ = 0.0f;
+    void scrollbarInput(const InputState& uin, bool hitTrack, float trackY, float trackH, float thumbY,
+                        float thumbH, int& scroll, int maxScroll);
     u32 descItemId_ = 0;                         // item whose RMB description popup is open (0 = none)
     u16 descCards_[4] = {0, 0, 0, 0};            // its inserted cards (vending items only; 0 = none)
     u32 cardDescId_ = 0;                          // a card RMB'd inside the info popup -> its own description window (S.)

@@ -16667,12 +16667,12 @@ void GameScene::render(Application& app) {
                 const float tx = paneX + paneW - 11.0f;
                 ui::panel(sb, tx, listTop, 10.0f, listH, ui::rgba(0, 0, 0, 60));
                 const float th = std::max(20.0f, listH * static_cast<float>(visRows) / static_cast<float>(totalRows));
-                const float ty = listTop + (listH - th) * static_cast<float>(scroll) / static_cast<float>(maxS);
-                ui::panel(sb, tx + 1.0f, ty, 8.0f, th, ui::color::kWinButton);
-                if (uin.mousePressed && app.input().hit(tx, listTop, 10.0f, listH)) {
-                    const float f = std::clamp((static_cast<float>(uin.mouseY) - listTop) / listH, 0.0f, 1.0f);
-                    scroll = std::clamp(static_cast<int>(f * static_cast<float>(maxS) + 0.5f), 0, maxS);
-                }
+                auto thumbY = [&] {
+                    return listTop + (listH - th) * static_cast<float>(scroll) / static_cast<float>(maxS);
+                };
+                scrollbarInput(uin, app.input().hit(tx, listTop, 10.0f, listH), listTop, listH, thumbY(), th,
+                               scroll, maxS);
+                ui::panel(sb, tx + 1.0f, thumbY(), 8.0f, th, ui::color::kWinButton);
             };
             // Sell protection (uaRO-HD 3.0.24): an item with a card in it or refined +5 and up goes into the
             // cart only on a second add within 5 s; the first one arms it and says why at the bottom.
@@ -17323,7 +17323,7 @@ void GameScene::render(Application& app) {
     // split — the windows before AND after the popup — reference these, so they must outlive the gate.
     const float fW = static_cast<float>(uiW);
     // A reusable vertical scrollbar: a track on the right + a thumb sized to the visible
-    // fraction; clicking the track jumps the scroll there. Shared by the bag/storage lists so
+    // fraction; the thumb drags, a track click jumps there. Shared by the bag/storage lists so
     // it's obvious when a long list scrolls (S.: "не понятно, можно ли скролить").
     auto scrollbar = [&](float trackX, float trackY, float trackH, int& scroll, int maxScroll,
                          int visRows, int totalRows) {
@@ -17331,15 +17331,12 @@ void GameScene::render(Application& app) {
         ui::panel(sb, trackX, trackY, 10.0f, trackH, ui::rgba(0, 0, 0, 60));  // track
         const float th = std::max(
             20.0f, trackH * static_cast<float>(visRows) / static_cast<float>(totalRows));
-        const float ty =
-            trackY + (trackH - th) * static_cast<float>(scroll) / static_cast<float>(maxScroll);
-        ui::panel(sb, trackX + 1.0f, ty, 8.0f, th, ui::color::kWinButton);  // thumb
-        if (uin.mousePressed && app.input().hit(trackX, trackY, 10.0f, trackH)) {
-            const float f = std::clamp(
-                (static_cast<float>(uin.mouseY) - trackY) / trackH, 0.0f, 1.0f);
-            scroll = std::clamp(static_cast<int>(f * static_cast<float>(maxScroll) + 0.5f), 0,
-                                maxScroll);
-        }
+        auto thumbY = [&] {
+            return trackY + (trackH - th) * static_cast<float>(scroll) / static_cast<float>(maxScroll);
+        };
+        scrollbarInput(uin, app.input().hit(trackX, trackY, 10.0f, trackH), trackY, trackH, thumbY(), th,
+                       scroll, maxScroll);
+        ui::panel(sb, trackX + 1.0f, thumbY(), 8.0f, th, ui::color::kWinButton);  // thumb
     };
     if (!dead_ && !menuOpen_ && !dialogOpen_ && shopMode_ == ShopMode::None) {
         // The window-toggle buttons (Status/Item/Equip/Skill) now live in the skinned BasicInfo
@@ -18702,9 +18699,12 @@ void GameScene::render(Application& app) {
                     const float trkX = dx + dw - 6.0f, trkY = dy + ui::kTitleBarH, trkH = dh - ui::kTitleBarH - 4.0f;
                     ui::panel(sb, trkX, trkY, 4.0f, trkH, ui::rgba(0, 0, 0, 50));
                     const float th = std::max(16.0f, trkH * static_cast<float>(visN) / static_cast<float>(total));
-                    const float tY = trkY + (trkH - th) * static_cast<float>(skillDescScroll_) /
-                                                 static_cast<float>(maxScroll);
-                    ui::panel(sb, trkX, tY, 4.0f, th, ui::color::kWinButton);
+                    auto thumbY = [&] {
+                        return trkY + (trkH - th) * static_cast<float>(skillDescScroll_) / static_cast<float>(maxScroll);
+                    };
+                    scrollbarInput(uin, app.input().hit(trkX - 4.0f, trkY, 10.0f, trkH), trkY, trkH, thumbY(), th,
+                                   skillDescScroll_, maxScroll);
+                    ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinButton);
                 }
                 uiBlockRects_.push_back({dx, dy, dw, dh});
                 const float xbw = 16.0f;
@@ -21740,6 +21740,24 @@ GameScene::ScopedLayer::ScopedLayer(GameScene& gs, SpriteBatch& b, InputState& i
         in.wheel = 0.0f;
     }
     g.layerSwitchView(sb, view);
+}
+
+// List scrollbar input: a press on the thumb grabs it (keeping the cursor's offset), a press on
+// the bare track grabs the thumb by its middle (so it jumps under the cursor); while the left
+// button stays down the grabbed bar follows the cursor, even outside the track (S.: "в инвентаре
+// не получается двигать за скролбар, он только клик принимает").
+void GameScene::scrollbarInput(const InputState& uin, bool hitTrack, float trackY, float trackH,
+                               float thumbY, float thumbH, int& scroll, int maxScroll) {
+    if (sbDrag_ == &scroll && !uin.mouseDown) sbDrag_ = nullptr;
+    const float my = static_cast<float>(uin.mouseY);
+    if (uin.mousePressed && hitTrack) {
+        sbGrab_ = (my >= thumbY && my < thumbY + thumbH) ? my - thumbY : thumbH * 0.5f;
+        sbDrag_ = &scroll;
+    }
+    if (sbDrag_ != &scroll || maxScroll <= 0) return;
+    const float span = trackH - thumbH;
+    const float f = span > 0.0f ? std::clamp((my - sbGrab_ - trackY) / span, 0.0f, 1.0f) : 0.0f;
+    scroll = std::clamp(static_cast<int>(f * static_cast<float>(maxScroll) + 0.5f), 0, maxScroll);
 }
 
 GameScene::ScopedLayer::~ScopedLayer() {

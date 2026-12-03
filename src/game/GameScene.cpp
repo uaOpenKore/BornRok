@@ -17451,7 +17451,7 @@ void GameScene::render(Application& app) {
                 const float sortW = 92.0f, pad = 6.0f;
                 const float ffx = bx + pad, ffy = cy + 2.0f, ffw = bw - sortW - pad * 3.0f, ffh = 20.0f;
                 if (uin.mousePressed) invFilterFocus_ = app.input().hit(ffx, ffy, ffw, ffh);  // in=focus, out=blur
-                if (textDialogOpen()) invFilterFocus_ = false;  // a quantity/input dialog has the keyboard (S.: typed digits doubled into the filter)
+                if (textDialogOpen() || dialogOpen_) invFilterFocus_ = false;  // a quantity/input or NPC dialog has the keyboard (S.: typed digits doubled into the filter)
                 invFilter_.fontScale = 1.2f;
                 invFilter_.maxLen = 24;
                 invFilter_.update(uin, invFilterFocus_);

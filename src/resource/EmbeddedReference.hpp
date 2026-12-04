@@ -33,6 +33,10 @@ struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t
 struct Warp { const char* map; std::uint16_t x, y; const char* to; std::uint16_t tx, ty; };  // sorted by map
 struct ShopItem { std::uint32_t item; const char* where; };  // every item an NPC shop sells, the first seller
 const ShopItem* shopItems(std::size_t& n);
+// The world map made of the maps' own minimaps (EmbeddedWorldSheet.cpp, the site's worldmap.json): each map's box
+// on a w x h px sheet.
+struct WorldTile { const char* map; std::int16_t l, t, w, h; };
+const WorldTile* worldSheet(std::size_t& n, int& w, int& h);
 const Npc* npcs(std::size_t& n);
 const Warp* warps(std::size_t& n);
 // attr_fix: damage % of an attack element on a defense element of level 1..4 (elements 0..9)

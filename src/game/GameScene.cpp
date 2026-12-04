@@ -19616,7 +19616,10 @@ void GameScene::render(Application& app) {
                 // ---- the world map (uaRO-HD's «Карта мира»): the game's worldmap.jpg with the box of every map the
                 // game's worldviewdata_table.lub places on it (Midgard), only the maps this server has. Hover: the
                 // name and the monsters' level; click: that location's card; the search lights the matching maps.
-                if (!worldMapTried_) {
+                std::size_t nTile = 0;
+                int shW = 0, shH = 0;
+                const ref::WorldTile* tiles = ref::worldSheet(nTile, shW, shH);
+                if (!worldMapTried_ && nTile == 0) {  // the old worldmap.jpg: only without a sheet
                     worldMapTried_ = true;
                     static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
                     if (auto bytes = app.vfs().readPreferPng(kUi + "worldmap.jpg"))
@@ -19643,16 +19646,82 @@ void GameScene::render(Application& app) {
                             worldMapImg_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
                         }
                 }
+                // S. 2026-12-04 "на карте мира нету миниатюр локаций": the world made of the maps' own minimaps, laid
+                // out like the site's / uaRO-HD's (ref::worldSheet). Built once into one texture (<= 2048 px); the old
+                // worldmap.jpg with its lub boxes stays as the fallback when the sheet has no tiles.
+                if (nTile && !worldSheetTried_) {
+                    worldSheetTried_ = true;
+                    static const std::string kMapDir =
+                        "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
+                    const float d = std::min(2048.0f / shW, 2048.0f / shH);
+                    const int SW = static_cast<int>(shW * d), SH = static_cast<int>(shH * d);
+                    std::vector<u8> px(static_cast<std::size_t>(SW) * SH * 4);
+                    for (std::size_t i = 0; i < px.size(); i += 4) { px[i] = 18; px[i + 1] = 34; px[i + 2] = 52; px[i + 3] = 255; }
+                    int got = 0;
+                    for (std::size_t t = 0; t < nTile; ++t) {
+                        const ref::WorldTile& wt = tiles[t];
+                        const int dx0 = static_cast<int>(wt.l * d), dy0 = static_cast<int>(wt.t * d);
+                        const int dw = std::max(1, static_cast<int>((wt.l + wt.w) * d) - dx0);
+                        const int dh = std::max(1, static_cast<int>((wt.t + wt.h) * d) - dy0);
+                        auto bytes = app.vfs().readPreferPng(kMapDir + wt.map + ".bmp");
+                        auto dec = bytes ? decodeImage(*bytes) : std::nullopt;
+                        if (!dec || !dec->valid()) continue;
+                        applyMagentaKey(*dec);
+                        ++got;
+                        const u32 iw = dec->width, ih = dec->height;
+                        for (int yy = 0; yy < dh; ++yy) {
+                            const int py = dy0 + yy;
+                            if (py < 0 || py >= SH) continue;
+                            const u32 sy0 = static_cast<u32>(static_cast<u64>(yy) * ih / dh);
+                            const u32 sy1 = std::max(sy0 + 1, static_cast<u32>(static_cast<u64>(yy + 1) * ih / dh));
+                            for (int xx = 0; xx < dw; ++xx) {
+                                const int pxx = dx0 + xx;
+                                if (pxx < 0 || pxx >= SW) continue;
+                                const u32 sx0 = static_cast<u32>(static_cast<u64>(xx) * iw / dw);
+                                const u32 sx1 = std::max(sx0 + 1, static_cast<u32>(static_cast<u64>(xx + 1) * iw / dw));
+                                u32 acc[4] = {0, 0, 0, 0}, n = 0;  // box filter: the minimap is ~4-8x bigger than its tile
+                                for (u32 sy = sy0; sy < sy1 && sy < ih; ++sy)
+                                    for (u32 sx = sx0; sx < sx1 && sx < iw; ++sx, ++n)
+                                        for (int c = 0; c < 4; ++c) acc[c] += dec->rgba[(static_cast<std::size_t>(sy) * iw + sx) * 4 + c];
+                                if (!n) continue;
+                                const u32 a = acc[3] / n;
+                                u8* o = &px[(static_cast<std::size_t>(py) * SW + pxx) * 4];
+                                for (int c = 0; c < 3; ++c)  // over the sea colour (keyed magenta = transparent)
+                                    o[c] = static_cast<u8>((acc[c] / n * a + o[c] * (255 - a)) / 255);
+                            }
+                        }
+                    }
+                    worldSheetImg_.w = SW;
+                    worldSheetImg_.h = SH;
+                    worldSheetImg_.tex.create(static_cast<u16>(SW), static_cast<u16>(SH), px.data(), true);
+                    log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps", nTile, got);
+                }
+                const bool sheet = nTile && worldSheetImg_.valid();
+                const float baseW = sheet ? static_cast<float>(shW) : 1280.0f, baseH = sheet ? static_cast<float>(shH) : 1024.0f;
                 const float ax = listX, aw = bx + bw - 8.0f - listX, ah = listBot - listTop;
-                const float sc = std::min(aw / 1280.0f, ah / 1024.0f);  // the lub's boxes are in 1280x1024 px
-                const float mw = 1280.0f * sc, mh = 1024.0f * sc, mx = ax + (aw - mw) * 0.5f, my = listTop;
-                if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
+                const float sc = std::min(aw / baseW, ah / baseH);  // sheet px, or the lub's 1280x1024 px
+                const float mw = baseW * sc, mh = baseH * sc, mx = ax + (aw - mw) * 0.5f, my = listTop;
+                if (sheet) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldSheetImg_.tex);
+                else if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
                 else ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
-                const auto& areas = app.grfData().worldMap();
+                const auto& lubAreas = app.grfData().worldMap();
+                std::vector<GrfData::WorldArea> sheetAreas;
+                if (sheet) {  // the sheet's boxes, with the lub's title / monster level where it knows the map
+                    sheetAreas.reserve(nTile);
+                    for (std::size_t t = 0; t < nTile; ++t) {
+                        GrfData::WorldArea a;
+                        a.map = tiles[t].map;
+                        a.x1 = tiles[t].l; a.y1 = tiles[t].t; a.x2 = tiles[t].l + tiles[t].w; a.y2 = tiles[t].t + tiles[t].h;
+                        if (const auto it = std::find_if(lubAreas.begin(), lubAreas.end(), [&](const auto& b) { return b.map == a.map; });
+                            it != lubAreas.end()) { a.level = it->level; a.title = it->title; }
+                        sheetAreas.push_back(std::move(a));
+                    }
+                }
+                const auto& areas = sheet ? sheetAreas : lubAreas;
                 const std::unordered_set<std::string> have(kMaps.begin(), kMaps.end());
                 const GrfData::WorldArea* hovA = nullptr;
                 for (const auto& a : areas) {
-                    if (!have.count(a.map)) continue;  // a map the world shows but this server has not
+                    if (!sheet && !have.count(a.map)) continue;  // a map the world shows but this server has not
                     const float x1 = mx + a.x1 * sc, y1 = my + a.y1 * sc, w1 = (a.x2 - a.x1) * sc, h1 = (a.y2 - a.y1) * sc;
                     const bool here = a.map == mapBase_;
                     const bool found = !q.empty() && lowerA(a.map).find(q) != std::string::npos;

@@ -879,6 +879,8 @@ private:
     int refEleLv_ = 1;             // the element table's defense level (tab 3)
     ui::UiImage worldMapImg_;      // worldmap.jpg (tab 4), loaded on the tab's first draw, shrunk to <= 2048 px
     bool worldMapTried_ = false;
+    ui::UiImage worldSheetImg_;    // the world made of the maps' minimaps (ref::worldSheet), built on the tab's first draw
+    bool worldSheetTried_ = false;
     u32 refSel_ = 0;               // selected mob / item id
     float refScroll_ = 0.0f, refCardScroll_ = 0.0f;
     ui::TextField refSearch_;

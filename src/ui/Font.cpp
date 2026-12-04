@@ -640,6 +640,9 @@ extern const unsigned char kEmbeddedCjkTtf[];
 extern const std::size_t kEmbeddedCjkTtfSize;
 extern const unsigned char kEmbeddedTcTtf[];  // EmbeddedFontTc.cpp: NPC dialog hanzi (zh_TW) beyond the UI subset
 extern const std::size_t kEmbeddedTcTtfSize;
+struct CjkFullPiece { const unsigned char* data; const std::size_t* size; };  // EmbeddedFontCjkFull*.cpp
+extern const CjkFullPiece kCjkFullPieces[];
+extern const std::size_t kCjkFullPieceCount;
 
 bool Font::initEmbedded() {
     // The DejaVuSansMono face is baked into the binary (EmbeddedFont.cpp), so a single exe
@@ -666,6 +669,12 @@ bool Font::init(const std::string& assetDir) {
         addFace(kEmbeddedDevanagariTtf, kEmbeddedDevanagariTtfSize);
         addFace(kEmbeddedCjkTtf, kEmbeddedCjkTtfSize);
         addFace(kEmbeddedTcTtf, kEmbeddedTcTtfSize);  // after the UI subset: only fills the codepoints it lacks
+        {  // then the whole Noto Sans CJK SC cmap (chat, names, zh/ja/ko dialogs), baked in 1 MB pieces: join once
+            std::vector<unsigned char> cjk;
+            for (std::size_t i = 0; i < kCjkFullPieceCount; ++i)
+                cjk.insert(cjk.end(), kCjkFullPieces[i].data, kCjkFullPieces[i].data + *kCjkFullPieces[i].size);
+            addFace(cjk.data(), cjk.size());  // copies into faceData_
+        }
         addFallbackFont(assetDir + "/fonts/NotoSansCJK.otf");  // optional: full CJK override for chat/names
         addFallbackFont(assetDir + "/fonts/NotoSansCJK.ttf");
         return true;

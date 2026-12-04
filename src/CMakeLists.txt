@@ -420,6 +420,18 @@ add_library(client_ui STATIC
   ui/EmbeddedFont.cpp
   ui/EmbeddedFonts.cpp
   ui/EmbeddedFontTc.cpp
+  # CJKFULL begin (tools/gen_embedded_font_cjk_full.py)
+  ui/EmbeddedFontCjkFull.cpp
+  ui/EmbeddedFontCjkFull00.cpp
+  ui/EmbeddedFontCjkFull01.cpp
+  ui/EmbeddedFontCjkFull02.cpp
+  ui/EmbeddedFontCjkFull03.cpp
+  ui/EmbeddedFontCjkFull04.cpp
+  ui/EmbeddedFontCjkFull05.cpp
+  ui/EmbeddedFontCjkFull06.cpp
+  ui/EmbeddedFontCjkFull07.cpp
+  ui/EmbeddedFontCjkFull08.cpp
+  # CJKFULL end
   ui/Widgets.cpp
   ui/UiSkin.cpp
   ui/UiStyle.cpp

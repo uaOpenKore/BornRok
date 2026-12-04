@@ -1228,6 +1228,25 @@ TEST_CASE(protocol_chat_decode) {
         CHECK_EQ(net::decodePlayerChat(b.data(), b.size(), msg), 7u);
         CHECK(msg == "Yo");
     }
+    {  // ZC_GUILD_CHAT (0x17f): id(2) len(2) msg NUL -- guild chat, also the server's own lines to one player
+       // (clif_disp_onlyself: the message of the day, @command replies, party notices). "Ім'я : Hi" cp1251.
+        const std::string text = "\xB2\xEC'\xFF : Hi";
+        B b(4 + text.size() + 1, 0);
+        at16(b, 0, 0x017f);
+        at16(b, 2, static_cast<u16>(b.size()));
+        std::memcpy(b.data() + 4, text.data(), text.size());
+        std::string msg;
+        CHECK_EQ(net::decodeGuildChat(b.data(), b.size(), msg), b.size());
+        CHECK(msg == net::cp1251ToUtf8(text));
+        CHECK_EQ(net::decodeGuildChat(b.data(), 3, msg), 0u);  // short -> 0
+        const std::string utf = "\xEF\xBB\xBF\xE4\xBD\xA0";  // a line translated to a UTF-8 language
+        B u(4 + utf.size() + 1, 0);
+        at16(u, 0, 0x017f);
+        at16(u, 2, static_cast<u16>(u.size()));
+        std::memcpy(u.data() + 4, utf.data(), utf.size());
+        CHECK_EQ(net::decodeGuildChat(u.data(), u.size(), msg), u.size());
+        CHECK(msg == "\xE4\xBD\xA0");
+    }
 }
 
 TEST_CASE(protocol_shop_deal_select) {

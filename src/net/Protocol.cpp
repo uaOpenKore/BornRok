@@ -2680,6 +2680,10 @@ usize decodePlayerChat(const u8* p, usize n, std::string& msg) {
     return len;
 }
 
+usize decodeGuildChat(const u8* p, usize n, std::string& msg) {
+    return decodePlayerChat(p, n, msg);  // 0x17f: id(2) len(2) message[len-4], like 0x8e
+}
+
 usize decodeSkillEntry(const u8* p, usize n, SkillEntry& out) {
     if (n < 16) return 0;  // 0x11f: id(2) gid(4) src(4) x(2) y(2) unitId(1) flag(1)
     out.gid = rd32(p, 2);

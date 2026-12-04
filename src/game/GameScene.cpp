@@ -229,6 +229,7 @@ u8 mirrorOct(u8 d) { return static_cast<u8>((8 - d) & 7); }
 const u32 kChatPlayer = ui::rgba(150, 200, 255, 255);   // public chat from a player (incl. our own)
 const u32 kChatServer = ui::rgba(170, 255, 150, 255);   // server / system notices
 const u32 kChatWhisper = ui::rgba(150, 235, 235, 255);  // a private whisper (from/to)
+const u32 kChatGuild = ui::rgba(180, 255, 180, 255);    // guild chat + server lines sent as guild chat (0x17f)
 const u32 kChatError = ui::rgba(255, 150, 150, 255);    // a failure (skill / trade / whisper)
 
 // Cursor magnetism radius (×sprite half-box): the cursor visually sticks to a unit within this
@@ -5974,6 +5975,14 @@ void GameScene::pumpStream(Application& app) {
                     log.push_back({msg, kChatPlayer});
                     if (log.size() > 300) log.erase(log.begin());
                     // (float-when-collapsed handled centrally by the chatLog_ toast funnel in render())
+                }
+                break;
+            }
+            case net::PKT_ZC_GUILD_CHAT: {  // 0x17f: guild chat; also the message of the day, @command replies,
+                std::string msg;              // party notices the server sends to this player alone (S.: "исправь")
+                if (net::decodeGuildChat(rx.data(), rx.size(), msg) != 0 && !msg.empty()) {
+                    chatLog_.push_back({msg, kChatGuild});
+                    if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
                 }
                 break;
             }

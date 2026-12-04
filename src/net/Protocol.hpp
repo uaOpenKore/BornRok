@@ -192,6 +192,7 @@ enum : u16 {
     PKT_CZ_REQUEST_CHAT      = 0x008c,  // C->M  send public chat ("Name : text\0")
     PKT_ZC_NOTIFY_CHAT       = 0x008d,  // M->C  another unit's chat (gid + msg)
     PKT_ZC_NOTIFY_PLAYERCHAT = 0x008e,  // M->C  our own chat echoed (msg)
+    PKT_ZC_GUILD_CHAT        = 0x017f,  // M->C  guild chat / server line to one player (msg)
     PKT_CZ_WHISPER           = 0x0096,  // C->M  send a whisper/PM: len, target[24], message (var)
     PKT_ZC_WHISPER           = 0x0097,  // M->C  incoming whisper/PM: len, nick[24], message (var)
     PKT_ZC_ACK_WHISPER       = 0x0098,  // M->C  whisper result (3B): 0 ok, 1 offline, 2 ignored
@@ -1101,6 +1102,9 @@ usize decodeSkillCasting(const u8* p, usize n, u32& src, u16& skillId, u32& cast
 usize decodeSkillCastCancel(const u8* p, usize n, u32& gid);
 // ZC_NOTIFY_PLAYERCHAT (0x8e): our own line echoed back, message@4, no gid (var).
 usize decodePlayerChat(const u8* p, usize n, std::string& msg);
+// ZC_GUILD_CHAT (0x17f): guild chat ("Name : text"), also the server's own lines to one player
+// (clif_disp_onlyself: the message of the day, @command replies, party notices). Same layout as 0x8e.
+usize decodeGuildChat(const u8* p, usize n, std::string& msg);
 
 // Skill-unit (ground effect) types carried by ZC_SKILL_ENTRY @14. Only the warp
 // portal is rendered for now (the al_warp swirl); the rest are decoded but ignored.

@@ -12050,8 +12050,12 @@ void GameScene::update(Application& app, double dt) {
                     } else if (line[0] == '%') {  // "%text": party chat (the original client's prefix)
                         usize k = 1;
                         while (k < line.size() && line[k] == ' ') ++k;
-                        if (k < line.size())  // not in a party: the server drops it
+                        if (party_.empty()) {
+                            chatLog_.push_back({tr("msg.not_in_party"), kChatServer});
+                            if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
+                        } else if (k < line.size()) {
                             conn_.send(net::buildPartyMessage(app.session().charName, line.substr(k)));
+                        }
                     } else if (line[0] == '$') {  // "$text": guild chat (the original client's prefix)
                         usize k = 1;
                         while (k < line.size() && line[k] == ' ') ++k;

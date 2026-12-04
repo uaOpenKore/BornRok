@@ -3873,7 +3873,7 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
         // A monster/NPC view id missing from the generated table (custom server mobs, #mobs)
         // has no sprite name: if it arrived via the PC packet it would then load as a NOVICE
         // body (wrong sprite), else it stays invisible. Log the id so the table can be filled.
-        if (!hiddenView && !e.pc && e.class_ > 45 && !npcName)  // PCs load via jobSpriteName, not this
+        if (!hiddenView && !e.pc && e.class_ > 45 && !npcName && a.gr2Path.empty())  // gr2: drawn as a model
             log::warn("game: no sprite name for view class {}; mob/NPC sprite wrong/missing", e.class_);
         if (npcName) {
             a.spriteName = npcName;  // remember for the failed-load retry (retryActorSprites)
@@ -12936,7 +12936,16 @@ void GameScene::update(Application& app, double dt) {
                 a.spriteTried = true;  // nothing to load (unknown view) -> don't spin on it
             spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             if (a.sprite.ready()) a.spriteTried = true;
-            else a.spriteRetry.failed(time_);
+            else {
+                a.spriteRetry.failed(time_);
+                // A non-PC unit still without a sprite on its retry is drawn as the grey marker bar (the
+                // "серый пенёк" S. saw behind a vendor, 04.12: a pet / homunculus / mercenary). Name it once
+                // per view id: class, sprite name and what of it the content has.
+                static std::set<int> spriteFailWarned;
+                if (!a.info.pc && !a.spriteName.empty() && spriteFailWarned.insert(a.info.class_).second)
+                    log::warn("game: sprite '{}' for view class {} (unit {}) failed to load: {}", a.spriteName,
+                              a.info.class_, kv.first, CharacterActor::probeSpriteFiles(app.vfs(), a.spriteName));
+            }
         }
         // NOTE: no background preloading of effects/sprites/items/SFX (S. 2026-07-16: "убрать всю
         // предзагрузку — грузим лениво, держим в кеше"). Every asset now loads on first use and its

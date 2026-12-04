@@ -12037,6 +12037,15 @@ void GameScene::update(Application& app, double dt) {
                         chatLog_.push_back({"[to " + wt + "] " + line, kChatWhisper});
                         if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
                         addWhisperName(wt);
+                    } else if (line[0] == '$') {  // "$text": guild chat (the original client's prefix)
+                        usize k = 1;
+                        while (k < line.size() && line[k] == ' ') ++k;
+                        if (guildId_ == 0) {
+                            chatLog_.push_back({tr("msg.not_in_guild"), kChatServer});
+                            if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
+                        } else if (k < line.size()) {
+                            conn_.send(net::buildGuildMessage(app.session().charName, line.substr(k)));
+                        }
                     } else
                         conn_.send(net::buildGlobalMessage(app.session().charName, line));
                 }

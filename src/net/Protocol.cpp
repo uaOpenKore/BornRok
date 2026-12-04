@@ -612,6 +612,17 @@ std::vector<u8> buildGlobalMessage(const std::string& name, const std::string& t
     return w.data();
 }
 
+std::vector<u8> buildGuildMessage(const std::string& name, const std::string& text) {
+    // S 017e <len>.W <message> -- guild chat, laid out like public chat: "Name : text\0" in Windows-1251.
+    const std::string msg = utf8ToCp1251(name + " : " + text);
+    ByteWriter w;
+    w.u16le(PKT_CZ_GUILD_CHAT);
+    w.u16le(static_cast<u16>(4 + msg.size() + 1));
+    w.write_string(msg);
+    w.u8v(0);
+    return w.data();
+}
+
 std::vector<u8> buildWhisper(const std::string& target, const std::string& text) {
     // S 0096 <len>.W <target>.24B <message>.?B — the server reads len-28 message bytes; we send the
     // message plus a NUL like the stock client, so len = 4 + 24 + strlen(message) + 1. Both the

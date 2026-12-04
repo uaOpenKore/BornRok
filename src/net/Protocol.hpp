@@ -193,6 +193,7 @@ enum : u16 {
     PKT_ZC_NOTIFY_CHAT       = 0x008d,  // M->C  another unit's chat (gid + msg)
     PKT_ZC_NOTIFY_PLAYERCHAT = 0x008e,  // M->C  our own chat echoed (msg)
     PKT_ZC_GUILD_CHAT        = 0x017f,  // M->C  guild chat / server line to one player (msg)
+    PKT_CZ_GUILD_CHAT        = 0x017e,  // C->M  guild chat: len.W "Name : text" NUL (var)
     PKT_CZ_WHISPER           = 0x0096,  // C->M  send a whisper/PM: len, target[24], message (var)
     PKT_ZC_WHISPER           = 0x0097,  // M->C  incoming whisper/PM: len, nick[24], message (var)
     PKT_ZC_ACK_WHISPER       = 0x0098,  // M->C  whisper result (3B): 0 ok, 1 offline, 2 ignored
@@ -592,6 +593,7 @@ std::vector<u8> buildStoreToCart(u16 storeIndex, u32 amount); // CZ_MOVE_ITEM_FR
 // "<name> : " prefix (and a NUL terminator) and force-disconnects if it is wrong, so
 // the builder composes it from the player's exact char name plus the typed text.
 std::vector<u8> buildGlobalMessage(const std::string& name, const std::string& text);  // CZ_REQUEST_CHAT (0x8c)
+std::vector<u8> buildGuildMessage(const std::string& name, const std::string& text);   // CZ_GUILD_CHAT (0x17e)
 std::vector<u8> buildWhisper(const std::string& target, const std::string& text);  // CZ_WHISPER (0x96)
 std::vector<u8> buildTradeRequest(u32 targetAccountId);          // CZ_REQ_EXCHANGE_ITEM (0xe4)
 std::vector<u8> buildAddFriend(const std::string& name);         // CZ_ADD_FRIENDS (0x202): add by name

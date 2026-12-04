@@ -1249,6 +1249,17 @@ TEST_CASE(protocol_chat_decode) {
     }
 }
 
+TEST_CASE(protocol_build_guild_message) {
+    // CZ_GUILD_CHAT (0x17e) len.W "Name : text" NUL, cp1251 like public chat (server guildmessage 2:4).
+    const B g = net::buildGuildMessage("Bob", "\xD0\x9F\xD1\x80\xD0\xB8");  // "При"
+    CHECK_EQ(net::peekId(g), 0x017e);
+    CHECK_EQ(g.size(), static_cast<usize>(4 + 6 + 3 + 1));
+    CHECK_EQ(g[2] | (g[3] << 8), static_cast<int>(g.size()));
+    CHECK(std::string(g.begin() + 4, g.begin() + 10) == "Bob : ");
+    CHECK_EQ(g[10], 0xCF);  // П in cp1251
+    CHECK_EQ(g.back(), 0);
+}
+
 TEST_CASE(protocol_shop_deal_select) {
     const B b = net::buildDealSelect(2000123, 1);  // 1 = sell
     CHECK_EQ(b.size(), 7u);

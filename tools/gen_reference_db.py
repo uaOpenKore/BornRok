@@ -61,9 +61,41 @@ def args2(x):
         elif c == ")": d -= 1
         elif c == "," and d == 0: return x[:i], x[i + 1:]
     return x, "0"
+# skill id / constant (TF_HIDING) -> its name ("Hiding"), from the server's skill_db (S. 2026-12-04: "скилл не по
+# коду указывать, а нормально писать")
+SKILL = {}
+for line in open(os.path.join(root, "db", "skill_db.txt"), encoding="utf-8", errors="replace"):
+    f = [x.strip() for x in line.split("//")[0].split(",")]
+    if len(f) >= 17 and f[0].isdigit():
+        SKILL[f[0]] = SKILL[f[15]] = ",".join(f[16:]).strip() or f[15]
+def skname(x):
+    x = x.strip().strip('"').strip()
+    return SKILL.get(x, x)
+SKILL_FX = [  # (regex on one statement, text); {s} = the skill's name, {l} = its level, {n} = the number
+    (r'skill\s+("?\w+"?)\s*,\s*(\d+)(?:\s*,.*)?$', "Enables skill {s} Lv.{l}"),
+    (r'itemskill\s+("?\w+"?)\s*,\s*(\d+)(?:\s*,.*)?$', "Casts {s} Lv.{l}"),
+    (r'bonus2\s+bSkillAtk\s*,\s*("?\w+"?)\s*,\s*(.+)$', "{s} damage +{l}%"),
+    (r'bonus2\s+bCastrate\s*,\s*("?\w+"?)\s*,\s*(-?\d+)$', "{s} cast time {l}%"),
+    (r'bonus2\s+bSkillHeal\s*,\s*("?\w+"?)\s*,\s*(-?\d+)$', "{s} heal +{l}%"),
+    (r'bonus3\s+bAutoSpell\s*,\s*("?\w+"?)\s*,\s*(\d+)\s*,\s*(\d+)$', "Autocast {s} Lv.{l} on attack ({n}/10 %)"),
+    (r'bonus3\s+bAutoSpellWhenHit\s*,\s*("?\w+"?)\s*,\s*(\d+)\s*,\s*(\d+)$', "Autocast {s} Lv.{l} when hit ({n}/10 %)"),
+    (r'bonus3\s+bAddEffOnSkill\s*,\s*("?\w+"?)\s*,\s*Eff_(\w+)\s*,\s*(\d+)$', "{s}: {l} chance {n}/100 %"),
+    (r'skilleffect\s+("?\w+"?)\s*,\s*(\d+)$', None),
+]
 def summary(script):
     out = []
     for st in [t.strip() for t in script.split(";") if t.strip()]:
+        hit = False
+        for rx, text in SKILL_FX:
+            m = re.match(rx, st)
+            if m:
+                hit = True
+                if text:
+                    g = m.groups() + ("",)
+                    out.append(text.format(s=skname(g[0]), l=g[1].replace("_", " ").title() if not g[1].lstrip("-").isdigit() else g[1], n=g[2]))
+                break
+        if hit:
+            continue
         m = re.match(r"itemheal\s+(.+)$", st)
         if m:
             a1, a2 = args2(m.group(1))

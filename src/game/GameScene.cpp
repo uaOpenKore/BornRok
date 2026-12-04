@@ -19410,8 +19410,11 @@ void GameScene::render(Application& app) {
                     if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
                 return v;
             };
-            const float bw = 640.0f, bh = 440.0f;
-            winPlace(WIN_REF, (fW - bw) * 0.5f, 70.0f);
+            // the whole screen (S. 2026-12-04: "окно справочника раскрывать на всё пространство, чтобы больше было"):
+            // the lists get taller, the card and the world map wider; pinned, a drag of the titlebar snaps back
+            const float bw = std::max(640.0f, fW - 16.0f), bh = std::max(440.0f, static_cast<float>(uiH) - 16.0f);
+            winPos_[WIN_REF].x = 8.0f; winPos_[WIN_REF].y = 8.0f; winPos_[WIN_REF].placed = true;
+            if (draggingWin_ == WIN_REF) draggingWin_ = -1;
             const float bx = winPos_[WIN_REF].x, by = winPos_[WIN_REF].y;
             winRect_[WIN_REF][0] = bx; winRect_[WIN_REF][1] = by;
             winRect_[WIN_REF][2] = bw; winRect_[WIN_REF][3] = bh; winShown_[WIN_REF] = true;

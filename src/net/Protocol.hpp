@@ -594,6 +594,7 @@ std::vector<u8> buildStoreToCart(u16 storeIndex, u32 amount); // CZ_MOVE_ITEM_FR
 // the builder composes it from the player's exact char name plus the typed text.
 std::vector<u8> buildGlobalMessage(const std::string& name, const std::string& text);  // CZ_REQUEST_CHAT (0x8c)
 std::vector<u8> buildGuildMessage(const std::string& name, const std::string& text);   // CZ_GUILD_CHAT (0x17e)
+std::vector<u8> buildPartyMessage(const std::string& name, const std::string& text);   // CZ_PARTY_CHAT (0x108)
 std::vector<u8> buildWhisper(const std::string& target, const std::string& text);  // CZ_WHISPER (0x96)
 std::vector<u8> buildTradeRequest(u32 targetAccountId);          // CZ_REQ_EXCHANGE_ITEM (0xe4)
 std::vector<u8> buildAddFriend(const std::string& name);         // CZ_ADD_FRIENDS (0x202): add by name
@@ -1107,6 +1108,8 @@ usize decodePlayerChat(const u8* p, usize n, std::string& msg);
 // ZC_GUILD_CHAT (0x17f): guild chat ("Name : text"), also the server's own lines to one player
 // (clif_disp_onlyself: the message of the day, @command replies, party notices). Same layout as 0x8e.
 usize decodeGuildChat(const u8* p, usize n, std::string& msg);
+// ZC_PARTY_CHAT (0x109): a party member's line ("Name : text") with the sender's AID; same layout as 0x8d.
+usize decodePartyChat(const u8* p, usize n, u32& aid, std::string& msg);
 
 // Skill-unit (ground effect) types carried by ZC_SKILL_ENTRY @14. Only the warp
 // portal is rendered for now (the al_warp swirl); the rest are decoded but ignored.

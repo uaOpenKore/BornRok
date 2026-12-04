@@ -623,6 +623,17 @@ std::vector<u8> buildGuildMessage(const std::string& name, const std::string& te
     return w.data();
 }
 
+std::vector<u8> buildPartyMessage(const std::string& name, const std::string& text) {
+    // S 0108 <len>.W <message> -- party chat, laid out like public chat: "Name : text\0" in Windows-1251.
+    const std::string msg = utf8ToCp1251(name + " : " + text);
+    ByteWriter w;
+    w.u16le(PKT_CZ_PARTY_CHAT);
+    w.u16le(static_cast<u16>(4 + msg.size() + 1));
+    w.write_string(msg);
+    w.u8v(0);
+    return w.data();
+}
+
 std::vector<u8> buildWhisper(const std::string& target, const std::string& text) {
     // S 0096 <len>.W <target>.24B <message>.?B — the server reads len-28 message bytes; we send the
     // message plus a NUL like the stock client, so len = 4 + 24 + strlen(message) + 1. Both the
@@ -2693,6 +2704,10 @@ usize decodePlayerChat(const u8* p, usize n, std::string& msg) {
 
 usize decodeGuildChat(const u8* p, usize n, std::string& msg) {
     return decodePlayerChat(p, n, msg);  // 0x17f: id(2) len(2) message[len-4], like 0x8e
+}
+
+usize decodePartyChat(const u8* p, usize n, u32& aid, std::string& msg) {
+    return decodeChat(p, n, aid, msg);  // 0x109: id(2) len(2) AID(4) message[len-8], like 0x8d
 }
 
 usize decodeSkillEntry(const u8* p, usize n, SkillEntry& out) {

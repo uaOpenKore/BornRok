@@ -230,6 +230,7 @@ const u32 kChatPlayer = ui::rgba(150, 200, 255, 255);   // public chat from a pl
 const u32 kChatServer = ui::rgba(170, 255, 150, 255);   // server / system notices
 const u32 kChatWhisper = ui::rgba(150, 235, 235, 255);  // a private whisper (from/to)
 const u32 kChatGuild = ui::rgba(180, 255, 180, 255);    // guild chat + server lines sent as guild chat (0x17f)
+const u32 kChatParty = ui::rgba(255, 200, 200, 255);    // party chat (0x109)
 const u32 kChatError = ui::rgba(255, 150, 150, 255);    // a failure (skill / trade / whisper)
 
 // Cursor magnetism radius (×sprite half-box): the cursor visually sticks to a unit within this
@@ -5975,6 +5976,15 @@ void GameScene::pumpStream(Application& app) {
                     log.push_back({msg, kChatPlayer});
                     if (log.size() > 300) log.erase(log.begin());
                     // (float-when-collapsed handled centrally by the chatLog_ toast funnel in render())
+                }
+                break;
+            }
+            case net::PKT_ZC_PARTY_CHAT: {  // 0x109: a party member's line, ours included
+                u32 aid = 0;
+                std::string msg;
+                if (net::decodePartyChat(rx.data(), rx.size(), aid, msg) != 0 && !msg.empty()) {
+                    chatLog_.push_back({msg, kChatParty});
+                    if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
                 }
                 break;
             }
@@ -12037,6 +12047,11 @@ void GameScene::update(Application& app, double dt) {
                         chatLog_.push_back({"[to " + wt + "] " + line, kChatWhisper});
                         if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
                         addWhisperName(wt);
+                    } else if (line[0] == '%') {  // "%text": party chat (the original client's prefix)
+                        usize k = 1;
+                        while (k < line.size() && line[k] == ' ') ++k;
+                        if (k < line.size())  // not in a party: the server drops it
+                            conn_.send(net::buildPartyMessage(app.session().charName, line.substr(k)));
                     } else if (line[0] == '$') {  // "$text": guild chat (the original client's prefix)
                         usize k = 1;
                         while (k < line.size() && line[k] == ' ') ++k;

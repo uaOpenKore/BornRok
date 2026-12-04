@@ -1260,6 +1260,29 @@ TEST_CASE(protocol_build_guild_message) {
     CHECK_EQ(g.back(), 0);
 }
 
+TEST_CASE(protocol_party_chat) {
+    // CZ_PARTY_CHAT (0x108) len.W "Name : text" NUL, cp1251 (server partymessage 2:4).
+    const B b = net::buildPartyMessage("Bob", "\xD0\x9F");  // "П"
+    CHECK_EQ(net::peekId(b), 0x0108);
+    CHECK_EQ(b.size(), static_cast<usize>(4 + 6 + 1 + 1));
+    CHECK_EQ(b[2] | (b[3] << 8), static_cast<int>(b.size()));
+    CHECK_EQ(b[10], 0xCF);
+    CHECK_EQ(b.back(), 0);
+    // ZC_PARTY_CHAT (0x109): id(2) len(2) AID(4) msg NUL
+    const std::string text = "Bob : \xCF";
+    B z(8 + text.size() + 1, 0);
+    at16(z, 0, 0x0109);
+    at16(z, 2, static_cast<u16>(z.size()));
+    at32(z, 4, 2000123);
+    std::memcpy(z.data() + 8, text.data(), text.size());
+    u32 aid = 0;
+    std::string msg;
+    CHECK_EQ(net::decodePartyChat(z.data(), z.size(), aid, msg), z.size());
+    CHECK_EQ(aid, 2000123u);
+    CHECK(msg == "Bob : \xD0\x9F");
+    CHECK_EQ(net::decodePartyChat(z.data(), 7, aid, msg), 0u);
+}
+
 TEST_CASE(protocol_shop_deal_select) {
     const B b = net::buildDealSelect(2000123, 1);  // 1 = sell
     CHECK_EQ(b.size(), 7u);

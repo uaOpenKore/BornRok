@@ -638,6 +638,8 @@ extern const unsigned char kEmbeddedDevanagariTtf[];
 extern const std::size_t kEmbeddedDevanagariTtfSize;
 extern const unsigned char kEmbeddedCjkTtf[];
 extern const std::size_t kEmbeddedCjkTtfSize;
+extern const unsigned char kEmbeddedTcTtf[];  // EmbeddedFontTc.cpp: NPC dialog hanzi (zh_TW) beyond the UI subset
+extern const std::size_t kEmbeddedTcTtfSize;
 
 bool Font::initEmbedded() {
     // The DejaVuSansMono face is baked into the binary (EmbeddedFont.cpp), so a single exe
@@ -663,6 +665,7 @@ bool Font::init(const std::string& assetDir) {
         addFace(kEmbeddedHebrewTtf, kEmbeddedHebrewTtfSize);
         addFace(kEmbeddedDevanagariTtf, kEmbeddedDevanagariTtfSize);
         addFace(kEmbeddedCjkTtf, kEmbeddedCjkTtfSize);
+        addFace(kEmbeddedTcTtf, kEmbeddedTcTtfSize);  // after the UI subset: only fills the codepoints it lacks
         addFallbackFont(assetDir + "/fonts/NotoSansCJK.otf");  // optional: full CJK override for chat/names
         addFallbackFont(assetDir + "/fonts/NotoSansCJK.ttf");
         return true;

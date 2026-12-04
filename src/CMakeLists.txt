@@ -419,6 +419,7 @@ add_library(client_ui STATIC
   ui/Font.cpp
   ui/EmbeddedFont.cpp
   ui/EmbeddedFonts.cpp
+  ui/EmbeddedFontTc.cpp
   ui/Widgets.cpp
   ui/UiSkin.cpp
   ui/UiStyle.cpp

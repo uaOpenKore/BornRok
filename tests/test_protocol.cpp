@@ -166,10 +166,10 @@ TEST_CASE(protocol_build_wanttoconnection) {
     CHECK_EQ(p[4] | (p[5] << 8) | (p[6] << 16) | (p[7] << 24), 2000000);  // account_id @4
     CHECK_EQ(p[8], 0x65);
     CHECK_EQ(p[9] | (p[10] << 8) | (p[11] << 16) | (p[12] << 24), 150001);  // char_id @9
-    CHECK_EQ(p[13], 'B');  // BornRok marker + capability (bit 0: renewal NPC sprites); the original sends 37 33 36 64
-    CHECK_EQ(p[14], 'R');
+    CHECK_EQ(p[13], 'B');  // BornRok marker + capability (bit 0: renewal NPC sprites, bit 2: UTF-8 NPC text); the
+    CHECK_EQ(p[14], 'R');  // original sends 37 33 36 64
     CHECK_EQ(p[15], 'K');
-    CHECK_EQ(p[16], 0x01);
+    CHECK_EQ(p[16], 0x05);
     CHECK_EQ(p[25], 1);  // sex @25
 }
 
@@ -178,7 +178,7 @@ TEST_CASE(protocol_build_wanttoconnection_ui_language) {
     // server shares (npc F_ClientLangName); capability bit 1 says byte 8 carries it.
     const B uk = net::buildWantToConnection(2000000, 150001, 0x33, 999, 1, "uk");
     CHECK_EQ(uk[8], 2);
-    CHECK_EQ(uk[16], 0x03);
+    CHECK_EQ(uk[16], 0x07);
     CHECK_EQ(uk[9] | (uk[10] << 8) | (uk[11] << 16) | (uk[12] << 24), 150001);  // char_id still @9
     CHECK_EQ(net::buildWantToConnection(1, 2, 3, 4, 1, "en")[8], 1);
     CHECK_EQ(net::buildWantToConnection(1, 2, 3, 4, 1, "ru")[8], 3);
@@ -186,7 +186,7 @@ TEST_CASE(protocol_build_wanttoconnection_ui_language) {
     CHECK_EQ(net::buildWantToConnection(1, 2, 3, 4, 1, "zh_TW")[8], 31);
     const B xx = net::buildWantToConnection(1, 2, 3, 4, 1, "xx");  // unknown: the original padding, no bit
     CHECK_EQ(xx[8], 0x65);
-    CHECK_EQ(xx[16], 0x01);
+    CHECK_EQ(xx[16], 0x05);
     CHECK_EQ(net::clientLangIndex("uk"), 2);
     CHECK_EQ(net::clientLangIndex(""), 0);
 }
@@ -1178,6 +1178,29 @@ TEST_CASE(protocol_cp1251_to_utf8) {
     CHECK(net::cp1251ToUtf8("\xFF") == "\xD1\x8F");  // я (U+044F)
     CHECK(net::cp1251ToUtf8("\xA8") == "\xD0\x81");  // Ё (U+0401)
     CHECK(net::cp1251ToUtf8("\xB8") == "\xD1\x91");  // ё (U+0451)
+}
+
+TEST_CASE(protocol_server_text_utf8_mark) {
+    // Server text is cp1251, except a translation from a UTF-8 dictionary (zh, de, ...), which the server starts
+    // with the UTF-8 BOM (menus: one per option). The BOMs are dropped and that text is read as UTF-8; a byte
+    // that is not valid UTF-8 there (a cp1251 player name put into the line) still reads as cp1251.
+    CHECK(net::serverTextToUtf8("\xCF\xF0\xE8\xE2\xE5\xF2") == net::cp1251ToUtf8("\xCF\xF0\xE8\xE2\xE5\xF2"));
+    CHECK(net::serverTextToUtf8("\xCD\xB3") == "\xD0\x9D\xD1\x96");                // "Ні" cp1251: no BOM, not UTF-8
+    CHECK(net::serverTextToUtf8("\xEF\xBB\xBF\xE4\xB8\xAD\xE6\x96\x87") == "\xE4\xB8\xAD\xE6\x96\x87");  // 中文
+    CHECK(net::serverTextToUtf8("\xEF\xBB\xBF" "Hallo, Gr\xC3\xBC\xC3\x9F" "e!:Close:\xEF\xBB\xBF\xC3\x9C")
+          == "Hallo, Gr\xC3\xBC\xC3\x9F" "e!:Close:\xC3\x9C");                     // a menu, one BOM per option
+    CHECK(net::serverTextToUtf8("\xEF\xBB\xBF\xE4\xBD\xA0 \xC2\xE0\xF1\xFF") ==
+          "\xE4\xBD\xA0 " + net::cp1251ToUtf8("\xC2\xE0\xF1\xFF"));                // 你 + cp1251 name "Вася"
+    CHECK(net::serverTextToUtf8("abc") == "abc");
+    CHECK(net::serverTextToUtf8("") == "");
+
+    // The NPC dialog decoder applies it.
+    B pkt = {0xb4, 0x00, 0, 0, 1, 0, 0, 0, 0xEF, 0xBB, 0xBF, 0xE4, 0xB8, 0xAD, 0};
+    pkt[2] = static_cast<u8>(pkt.size());
+    u32 gid = 0;
+    std::string text;
+    CHECK_EQ(net::decodeScriptText(pkt.data(), pkt.size(), gid, text), pkt.size());
+    CHECK(text == "\xE4\xB8\xAD");
 }
 
 TEST_CASE(protocol_chat_decode) {

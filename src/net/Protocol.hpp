@@ -339,6 +339,11 @@ enum : u16 {
 // UTF-8, so Russian showed as '?' (S.). Convert CP1251 -> UTF-8. ASCII (< 0x80) passes through,
 // so it is safe to run on every server string. Applied inside the text decoders below.
 std::string cp1251ToUtf8(const std::string& s);
+// NPC dialog / menu / server chat text: cp1251, except a translation from one of the server's UTF-8 dictionaries
+// (languages cp1251 can't hold, sent only to a BornRok announcing BRK capability bit 2), which starts with the UTF-8
+// BOM (one per menu option). Text holding a BOM: the BOMs are dropped and it is read as UTF-8, any byte not valid
+// UTF-8 there (a cp1251 player name in the line) as cp1251. Other text: cp1251ToUtf8.
+std::string serverTextToUtf8(const std::string& s);
 // Inverse: UTF-8 -> Windows-1251 for OUTGOING text (the server speaks cp1251). Unmappable
 // codepoints become '?'. The result is usually SHORTER than the input (2-byte Cyrillic -> 1 byte),
 // so callers must size packet length fields from the CONVERTED string, not the original.

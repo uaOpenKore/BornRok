@@ -147,10 +147,11 @@ std::vector<u8> buildWantToConnection(u32 accountId, u32 charId, u32 loginId1, u
     // Bytes 13-16: the original client sends 37 33 36 64 here and the server never read them. BornRok sends "BRK"
     // + a capability byte instead (bit 0: draws the renewal NPC sprites 400-699), so the server shows it the
     // real NPC sprites and gives the original uaRO.exe -- which knows only 46-125 / 700-957 -- classic look-alikes.
+    // Bit 2: shows UTF-8 NPC text (serverTextToUtf8), so the server offers it the dialog languages cp1251 can't hold.
     w.u8v('B');
     w.u8v('R');
     w.u8v('K');
-    w.u8v(static_cast<u8>(0x01 | (lang ? 0x02 : 0x00)));  // bit 1: byte 8 is the UI language
+    w.u8v(static_cast<u8>(0x01 | (lang ? 0x02 : 0x00) | 0x04));  // bit 1: byte 8 is the UI language
     w.u32le(loginId1);  // map-login session id
     w.u32le(tick);
     w.u8v(sex);
@@ -2041,6 +2042,32 @@ std::string cp1251ToUtf8(const std::string& s) {
     return out;
 }
 
+std::string serverTextToUtf8(const std::string& s) {
+    static const std::string kBom = "\xEF\xBB\xBF";  // = "п»ї" in cp1251, which real server text never holds
+    if (s.find(kBom) == std::string::npos) return cp1251ToUtf8(s);
+    std::string out;
+    out.reserve(s.size());
+    for (usize i = 0; i < s.size();) {
+        if (s.compare(i, kBom.size(), kBom) == 0) {
+            i += kBom.size();
+            continue;
+        }
+        const auto c = static_cast<unsigned char>(s[i]);
+        const usize n = (c < 0x80) ? 1 : (c >= 0xC2 && c <= 0xDF) ? 2 : (c >= 0xE0 && c <= 0xEF) ? 3
+                      : (c >= 0xF0 && c <= 0xF4) ? 4 : 0;
+        bool valid = n != 0 && i + n <= s.size();
+        for (usize k = 1; valid && k < n; ++k) valid = (static_cast<unsigned char>(s[i + k]) & 0xC0) == 0x80;
+        if (valid) {
+            out.append(s, i, n);
+            i += n;
+        } else {  // not UTF-8 here: a cp1251 byte (e.g. a player's name the script put into the line)
+            out += cp1251ToUtf8(std::string(1, s[i]));
+            ++i;
+        }
+    }
+    return out;
+}
+
 std::string utf8ToCp1251(const std::string& s) {
     // Inverse of cp1251ToUtf8: map each decoded UTF-8 codepoint back to its Windows-1251 byte so
     // outgoing Russian chat reaches the server in the encoding it expects (S.: "кириллица в чате").
@@ -2084,7 +2111,7 @@ usize decodeScriptText(const u8* p, usize n, u32& gid, std::string& text) {
     gid = rd32(p, 4);
     text.clear();
     for (usize i = 8; i < len && p[i]; ++i) text += static_cast<char>(p[i]);
-    text = cp1251ToUtf8(text);  // NPC dialog is Windows-1251 on the wire
+    text = serverTextToUtf8(text);  // NPC dialog is Windows-1251 on the wire, a UTF-8 translation BOM-marked
     return len;
 }
 
@@ -2649,7 +2676,7 @@ usize decodePlayerChat(const u8* p, usize n, std::string& msg) {
     if (len < 4 || n < len) return 0;
     msg.clear();
     for (usize i = 4; i < len && p[i]; ++i) msg += static_cast<char>(p[i]);
-    msg = cp1251ToUtf8(msg);  // chat is Windows-1251 on the wire
+    msg = serverTextToUtf8(msg);  // Windows-1251 on the wire; a server line translated to a UTF-8 language BOM-marked
     return len;
 }
 

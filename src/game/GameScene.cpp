@@ -16368,6 +16368,11 @@ void GameScene::render(Application& app) {
         const float fW = static_cast<float>(uiW), fH = static_cast<float>(uiH);
         const float lh = font.lineHeight(1.5f), pad = 16.0f, rowH = 26.0f;
         const float bw = std::min(680.0f, fW - 80.0f);
+        // UTF-8 sequence length of the codepoint starting with byte c.
+        auto cpLen = [](char c) -> usize {
+            const auto b = static_cast<unsigned char>(c);
+            return (b >= 0xF0) ? 4 : (b >= 0xE0) ? 3 : (b >= 0xC0) ? 2 : 1;
+        };
         // Word-wrap the script text to the box width so a long line doesn't run off the edge (S.).
         auto wrap = [&](const std::string& s, float maxW) -> std::string {
             std::string out, line;
@@ -16379,6 +16384,24 @@ void GameScene::render(Application& app) {
                 while (j < s.size() && s[j] != ' ' && s[j] != '\n') ++j;
                 std::string word = s.substr(i, j - i);
                 i = j;
+                if (font.width(word, 1.5f) > maxW) {
+                    // Wider than the box with no space to break at (Chinese/Japanese/Thai text, or one very long
+                    // word): it goes on after the line so far and breaks between codepoints, like drawColored.
+                    std::string cur = line.empty() ? std::string() : line + " ";
+                    for (usize k = 0; k < word.size();) {
+                        const std::string cp = word.substr(k, cpLen(word[k]));
+                        k += cp.size();
+                        if (!cur.empty() && font.width(cur + cp, 1.5f) > maxW) {
+                            if (cur.back() == ' ') cur.pop_back();
+                            out += cur;
+                            out += '\n';
+                            cur.clear();
+                        }
+                        cur += cp;
+                    }
+                    line = cur;
+                    continue;
+                }
                 std::string cand = line.empty() ? word : line + " " + word;
                 if (!line.empty() && font.width(cand, 1.5f) > maxW) { out += line; out += '\n'; line = word; }
                 else line = cand;
@@ -16417,7 +16440,8 @@ void GameScene::render(Application& app) {
             u32 cur = defColor;
             float x = x0, y = y0;
             bool lineEmpty = true;
-            auto drawWord = [&](const std::string& w) {
+            // breakW > 0: the word is wider than the box, so it breaks between codepoints where it reaches breakW.
+            auto drawWord = [&](const std::string& w, float breakW) {
                 std::string seg;
                 auto flush = [&]() {
                     if (!seg.empty()) {
@@ -16437,7 +16461,15 @@ void GameScene::render(Application& app) {
                                   : ui::rgba(static_cast<u8>(r), static_cast<u8>(g), static_cast<u8>(b));
                         k += 7;
                     } else {
-                        seg += w[k++];
+                        const usize n = cpLen(w[k]);
+                        if (breakW > 0.0f && (x > x0 || !seg.empty()) &&
+                            (x - x0) + font.width(seg + w.substr(k, n), 1.5f) > breakW) {
+                            flush();
+                            x = x0;
+                            y += lh;
+                        }
+                        seg.append(w, k, n);
+                        k += n;
                     }
                 }
                 flush();
@@ -16450,11 +16482,12 @@ void GameScene::render(Application& app) {
                 while (j < s.size() && s[j] != ' ' && s[j] != '\n') ++j;
                 const std::string word = s.substr(i, j - i);
                 i = j;
-                if (maxW > 0.0f && !lineEmpty && (x - x0) + spaceW + coloredVisW(word) > maxW) {
+                const bool split = maxW > 0.0f && coloredVisW(word) > maxW;  // goes on after the line so far
+                if (maxW > 0.0f && !split && !lineEmpty && (x - x0) + spaceW + coloredVisW(word) > maxW) {
                     x = x0; y += lh; lineEmpty = true;
                 }
                 if (!lineEmpty) x += spaceW;
-                drawWord(word);
+                drawWord(word, split ? maxW : 0.0f);
                 lineEmpty = false;
             }
         };

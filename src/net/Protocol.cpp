@@ -1,5 +1,6 @@
 #include "net/Protocol.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 
@@ -598,12 +599,34 @@ std::vector<u8> buildVendingCloseStore() {
     return w.data();
 }
 
+// Chat text for the wire (S. 2026-12-04: hieroglyphs in chat). Text cp1251 can hold goes as cp1251, as always. Text it
+// can't (CJK, Thai, Arabic...) goes as the UTF-8 BOM + UTF-8, like the server's UTF-8 NPC lines: the map-server passes
+// it to BornRoks that read UTF-8 and re-encodes it for uaRO.exe / uOK (Cyrillic kept, the rest '?'). `room` = the
+// bytes the server takes for it (the BOM included): the UTF-8 is cut at a character boundary to fit, else the server
+// would cut it mid-character.
+static std::string chatTextOut(const std::string& text, usize room) {
+    const std::string cp = utf8ToCp1251(text);
+    if (std::count(cp.begin(), cp.end(), '?') == std::count(text.begin(), text.end(), '?')) return cp;
+    std::string out = "\xEF\xBB\xBF";
+    for (usize i = 0; i < text.size();) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        usize n = (c < 0x80) ? 1 : (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : (c >= 0xC0) ? 2 : 1;
+        if (i + n > text.size()) n = text.size() - i;
+        if (out.size() + n > room) break;
+        out.append(text, i, n);
+        i += n;
+    }
+    return out;
+}
+constexpr usize kChatSize = 24 + 3 + 70;  // the map-server's CHAT_SIZE: "<name> : <message>" with its NUL
+
 std::vector<u8> buildGlobalMessage(const std::string& name, const std::string& text) {
     // S 00f3 <len>.W <message>  — message = "Name : text\0". The server validates the
     // "<name> : " prefix and the trailing NUL. len = 4 + strlen(message) + 1. The wire is
     // Windows-1251 (the server matches the prefix against the cp1251 char name and rebroadcasts
     // cp1251), so convert the whole "Name : text" before sizing/sending it.
-    const std::string msg = utf8ToCp1251(name + " : " + text);
+    const std::string head = utf8ToCp1251(name + " : ");
+    const std::string msg = head + chatTextOut(text, kChatSize - 1 > head.size() ? kChatSize - 1 - head.size() : 0);
     ByteWriter w;
     w.u16le(0x00f3);  // ServerType8 (uaRO) public_chat (uOK210 sendChat); same len/body layout
     w.u16le(static_cast<u16>(4 + msg.size() + 1));
@@ -614,7 +637,8 @@ std::vector<u8> buildGlobalMessage(const std::string& name, const std::string& t
 
 std::vector<u8> buildGuildMessage(const std::string& name, const std::string& text) {
     // S 017e <len>.W <message> -- guild chat, laid out like public chat: "Name : text\0" in Windows-1251.
-    const std::string msg = utf8ToCp1251(name + " : " + text);
+    const std::string head = utf8ToCp1251(name + " : ");
+    const std::string msg = head + chatTextOut(text, kChatSize - 1 > head.size() ? kChatSize - 1 - head.size() : 0);
     ByteWriter w;
     w.u16le(PKT_CZ_GUILD_CHAT);
     w.u16le(static_cast<u16>(4 + msg.size() + 1));
@@ -625,7 +649,8 @@ std::vector<u8> buildGuildMessage(const std::string& name, const std::string& te
 
 std::vector<u8> buildPartyMessage(const std::string& name, const std::string& text) {
     // S 0108 <len>.W <message> -- party chat, laid out like public chat: "Name : text\0" in Windows-1251.
-    const std::string msg = utf8ToCp1251(name + " : " + text);
+    const std::string head = utf8ToCp1251(name + " : ");
+    const std::string msg = head + chatTextOut(text, kChatSize - 1 > head.size() ? kChatSize - 1 - head.size() : 0);
     ByteWriter w;
     w.u16le(PKT_CZ_PARTY_CHAT);
     w.u16le(static_cast<u16>(4 + msg.size() + 1));
@@ -638,7 +663,7 @@ std::vector<u8> buildWhisper(const std::string& target, const std::string& text)
     // S 0096 <len>.W <target>.24B <message>.?B — the server reads len-28 message bytes; we send the
     // message plus a NUL like the stock client, so len = 4 + 24 + strlen(message) + 1. Both the
     // target name and the body travel as Windows-1251; size len from the CONVERTED body.
-    const std::string body = utf8ToCp1251(text);
+    const std::string body = chatTextOut(text, 70 - 1);  // the server keeps CHATBOX_SIZE (70) with the NUL
     ByteWriter w;
     w.u16le(PKT_CZ_WHISPER);
     w.u16le(static_cast<u16>(4 + 24 + body.size() + 1));
@@ -2588,7 +2613,7 @@ usize decodeChat(const u8* p, usize n, u32& gid, std::string& msg) {
     gid = rd32(p, 4);
     msg.clear();
     for (usize i = 8; i < len && p[i]; ++i) msg += static_cast<char>(p[i]);
-    msg = cp1251ToUtf8(msg);  // chat is Windows-1251 on the wire
+    msg = serverTextToUtf8(msg);  // chat: Windows-1251 on the wire, a line cp1251 can't hold BOM + UTF-8
     return len;
 }
 
@@ -2601,7 +2626,7 @@ usize decodeWhisper(const u8* p, usize n, std::string& nick, std::string& msg) {
     nick = cp1251ToUtf8(nick);
     msg.clear();
     for (usize i = 28; i < len && p[i]; ++i) msg += static_cast<char>(p[i]);
-    msg = cp1251ToUtf8(msg);
+    msg = serverTextToUtf8(msg);  // cp1251, or BOM + UTF-8 (chatTextOut)
     return len;
 }
 

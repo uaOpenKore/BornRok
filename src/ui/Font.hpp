@@ -34,6 +34,10 @@ public:
 
     // Width (px) of the longest line in `text` and the per-line step, at `scale`.
     float width(const std::string& text, float scale) const;
+    // One bidi run (no '\n'): an RTL run drawn right-to-left (shaped, or its codepoints reversed). draw()/width()
+    // split right-to-left text into runs themselves; callers that colour parts of a line (the NPC dialog) use these.
+    void drawRun(SpriteBatch& sb, float x, float y, float scale, u32 abgr, const std::string& run, bool rtl) const;
+    float widthRun(const std::string& run, float scale, bool rtl) const;
     float lineHeight(float scale) const;
     // Pixel advance of the space glyph — a representative monospace step for the
     // few callers that still need one (proportional callers use width()).
@@ -53,6 +57,9 @@ private:
     void initBitmap();                      // embedded 5x7 fallback atlas
     void drawBitmap(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
                     const std::string& text) const;
+    // draw() / width() for text without right-to-left letters (and for one left-to-right run).
+    void drawLtr(SpriteBatch& sb, float x, float y, float scale, u32 abgr, const std::string& text) const;
+    float widthLtr(const std::string& text, float scale) const;
     // Look up a codepoint's glyph, rasterizing + packing it into the atlas on first use (the atlas is
     // dynamic so any script a loaded face covers renders). Tries the primary face then the fallback
     // faces (Noto per-script) in order. Returns nullptr only if no TTF is loaded; a codepoint no face

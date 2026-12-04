@@ -37,6 +37,7 @@
 #include "formats/Spr.hpp"
 #include "formats/Tga.hpp"
 #include "core/Lang.hpp"
+#include "core/text/Bidi.hpp"
 #include "game/ActorSprites.hpp"
 #include "game/EffectFx.hpp"
 #include "game/RomBindings.hpp"
@@ -16477,6 +16478,77 @@ void GameScene::render(Application& app) {
             u32 cur = defColor;
             float x = x0, y = y0;
             bool lineEmpty = true;
+            if (bidi::hasRtl(s)) {
+                // Right-to-left text (an Arabic / Hebrew translation, S. 2026-12-04): each paragraph is word-wrapped,
+                // every line laid out as bidi runs in the paragraph's direction -- right-aligned when it is RTL -- and
+                // each run cut where the colour changes, an RTL run's pieces drawn last-to-first.
+                for (usize p0 = 0; p0 <= s.size();) {
+                    usize p1 = s.find('\n', p0);
+                    if (p1 == std::string::npos) p1 = s.size();
+                    const std::string para = s.substr(p0, p1 - p0);
+                    std::string plain;
+                    for (usize k = 0; k < para.size();) {
+                        if (isColorCode(para, k)) k += 7;
+                        else plain += para[k++];
+                    }
+                    const int dir = bidi::paragraphRtl(plain) ? 1 : 0;
+                    std::vector<std::string> lines;
+                    std::string line;
+                    for (usize i = 0; i < para.size();) {
+                        if (para[i] == ' ') { ++i; continue; }
+                        usize j = i;
+                        while (j < para.size() && para[j] != ' ') ++j;
+                        const std::string word = para.substr(i, j - i);
+                        i = j;
+                        if (maxW > 0.0f && !line.empty() && coloredVisW(line + " " + word) > maxW) {
+                            lines.push_back(line);
+                            line = word;
+                        } else {
+                            line = line.empty() ? word : line + " " + word;
+                        }
+                    }
+                    lines.push_back(line);
+                    for (const std::string& ln : lines) {
+                        std::string txt;   // the line without codes
+                        std::vector<u32> col;  // the colour of each of its bytes
+                        for (usize k = 0; k < ln.size();) {
+                            if (isColorCode(ln, k)) {
+                                const int r = hx(ln[k + 1]) * 16 + hx(ln[k + 2]);
+                                const int g = hx(ln[k + 3]) * 16 + hx(ln[k + 4]);
+                                const int b = hx(ln[k + 5]) * 16 + hx(ln[k + 6]);
+                                cur = (r == 0 && g == 0 && b == 0)
+                                          ? defColor
+                                          : ui::rgba(static_cast<u8>(r), static_cast<u8>(g), static_cast<u8>(b));
+                                k += 7;
+                            } else {
+                                txt += ln[k++];
+                                col.push_back(cur);
+                            }
+                        }
+                        const std::vector<bidi::Run> runs = bidi::visualRuns(txt, dir);
+                        float lineW = 0.0f;
+                        for (const bidi::Run& r : runs)
+                            lineW += font.widthRun(txt.substr(r.begin, r.end - r.begin), 1.5f, r.rtl);
+                        float px = (dir && maxW > 0.0f) ? x0 + maxW - lineW : x0;
+                        const bool shown = y >= clipTop - 0.5f && y + lh <= clipBot + 0.5f;
+                        for (const bidi::Run& r : runs) {
+                            std::vector<std::pair<usize, usize>> pieces;  // [a, b) of one colour, logical order
+                            for (usize k = r.begin; k < r.end; ++k)
+                                if (k == r.begin || col[k] != col[k - 1]) pieces.push_back({k, k + 1});
+                                else pieces.back().second = k + 1;
+                            if (r.rtl) std::reverse(pieces.begin(), pieces.end());
+                            for (const auto& pc : pieces) {
+                                const std::string piece = txt.substr(pc.first, pc.second - pc.first);
+                                if (shown) font.drawRun(sb, px, y, 1.5f, col[pc.first], piece, r.rtl);
+                                px += font.widthRun(piece, 1.5f, r.rtl);
+                            }
+                        }
+                        y += lh;
+                    }
+                    p0 = p1 + 1;
+                }
+                return;
+            }
             // breakW > 0: the word is wider than the box, so it breaks between codepoints where it reaches breakW.
             auto drawWord = [&](const std::string& w, float breakW) {
                 std::string seg;

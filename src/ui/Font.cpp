@@ -7,6 +7,7 @@
 #include <vector>
 
 #define STB_TRUETYPE_IMPLEMENTATION
+#include "core/text/Bidi.hpp"
 #include "render/SpriteBatch.hpp"
 #include "third_party/stb_truetype.h"
 
@@ -693,7 +694,46 @@ float Font::advance(float scale) const {
     return (5.0f + 1.0f) * scale;  // bitmap: 5px glyph + 1px tracking
 }
 
+// Right-to-left text (Arabic / Hebrew): each line is split into its bidi runs (core/text/Bidi), drawn left to right in
+// visual order -- an RTL run shaped right-to-left (HarfBuzz) or, unshaped, with its codepoints reversed; a Latin item
+// name or a number inside stays left-to-right. Text with no RTL letter takes the unchanged paths below.
 float Font::width(const std::string& text, float scale) const {
+    if (ttf_ && bidi::hasRtl(text)) {
+        float maxw = 0;
+        for (std::size_t start = 0;;) {
+            const std::size_t nl = text.find('\n', start);
+            const std::string line = text.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+            float w = 0;
+            for (const bidi::Run& r : bidi::visualRuns(line))
+                w += widthRun(line.substr(r.begin, r.end - r.begin), scale, r.rtl);
+            maxw = std::max(maxw, w);
+            if (nl == std::string::npos) break;
+            start = nl + 1;
+        }
+        return maxw;
+    }
+    return widthLtr(text, scale);
+}
+
+float Font::widthRun(const std::string& run, float scale, bool rtl) const {
+#ifdef CLIENT_WITH_HARFBUZZ
+    if (rtl && ttf_ && hasComplexScript(run)) return widthShaped(run, scale);
+#endif
+    (void)rtl;
+    return widthLtr(run, scale);  // reversing a run doesn't change its width
+}
+
+void Font::drawRun(SpriteBatch& sb, float x, float y, float scale, u32 abgr, const std::string& run,
+                   bool rtl) const {
+    if (!rtl) { drawLtr(sb, x, y, scale, abgr, run); return; }
+#ifdef CLIENT_WITH_HARFBUZZ
+    // The shaper lays an Arabic / Hebrew run out right-to-left itself (drawShaped: RTL for those scripts).
+    if (ttf_ && hasComplexScript(run)) { drawShaped(sb, x, y, scale, abgr, run); return; }
+#endif
+    drawLtr(sb, x, y, scale, abgr, bidi::reverseRtl(run));
+}
+
+float Font::widthLtr(const std::string& text, float scale) const {
     if (!ttf_) {
         // bitmap fallback: fixed 6px advance per byte, longest line wins
         float w = 0, maxw = 0;
@@ -720,6 +760,30 @@ float Font::width(const std::string& text, float scale) const {
 
 void Font::draw(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
                 const std::string& text) const {
+    if (!atlas_.valid()) return;
+    if (ttf_ && bidi::hasRtl(text)) {
+        const float lineStep = lineHeight(scale);
+        float ly = y;
+        for (std::size_t start = 0;;) {
+            const std::size_t nl = text.find('\n', start);
+            const std::string line = text.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
+            float penX = x;
+            for (const bidi::Run& r : bidi::visualRuns(line)) {
+                const std::string run = line.substr(r.begin, r.end - r.begin);
+                drawRun(sb, penX, ly, scale, abgr, run, r.rtl);
+                penX += widthRun(run, scale, r.rtl);
+            }
+            if (nl == std::string::npos) break;
+            start = nl + 1;
+            ly += lineStep;
+        }
+        return;
+    }
+    drawLtr(sb, x, y, scale, abgr, text);
+}
+
+void Font::drawLtr(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
+                   const std::string& text) const {
     if (!atlas_.valid()) return;
     if (!ttf_) { drawBitmap(sb, x, y, scale, abgr, text); return; }
 #ifdef CLIENT_WITH_HARFBUZZ

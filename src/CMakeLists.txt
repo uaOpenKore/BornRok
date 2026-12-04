@@ -22,6 +22,7 @@ add_library(client_core STATIC
   core/thread/ThreadRole.cpp
   core/crypto/Sha512.cpp
   core/SysMem.cpp
+  core/text/Bidi.cpp
 )
 target_include_directories(client_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(client_core PUBLIC cxx_std_20)

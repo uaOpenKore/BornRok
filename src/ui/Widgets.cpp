@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "core/text/Bidi.hpp"
 #include "render/SpriteBatch.hpp"
 #include "ui/Font.hpp"
 
@@ -300,6 +301,14 @@ bool& text_input_wanted() {
     return v;
 }
 
+namespace {
+// x of the caret at byte offset c of the shown text, from its left end: bidi-aware for right-to-left text.
+float caretOffsetX(const Font& font, const std::string& shown, usize c, float scale) {
+    if (!bidi::hasRtl(shown)) return font.width(shown.substr(0, c), scale);
+    return bidi::caretX(shown, c, [&](const std::string& t) { return font.width(t, scale); });
+}
+}  // namespace
+
 bool TextField::update(const InputState& in, bool focused) {
     if (!focused) return false;
     text_input_wanted() = true;  // a field is being edited -> raise the OS keyboard on touch devices
@@ -338,11 +347,15 @@ bool TextField::update(const InputState& in, bool focused) {
         while (end < value.size() && isCont(end)) ++end;
         value.erase(value.begin() + caret, value.begin() + end);
     }
-    if (in.keyLeft && caret > 0) {
+    // In a right-to-left line (Arabic / Hebrew) the arrows move the caret the way they point on screen: Left
+    // goes on to the next character, Right back to the previous one.
+    const bool rtl = bidi::paragraphRtl(value);
+    const bool back = rtl ? in.keyRight : in.keyLeft, fwd = rtl ? in.keyLeft : in.keyRight;
+    if (back && caret > 0) {
         --caret;
         while (caret > 0 && isCont(caret)) --caret;
     }
-    if (in.keyRight && caret < value.size()) {
+    if (fwd && caret < value.size()) {
         ++caret;
         while (caret < value.size() && isCont(caret)) ++caret;
     }
@@ -370,7 +383,7 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
 
     if (focused && std::fmod(time, 1.0) < 0.5) {  // blinking caret
         const usize c = caret < shown.size() ? caret : shown.size();
-        const float cx = x + pad + font.width(shown.substr(0, c), scale);
+        const float cx = x + pad + caretOffsetX(font, shown, c, scale);
         sb.draw(cx, ty, 2.0f, 8.0f * scale, color::kText);
     }
 }
@@ -385,7 +398,7 @@ void TextField::drawInField(SpriteBatch& sb, const Font& font, float x, float y,
     font.draw(sb, x, ty, scale, color::kFieldText, shown);
     if (focused && std::fmod(time, 1.0) < 0.5) {
         const usize c = caret < shown.size() ? caret : shown.size();
-        const float cx = x + font.width(shown.substr(0, c), scale);
+        const float cx = x + caretOffsetX(font, shown, c, scale);
         sb.draw(cx, ty - 1, 2.0f, 8.0f * scale + 2, color::kFieldText);
     }
 }

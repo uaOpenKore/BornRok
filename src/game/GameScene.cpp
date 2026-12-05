@@ -6,7 +6,9 @@
 #include "net/RxCursor.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <thread>
 #include <ctime>
 #include <cctype>
 #include <cmath>
@@ -19658,52 +19660,94 @@ void GameScene::render(Application& app) {
                 // S. 2026-12-04 "на карте мира нету миниатюр локаций": the world made of the maps' own minimaps, laid
                 // out like the site's / uaRO-HD's (ref::worldSheet). Built once into one texture (<= 2048 px); the old
                 // worldmap.jpg with its lub boxes stays as the fallback when the sheet has no tiles.
+                // S. 2026-12-05 "загрузка карты мира идёт долго": 38 s frozen on the render thread (183 HD minimaps
+                // decoded, despilled and box-filtered one by one). Now: the bytes are read here (~0.5 s), the decode +
+                // key + box filter runs on a worker pool behind a future, the tab shows "Building..." meanwhile.
                 if (nTile && !worldSheetTried_) {
                     worldSheetTried_ = true;
                     static const std::string kMapDir =
                         "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
-                    const float d = std::min(2048.0f / shW, 2048.0f / shH);
-                    const int SW = static_cast<int>(shW * d), SH = static_cast<int>(shH * d);
-                    std::vector<u8> px(static_cast<std::size_t>(SW) * SH * 4);
-                    for (std::size_t i = 0; i < px.size(); i += 4) { px[i] = 18; px[i + 1] = 34; px[i + 2] = 52; px[i + 3] = 255; }
-                    int got = 0;
-                    for (std::size_t t = 0; t < nTile; ++t) {
-                        const ref::WorldTile& wt = tiles[t];
-                        const int dx0 = static_cast<int>(wt.l * d), dy0 = static_cast<int>(wt.t * d);
-                        const int dw = std::max(1, static_cast<int>((wt.l + wt.w) * d) - dx0);
-                        const int dh = std::max(1, static_cast<int>((wt.t + wt.h) * d) - dy0);
-                        auto bytes = app.vfs().readPreferPng(kMapDir + wt.map + ".bmp");
-                        auto dec = bytes ? decodeImage(*bytes) : std::nullopt;
-                        if (!dec || !dec->valid()) continue;
-                        applyMagentaKey(*dec);
-                        ++got;
-                        const u32 iw = dec->width, ih = dec->height;
-                        for (int yy = 0; yy < dh; ++yy) {
-                            const int py = dy0 + yy;
-                            if (py < 0 || py >= SH) continue;
-                            const u32 sy0 = static_cast<u32>(static_cast<u64>(yy) * ih / dh);
-                            const u32 sy1 = std::max(sy0 + 1, static_cast<u32>(static_cast<u64>(yy + 1) * ih / dh));
-                            for (int xx = 0; xx < dw; ++xx) {
-                                const int pxx = dx0 + xx;
-                                if (pxx < 0 || pxx >= SW) continue;
-                                const u32 sx0 = static_cast<u32>(static_cast<u64>(xx) * iw / dw);
-                                const u32 sx1 = std::max(sx0 + 1, static_cast<u32>(static_cast<u64>(xx + 1) * iw / dw));
-                                u32 acc[4] = {0, 0, 0, 0}, n = 0;  // box filter: the minimap is ~4-8x bigger than its tile
-                                for (u32 sy = sy0; sy < sy1 && sy < ih; ++sy)
-                                    for (u32 sx = sx0; sx < sx1 && sx < iw; ++sx, ++n)
-                                        for (int c = 0; c < 4; ++c) acc[c] += dec->rgba[(static_cast<std::size_t>(sy) * iw + sx) * 4 + c];
-                                if (!n) continue;
-                                const u32 a = acc[3] / n;
-                                u8* o = &px[(static_cast<std::size_t>(py) * SW + pxx) * 4];
-                                for (int c = 0; c < 3; ++c)  // over the sea colour (keyed magenta = transparent)
-                                    o[c] = static_cast<u8>((acc[c] / n * a + o[c] * (255 - a)) / 255);
+                    std::vector<std::vector<u8>> files(nTile);
+                    for (std::size_t t = 0; t < nTile; ++t)
+                        if (auto bytes = app.vfs().readPreferPng(kMapDir + tiles[t].map + ".bmp")) files[t] = std::move(*bytes);
+                    worldSheetFuture_ = std::async(std::launch::async, [files = std::move(files), tiles, nTile, shW, shH]() mutable {
+                        const float d = std::min(2048.0f / shW, 2048.0f / shH);
+                        WorldSheetBuild out;
+                        out.w = static_cast<int>(shW * d);
+                        out.h = static_cast<int>(shH * d);
+                        struct Small { int x = 0, y = 0, w = 0, h = 0; std::vector<u8> rgba; };  // one tile, box-filtered
+                        std::vector<Small> small(nTile);
+                        std::atomic<std::size_t> next{0};
+                        auto work = [&] {
+                            for (std::size_t t; (t = next.fetch_add(1)) < nTile;) {
+                                if (files[t].empty()) continue;
+                                auto dec = decodeImage(files[t]);
+                                files[t].clear();
+                                files[t].shrink_to_fit();
+                                if (!dec || !dec->valid()) continue;
+                                // strict magenta key only: at a few dozen px per tile the despilled rim is invisible,
+                                // and keyAndDespillMagenta over a full HD minimap was most of the old cost
+                                for (std::size_t i = 0; i + 3 < dec->rgba.size(); i += 4)
+                                    if (dec->rgba[i] >= 250 && dec->rgba[i + 1] <= 5 && dec->rgba[i + 2] >= 250) dec->rgba[i + 3] = 0;
+                                const ref::WorldTile& wt = tiles[t];
+                                Small& sm = small[t];
+                                sm.x = static_cast<int>(wt.l * d);
+                                sm.y = static_cast<int>(wt.t * d);
+                                sm.w = std::max(1, static_cast<int>((wt.l + wt.w) * d) - sm.x);
+                                sm.h = std::max(1, static_cast<int>((wt.t + wt.h) * d) - sm.y);
+                                sm.rgba.assign(static_cast<std::size_t>(sm.w) * sm.h * 4, 0);
+                                const u32 iw = dec->width, ih = dec->height;
+                                for (int yy = 0; yy < sm.h; ++yy) {
+                                    const u32 sy0 = static_cast<u32>(static_cast<u64>(yy) * ih / sm.h);
+                                    const u32 sy1 = std::max(sy0 + 1, static_cast<u32>(static_cast<u64>(yy + 1) * ih / sm.h));
+                                    for (int xx = 0; xx < sm.w; ++xx) {
+                                        const u32 sx0 = static_cast<u32>(static_cast<u64>(xx) * iw / sm.w);
+                                        const u32 sx1 = std::max(sx0 + 1, static_cast<u32>(static_cast<u64>(xx + 1) * iw / sm.w));
+                                        u32 acc[4] = {0, 0, 0, 0}, n = 0;  // box filter: the minimap is ~4-8x bigger than its tile
+                                        for (u32 sy = sy0; sy < sy1 && sy < ih; ++sy)
+                                            for (u32 sx = sx0; sx < sx1 && sx < iw; ++sx, ++n)
+                                                for (int c = 0; c < 4; ++c) acc[c] += dec->rgba[(static_cast<std::size_t>(sy) * iw + sx) * 4 + c];
+                                        if (!n) continue;
+                                        u8* o = &sm.rgba[(static_cast<std::size_t>(yy) * sm.w + xx) * 4];
+                                        for (int c = 0; c < 4; ++c) o[c] = static_cast<u8>(acc[c] / n);
+                                    }
+                                }
+                            }
+                        };
+                        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+                        std::vector<std::thread> pool;
+                        for (unsigned k = 1; k < nThreads && k < nTile; ++k) pool.emplace_back(work);
+                        work();
+                        for (auto& th : pool) th.join();
+                        // compose in tile order (overlaps blend the same way as before)
+                        out.px.resize(static_cast<std::size_t>(out.w) * out.h * 4);
+                        for (std::size_t i = 0; i < out.px.size(); i += 4) { out.px[i] = 18; out.px[i + 1] = 34; out.px[i + 2] = 52; out.px[i + 3] = 255; }
+                        for (const Small& sm : small) {
+                            if (sm.rgba.empty()) continue;
+                            ++out.got;
+                            for (int yy = 0; yy < sm.h; ++yy) {
+                                const int py = sm.y + yy;
+                                if (py < 0 || py >= out.h) continue;
+                                for (int xx = 0; xx < sm.w; ++xx) {
+                                    const int pxx = sm.x + xx;
+                                    if (pxx < 0 || pxx >= out.w) continue;
+                                    const u8* in = &sm.rgba[(static_cast<std::size_t>(yy) * sm.w + xx) * 4];
+                                    const u32 a = in[3];
+                                    u8* o = &out.px[(static_cast<std::size_t>(py) * out.w + pxx) * 4];
+                                    for (int c = 0; c < 3; ++c)  // over the sea colour (keyed magenta = transparent)
+                                        o[c] = static_cast<u8>((in[c] * a + o[c] * (255 - a)) / 255);
+                                }
                             }
                         }
-                    }
-                    worldSheetImg_.w = SW;
-                    worldSheetImg_.h = SH;
-                    worldSheetImg_.tex.create(static_cast<u16>(SW), static_cast<u16>(SH), px.data(), true);
-                    log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps", nTile, got);
+                        return out;
+                    });
+                }
+                if (worldSheetFuture_.valid() && worldSheetFuture_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                    WorldSheetBuild built = worldSheetFuture_.get();
+                    worldSheetImg_.w = built.w;
+                    worldSheetImg_.h = built.h;
+                    worldSheetImg_.tex.create(static_cast<u16>(built.w), static_cast<u16>(built.h), built.px.data(), true);
+                    log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps", nTile, built.got);
                 }
                 const bool sheet = nTile && worldSheetImg_.valid();
                 const float baseW = sheet ? static_cast<float>(shW) : 1280.0f, baseH = sheet ? static_cast<float>(shH) : 1024.0f;
@@ -19713,6 +19757,8 @@ void GameScene::render(Application& app) {
                 if (sheet) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldSheetImg_.tex);
                 else if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
                 else ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
+                if (worldSheetFuture_.valid())
+                    font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, dim, "Building the world map from the minimaps...");
                 const auto& lubAreas = app.grfData().worldMap();
                 std::vector<GrfData::WorldArea> sheetAreas;
                 if (sheet) {  // the sheet's boxes, with the lub's title / monster level where it knows the map

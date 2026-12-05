@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <deque>
+#include <future>
 #include <map>
 #include <vector>
 
@@ -881,6 +882,8 @@ private:
     bool worldMapTried_ = false;
     ui::UiImage worldSheetImg_;    // the world made of the maps' minimaps (ref::worldSheet), built on the tab's first draw
     bool worldSheetTried_ = false;
+    struct WorldSheetBuild { int w = 0, h = 0, got = 0; std::vector<u8> px; };
+    std::future<WorldSheetBuild> worldSheetFuture_;  // the sheet being built on worker threads (S. 05.12: 38 s freeze)
     u32 refSel_ = 0;               // selected mob / item id
     float refScroll_ = 0.0f, refCardScroll_ = 0.0f;
     ui::TextField refSearch_;

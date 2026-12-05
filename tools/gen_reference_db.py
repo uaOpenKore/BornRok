@@ -162,14 +162,33 @@ def load_conf(path):
         m = re.match(r"(npc|import)\s*:\s*(\S+)", s)
         if m:
             (load_conf if m.group(1) == "import" else load_npc)(m.group(2))
+# S. 2026-12-05: most dungeons are entered through a script NPC (`warp "prt_sewb1",131,247;`), not a warp object.
+# A placed script NPC that warps to 1-3 other maps counts as a warp from its cell (more = a teleporter, left out).
+SCRIPT_WARP = re.compile(r'\bwarp\s*\(?\s*"([A-Za-z0-9_@]+?)(?:\.gat)?"\s*,\s*(\d+)\s*,\s*(\d+)')
+def flush_script_warps(cur):
+    if cur and 1 <= len(cur[3]) <= 3:
+        for to, (tx, ty) in cur[3].items():
+            warps.append((cur[0], cur[1], cur[2], to, tx, ty))
 def load_npc(path):
     p = os.path.join(root, path)
     if not os.path.exists(p):
         return
+    cur = None  # (map, x, y, {to: (tx, ty)}) of the placed script NPC being read
     for line in open(p, encoding="utf-8", errors="replace"):
         if line.lstrip().startswith("//"):
             continue
         parts = [x for x in line.rstrip("\r\n").split("\t") if x != ""]
+        if len(parts) >= 3 and parts[1] in ("script", "warp", "shop", "cashshop", "monster", "boss_monster", "mapflag") \
+                or len(parts) >= 3 and parts[1].startswith("duplicate("):
+            flush_script_warps(cur)
+            cur = None
+            a = parts[0].split(",")
+            if parts[1] == "script" and len(a) >= 3 and a[0].strip() != "-":
+                cur = (a[0].replace(".gat", "").strip(), num(a[1]), num(a[2]), {})
+        if cur is not None:
+            for to, tx, ty in SCRIPT_WARP.findall(line):
+                if to != cur[0] and to not in ("SavePoint", "Random"):
+                    cur[3].setdefault(to, (int(tx), int(ty)))
         if len(parts) >= 4 and parts[1] == "warp":
             a, b = parts[0].split(","), parts[3].split(",")
             if len(a) >= 3 and len(b) >= 5:
@@ -200,6 +219,7 @@ def load_npc(path):
         e = spawns.setdefault(mob, {}).setdefault(mp, [0, 0])
         e[0] += cnt
         e[1] = max(e[1], d)
+    flush_script_warps(cur)
 load_conf("npc/scripts_main.conf")
 
 # element table: attr_fix.txt, 4 levels x 10 x 10 (rows = attack element, columns = defense element)

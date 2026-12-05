@@ -19584,6 +19584,34 @@ void GameScene::render(Application& app) {
                             line("No walking route from " + mapBase_ + " (Kafra / NPC teleport only)", dim);
                         }
                     }
+                    // S. 2026-12-05: the exits right under the route (they were last, under the long NPC lists),
+                    // each a link to that location's card, with what lies there (monster levels / a town)
+                    cy2 += 6.0f;
+                    line("Exits (click: that location)", gold);
+                    std::vector<std::string> tos;
+                    for (std::size_t i = 0; i < nWarp; ++i)
+                        if (mp == kW[i].map && mp != kW[i].to && std::find(tos.begin(), tos.end(), kW[i].to) == tos.end()) {
+                            tos.push_back(kW[i].to);
+                            int lo = 0, hi = 0;
+                            for (std::size_t m = 0; m < nMob; ++m)
+                                for (int k = 0; k < kM[m].spawnN; ++k)
+                                    if (std::strcmp(ref::spawns()[kM[m].spawn0 + k].map, kW[i].to) == 0) {
+                                        const int lv = static_cast<int>(kM[m].lv);
+                                        lo = lo ? std::min(lo, lv) : lv;
+                                        hi = std::max(hi, lv);
+                                    }
+                            std::string s = "  > " + std::string(kW[i].to);
+                            if (hi) s += "   monsters Lv." + std::to_string(lo) + (hi != lo ? "-" + std::to_string(hi) : std::string());
+                            s += "   (at " + std::to_string(kW[i].x) + ", " + std::to_string(kW[i].y) + ")";
+                            const float yb = cy2;
+                            const bool hv = yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f);
+                            line(s, hv ? ui::rgba(255, 230, 120, 255) : tc);
+                            if (hv && uin.mousePressed) {
+                                refMap_ = kW[i].to;
+                                refCardScroll_ = 0.0f;
+                            }
+                        }
+                    if (tos.empty()) line("  none", dim);
                     cy2 += 6.0f;
                     line("Monsters (click: the monster)", gold);
                     bool anyM = false;
@@ -19608,20 +19636,6 @@ void GameScene::render(Application& app) {
                                  kN[i].kind == 1 ? ui::rgba(150, 220, 150, 255) : tc);
                         }
                     if (!anyN) line("  none", dim);
-                    cy2 += 6.0f;
-                    line("Warps (click: the map)", gold);
-                    std::vector<std::string> tos;
-                    for (std::size_t i = 0; i < nWarp; ++i)
-                        if (mp == kW[i].map && mp != kW[i].to && std::find(tos.begin(), tos.end(), kW[i].to) == tos.end()) {
-                            tos.push_back(kW[i].to);
-                            const float yb = cy2;
-                            line("  > " + std::string(kW[i].to), tc);
-                            if (yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f) && uin.mousePressed) {
-                                refMap_ = kW[i].to;
-                                refCardScroll_ = 0.0f;
-                            }
-                        }
-                    if (tos.empty()) line("  none", dim);
                 }
             } else if (refTab_ == 4) {
                 // ---- the world map (uaRO-HD's «Карта мира»): the game's worldmap.jpg with the box of every map the
@@ -19787,8 +19801,88 @@ void GameScene::render(Application& app) {
                     if (here || found || hv) ui::panel(sb, x1, y1, w1, h1, (col & 0x00FFFFFFu) | 0x30000000u);
                     ui::border(sb, x1, y1, w1, h1, col);
                 }
+                // S. 2026-12-05 "на карте мира не видно данжей": a marker for every dungeon entrance, i.e. a warp from a
+                // map on the sheet to a map off it that has monsters, at the warp's cell inside the box (map size from
+                // the server map cache). Hover: the dungeon and its monster levels; click: its card (whose exits lead on
+                // to the deeper floors).
+                struct DunMark { std::string to, from; float sx, sy; int lo, hi; };
+                static std::vector<DunMark> dunMarks;
+                static bool dunBuilt = false;
+                if (sheet && !dunBuilt) {
+                    dunBuilt = true;
+                    std::unordered_set<std::string> onSheet;
+                    for (std::size_t t = 0; t < nTile; ++t) onSheet.insert(tiles[t].map);
+                    const auto levels = [&](const char* map, int& lo, int& hi) {
+                        lo = hi = 0;
+                        for (std::size_t m = 0; m < nMob; ++m)
+                            for (int k = 0; k < kM[m].spawnN; ++k)
+                                if (std::strcmp(ref::spawns()[kM[m].spawn0 + k].map, map) == 0) {
+                                    const int lv = static_cast<int>(kM[m].lv);
+                                    lo = lo ? std::min(lo, lv) : lv;
+                                    hi = std::max(hi, lv);
+                                }
+                    };
+                    const auto skip = [&](const char* to) {  // on the sheet already, or a job test room
+                        return onSheet.count(to) || std::strncmp(to, "job_", 4) == 0;
+                    };
+                    for (std::size_t t = 0; t < nTile; ++t) {
+                        const ref::WorldTile& wt = tiles[t];
+                        std::vector<std::string> seen;
+                        const auto add = [&](const ref::Warp& w, const char* to, int lo, int hi) {
+                            if (std::find(seen.begin(), seen.end(), to) != seen.end()) return;
+                            seen.push_back(to);
+                            DunMark d{to, wt.map, wt.l + wt.w * 0.5f, wt.t + wt.h * 0.5f, lo, hi};
+                            if (wt.xs > 0 && wt.ys > 0) {  // cell -> box; the minimap's top row is the map's top (y = ys-1)
+                                d.sx = wt.l + (w.x + 0.5f) * wt.w / wt.xs;
+                                d.sy = wt.t + (wt.ys - 0.5f - w.y) * wt.h / wt.ys;
+                            }
+                            dunMarks.push_back(std::move(d));
+                        };
+                        for (std::size_t i = 0; i < nWarp; ++i) {
+                            if (std::strcmp(kW[i].map, wt.map) != 0 || skip(kW[i].to)) continue;
+                            int lo, hi;
+                            levels(kW[i].to, lo, hi);
+                            if (hi) { add(kW[i], kW[i].to, lo, hi); continue; }
+                            // no monsters there: an inside on the way down (gef_tower, in_orcs01, jupe_cave...) -> the
+                            // monster maps one warp further, marked at this entrance
+                            for (std::size_t j = 0; j < nWarp; ++j) {
+                                if (std::strcmp(kW[j].map, kW[i].to) != 0 || skip(kW[j].to) || std::strcmp(kW[j].to, wt.map) == 0) continue;
+                                levels(kW[j].to, lo, hi);
+                                if (hi) add(kW[i], kW[j].to, lo, hi);
+                            }
+                        }
+                    }
+                    log::info("reference: the world map - {} dungeon entrances", dunMarks.size());
+                }
+                if (sheet) {
+                    const DunMark* hovD = nullptr;
+                    const float ms = std::clamp(8.0f * sc / 0.5f, 6.0f, 10.0f);
+                    for (const DunMark& d : dunMarks) {
+                        const float x1 = mx + d.sx * sc - ms * 0.5f, y1 = my + d.sy * sc - ms * 0.5f;
+                        const bool here = d.to == mapBase_;
+                        const bool found = !q.empty() && lowerA(d.to).find(q) != std::string::npos;
+                        const bool hv = uin.hit(x1 - 1.0f, y1 - 1.0f, ms + 2.0f, ms + 2.0f);
+                        if (hv) hovD = &d;
+                        const u32 fill = here ? ui::rgba(80, 230, 90, 255) : found ? ui::rgba(243, 198, 83, 255)
+                                       : hv ? ui::rgba(230, 160, 255, 255) : ui::rgba(170, 90, 230, 255);
+                        ui::panel(sb, x1, y1, ms, ms, fill);
+                        ui::border(sb, x1, y1, ms, ms, ui::rgba(20, 10, 30, 255));
+                    }
+                    if (hovD) {
+                        hovA = nullptr;  // the marker wins over the box under it
+                        const std::string tip = hovD->to + (hovD->to.find("fild") != std::string::npos ? " - field" : " - dungeon") + ", monsters Lv." + std::to_string(hovD->lo) +
+                                                (hovD->hi != hovD->lo ? "-" + std::to_string(hovD->hi) : std::string()) +
+                                                "  (entrance on " + hovD->from + ")" + (hovD->to == mapBase_ ? "  - you are here" : "");
+                        const float tw2 = font.width(tip, 1.0f) + 12.0f;
+                        const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
+                        ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
+                        font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, tc, tip);
+                        if (uin.mousePressed) { refTab_ = 2; refMap_ = hovD->to; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
+                    }
+                }
                 if (const auto it = std::find_if(areas.begin(), areas.end(), [&](const auto& a) { return a.map == mapBase_; });
-                    it == areas.end() && !mapBase_.empty())
+                    it == areas.end() && !mapBase_.empty() &&
+                    std::none_of(dunMarks.begin(), dunMarks.end(), [&](const DunMark& d) { return d.to == mapBase_; }))
                     font.draw(sb, mx + 6.0f, my + mh - 18.0f, 0.9f, dim, mapBase_ + " is not on this map (a dungeon or an inside)");
                 if (hovA) {
                     const std::string tip = hovA->map + (hovA->title.empty() ? std::string() : " - " + hovA->title) +

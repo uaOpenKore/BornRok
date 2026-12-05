@@ -35,7 +35,8 @@ struct ShopItem { std::uint32_t item; const char* where; };  // every item an NP
 const ShopItem* shopItems(std::size_t& n);
 // The world map made of the maps' own minimaps (EmbeddedWorldSheet.cpp, the site's worldmap.json): each map's box
 // on a w x h px sheet.
-struct WorldTile { const char* map; std::int16_t l, t, w, h; };
+// xs, ys: the map's size in cells (server map cache; 0 = unknown), to place a warp cell inside the box.
+struct WorldTile { const char* map; std::int16_t l, t, w, h; std::int16_t xs, ys; };
 const WorldTile* worldSheet(std::size_t& n, int& w, int& h);
 const Npc* npcs(std::size_t& n);
 const Warp* warps(std::size_t& n);

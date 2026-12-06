@@ -39,7 +39,10 @@ public:
     // layout + objects through interior walls; actors are drawn on top by the caller). (#104)
     void render(const Mat4& view, const Mat4& proj, double time = 0.0,
                 const Vec3& camPos = Vec3{0, 0, 0}, const Vec3& playerPos = Vec3{0, 0, 0},
-                float worldFade = 1.0f, const ReflectionParams& refl = {}) const;
+                float worldFade = 1.0f, const ReflectionParams& refl = {}, bool drawWater = true) const;
+    // The animated water surface on its own: GameScene draws it AFTER the units so a unit standing in
+    // water has its legs under the surface (the official look), instead of walking on top of it.
+    void renderWater(double time, const ReflectionParams& refl) const;
 
     // World Y of the water plane (RSW water level in world units), or NaN if the map has no water.
     // GameScene uses it to build the mirror camera for planar reflections (#water).

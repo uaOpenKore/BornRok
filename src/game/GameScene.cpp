@@ -11543,28 +11543,32 @@ void GameScene::updateAmbientFx(float dt) {
         constexpr float kTrailPeriod = 0.28f;  // seconds between rings for one moving unit
         if (waterTrailAcc_ >= kTrailPeriod) {
             waterTrailAcc_ -= kTrailPeriod;
-            auto ripple = [&](float wx, float wz) {
+            // Only for a unit that is IN the water: its feet (the GAT height) below the surface. A unit
+            // on a bridge over water stands above it -> no rings (S.: "круги ... когда чар в воде, а не
+            // когда он идёт по мостику").
+            auto ripple = [&](float wx, float feetY, float wz) {
                 float surfY;
                 if (!waterSurfaceAt(wx, wz, surfY)) return;
+                if (feetY >= surfY - 0.02f) return;
                 const int s = waterTrailSeed_++;
                 ambientFx_.setEmitter({wx, surfY + 0.04f, wz});  // just above the surface
                 Particle p;
                 p.groundFlat = true;                   // lay the disc flat on the water plane
                 p.r = 0.78f; p.g = 0.9f; p.b = 1.0f;   // pale blue-white, additive -> faint highlight
                 p.a = 0.5f; p.da = -0.9f;              // fade out in ~0.55s
-                p.size = 0.22f + h(s) * 0.06f;
+                p.size = 0.66f + h(s) * 0.18f;         // S.: rings 3x larger than the first 0.22
                 p.growth = 1.7f;                       // expand outward as a spreading ring
                 p.life = 0.6f;
                 ambientFx_.emit(p);
             };
-            if (playerMove_.active) ripple(playerPos_.x, playerPos_.z);
+            if (playerMove_.active) ripple(playerPos_.x, playerPos_.y, playerPos_.z);
             constexpr float kTrailCull = 60.0f;
             for (const auto& kv : actors_) {
                 const MapActor& a = kv.second;
                 if (!a.move.active) continue;
                 const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
                 if (dx * dx + dz * dz > kTrailCull * kTrailCull) continue;
-                ripple(a.pos.x, a.pos.z);
+                ripple(a.pos.x, a.pos.y, a.pos.z);
             }
         }
     }
@@ -14049,7 +14053,11 @@ void GameScene::render(Application& app) {
             refl.ripple = refl.mode == 2 ? 0.0015f : 0.00075f;  // ~5% of the initial 0.03/0.015
         }
         renderer_.pumpUploads();  // the map textures load() deferred, a budget per frame
-        renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl);
+        // Water is drawn after the units (below), not with the map: depth-tested against the sprites,
+        // the surface covers the legs of anyone standing in it (S.: "мобы и чары ходят по воде, а не по
+        // земле в воде"). Sprites discard transparent texels, so the water is cut only by the body.
+        renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
+        bool waterDrawn = false;
         vp = proj * view;
         haveVp = true;
         // Volumetric light source (#117). S.: on outdoor maps use a POINT light source in view, NOT a
@@ -14789,6 +14797,10 @@ void GameScene::render(Application& app) {
                     }
                 }
             }
+            // Water over the units drawn so far (actors, player, mounts, carts); projectiles and effects
+            // that follow stay above it.
+            renderer_.renderWater(time_, refl);
+            waterDrawn = true;
             // Flying arrows: the real projectile sprite S. pointed to (data/sprite/npc/
             // skel_archer_arrow), drawn at each shot's interpolated point and oriented by its travel
             // direction (the .act has 8 facings). Prune arrived/expired shots first. Replaces the old
@@ -15143,6 +15155,8 @@ void GameScene::render(Application& app) {
                 }
             }
         }
+        if (!waterDrawn)
+            renderer_.renderWater(time_, refl);  // no sprite program: still draw the water
     }
 
     // 2D overlay on the dedicated UI view (RenderDevice::kUiView = 250), which sits ABOVE the

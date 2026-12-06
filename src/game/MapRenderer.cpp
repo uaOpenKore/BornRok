@@ -529,7 +529,8 @@ Vec3 MapRenderer::lightAt(float wx, float wz) const {
 }
 
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,
-                         const Vec3& playerPos, float worldFade, const ReflectionParams& refl) const {
+                         const Vec3& playerPos, float worldFade, const ReflectionParams& refl,
+                         bool drawWater) const {
     if (!ready_ || !bgfx::isValid(program_)) return;
     bgfx::setViewTransform(0, view.m, proj.m);
 
@@ -681,7 +682,13 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
                          models_.renderReflection(map_, refl.mirror, refl.proj, refl.view, time, playerPos, budget);
     }
 
-    water_.render(time, refl);   // animated water surface, blended over the terrain it covers
+    if (drawWater)
+        water_.render(time, refl);   // animated water surface, blended over the terrain it covers
+}
+
+void MapRenderer::renderWater(double time, const ReflectionParams& refl) const {
+    if (!ready_) return;
+    water_.render(time, refl);
 }
 
 float MapRenderer::waterLevelY() const {

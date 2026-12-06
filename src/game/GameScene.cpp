@@ -12079,7 +12079,12 @@ void GameScene::update(Application& app, double dt) {
             }
         } else if (refSearchFocused_ && refOpen_) {  // typing the Reference search
             chatConsumedKey = true;
-            if (in.escape || refSearch_.update(in, true)) refSearchFocused_ = false;
+            if (in.escape) {  // Esc while typing the search closes the whole Reference (S.), one press
+                refSearchFocused_ = false;
+                refOpen_ = false;
+            } else if (refSearch_.update(in, true)) {
+                refSearchFocused_ = false;
+            }
         } else if (chatSearchFocused_) {  // typing the chat search; Enter / Esc leave the field (the filter stays)
             chatConsumedKey = true;
             if (in.escape || chatSearch_.update(in, true)) chatSearchFocused_ = false;
@@ -12473,6 +12478,9 @@ void GameScene::update(Application& app, double dt) {
             vendSetupOpen_ = false;
             vendAddOpen_ = false;
             myVendOpen_ = false;
+        } else if (refOpen_) {  // ESC closes the Reference, on every tab incl. the world map (S.)
+            refOpen_ = false;
+            refSearchFocused_ = false;
         } else if (inventoryOpen_ || statusOpen_ || equipOpen_ || skillsOpen_) {  // ESC closes a window
             inventoryOpen_ = false;
             statusOpen_ = false;

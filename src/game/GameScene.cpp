@@ -8032,6 +8032,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
     mapPvpType_ = 0;       // reset pvp/gvg state; the new map re-sends 0x199 if it's a pvp/gvg map (S.)
     charMenuGid_ = 0;      // close a player context menu on warp
+    followGid_ = 0;        // a follow ends on a map change (the target is gone from view)
     tradeOpen_ = false;    // a warp ends any trade
     tradeRequestFrom_.clear();
     tradeMine_.clear();
@@ -12844,6 +12845,10 @@ void GameScene::update(Application& app, double dt) {
                 } else if (const u32 g = pickActor(in.mouseX, in.mouseY); g) {
                     if (isNpcActor(g)) {
                         conn_.send(net::buildNpcContact(g));  // talk to the NPC under the cursor
+                    } else if (auto fit = actors_.find(g); in.shift && fit != actors_.end() && fit->second.info.pc) {
+                        // Shift+RMB on a player: follow it (again: stop) -- the old client's auto-follow (S. 06.12)
+                        if (followGid_ == g) followStop("Stopped following");
+                        else followStart(g);
                     } else if (auto pit = actors_.find(g);
                                pit != actors_.end() && pit->second.info.pc) {
                         // RMB on another player opens the context menu (deal / 1:1 chat / friend /
@@ -13097,6 +13102,7 @@ void GameScene::update(Application& app, double dt) {
             !dropDialogOpen_ && shopMode_ == ShopMode::None && !hotbarDrag_ && dragSrc_ == 0 &&
             !skillClickUsed) {
             pendingSkill_ = false;  // a manual move/attack/talk click overrides an in-progress skill chase
+            if (followGid_) followStop("Stopped following");  // any manual move/attack/talk click ends a follow
             // A tap on the WORLD (this block only runs when NOT over the chat bar -- that sets
             // pointerOverUi_) blurs the chat text field, so on touch you leave the field + drop the OS
             // keyboard by tapping anywhere. (S.: "из поля ввода текста выйти не могу по клику".)
@@ -13203,6 +13209,10 @@ void GameScene::update(Application& app, double dt) {
         if (fleeQueued_ && time_ >= moveBlockedUntil_) {
             fleeQueued_ = false;
             sendNextWalkSegment();  // walkTargetX_/Y_ + haveWalkTarget_ were set on the click
+        }
+        if (followGid_) {
+            if (in.escape) followStop("Stopped following");
+            else tickFollow();
         }
         // Drive an in-progress skill chase: close on the target and fire the instant we're in range.
         if (pendingSkill_ && (in.escape || dead_)) pendingSkill_ = false;  // Esc / death aborts the chase
@@ -18955,10 +18965,13 @@ void GameScene::render(Application& app) {
             } else {
                 const std::string tname =
                     names_.count(charMenuGid_) ? names_[charMenuGid_] : std::string("Player");
-                const std::string kItems[6] = {tr("ctx.deal"), tr("ctx.chat"),
+                std::string follow = tr("ctx.follow");
+                if (follow == "ctx.follow") follow = "Follow";
+                if (followGid_ == charMenuGid_) follow = "Stop following";
+                const std::string kItems[7] = {tr("ctx.deal"), tr("ctx.chat"),
                                                tr("ctx.friend"), tr("ctx.party"),
-                                               tr("ctx.guild"), tr("ctx.reject")};
-                constexpr int kMenuN = 6;
+                                               tr("ctx.guild"), tr("ctx.reject"), follow};
+                constexpr int kMenuN = 7;
                 const float mw = 200.0f, headH = 20.0f, rh = 22.0f;
                 const float mh = headH + static_cast<float>(kMenuN) * rh + 4.0f;
                 const float mx = std::clamp(charMenuX_, 2.0f, static_cast<float>(uiW) - mw - 2.0f);
@@ -19001,6 +19014,9 @@ void GameScene::render(Application& app) {
                 } else if (clicked == 5) {  // reject whispering -> block this player's whispers
                     conn_.send(net::buildIgnorePlayer(tname, true));
                     note("Whispers from " + tname + " blocked");
+                } else if (clicked == 6) {  // follow (Shift+RMB does the same)
+                    if (followGid_ == charMenuGid_) followStop("Stopped following");
+                    else followStart(charMenuGid_);
                 }
                 const bool away = uin.mousePressed && !uin.hit(mx, my, mw, mh);
                 if (clicked >= 0 || away || uin.escape) charMenuGid_ = 0;
@@ -21995,6 +22011,47 @@ void GameScene::questTitlesLoad(Application& app) {
     parseTitles(embedded_quest_titles());
     if (auto b = app.vfs().read("data/quest_title.txt"))  // content-maker override
         parseTitles(std::string(b->begin(), b->end()));
+}
+
+// ---- Follow a player (S. 06.12: the old client's Shift+RMB auto-follow) ---------------------------------------
+// Client-side, like the original: while the target is in view and more than 2 cells away, walk to its cell again
+// whenever it moved (or every 1.5 s while we stand). Ends on a manual click, Esc, death, a warp, or when the
+// target leaves view.
+void GameScene::followStart(u32 gid) {
+    followGid_ = gid;
+    followLastX_ = followLastY_ = 0xFFFF;
+    followLastReq_ = -100.0;
+    attackTarget_ = 0;
+    const auto n = names_.find(gid);
+    if (n == names_.end()) conn_.send(net::buildNameRequest(gid));
+    chatLog_.push_back({"Following " + (n != names_.end() ? n->second : std::string("the player")) +
+                            " (Esc or a click stops it)", kChatServer});
+    if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
+}
+
+void GameScene::followStop(const char* why) {
+    if (!followGid_) return;
+    followGid_ = 0;
+    chatLog_.push_back({why, kChatServer});
+    if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
+}
+
+void GameScene::tickFollow() {
+    const auto it = actors_.find(followGid_);
+    if (it == actors_.end() || !it->second.info.pc) { followStop("The player you followed is out of sight"); return; }
+    if (dead_) { followStop("Stopped following"); return; }
+    if (dialogOpen_ || sitting_ || time_ < moveBlockedUntil_) return;
+    u16 px = 0, py = 0, tx = 0, ty = 0;
+    if (!worldToCell(playerPos_, px, py) || !worldToCell(it->second.pos, tx, ty)) return;
+    const int dx = px > tx ? px - tx : tx - px, dy = py > ty ? py - ty : ty - py;
+    if ((dx > dy ? dx : dy) <= 2) return;  // close enough: wait here
+    const bool moved = tx != followLastX_ || ty != followLastY_;
+    if (!moved && time_ - followLastReq_ < 1.5) return;
+    if (moved && time_ - followLastReq_ < 0.3) return;  // don't re-path every frame while it walks
+    followLastX_ = tx;
+    followLastY_ = ty;
+    followLastReq_ = time_;
+    requestWalk(tx, ty);
 }
 
 void GameScene::drawQuestTracker(Application& app) {

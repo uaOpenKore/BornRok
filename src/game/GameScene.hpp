@@ -1304,6 +1304,12 @@ private:
     usize dialogSig_ = 0;
     ui::TextField dialogInput_;  // editable field for Input/InputStr modes (number / recipient name)
     bool rightWasDown_ = false;            // RMB state last frame (click-vs-orbit edge)
+    u32 followGid_ = 0;                    // the player we auto-follow (Shift+RMB / context menu), 0 = none
+    u16 followLastX_ = 0xFFFF, followLastY_ = 0xFFFF;  // its cell at our last walk request
+    double followLastReq_ = 0.0;           // time_ of that request
+    void followStart(u32 gid);
+    void followStop(const char* why);
+    void tickFollow();
     float rightDragDist_ = 0.0f;           // RMB drag accumulated while held (px)
     double lastRightClickAt_ = -1.0;       // last RMB click time (double-click -> reset camera)
 

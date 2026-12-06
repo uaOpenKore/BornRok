@@ -297,7 +297,7 @@ constexpr float kHealMoteFadeIn = 15.0f / 255.0f, kHealMoteFadeOut = 3.0f / 255.
 // World-scale knobs (ours is much smaller than the RO-native world); tunable.
 constexpr float kHealRingScale = 0.175f;      // ring radius + ribbon height (S.: radius /2, was 0.35)
 constexpr float kHealMoteSpreadScale = 0.15f;  // motes follow the smaller ring (was 0.30)
-constexpr float kHealMoteSizeScale = 0.30f;
+constexpr float kHealMoteSizeScale = 0.10f;    // S.: heal particles 3x smaller (was 0.30)
 constexpr float kHealMoteRiseScale = 0.12f;
 
 float ecSpeed(int ec) { return ec == 0 ? 4.0f : ec == 1 ? 3.0f : 2.0f; }

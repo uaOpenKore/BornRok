@@ -62,6 +62,7 @@ if(ZLIB_FOUND)
     resource/ItemDb.cpp
     resource/EmbeddedQuestTitles.cpp
     resource/EmbeddedItemWeights.cpp
+    resource/EmbeddedItemLooks.cpp
     resource/EmbeddedMvpSpawns.cpp
     resource/EmbeddedReference.cpp
     resource/EmbeddedWorldSheet.cpp

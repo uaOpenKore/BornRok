@@ -99,6 +99,9 @@ std::unordered_map<u32, std::string> ItemDb::parseDescTable(const std::vector<u8
 
 static const uaro::ref::Item* serverItem(uaro::u32 id);
 
+struct ItemLook { std::uint32_t id; const char* res; };
+const ItemLook* embeddedItemLooks(std::size_t& n);  // EmbeddedItemLooks.cpp (tools/gen_item_looks.py)
+
 void ItemDb::load(const Vfs& vfs) {
     // Display NAMES: prefer the English table too (this GRF ships data/english/, data/french/,
     // data/german/… and the root table can be a non-English locale -> S. saw Italian/Spanish item
@@ -137,6 +140,21 @@ void ItemDb::load(const Vfs& vfs) {
     };
     mergeGro(names_, "data/idnum2itemdisplaynametable.txt", /*underscoreToSpace=*/true);
     mergeGro(res_, "data/idnum2itemresnametable.txt", /*underscoreToSpace=*/false);
+    // Renewal backports the content tables lack (S. 2026-12-06: Eden Group Mark drew as a Jellopy): the icon names
+    // the uaRO HD build found for the server's items (EmbeddedItemLooks.cpp). Taken only when the icon file is in
+    // the content (server-items.grf), otherwise the item keeps the stand-in of its type.
+    {
+        std::size_t n = 0, added = 0, noFile = 0;
+        const ItemLook* looks = embeddedItemLooks(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (res_.count(looks[i].id)) continue;
+            if (!vfs.exists("data/texture/" + kUiDir + "/item/" + looks[i].res + ".bmp")) { ++noFile; continue; }
+            res_[looks[i].id] = looks[i].res;
+            ++added;
+        }
+        log::info("ItemDb: {} server item icons added from the embedded table, {} with no icon file in the content",
+                  added, noFile);
+    }
     if (auto b = vfs.readFrom(ContentSource::Gro, "data/english/idnum2itemdesctable.txt"))
         for (auto& kv : parseDescTable(*b)) desc_.emplace(kv.first, kv.second);
     if (auto b = vfs.readFrom(ContentSource::Gro, "data/itemslotcounttable.txt"))

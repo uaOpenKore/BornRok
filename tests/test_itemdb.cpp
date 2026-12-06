@@ -58,3 +58,37 @@ TEST_CASE(itemdb_parse_desc_table) {
     CHECK_EQ(m[501], std::string("Red Potion\n^000088heals 45 HP^000000"));
     CHECK_EQ(m[502], std::string("Orange Potion"));
 }
+
+#include <filesystem>
+#include <fstream>
+
+#include "resource/Vfs.hpp"
+
+// S. 2026-12-06: the Eden Group Mark (22508, a renewal backport the content's itemresnametable lacks) drew as a
+// Jellopy. ItemDb takes its icon name from the embedded server-item table when the icon file is in the content.
+TEST_CASE(itemdb_embedded_server_item_icon) {
+    namespace sfs = std::filesystem;
+    const std::string ui = "\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba";
+    const std::string mark = "\xbe\xc6\xc8\xa9\xbc\xbc\xb0\xe8\xc0\xc7\xb1\xc7\xc0\xa7";  // 아홉세계의권위
+    const sfs::path root = sfs::temp_directory_path() / "itemdb_looks_test";
+    sfs::remove_all(root);
+    sfs::create_directories(root / "data" / "texture" / ui / "item");
+    std::ofstream(root / "data" / "idnum2itemresnametable.txt") << "909#jellopy#\n";
+    {
+        Vfs vfs;
+        vfs.mountDir(root.string());
+        ItemDb db;
+        db.load(vfs);
+        // no icon file in the content -> the type stand-in stays (no broken icon path)
+        CHECK(db.iconPath(22508).find(mark) == std::string::npos);
+    }
+    std::ofstream(root / "data" / "texture" / ui / "item" / (mark + ".bmp")) << "BM";
+    {
+        Vfs vfs;
+        vfs.mountDir(root.string());
+        ItemDb db;
+        db.load(vfs);
+        CHECK_EQ(db.iconPath(22508), "data/texture/" + ui + "/item/" + mark + ".bmp");
+    }
+    sfs::remove_all(root);
+}

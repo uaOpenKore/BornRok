@@ -19587,6 +19587,9 @@ void GameScene::render(Application& app) {
                 cy2 += 16.0f * sc + 2.0f;
             };
             const u32 tc = ui::color::kWinText, dim = ui::color::kWinTextDim, gold = ui::rgba(243, 198, 83, 255);
+            // Text drawn over the world map image / its black tooltips: the window's dark body text was
+            // unreadable there (S.: "темносерые надписи на черном фоне не читаются").
+            const u32 kOnDark = ui::rgba(235, 238, 245, 255);
             if (refTab_ == 2) {
                 // ---- a location: the way from here, monsters, NPCs, warps
                 const std::string& mp = refMap_;
@@ -19802,7 +19805,7 @@ void GameScene::render(Application& app) {
                 else if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
                 else ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
                 if (worldSheetFuture_.valid())
-                    font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, dim, "Building the world map from the minimaps...");
+                    font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, kOnDark, "Building the world map from the minimaps...");
                 const auto& lubAreas = app.grfData().worldMap();
                 std::vector<GrfData::WorldArea> sheetAreas;
                 if (sheet) {  // the sheet's boxes, with the lub's title / monster level where it knows the map
@@ -19906,14 +19909,14 @@ void GameScene::render(Application& app) {
                         const float tw2 = font.width(tip, 1.0f) + 12.0f;
                         const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
                         ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
-                        font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, tc, tip);
+                        font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, tip);
                         if (uin.mousePressed) { refTab_ = 2; refMap_ = hovD->to; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
                     }
                 }
                 if (const auto it = std::find_if(areas.begin(), areas.end(), [&](const auto& a) { return a.map == mapBase_; });
                     it == areas.end() && !mapBase_.empty() &&
                     std::none_of(dunMarks.begin(), dunMarks.end(), [&](const DunMark& d) { return d.to == mapBase_; }))
-                    font.draw(sb, mx + 6.0f, my + mh - 18.0f, 0.9f, dim, mapBase_ + " is not on this map (a dungeon or an inside)");
+                    font.draw(sb, mx + 6.0f, my + mh - 18.0f, 0.9f, kOnDark, mapBase_ + " is not on this map (a dungeon or an inside)");
                 if (hovA) {
                     const std::string tip = hovA->map + (hovA->title.empty() ? std::string() : " - " + hovA->title) +
                                             (hovA->level.empty() ? std::string("  (town)") : "  monsters Lv." + hovA->level) +
@@ -19921,10 +19924,10 @@ void GameScene::render(Application& app) {
                     const float tw2 = font.width(tip, 1.0f) + 12.0f;
                     const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
                     ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
-                    font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, tc, tip);
+                    font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, tip);
                     if (uin.mousePressed) { refTab_ = 2; refMap_ = hovA->map; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
                 }
-                if (areas.empty()) font.draw(sb, mx + 6.0f, my + 6.0f, 1.0f, dim, "No world map data (worldviewdata_table.lub) in the game files.");
+                if (areas.empty()) font.draw(sb, mx + 6.0f, my + 6.0f, 1.0f, kOnDark, "No world map data (worldviewdata_table.lub) in the game files.");
             } else if (refTab_ == 3) {
                 // ---- the element table: attack element (rows) on a defense element of the chosen level (columns)
                 line("Damage % by element (attack: rows, target: columns)", gold, 1.1f);

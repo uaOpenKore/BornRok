@@ -11176,6 +11176,23 @@ void GameScene::drawHotbar(Application& app) {
             if (hs.kind == 2) {  // item
                 if (const ui::UiImage* ic = itemIcon(app, hs.id))
                     ui::imageScaled(sb, *ic, sx + 2.0f, ry + 2.0f, kSlot - 4.0f, kSlot - 4.0f);
+                // Stack count left in the bag, small, bottom-right (bottom-left on the pad layout: its face
+                // glyph sits bottom-right); 0 in red (S. 07.12). Gear shows none.
+                u32 have = 0;
+                bool gear = false;
+                for (const auto& [idx, it] : inventory_)
+                    if (it.nameid == hs.id) {
+                        if (it.equipMask) gear = true;
+                        have += it.amount;
+                    }
+                if (!gear) {
+                    const std::string n = std::to_string(have);
+                    const float tw = font.width(n, 0.65f);
+                    const float tx = padHotbar_ ? sx + 3.0f : sx + kSlot - 3.0f - tw, ty = ry + kSlot - 10.0f;
+                    font.draw(sb, tx + 1.0f, ty + 1.0f, 0.65f, ui::rgba(0, 0, 0, 200), n);  // shadow
+                    font.draw(sb, tx, ty, 0.65f,
+                              have ? ui::rgba(255, 255, 255, 240) : ui::rgba(235, 50, 50, 255), n);
+                }
             } else if (hs.kind == 1) {  // skill: resolve its icon name from the learned-skill list
                 for (const auto& s : skills_)
                     if (s.id == hs.id) {

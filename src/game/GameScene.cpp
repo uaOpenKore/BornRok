@@ -19618,11 +19618,13 @@ void GameScene::render(Application& app) {
             // the card
             float cy2 = listTop - refCardScroll_;
             const float cardTop = listTop, cardBot = listBot;
+            constexpr u32 kRefLink = ui::rgba(30, 95, 215, 255);  // link text on the light window body
             std::vector<std::pair<int, u32>> links;  // (tab, id) per clickable line
             auto line = [&](const std::string& s, u32 col, float sc = 1.0f, int linkTab = -1, u32 linkId = 0) {
                 if (cy2 >= cardTop - 2.0f && cy2 + 16.0f <= cardBot) {
                     const bool hov = linkTab >= 0 && uin.hit(cardX, cy2, cardW, 16.0f);
-                    font.draw(sb, cardX, cy2, sc, hov ? ui::rgba(255, 230, 120, 255) : col, s);
+                    // a link is blue, so it does not pass for plain text (S. 07.12); hovered: yellow
+                    font.draw(sb, cardX, cy2, sc, hov ? ui::rgba(255, 230, 120, 255) : linkTab >= 0 ? kRefLink : col, s);
                     if (hov && uin.mousePressed) links.push_back({linkTab, linkId});
                 }
                 cy2 += 16.0f * sc + 2.0f;
@@ -19679,7 +19681,7 @@ void GameScene::render(Application& app) {
                             s += "   (at " + std::to_string(kW[i].x) + ", " + std::to_string(kW[i].y) + ")";
                             const float yb = cy2;
                             const bool hv = yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f);
-                            line(s, hv ? ui::rgba(255, 230, 120, 255) : tc);
+                            line(s, hv ? ui::rgba(255, 230, 120, 255) : kRefLink);
                             if (hv && uin.mousePressed) {
                                 refMap_ = kW[i].to;
                                 refCardScroll_ = 0.0f;
@@ -20029,8 +20031,9 @@ void GameScene::render(Application& app) {
                         std::string s = std::string("  ") + sp[k].map + "  x" + std::to_string(sp[k].count);
                         if (sp[k].delayMs >= 60000) s += "   respawn " + std::to_string(sp[k].delayMs / 60000) + " min";
                         const float yb = cy2;
-                        line(s, tc);
-                        if (yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f) && uin.mousePressed) {
+                        const bool hv = yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f);
+                        line(s, hv ? ui::rgba(255, 230, 120, 255) : kRefLink);
+                        if (hv && uin.mousePressed) {
                             refTab_ = 2;  // the location: route, NPCs
                             refMap_ = sp[k].map;
                             refCardScroll_ = 0.0f;

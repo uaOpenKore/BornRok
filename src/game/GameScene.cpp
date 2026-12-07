@@ -4152,11 +4152,21 @@ void GameScene::pumpStream(Application& app) {
                 // identify window directly -- it sends this packet and waits for the client to cast the
                 // skill back, which is what actually triggers ZC_ITEMIDENTIFY_LIST (0x177). Without this
                 // reply the whole delay-consume flow stalls (S.: "магнифиер двойным кликом не открывает окно").
+                // With an ATTACK inf it asks for a target instead (Flying Side Kick, scrolls of bolts, ...): a
+                // self cast would only get another 0x147 back, an endless ping-pong (player report 07.12).
                 if (rx.size() >= 10) {
                     const u8* p = rx.data();
                     const u16 skillId = static_cast<u16>(p[2] | (p[3] << 8));
+                    const u32 inf = static_cast<u32>(p[4] | (p[5] << 8) | (p[6] << 16) | (p[7] << 24));
                     const u16 skillLv = static_cast<u16>(p[8] | (p[9] << 8));
-                    conn_.send(net::buildUseSkill(skillLv, skillId, app.session().accountId));  // self-target
+                    if (inf & 1u) {  // INF_ATTACK: the next click picks the target
+                        skillTargeting_ = true;
+                        skillTargetId_ = skillId;
+                        skillTargetLevel_ = skillLv;
+                        skillTargetInf_ = 1;
+                    } else {
+                        conn_.send(net::buildUseSkill(skillLv, skillId, app.session().accountId));  // self-target
+                    }
                 }
                 break;
             }
@@ -10773,6 +10783,9 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
     // (no HT_PHANTASMIC case there) instead of damage_id -> arrow shown as a groundskill, but NO damage/
     // knockback. Force INF_ATTACK so the whole cast flow (target mode + unit cast) is correct.
     if (id == 1009) inf = INF_ATTACK;
+    // Flying Side Kick (421) is a SELF skill in the server's skill_db (the old exe casts it on itself and the
+    // server's 0x147 then asks for the target). Aim it like an attack skill: the server takes a direct target.
+    if (id == 421) inf = INF_ATTACK;
     if (inf & INF_SELF) {  // endure etc.: cast on self at once (also covers rare SELF|TARGET combos)
         conn_.send(net::buildUseSkill(level, id, app.session().accountId));
         startSkillCooldown(id);

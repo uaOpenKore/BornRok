@@ -546,6 +546,10 @@ private:
         double born;
     };
     std::vector<Emote> emotes_;  // active emoticons over units (gid, emote index, spawn time)
+    // Occlusion of the emoticons (drawn 2D): a probe at kEmoteProbeHeight above the unit, per gid.
+    static constexpr float kEmoteProbeHeight = 1.0f;  // world units (~head top; a GAT cell is 0.5)
+    std::unordered_map<u32, bgfx::OcclusionQueryHandle> emoteQuery_;
+    std::unordered_map<u32, bool> emoteVisible_;  // this frame's verdict (previous frame's query)
     ShadowRenderer shadow_;  // flat ground shadow oval under each actor's feet
     LightGlowRenderer glow_;  // additive glow per RSW point light (dungeon volumetric light, #117 B)
     std::unordered_map<u32, MapActor> actors_;         // other units, keyed by gid

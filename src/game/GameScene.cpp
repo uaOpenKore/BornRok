@@ -2283,6 +2283,9 @@ void GameScene::destroySpritePass() {
     for (auto& [gid, q] : plaqueQuery_)
         if (bgfx::isValid(q)) bgfx::destroy(q);
     plaqueQuery_.clear();
+    for (auto& [gid, q] : emoteQuery_)
+        if (bgfx::isValid(q)) bgfx::destroy(q);
+    emoteQuery_.clear();
     romCache_.clear();          // free RoM mob GPU buffers before the shared program
     RomActor::shutdownShared();
     gr2Models_.destroy();       // free Granny 3D model buffers + program
@@ -14418,6 +14421,23 @@ void GameScene::render(Application& app) {
                 if (haveAuth_ && player_.ready() && !sitting_)
                     shadow_.draw(0, playerPos_.x, playerPos_.y, playerPos_.z);
             }
+            // Emoticons are drawn later as a 2D overlay, so on their own they showed through houses and
+            // models (S.: "эмоции просвечиваются сквозь объекты"). Probe a point above each one's unit here,
+            // against the map/model depth only (before any sprite writes depth); the overlay skips an emote
+            // whose point is hidden. No occlusion support (Android) -> always shown, as before.
+            emoteVisible_.clear();
+            for (const Emote& e : emotes_) {
+                Vec3 w;
+                if (e.gid == app.session().accountId) {
+                    w = playerPos_;
+                } else {
+                    const auto it = actors_.find(e.gid);
+                    if (it == actors_.end()) continue;
+                    w = it->second.pos;
+                }
+                w.y += kEmoteProbeHeight;
+                emoteVisible_[e.gid] = !feetOcclusionOk_ || occProbe(emoteQuery_, e.gid, w);
+            }
             for (auto& kv : actors_) {
                 MapActor& a = kv.second;
                 if (!a.sprite.ready()) continue;
@@ -21565,7 +21585,8 @@ void GameScene::render(Application& app) {
             float sx = 0.0f, sy = 0.0f;
             const bool have = (e.gid == app.session().accountId) ? selfScreenPos(sx, sy)
                                                                  : actorScreenPos(e.gid, sx, sy);
-            if (have)
+            const auto vis = emoteVisible_.find(e.gid);
+            if (have && (vis == emoteVisible_.end() || vis->second))  // hidden behind a house / model
                 emote_.renderActionFrame(sb, sx, sy - 56.0f, e.type,
                                          static_cast<int>((time_ - e.born) * 10.0), 1.0f);
         }

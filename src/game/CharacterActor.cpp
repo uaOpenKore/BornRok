@@ -1039,10 +1039,23 @@ std::string CharacterActor::probeSpriteFiles(const Vfs& vfs, const std::string& 
     return out.empty() ? "no .spr/.act/.png.d in any sprite folder (missing from the content packs)" : out;
 }
 
-bool CharacterActor::loadActor(const Vfs& vfs, const std::string& name, int classId,
+bool CharacterActor::loadActor(const Vfs& vfs, const std::string& nameIn, int classId,
                                const std::string& actNameIn) {
     prof::Scope ps(prof::Sprite);
     destroy();
+    // Old mercenaries 6017-6046 are named "<sex>\\<job>" (jobname: "여\\활용병", "남\\창용병"): like a player
+    // body they live in data/sprite/인간족/몸통/<sex>/<job>_<sex> (S. 08.12 log: archer mercenary 6017 "failed to
+    // load" because "여\\활용병" was searched as one file name in the mob folders).
+    std::string name = nameIn;
+    bool humanBody = false;
+    if (classId >= 6017 && classId <= 6046) {
+        const auto bs = nameIn.find('\\');
+        if (bs != std::string::npos && bs > 0) {
+            const std::string sex = nameIn.substr(0, bs);
+            name = sex + "/" + nameIn.substr(bs + 1) + "_" + sex;
+            humanBody = true;
+        }
+    }
     // Shared-cache identity for a single sprite: its name + folder-selecting classId + optional act
     // name fully determine the pixels, so all same-class mobs (a crowd of porings) share one upload.
     appearanceKey_ = "M:" + name + ":" + std::to_string(classId) + ":" + actNameIn;
@@ -1096,7 +1109,9 @@ bool CharacterActor::loadActor(const Vfs& vfs, const std::string& name, int clas
     // live server GRF (21 such sprites present under data/sprite/homun/). Effects/cursor
     // (classId < 0) keep the legacy order.
     std::vector<std::string> dirs;
-    if (classId >= 6000)
+    if (humanBody)
+        dirs = {"data/sprite/\xc0\xce\xb0\xa3\xc1\xb7/\xb8\xf6\xc5\xeb/"};  // 인간족/몸통/
+    else if (classId >= 6000)
         dirs = {homunD, monD, npcD, itemD, effD, rootD};  // homunculus / mercenary: homun first
     else if (classId >= 1000 && classId < 4000)
         dirs = {monD, npcD, itemD, effD, rootD};   // monster: 몬스터 first
@@ -1119,6 +1134,7 @@ bool CharacterActor::loadActor(const Vfs& vfs, const std::string& name, int clas
             if (si != s_sprCache.end() && si->second && ai != s_actCache.end() && ai->second) {
                 spr_[0] = si->second;
                 act_[0] = ai->second;
+                if (humanBody && act_[0]->actions().size() >= 104) isPlayer_ = true;  // see below
                 loadPngOverrides(vfs, 0, dir + name);  // per-actor PNG overrides stay private
                 return true;
             }
@@ -1136,6 +1152,9 @@ bool CharacterActor::loadActor(const Vfs& vfs, const std::string& name, int clas
                 spr_[0]->dropIndexedFrames();  // keep only the blue ripple, drop the stone-ring base
             }
             act_[0] = mk(Action::parse(*a));
+            // A mercenary body with the player action layout (13 motions x 8 directions) plays the player
+            // motions (attack 5, sit 2), not the mob ones, or its attack would show the sit pose.
+            if (humanBody && act_[0] && act_[0]->actions().size() >= 104) isPlayer_ = true;
             if (ready()) {
                 if (shareable) {  // cache the parsed pair for the next identical actor
                     s_sprCache[sprKey] = spr_[0];

@@ -88,6 +88,17 @@ static u32 itemNameColor(u16 nameid, const u16 cards[4], bool identified) {
 }
 
 namespace {
+
+// CZ_CHOOSE_MENU (0xb8) choice for row `row` of a ':'-split NPC menu: the 1-based position among the
+// NON-EMPTY entries. The map-server (eAthena select/menu) counts only shown options and kicks a choice above
+// that count as a hack ("Hack on NPC Select Menu"); counting the hidden blanks picked the wrong option or
+// got the player kicked (S. 2026-12-08, Heart Merchant "What is it?::I'm not interested").
+u8 npcMenuChoice(const std::vector<std::string>& menu, int row) {
+    int n = 0;
+    for (int k = 0; k <= row && k < static_cast<int>(menu.size()); ++k)
+        if (!menu[k].empty()) ++n;
+    return static_cast<u8>(n);
+}
 std::string stripExt(const std::string& s) {
     const auto dot = s.find_last_of('.');
     return dot == std::string::npos ? s : s.substr(0, dot);
@@ -7937,8 +7948,8 @@ void GameScene::pumpStream(Application& app) {
                     dialogNpc_ = gid;
                     dialogOpen_ = true;
                     dialogMode_ = DialogMode::Menu;
-                    // Keep empty entries: the choice the server expects is the 1-based
-                    // position in the ':'-split list, counting blanks (just not shown).
+                    // Keep empty entries (not shown) so the rows map back to the server's list; the
+                    // choice sent counts only the shown ones (see npcMenuChoice).
                     dialogMenu_.clear();
                     usize start = 0;
                     for (usize i = 0; i <= menu.size(); ++i)
@@ -12177,7 +12188,7 @@ void GameScene::update(Application& app, double dt) {
             for (int k = 0; k < static_cast<int>(dialogMenu_.size()); ++k)
                 if (!dialogMenu_[k].empty() && ++shown == want) {
                     dialogMenuSel_ = k;
-                    conn_.send(net::buildNpcMenu(dialogNpc_, static_cast<u8>(k + 1)));
+                    conn_.send(net::buildNpcMenu(dialogNpc_, npcMenuChoice(dialogMenu_, k)));
                     dialogText_.clear();
                     dialogMenu_.clear();
                     dialogMode_ = DialogMode::None;
@@ -12187,7 +12198,7 @@ void GameScene::update(Application& app, double dt) {
         if (dialogMode_ == DialogMode::Menu && (in.keyEnter || padPick) && dialogMenuSel_ >= 0 &&
             dialogMenuSel_ < static_cast<int>(dialogMenu_.size()) &&
             !dialogMenu_[dialogMenuSel_].empty()) {
-            conn_.send(net::buildNpcMenu(dialogNpc_, static_cast<u8>(dialogMenuSel_ + 1)));
+            conn_.send(net::buildNpcMenu(dialogNpc_, npcMenuChoice(dialogMenu_, dialogMenuSel_)));
             dialogText_.clear();
             dialogMenu_.clear();
             dialogMode_ = DialogMode::None;
@@ -16815,7 +16826,7 @@ void GameScene::render(Application& app) {
                     font.draw(sb, bx + pad + 6.0f, y + (rowH - 8.0f * 1.2f) * 0.5f, 1.2f, ui::color::kWinTextDim,
                               std::to_string(shownNo));
                 if (picked) {
-                    conn_.send(net::buildNpcMenu(dialogNpc_, static_cast<u8>(i + 1)));  // 1-based
+                    conn_.send(net::buildNpcMenu(dialogNpc_, npcMenuChoice(dialogMenu_, static_cast<int>(i))));
                     dialogText_.clear();
                     dialogMenu_.clear();
                     dialogMode_ = DialogMode::None;

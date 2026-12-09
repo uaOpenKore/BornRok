@@ -21328,8 +21328,14 @@ void GameScene::render(Application& app) {
             ui::panel(sb, rpx, listTop, paneW, listH, ui::rgba(248, 248, 252, 255));
             // A grey divider down the middle between the two offers (S.: вертикальная серая полоса).
             sb.draw(lpx + paneW + gap * 0.5f - 1.0f, listTop, 2.0f, listH, ui::rgba(110, 110, 122, 220));
-            auto drawOffer = [&](float px, int row, u16 nameid, u32 amount, u8 refine) {
+            auto drawOffer = [&](float px, int row, u16 nameid, u32 amount, u8 refine, const u16* cards) {
                 const float ry = listTop + static_cast<float>(row) * rowH;
+                // RMB -> the item description popup with its cards, like the shop / vending lists (S. 2026-12-09:
+                // "в обмене по пкм нету описание предмета")
+                if (nameid && uin.hit(px, ry, paneW, rowH) && app.input().rightDown) {
+                    descItemId_ = nameid;
+                    for (int k = 0; k < 4; ++k) descCards_[k] = cards ? cards[k] : 0;
+                }
                 if (const ui::UiImage* ic = itemIcon(app, nameid))
                     ui::imageScaled(sb, *ic, px + 2.0f, ry + 2.0f, 18.0f, 18.0f);
                 std::string nm = (refine > 0 ? "+" + std::to_string(refine) + " " : "") +
@@ -21338,8 +21344,11 @@ void GameScene::render(Application& app) {
                 font.draw(sb, px + 24.0f, ry + 4.0f, 0.9f, ui::rgba(30, 30, 42, 255), nm);
             };
             for (usize i = 0; i < tradeMine_.size() && i < static_cast<usize>(rows); ++i)
+            {
+                const auto iv = inventory_.find(tradeMine_[i].index);  // my offer: the cards are in my bag
                 drawOffer(lpx, static_cast<int>(i), tradeMine_[i].nameid, tradeMine_[i].amount,
-                          tradeMine_[i].refine);
+                          tradeMine_[i].refine, iv != inventory_.end() ? iv->second.cards : nullptr);
+            }
             // Anti-scam (uaRO-HD 3.0.24): what the partner put in or changed within 5 s before my OK, or after
             // it, is framed red (before my OK: anything added in the last 5 s), with a note under the window.
             auto late = [&](double at) {
@@ -21349,7 +21358,7 @@ void GameScene::render(Application& app) {
             bool anyLate = false;
             for (usize i = 0; i < tradeTheirs_.size() && i < static_cast<usize>(rows); ++i) {
                 drawOffer(rpx, static_cast<int>(i), tradeTheirs_[i].nameid, tradeTheirs_[i].amount,
-                          tradeTheirs_[i].refine);
+                          tradeTheirs_[i].refine, tradeTheirs_[i].cards);
                 if (i < tradeTheirsAt_.size() && late(tradeTheirsAt_[i])) {
                     ui::border(sb, rpx + 1.0f, listTop + static_cast<float>(i) * rowH + 1.0f, paneW - 2.0f, rowH - 2.0f,
                                ui::rgba(220, 40, 40, 255));

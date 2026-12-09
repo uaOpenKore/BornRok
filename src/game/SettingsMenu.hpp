@@ -462,20 +462,21 @@ public:
         static const char* const kFilt[3] = {"set.disabled", "set.bilinear", "set.trilinear"};
         // Language: ISO code == texts/<code>.cfg base name (stored in game.cfg); the dropdown shows the
         // native name. Keep kLangCode and kLangName in lock-step. (S.: full multi-language list.)
-        static const char* const kLangCode[31] = {
+        static const char* const kLangCode[33] = {
             "en", "ru", "uk", "de", "fr", "es", "pt", "it", "pl", "nl", "cs", "sk", "sr", "ro", "el",
-            "hu", "fi", "sv", "da", "nb", "tr", "id", "vi", "th", "hi", "ar", "he", "ja", "ko", "zh", "zh_TW"};
+            "hu", "fi", "sv", "da", "nb", "tr", "id", "vi", "th", "hi", "ar", "he", "ja", "ko", "zh", "zh_TW",
+            "ms", "hr"};
         // Native name where the current font atlas can render it (ASCII + Cyrillic only today), else an
         // ASCII endonym so the dropdown stays legible until the glyph atlas is expanded (font task).
-        static const char* const kLangName[31] = {
+        static const char* const kLangName[33] = {
             "English", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9",
             "\xD0\xA3\xD0\xBA\xD1\x80\xD0\xB0\xD1\x97\xD0\xBD\xD1\x81\xD1\x8C\xD0\xBA\xD0\xB0",
             "Deutsch", "Francais", "Espanol", "Portugues", "Italiano", "Polski", "Nederlands",
             "Cestina", "Slovencina", "\xD0\xA1\xD1\x80\xD0\xBF\xD1\x81\xD0\xBA\xD0\xB8", "Romana",
             "Greek", "Magyar", "Suomi", "Svenska", "Dansk", "Norsk", "Turkce", "Indonesia",
             "Vietnamese", "Thai", "Hindi", "Arabic", "Hebrew", "Japanese", "Korean", "Chinese",
-            "Chinese (TW)"};
-        constexpr int kLangCount = 31;
+            "Chinese (TW)", "Melayu", "Hrvatski"};
+        constexpr int kLangCount = 33;
         (void)kLangCount;
         static const char* const kGm[3] = {"set.kbd_mouse", "set.touchscreen", "set.gamepad"};
         static const char* const kOnOff[2] = {"set.disabled", "set.enabled"};

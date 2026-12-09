@@ -120,6 +120,8 @@ u8 clientLangIndex(const std::string& code) {
     static const char* const kClientLangs[] = {
         "en", "uk", "ru", "ar", "cs", "da", "de", "el", "es", "fi", "fr", "he", "hi", "hu", "id", "it",
         "ja", "ko", "nb", "nl", "pl", "pt", "ro", "sk", "sr", "sv", "th", "tr", "vi", "zh", "zh_TW",
+        // The map-server's lang_info order continues (src/map/script.c): be bg mk ms fil sw uz hr.
+        "be", "bg", "mk", "ms", "fil", "sw", "uz", "hr",
     };
     for (usize i = 0; i < sizeof(kClientLangs) / sizeof(kClientLangs[0]); ++i)
         if (code == kClientLangs[i]) return static_cast<u8>(i + 1);

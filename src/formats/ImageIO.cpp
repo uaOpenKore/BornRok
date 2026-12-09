@@ -28,8 +28,18 @@ usize keyAndDespillMagenta(Image& img) {
     // Content moving to .webp-with-alpha: if the texture already has a real alpha channel, it is a
     // proper cutout -- do NOT magenta-key/despill it (that would eat real magenta/pink art). Only the
     // legacy opaque .bmp path (magenta as the transparent key) needs this. (S. 2026-08-09.)
-    if (hasTransparentPixels(img)) return 0;
     const int n = w * h;
+    if (hasTransparentPixels(img)) {
+        // ...unless a real AREA of crisp #ff00ff is left: a 4K-pack re-export with a few transparent texels
+        // still used magenta as the key (russia_inn5.bmp: 93k pure-magenta texels -> pink balconies on the
+        // Moscovia house, S. 2026-12-09). A handful of magenta pixels in a real cutout stays art.
+        int crisp = 0;
+        for (int i = 0; i < n; ++i) {
+            const u8* p = &img.rgba[static_cast<usize>(i) * 4];
+            if (p[3] > 0 && p[0] > 200 && p[1] < 50 && p[2] > 200) ++crisp;
+        }
+        if (crisp < std::max(64, n / 1000)) return 0;
+    }
     // Pass 1: hard key. A magenta-dominant texel (high R+B, low G) is the transparent colour key; a
     // slightly-off dither/compression variant counts too. Zero RGBA so no bilinear/mip bleed either.
     std::vector<u8> key(static_cast<usize>(n), 0);

@@ -101,3 +101,43 @@ TEST_CASE(imageio_normal_from_luminance) {
     // Invalid input -> invalid output.
     CHECK(!normalFromLuminance(Image{}, 2.0f).valid());
 }
+
+namespace {
+// size x size, opaque green, the first row fully transparent (a texture that already has real alpha).
+Image partlyTransparent(u32 size) {
+    Image im;
+    im.width = im.height = size;
+    im.rgba.resize(static_cast<usize>(size) * size * 4);
+    for (u32 i = 0; i < size * size; ++i) {
+        u8* p = &im.rgba[static_cast<usize>(i) * 4];
+        p[0] = 60; p[1] = 150; p[2] = 40; p[3] = (i < size) ? 0 : 255;
+    }
+    return im;
+}
+}  // namespace
+
+TEST_CASE(imageio_partial_alpha_still_keys_a_magenta_area) {
+    // S. 2026-12-09: a 4K-pack model texture (russia_inn5.bmp) had some transparent texels AND whole panels
+    // of opaque #ff00ff: the "already has alpha -> not a magenta-keyed texture" rule skipped it and the
+    // Moscovia house showed pink balconies. A big pure-magenta area is the key, alpha or not.
+    Image im = partlyTransparent(64);
+    for (u32 y = 16; y < 48; ++y)
+        for (u32 x = 16; x < 48; ++x) {
+            u8* p = &im.rgba[(static_cast<usize>(y) * 64 + x) * 4];
+            p[0] = 255; p[1] = 0; p[2] = 255; p[3] = 255;
+        }
+    CHECK(keyAndDespillMagenta(im) >= 32u * 32u);
+    CHECK_EQ(im.rgba[(static_cast<usize>(32) * 64 + 32) * 4 + 3], 0);  // the panel is transparent
+    CHECK_EQ(im.rgba[(static_cast<usize>(60) * 64 + 2) * 4 + 3], 255);  // the green stays
+}
+
+TEST_CASE(imageio_alpha_cutout_keeps_a_few_magenta_pixels) {
+    // A real cutout (webp with alpha) with a few pure-magenta texels of actual art: untouched, as before.
+    Image im = partlyTransparent(64);
+    for (u32 x = 10; x < 20; ++x) {
+        u8* p = &im.rgba[(static_cast<usize>(30) * 64 + x) * 4];
+        p[0] = 255; p[1] = 0; p[2] = 255; p[3] = 255;
+    }
+    CHECK_EQ(keyAndDespillMagenta(im), 0u);
+    CHECK_EQ(im.rgba[(static_cast<usize>(30) * 64 + 12) * 4 + 3], 255);
+}

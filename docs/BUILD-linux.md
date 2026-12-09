@@ -34,8 +34,11 @@ sudo apt install -y build-essential cmake git ninja-build pkg-config curl zip un
   libsdl3-dev libzstd-dev \
   libgl1-mesa-dev libegl1-mesa-dev \
   libx11-dev libxft-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
-  libxfixes-dev libxrender-dev libxss-dev libxkbcommon-dev libxtst-dev
+  libxfixes-dev libxrender-dev libxss-dev libxkbcommon-dev libxtst-dev \
+  libwayland-dev libsm-dev libice-dev
 ```
+> `libwayland-dev` (даёт `libwayland-egl.so`), `libsm-dev`, `libice-dev` нужны линкеру даже для
+> x11-сборки: иначе `cannot find -lwayland-egl / -lSM / -lICE` (S. 09.12).
 - **`libsdl3-dev`** — системный SDL3 (на Debian 13 / свежей Ubuntu есть). Проверить:
   `apt-cache policy libsdl3-dev`. Если пакета нет — см. «Если нет libsdl3-dev» ниже.
 - GL/X11 dev-библиотеки нужны для сборки bgfx.
@@ -126,7 +129,8 @@ sudo apt install -y \
   libwayland-dev:arm64 libwayland-egl1:arm64 libwayland-egl-backend-dev:arm64 \
   libx11-dev:arm64 libxft-dev:arm64 libxext-dev:arm64 libxrandr-dev:arm64 \
   libxi-dev:arm64 libxcursor-dev:arm64 libxinerama-dev:arm64 libxfixes-dev:arm64 \
-  libxrender-dev:arm64 libxss-dev:arm64 libxkbcommon-dev:arm64 libxtst-dev:arm64
+  libxrender-dev:arm64 libxss-dev:arm64 libxkbcommon-dev:arm64 libxtst-dev:arm64 \
+  libsm-dev:arm64 libice-dev:arm64
 ```
 > Хотя SDL3 у нас x11-only, mesa `libEGL` при линковке всё равно ссылается на
 > `libwayland-egl` -> arm64 wayland dev-либы обязательны, иначе линкер падает с

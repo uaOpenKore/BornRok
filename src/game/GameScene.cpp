@@ -104,6 +104,14 @@ std::string stripExt(const std::string& s) {
     return dot == std::string::npos ? s : s.substr(0, dot);
 }
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
+// Server maps that ship no client files of their own: they are clones of another map's interior.
+// The server sends their real names (airplane_01 = 2nd airship, y_airport = Juno airport) so bots
+// like OpenKore can tell the two airships / airports apart; we render the clone's files.
+std::string renderMapName(const std::string& base) {
+    if (base == "airplane_01") return "airplane";
+    if (base == "y_airport") return "airport";
+    return base;
+}
 
 // Split a vending-shop title into at most two display lines. RO titles are UTF-8
 // (Cyrillic glyphs are 2 bytes each), so we count CODEPOINTS, not bytes: wrap only
@@ -2116,13 +2124,7 @@ void GameScene::onEnter(Application& app) {
     loadSkillFxBindings();
     loadItemFxBindings();
     auto& s = app.session();
-    mapBase_ = stripExt(s.mapName);
-    // Map-name render alias: y_airport (the Juno airport, a distinct server map so it has Juno-only
-    // exits) ships NO client content (no y_airport.rsw/gat/gnd) — it's the SAME building as Einbroch's
-    // `airport`. Render it as `airport` so it isn't a void; the server still knows the logical map as
-    // y_airport for warps/positions (those are cell-based, unaffected). (S. 2026-07-27 Juno/Einbroch
-    // airports must be separate; see [[airplane01-map-missing-content]].)
-    if (mapBase_ == "y_airport") mapBase_ = "airport";
+    mapBase_ = renderMapName(stripExt(s.mapName));  // y_airport/airplane_01 render as their clone map
     phase_ = Phase::Connecting;
     sentEnter_ = aidConsumed_ = haveAuth_ = false;
     connectStartT_ = time_;  // arm the handshake watchdog for the initial map-server login too
@@ -8010,7 +8012,7 @@ void GameScene::pumpStream(Application& app) {
 }
 
 void GameScene::changeMap(Application& app, const net::MapChange& mc) {
-    const std::string base = stripExt(mc.mapName);
+    const std::string base = renderMapName(stripExt(mc.mapName));
     // A random-teleport / Fly Wing warp lands on the SAME map (server still sends 0x91 with the current
     // map name). Reloading the renderer there would tear down and rebuild the whole map + its ground
     // texture cache for nothing (S.: "при телепорте в рандом и при использовании крыла мухи кэш текстур

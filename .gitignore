@@ -38,3 +38,6 @@ content/*
 
 # Ghidra full decompile (large, local-only)
 winEXE/decomp/
+
+# Android: per-machine SDK path (android/settings.gradle writes it when missing)
+android/local.properties

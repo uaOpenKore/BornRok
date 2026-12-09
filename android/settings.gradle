@@ -1,2 +1,18 @@
+// local.properties (sdk.dir) is per machine and not in git. A fresh clone built from the command line
+// (gradlew) has none -> "SDK location not found" (S. 2026-12-09). When ANDROID_HOME / ANDROID_SDK_ROOT are
+// unset too, write it here from the Android Studio default SDK path, if that SDK exists.
+def lp = new File(settingsDir, "local.properties")
+if (!lp.exists() && !System.getenv("ANDROID_HOME") && !System.getenv("ANDROID_SDK_ROOT")) {
+    def candidates = []
+    if (System.getenv("LOCALAPPDATA")) candidates << new File(System.getenv("LOCALAPPDATA"), "Android/Sdk")
+    def home = System.getProperty("user.home")
+    candidates << new File(home, "Library/Android/sdk") << new File(home, "Android/Sdk")
+    def sdk = candidates.find { new File(it, "platform-tools").exists() || new File(it, "platforms").exists() }
+    if (sdk != null) {
+        lp.text = "sdk.dir=" + sdk.absolutePath.replace("\\", "/") + "\n"
+        println "BornRok: wrote local.properties (sdk.dir=${sdk.absolutePath})"
+    }
+}
+
 rootProject.name = "BornRok"
 include ':app'

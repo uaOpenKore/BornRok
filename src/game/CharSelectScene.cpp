@@ -279,7 +279,9 @@ void CharSelectScene::pumpList(Application& app) {
             conn_.consume(c);
             phase_ = Phase::Select;
             restoreSelection(app);  // highlight the last-used char (or the first)
-            status_ = trf("st.char_count", {std::to_string(chars_.size())});
+            // An empty list: a new account (the login-server creates one for an unknown name since 2026-12-09)
+            // or a typo in the login; the notice lets the player spot the typo at once (S.).
+            status_ = chars_.empty() ? tr("charselect.empty_new") : trf("st.char_count", {std::to_string(chars_.size())});
             log::info("charselect: {} character(s) received", chars_.size());
             if (app.autoRelogChar != 0) {  // auto-reconnect: straight back into the same character
                 const u32 want = app.autoRelogChar;

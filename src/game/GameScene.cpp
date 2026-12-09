@@ -6656,7 +6656,19 @@ void GameScene::pumpStream(Application& app) {
             case net::PKT_ZC_EXCHANGE_ADD_ACK: {  // 0xea: result of MY add (fail != 0 -> revert)
                 u16 idx = 0;
                 u8 fail = 0;
-                if (net::decodeTradeAddAck(rx.data(), rx.size(), idx, fail) != 0 && fail != 0) {
+                if (net::decodeTradeAddAck(rx.data(), rx.size(), idx, fail) != 0 && fail == 0 && idx != 0) {
+                    // Accepted: the item leaves my bag NOW. The server (eAthena trade_tradecommit) deletes it at the
+                    // end WITHOUT a 0xaf -- the client takes it out on this ack, and a cancel gives it back with a
+                    // 0xa0. We never did, so what I gave stayed in the bag until relog (S. 2026-12-09).
+                    for (auto it = tradeMine_.rbegin(); it != tradeMine_.rend(); ++it)
+                        if (it->index == idx) {
+                            if (auto iv = inventory_.find(idx); iv != inventory_.end()) {
+                                if (it->amount >= iv->second.amount) inventory_.erase(iv);
+                                else iv->second.amount = static_cast<u16>(iv->second.amount - it->amount);
+                            }
+                            break;
+                        }
+                } else if (fail != 0) {
                     if (idx == 0) {  // a zeny add was rejected
                         tradeMyZeny_ = 0;
                         tradeZenyField_.value = "0";
@@ -13542,6 +13554,7 @@ void GameScene::update(Application& app, double dt) {
                                 off.amount = 1;
                                 off.index = dragIndex_;
                                 off.refine = iv->second.refine;
+                                for (int k = 0; k < 4; ++k) off.cards[k] = iv->second.cards[k];
                                 tradeMine_.push_back(off);
                             }
                         }
@@ -17794,6 +17807,7 @@ void GameScene::render(Application& app) {
                             off.amount = 1;
                             off.index = it.index;
                             off.refine = it.refine;
+                            for (int k = 0; k < 4; ++k) off.cards[k] = it.cards[k];
                             tradeMine_.push_back(off);
                         }
                     } else if (it.type == 0 || it.type == 2 || it.type == 11 || it.type == 18)
@@ -21344,11 +21358,8 @@ void GameScene::render(Application& app) {
                 font.draw(sb, px + 24.0f, ry + 4.0f, 0.9f, ui::rgba(30, 30, 42, 255), nm);
             };
             for (usize i = 0; i < tradeMine_.size() && i < static_cast<usize>(rows); ++i)
-            {
-                const auto iv = inventory_.find(tradeMine_[i].index);  // my offer: the cards are in my bag
                 drawOffer(lpx, static_cast<int>(i), tradeMine_[i].nameid, tradeMine_[i].amount,
-                          tradeMine_[i].refine, iv != inventory_.end() ? iv->second.cards : nullptr);
-            }
+                          tradeMine_[i].refine, tradeMine_[i].cards);
             // Anti-scam (uaRO-HD 3.0.24): what the partner put in or changed within 5 s before my OK, or after
             // it, is framed red (before my OK: anything added in the last 5 s), with a note under the window.
             auto late = [&](double at) {
@@ -21597,6 +21608,7 @@ void GameScene::render(Application& app) {
                         off.amount = static_cast<u16>(dropQty_);
                         off.index = static_cast<u16>(dropIndex_);
                         off.refine = iv->second.refine;
+                        for (int k = 0; k < 4; ++k) off.cards[k] = iv->second.cards[k];
                         tradeMine_.push_back(off);
                     }
                 } else if (dropAction_ == 8) {  // set my trade zeny (#77)

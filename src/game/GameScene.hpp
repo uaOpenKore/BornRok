@@ -1224,7 +1224,7 @@ private:
     u16 padItemMenuNameid_ = 0;                    // its nameid (for the Auto HP/SP baskets)
     float charMenuX_ = 0.0f, charMenuY_ = 0.0f;  // its screen anchor (where the right-click landed)
     // Player trade / exchange window (#77). Flow over ZC/CZ 0xe4..0xf0.
-    struct TradeOffer { u16 nameid = 0, amount = 0, index = 0; u8 refine = 0; };
+    struct TradeOffer { u16 nameid = 0, amount = 0, index = 0; u8 refine = 0; u16 cards[4] = {0, 0, 0, 0}; };  // cards: the bag entry is gone once offered
     bool tradeOpen_ = false;             // the exchange window is up
     std::string tradeWith_;              // partner name (window title)
     std::string tradeRequestFrom_;       // pending incoming request -> accept/decline dialog ("" = none)

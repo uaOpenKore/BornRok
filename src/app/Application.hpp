@@ -225,6 +225,8 @@ public:
     bool mouseInvertX() const { return mouseInvertX_; }
     bool mouseSmooth() const { return mouseSmooth_; }  // RMB orbit eased over ~9 ms (uaRO-HD), ESC>General
     void setMouseSmooth(bool on) { mouseSmooth_ = on; saveConfig(); }
+    bool redCell() const { return redCell_; }  // red square under the mouse on a cell you can't walk to (uaRO-HD)
+    void setRedCell(bool on) { redCell_ = on; saveConfig(); }
     bool mouseInvertY() const { return mouseInvertY_; }
     bool mouseLockY()   const { return mouseLockY_; }
     void setMouseLook(bool ix, bool iy, bool lockY);
@@ -392,6 +394,7 @@ private:
     bool padInvertLX_ = false, padInvertLY_ = false;  // stick-axis inversion (GamePad Setup, #102/#115)
     bool padInvertRX_ = false, padInvertRY_ = false;
     bool mouseInvertX_ = false, mouseInvertY_ = false, mouseLockY_ = false;
+    bool redCell_ = false;     // off by default, like uaRO-HD (S. 2026-12-10)
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)

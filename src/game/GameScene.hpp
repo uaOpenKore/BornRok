@@ -144,6 +144,7 @@ private:
     void initOverlayPass(Application& app);            // load the ground-decal (cursor/path) shader
     void destroyOverlayPass();
     void drawGroundOverlays(const InputState& in);     // hovered-cell cursor + walk-path line
+    bool redCellOn_ = false;  // game.cfg redcell: red square on a non-walkable hovered cell (set each frame)
     bool handleChatCommand(Application& app, const std::string& msg);  // /sit etc.; true if handled
     const ui::UiImage* itemIcon(Application& app, u32 nameid);  // shop icon (loaded+cached), or null
     const ui::UiImage* itemCollection(Application& app, u32 nameid);  // large collection illustration (desc popup), or null

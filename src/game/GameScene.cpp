@@ -13945,8 +13945,12 @@ void GameScene::drawGroundOverlays(const InputState& in) {
     const bool stuckToMob = snapMob != 0 && isMobActor(snapMob);
     u16 hx = 0, hy = 0;
     if (!padHideCursor_ && !pointerOverUi_ && !hoveredGid_ && !aimingUnitSkill && !stuckToMob &&
-        screenToCell(in.mouseX, in.mouseY, hx, hy) && cellWalkable(hx, hy))
-        cellTile(hx, hy, 0.46f, 0x66ffffffu);  // white (hidden with the cursor in pad non-mouse mode)
+        screenToCell(in.mouseX, in.mouseY, hx, hy)) {
+        if (cellWalkable(hx, hy))
+            cellTile(hx, hy, 0.46f, 0x66ffffffu);  // white (hidden with the cursor in pad non-mouse mode)
+        else if (redCellOn_ && md.gat && hx < md.gat->width() && hy < md.gat->height())
+            cellTile(hx, hy, 0.46f, 0x553030ffu);  // soft red: wall, house, deep water, cliff (uaRO-HD option)
+    }
 
     if (vs.empty()) return;
     const u32 nv = static_cast<u32>(vs.size()), ni = static_cast<u32>(is.size());
@@ -14224,6 +14228,7 @@ void GameScene::render(Application& app) {
         // Ground decals (cell cursor + walk-path line) under the actors, on the
         // terrain. Drawn before the billboards so characters stand on top of them.
         overlayOnTop_ = camLock;  // x-ray: cursor/path visible through faded walls
+        redCellOn_ = app.redCell();
         drawGroundOverlays(app.input());
 
         // Actors as depth-tested billboards in the 3D view so the map occludes

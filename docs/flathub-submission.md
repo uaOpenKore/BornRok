@@ -10,7 +10,7 @@ Flathub — публичный магазин Flatpak. После публика
 чтобы они сами собирали?»). Свои бинари, sha256 и хостинг не нужны. Прежняя модель extra-data
 (бинарь с bornrok.com) снята: она была для закрытого репо.
 
-- На сборщиках Flathub нет сети: всё, что не входит в Freedesktop SDK 25.08, собирается отдельным модулем
+- На сборщиках Flathub нет сети: всё, что не входит в Freedesktop SDK 26.08, собирается отдельным модулем
   манифеста. В SDK есть SDL3, curl, HarfBuzz, libvorbis, libwebp, zstd, zlib. Модулем идёт только bgfx 1.175
   (bgfx.cmake, та же версия, что `vcpkg-ports/bgfx`) вместе с shaderc/bin2c для шейдеров.
 - CMake находит curl/HarfBuzz/vorbis и без vcpkg (CONFIG, затем FindCURL / pkg-config).
@@ -47,7 +47,7 @@ Flathub требует минимум один скриншот по публи�
 ## Проверка локально
 
 ```
-flatpak install --user flathub org.freedesktop.Sdk//25.08 org.freedesktop.Platform//25.08
+flatpak install --user flathub org.freedesktop.Sdk//26.08 org.freedesktop.Platform//26.08
 flatpak-builder --user --force-clean --install-deps-from=flathub build/flathub-test \
   packaging/flatpak/flathub/com.bornrok.BornRok.yml
 appstreamcli validate packaging/flatpak/com.bornrok.BornRok.metainfo.xml

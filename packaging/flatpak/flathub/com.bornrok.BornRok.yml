@@ -2,7 +2,7 @@
 # Flathub SUBMISSION manifest: Flathub BUILDS the client from source (the repo is public, GPL-3).
 #
 # Different from ../com.bornrok.BornRok.yml (our own bundle, which copies a locally built binary).
-# Flathub's builders have no network, so every dependency is either in the Freedesktop SDK
+# Flathub's builders have no network, so every dependency is either in the Freedesktop SDK 26.08
 # (SDL3, curl, HarfBuzz, libvorbis, libwebp, zstd, zlib) or a module below (bgfx + its shaderc).
 #
 # A release = a git tag in uaOpenKore/BornRok; bump `tag` + `commit` below (x-checker-data lets the
@@ -12,7 +12,7 @@
 # ==========================================================================================
 app-id: com.bornrok.BornRok
 runtime: org.freedesktop.Platform
-runtime-version: '25.08'
+runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
 command: bornrok
 
@@ -21,9 +21,9 @@ finish-args:
   - --socket=x11
   - --socket=pulseaudio
   - --share=ipc
-  - --device=dri
   - --share=network        # the in-client patcher (game data) + the game server
-  - --device=input         # gamepads
+  # GPU + gamepads; --device=input would need flatpak >= 1.15.6 (linter: finish-args-no-required-flatpak).
+  - --device=all
 
 cleanup:
   - /include

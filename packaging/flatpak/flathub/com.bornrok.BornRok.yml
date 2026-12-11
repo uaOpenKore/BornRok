@@ -76,7 +76,7 @@ modules:
       - type: git
         url: https://github.com/uaOpenKore/BornRok.git
         tag: v0.0.213.0
-        commit: TODO-commit-of-the-tag
+        commit: a7a2fa78e5d96955e33f817894e2df7e047d786a
         x-checker-data:
           type: git
           tag-pattern: ^v([\d.]+)$

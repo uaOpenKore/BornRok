@@ -72,9 +72,14 @@ echo "==> [3/3] flatpak-builder + bundle ($FP_ARCH)"
 # "install: setting permissions ... Operation not permitted" (S. 2026-07-29). flatpak-builder's
 # rofiles-fuse overlay rejects chmod on some filesystems / under root / in containers; disabling it
 # makes install/chmod go straight to the build dir. (Slightly less isolation, fine for our copy-only build.)
+# The build dirs live on a Linux filesystem, NOT in the checkout: on WSL the checkout is often /mnt/c
+# (NTFS), where chmod is refused and `install -Dm755` fails with "Operation not permitted" even with
+# --disable-rofiles-fuse (S. 2026-12-11). FLATPAK_WORKDIR overrides the place.
+WORK="${FLATPAK_WORKDIR:-$HOME/.cache/bornrok-flatpak}"
+mkdir -p "$WORK"
 flatpak-builder --user --force-clean --disable-rofiles-fuse --arch="$FP_ARCH" --install-deps-from=flathub \
-  --repo="$ROOT/build/flatpak-repo" "$ROOT/build/flatpak-build" "$FP/com.bornrok.BornRok.yml"
-flatpak build-bundle --arch="$FP_ARCH" "$ROOT/build/flatpak-repo" "$OUT" com.bornrok.BornRok
+  --state-dir="$WORK/state" --repo="$WORK/repo" "$WORK/build" "$FP/com.bornrok.BornRok.yml"
+flatpak build-bundle --arch="$FP_ARCH" "$WORK/repo" "$OUT" com.bornrok.BornRok
 rm -f "$FP/BornRok"              # drop the staged artifacts
 rm -rf "$FP/content"
 

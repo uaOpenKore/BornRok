@@ -1,62 +1,54 @@
 # Публикация BornRok на Flathub
 
-Flathub — публичный магазин Flatpak. После публикации любой пользователь ставит клиент командой
-`flatpak install flathub com.bornrok.BornRok`, обновления — `flatpak update`.
+Flathub — публичный магазин Flatpak. После публикации клиент ставится командой
+`flatpak install flathub com.bornrok.BornRok`, обновляется через `flatpak update`.
 
-## Ключевой момент: исходники приватные → модель `extra-data`
+## Модель: Flathub собирает из исходников
 
-Flathub собирает приложения на СВО�ей инфраструктуре из манифеста в PR и не видит твой локальный
-бинарь. Собрать из исходников нельзя (репозиторий закрыт). Поэтому используется **extra-data**: бинарь
-клиента качается при УСТАНОВКЕ с `bornrok.com` (так на Flathub живут Spotify/Discord/Zoom). Flathub
-раздаёт только крошечный манифест + метаданные; сам бинарь отдаёт твой сервер.
+Репозиторий `uaOpenKore/BornRok` публичный (GPL-3), поэтому Flathub сам собирает клиент на своих
+серверах по манифесту `packaging/flatpak/flathub/com.bornrok.BornRok.yml` (S. 2026-12-11: «можно сделать,
+чтобы они сами собирали?»). Свои бинари, sha256 и хостинг не нужны. Прежняя модель extra-data
+(бинарь с bornrok.com) снята: она была для закрытого репо.
 
-Готовый шаблон манифеста: `packaging/flatpak/flathub/com.bornrok.BornRok.yml` (осталось подставить
-URL/sha256/size — см. ниже).
+- На сборщиках Flathub нет сети: всё, что не входит в Freedesktop SDK 25.08, собирается отдельным модулем
+  манифеста. В SDK есть SDL3, curl, HarfBuzz, libvorbis, libwebp, zstd, zlib. Модулем идёт только bgfx 1.175
+  (bgfx.cmake, та же версия, что `vcpkg-ports/bgfx`) вместе с shaderc/bin2c для шейдеров.
+- CMake находит curl/HarfBuzz/vorbis и без vcpkg (CONFIG, затем FindCURL / pkg-config).
+- Игровые данные качает встроенный патчер в `~/.var/app/com.bornrok.BornRok/data/uaro/client`.
+  Метка `bornrok-userdata.txt` рядом с exe запрещает патчеру обновлять сам exe (его обновляет Flathub).
+- Окно открывается через X11/XWayland (`--socket=x11`).
 
-## Что нужно сделать (твоя часть)
+## Релиз
 
-1. **Домен.** app-id `com.bornrok.BornRok` завязан на `bornrok.com` — Flathub потребует подтвердить
-   владение доменом (обычно достаточно, что сайт на нём живой; иногда просят DNS-TXT/файл-подтверждение).
+1. Тег версии в git: `git tag v0.0.N.0 && git push origin v0.0.N.0` (делает Claude).
+2. В манифесте: `tag:` и `commit:` (полный хэш коммита тега). После публикации это делает бот Flathub
+   (flatpak-external-data-checker по `x-checker-data`): он сам открывает PR в `flathub/com.bornrok.BornRok`,
+   остаётся нажать Merge.
 
-2. **Залить бинари на стабильные https-URL** (по одному на арку):
-   - собрать: `./scripts/build-linux.sh` (даст x86_64 и aarch64 бинари);
-   - выложить, например, как `https://bornrok.com/flatpak/bin/bornrok-x86_64` и `…-aarch64`;
-   - посчитать хэш и размер каждого:
-     ```
-     sha256sum bornrok-x86_64        # -> sha256
-     stat -c%s  bornrok-x86_64        # -> size (байты)
-     ```
-   - вписать `url` / `sha256` / `size` в оба блока `extra-data` манифеста (сейчас там TODO-заглушки).
-   - **важно:** при каждом обновлении клиента бинарь на URL меняется → надо обновлять sha256/size
-     отдельным PR в Flathub (extra-data привязан к хэшу). Либо версионировать URL. Автоматизация:
-     блок `x-checker-data` в extra-data + бот flatpak-external-data-checker сам открывает такие PR.
+## Подача (один раз, аккаунт S. на GitHub)
 
-3. **Скриншоты.** Flathub требует минимум один скриншот по публичному https-URL. Залей 1–3 PNG/JPG
-   (16:9, без рамок окна) на `https://bornrok.com/flatpak/screenshots/…` и поправь ссылки в
-   `packaging/flatpak/com.bornrok.BornRok.metainfo.xml` (сейчас там плейсхолдеры).
+1. Форк `github.com/flathub/flathub`, **сняв** галку «Copy the master branch only».
+2. В форке ветка от `new-pr`. В неё файл `com.bornrok.BornRok.yml` (из `packaging/flatpak/flathub/`).
+   Desktop, metainfo и иконки берутся из нашего репо при сборке, отдельно их класть не надо.
+3. PR в ветку **`new-pr`**, заголовок `Add com.bornrok.BornRok`.
+4. Вопросы ревьюеров пересылать Claude. После мержа принять приглашение в `flathub/com.bornrok.BornRok`.
 
-4. **Content rating.** В метаданных проставлен OARS: mild fantasy violence + online chat. Проверь, что
-   соответствует реальному контенту, поправь при необходимости.
+## Домен
 
-5. **Сабмишен PR.**
-   - форкни `github.com/flathub/flathub` **со всеми ветками** (галка «Copy the master branch only» снята);
-   - создай ветку `com.bornrok.BornRok` **от ветки `new-pr`**, положи в неё: манифест
-     `com.bornrok.BornRok.yml` (из `packaging/flatpak/flathub/`), а также `com.bornrok.BornRok.desktop`,
-     `com.bornrok.BornRok.metainfo.xml`, `icon.png`, `icon-128.png`;
-   - открой PR **в базовую ветку `new-pr`** (не `master`), заголовок `Add com.bornrok.BornRok`. Ревьюеры пройдутся по манифесту/метаданным, помогут поправить мелочи extra-data;
-   - после мержа создаётся репозиторий `flathub/com.bornrok.BornRok`, приложение уходит в магазин.
+ID `com.bornrok.BornRok` завязан на bornrok.com. Сейчас домен редиректит на uaro.kiev.ua — это можно, но
+путь `/.well-known/org.flathub.VerifiedApps.txt` должен отдавать файл напрямую (код выдаёт flathub.org в
+кабинете разработчика после мержа, кнопка Verify).
 
-## Проверка перед PR (локально)
+## Скриншоты
 
-- Валидность метаданных: `flatpak run org.freedesktop.appstream-glib validate packaging/flatpak/com.bornrok.BornRok.metainfo.xml`
-  (или `appstreamcli validate …`).
-- Тестовая сборка extra-data-манифеста локально:
-  `flatpak-builder --user --force-clean --install-deps-from=flathub build/flathub-test packaging/flatpak/flathub/com.bornrok.BornRok.yml`
-  (после того как заполнишь sha256/size — иначе упадёт на проверке хэша).
+Flathub требует минимум один скриншот по публичному https. Картинки кладём в репо, ссылки в
+`packaging/flatpak/com.bornrok.BornRok.metainfo.xml` ведут на raw.githubusercontent.com.
 
-## Оговорка
+## Проверка локально
 
-Flathub придирчив к «тонким лаунчерам». У нас flatpak — это САМ клиент (рендерит и играет, контент
-докачивает встроенный патчер), так что кейс проходит, но ревью проприетарного extra-data-приложения
-идёт строже и дольше обычного. Быстрый и полностью подконтрольный вариант без ревью — свой Flatpak-репо
-на bornrok.com (см. обсуждение в задаче), Flathub — ради витрины и авто-обнаружения.
+```
+flatpak install --user flathub org.freedesktop.Sdk//25.08 org.freedesktop.Platform//25.08
+flatpak-builder --user --force-clean --install-deps-from=flathub build/flathub-test \
+  packaging/flatpak/flathub/com.bornrok.BornRok.yml
+appstreamcli validate packaging/flatpak/com.bornrok.BornRok.metainfo.xml
+```

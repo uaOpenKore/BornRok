@@ -327,7 +327,12 @@ find_package(bgfx CONFIG REQUIRED)
 
 # Patcher HTTP layer (libcurl). Added to the patcher lib only in the full build,
 # where curl is available; the core-only test build skips it.
-find_package(CURL CONFIG REQUIRED)
+# CONFIG first (vcpkg); the module FindCURL covers a system curl built with autotools (no CURLConfig.cmake),
+# e.g. the Freedesktop SDK the Flathub source build uses.
+find_package(CURL CONFIG QUIET)
+if(NOT TARGET CURL::libcurl)
+  find_package(CURL MODULE REQUIRED)
+endif()
 target_sources(client_patcher PRIVATE net/Http.cpp patcher/PatchRunner.cpp)
 target_link_libraries(client_patcher PUBLIC CURL::libcurl)
 
@@ -398,6 +403,15 @@ if(CLIENT_WITH_AUDIO AND NOT CLIENT_XBOX AND NOT CLIENT_CONSOLE_NATIVE)  # Xbox/
   # ROeM sound banks (#127): FSB5 ships Vorbis with the setup header stripped; libvorbis
   # (vcpkg) does the packet synthesis. Optional — without it RoM SFX silently fall back to wav.
   find_package(Vorbis CONFIG QUIET)
+  if(NOT TARGET Vorbis::vorbis)   # system libvorbis (no CMake config): pkg-config
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(UARO_VORBIS_PC QUIET IMPORTED_TARGET GLOBAL vorbis)
+      if(UARO_VORBIS_PC_FOUND)
+        add_library(Vorbis::vorbis ALIAS PkgConfig::UARO_VORBIS_PC)
+      endif()
+    endif()
+  endif()
   if(TARGET Vorbis::vorbis)
     target_link_libraries(client_audio PRIVATE Vorbis::vorbis)
     target_compile_definitions(client_audio PRIVATE CLIENT_WITH_VORBIS=1)
@@ -443,6 +457,15 @@ target_link_libraries(client_ui PUBLIC uaro::core uaro::render uaro::resource ua
 # HarfBuzz: text shaping for complex scripts (Arabic joining, Thai marks, Devanagari conjuncts) + RTL.
 # Optional -- without it Font falls back to the naive per-codepoint path (glyphs show but unshaped).
 find_package(harfbuzz CONFIG QUIET)
+if(NOT TARGET harfbuzz::harfbuzz)   # system HarfBuzz (no CMake config): pkg-config
+  find_package(PkgConfig QUIET)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(UARO_HB_PC QUIET IMPORTED_TARGET GLOBAL harfbuzz)
+    if(UARO_HB_PC_FOUND)
+      add_library(harfbuzz::harfbuzz ALIAS PkgConfig::UARO_HB_PC)
+    endif()
+  endif()
+endif()
 if(TARGET harfbuzz::harfbuzz)
   target_link_libraries(client_ui PRIVATE harfbuzz::harfbuzz)
   target_compile_definitions(client_ui PRIVATE CLIENT_WITH_HARFBUZZ=1)

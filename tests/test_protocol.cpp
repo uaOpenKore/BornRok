@@ -189,6 +189,8 @@ TEST_CASE(protocol_build_wanttoconnection_ui_language) {
     CHECK_EQ(xx[16], 0x05);
     CHECK_EQ(net::clientLangIndex("uk"), 2);
     CHECK_EQ(net::clientLangIndex(""), 0);
+    CHECK_EQ(net::clientLangIndex("hr"), 39);
+    CHECK_EQ(net::clientLangIndex("fa"), 40);  // S. 2026-12-11: Farsi, after hr in the map-server's lang_info
 }
 
 TEST_CASE(protocol_build_ch_enter_and_select) {

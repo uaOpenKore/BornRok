@@ -1,5 +1,11 @@
 # Публикация BornRok на Flathub
 
+> **ВАЖНО (2026-12-11).** Правила Flathub (Generative AI policy + AGENTS.md в flathub/flathub) запрещают
+> манифесты, написанные/отредактированные ИИ (даже с раскрытием), а также тексты PR, комментарии и ответы
+> ревьюерам от ИИ. Манифест ниже подготовлен Claude, поэтому **подавать его в Flathub нельзя**: для Flathub
+> манифест и PR человек пишет сам, а AI-код клиента раскрывается в чек-листе. Наш файл остаётся для своей
+> сборки/своего Flatpak-репо. Политика: https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy
+
 Flathub — публичный магазин Flatpak. После публикации клиент ставится командой
 `flatpak install flathub com.bornrok.BornRok`, обновляется через `flatpak update`.
 
@@ -20,7 +26,7 @@ Flathub — публичный магазин Flatpak. После публика
 
 ## Релиз
 
-1. Тег версии в git: `git tag v0.0.N.0 && git push origin v0.0.N.0` (делает Claude).
+1. Тег версии в git: `git tag v0.0.N.0 && git push origin v0.0.N.0`.
 2. В манифесте: `tag:` и `commit:` (полный хэш коммита тега). После публикации это делает бот Flathub
    (flatpak-external-data-checker по `x-checker-data`): он сам открывает PR в `flathub/com.bornrok.BornRok`,
    остаётся нажать Merge.
@@ -31,7 +37,7 @@ Flathub — публичный магазин Flatpak. После публика
 2. В форке ветка от `new-pr`. В неё файл `com.bornrok.BornRok.yml` (из `packaging/flatpak/flathub/`).
    Desktop, metainfo и иконки берутся из нашего репо при сборке, отдельно их класть не надо.
 3. PR в ветку **`new-pr`**, заголовок `Add com.bornrok.BornRok`.
-4. Вопросы ревьюеров пересылать Claude. После мержа принять приглашение в `flathub/com.bornrok.BornRok`.
+4. Ответы ревьюерам — только сам, без ИИ (правила Flathub). После мержа принять приглашение в `flathub/com.bornrok.BornRok`.
 
 ## Домен
 

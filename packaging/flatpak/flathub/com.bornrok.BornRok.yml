@@ -1,5 +1,7 @@
 # ==========================================================================================
-# Flathub SUBMISSION manifest: Flathub BUILDS the client from source (the repo is public, GPL-3).
+# Source-build Flatpak manifest (the repo is public, GPL-3).
+# NOT for a Flathub submission: Flathub's Generative AI policy forbids AI-written manifests, and this one
+# was prepared with Claude. Use it for our own builds / own Flatpak repo (see docs/flathub-submission.md).
 #
 # Different from ../com.bornrok.BornRok.yml (our own bundle, which copies a locally built binary).
 # Flathub's builders have no network, so every dependency is either in the Freedesktop SDK 26.08

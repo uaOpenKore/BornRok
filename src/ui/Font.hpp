@@ -78,6 +78,10 @@ private:
     // glyph INDEX (not codepoint), since shaping outputs indices.
     static bool hasComplexScript(const std::string& text);
     const Glyph* glyphForIndex(int faceIdx, unsigned glyphId) const;
+    // A shaped glyph rasterized at exactly `px` physical pixels, like glyphForSize (S. 2026-12-11: Farsi looked
+    // coarse and pixelated -- the shaped path drew the 16px bake scaled up). Cached in sizedGlyphs_ under a
+    // key with the top bit set, so it never meets a codepoint key.
+    const Glyph* glyphForIndexSize(int faceIdx, unsigned glyphId, int px) const;
     void drawShaped(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
                     const std::string& text) const;
     float widthShaped(const std::string& text, float scale) const;

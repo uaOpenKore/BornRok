@@ -457,6 +457,55 @@ const Font::Glyph* Font::glyphForIndex(int faceIdx, unsigned glyphId) const {
     return &res.first->second;
 }
 
+const Font::Glyph* Font::glyphForIndexSize(int faceIdx, unsigned glyphId, int px) const {
+    const unsigned long long key = (1ULL << 63) | (static_cast<unsigned long long>(px) << 40) |
+                                   (static_cast<unsigned long long>(faceIdx & 0xFFFF) << 24) | (glyphId & 0xFFFFFFu);
+    auto it = sizedGlyphs_.find(key);
+    if (it != sizedGlyphs_.end()) return &it->second;
+    if (faceIdx < 0 || faceIdx >= static_cast<int>(faceInfo_.size())) return nullptr;
+    auto* info = static_cast<stbtt_fontinfo*>(faceInfo_[faceIdx]);
+    const float sc = faceScale_[faceIdx] * static_cast<float>(px) / kBakePx;
+    Glyph g;
+    int adv = 0, lsb = 0;
+    stbtt_GetGlyphHMetrics(info, static_cast<int>(glyphId), &adv, &lsb);
+    g.xadv = adv * sc;
+    int w = 0, h = 0, xoff = 0, yoff = 0;
+    unsigned char* bmp = stbtt_GetGlyphBitmap(info, sc, sc, static_cast<int>(glyphId), &w, &h, &xoff, &yoff);
+    if (bmp && w > 0 && h > 0) {
+        if (packX_ + w + 1 > kAtlasW) { packX_ = 1; packY_ += packRowH_ + 1; packRowH_ = 0; }
+        if (packY_ + h + 1 <= kAtlasH) {
+            const int ox = packX_, oy = packY_;
+            std::vector<u8> sub(static_cast<std::size_t>(w) * h * 4);
+            for (int yy = 0; yy < h; ++yy)
+                for (int xx = 0; xx < w; ++xx) {
+                    // Arabic-script strokes are thin and curved: a softer cut than glyphForSize's keeps them smooth.
+                    float c = static_cast<float>(bmp[yy * w + xx]) / 255.0f;
+                    c = std::clamp((c - 0.05f) / 0.80f, 0.0f, 1.0f);
+                    const u8 a = static_cast<u8>(255.0f * c + 0.5f);
+                    const std::size_t si = (static_cast<std::size_t>(yy) * w + xx) * 4;
+                    sub[si + 0] = 255; sub[si + 1] = 255; sub[si + 2] = 255; sub[si + 3] = a;
+                    const std::size_t ai = ((static_cast<std::size_t>(oy + yy) * kAtlasW) + (ox + xx)) * 4;
+                    atlasPixels_[ai + 0] = 255; atlasPixels_[ai + 1] = 255;
+                    atlasPixels_[ai + 2] = 255; atlasPixels_[ai + 3] = a;
+                }
+            atlas_.update(ox, oy, w, h, sub.data());
+            g.u0 = static_cast<float>(ox) / kAtlasW;
+            g.v0 = static_cast<float>(oy) / kAtlasH;
+            g.u1 = static_cast<float>(ox + w) / kAtlasW;
+            g.v1 = static_cast<float>(oy + h) / kAtlasH;
+            g.w = static_cast<float>(w);
+            g.h = static_cast<float>(h);
+            g.xoff = static_cast<float>(xoff);
+            g.yoff = static_cast<float>(yoff);
+            packX_ += w + 1;
+            if (h > packRowH_) packRowH_ = h;
+        }
+    }
+    if (bmp) stbtt_FreeBitmap(bmp, nullptr);
+    auto res = sizedGlyphs_.emplace(key, g);
+    return &res.first->second;
+}
+
 bool Font::hasComplexScript(const std::string& text) {
     std::size_t i = 0;
     while (i < text.size()) {
@@ -489,6 +538,8 @@ hb_script_t scriptForCp(int cp) {
 void Font::drawShaped(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
                       const std::string& text) const {
     const float f = (kRenderPx / kBakePx) * scale;
+    const float ps = sb.pixelScale() > 0.01f ? sb.pixelScale() : 1.0f;  // physical px per logical unit
+    const int px = static_cast<int>(std::lround(kBakePx * f * ps));      // the font's pixel height on screen
     const float lineStep = bakeLineAdvPx_ * f;
     float baseline = y + bakeCapPx_ * f - 1.5f;
     std::size_t start = 0;
@@ -533,6 +584,16 @@ void Font::drawShaped(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
                 const hb_glyph_position_t* gpos = hb_buffer_get_glyph_positions(buf, &n);
                 float penX = x;
                 for (unsigned k = 0; k < n; ++k) {
+                    // Raster at the exact physical size, snapped to the pixel grid (as drawLtr does), so the
+                    // joined Arabic / Farsi letters are smooth instead of a scaled-up 16px bake.
+                    const Glyph* sp = (px >= 6 && px <= 96) ? glyphForIndexSize(fi, gi[k].codepoint, px) : nullptr;
+                    if (sp && sp->w > 0 && sp->h > 0) {
+                        const float lx = penX + gpos[k].x_offset * sc * f, ly = baseline - gpos[k].y_offset * sc * f;
+                        sb.draw((std::round(lx * ps) + sp->xoff) / ps, (std::round(ly * ps) + sp->yoff) / ps,
+                                sp->w / ps, sp->h / ps, sp->u0, sp->v0, sp->u1, sp->v1, abgr, atlas_);
+                        penX += gpos[k].x_advance * sc * f;
+                        continue;
+                    }
                     const Glyph* g = glyphForIndex(fi, gi[k].codepoint);  // shaped -> glyph index
                     if (!g) continue;
                     if (g->w > 0 && g->h > 0) {
@@ -694,6 +755,7 @@ void Font::shutdown() {
     faceScale_.clear();
     faceHb_.clear();
     idxGlyphs_.clear();
+    sizedGlyphs_.clear();  // their atlas rects die with the atlas
 }
 
 float Font::lineHeight(float scale) const {

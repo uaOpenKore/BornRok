@@ -27,8 +27,9 @@ finish-args:
 
 cleanup:
   - /include
+  - /lib/cmake
   - /lib64/cmake
-  - /lib64/*.a
+  - '*.a'
   - /share/licences
   - /bin/shaderc
   - /bin/bin2c

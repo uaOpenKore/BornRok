@@ -28,7 +28,8 @@ URL/sha256/size — см. ниже).
      ```
    - вписать `url` / `sha256` / `size` в оба блока `extra-data` манифеста (сейчас там TODO-заглушки).
    - **важно:** при каждом обновлении клиента бинарь на URL меняется → надо обновлять sha256/size
-     отдельным PR в Flathub (extra-data привязан к хэшу). Либо версионировать URL.
+     отдельным PR в Flathub (extra-data привязан к хэшу). Либо версионировать URL. Автоматизация:
+     блок `x-checker-data` в extra-data + бот flatpak-external-data-checker сам открывает такие PR.
 
 3. **Скриншоты.** Flathub требует минимум один скриншот по публичному https-URL. Залей 1–3 PNG/JPG
    (16:9, без рамок окна) на `https://bornrok.com/flatpak/screenshots/…` и поправь ссылки в
@@ -38,11 +39,11 @@ URL/sha256/size — см. ниже).
    соответствует реальному контенту, поправь при необходимости.
 
 5. **Сабмишен PR.**
-   - форкни `github.com/flathub/flathub`;
-   - создай ветку `com.bornrok.BornRok`, положи в неё: манифест
+   - форкни `github.com/flathub/flathub` **со всеми ветками** (галка «Copy the master branch only» снята);
+   - создай ветку `com.bornrok.BornRok` **от ветки `new-pr`**, положи в неё: манифест
      `com.bornrok.BornRok.yml` (из `packaging/flatpak/flathub/`), а также `com.bornrok.BornRok.desktop`,
      `com.bornrok.BornRok.metainfo.xml`, `icon.png`, `icon-128.png`;
-   - открой PR. Ревьюеры пройдутся по манифесту/метаданным, помогут поправить мелочи extra-data;
+   - открой PR **в базовую ветку `new-pr`** (не `master`), заголовок `Add com.bornrok.BornRok`. Ревьюеры пройдутся по манифесту/метаданным, помогут поправить мелочи extra-data;
    - после мержа создаётся репозиторий `flathub/com.bornrok.BornRok`, приложение уходит в магазин.
 
 ## Проверка перед PR (локально)

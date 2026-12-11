@@ -14,8 +14,9 @@ sdk: org.freedesktop.Sdk
 command: bornrok
 
 finish-args:
-  - --socket=wayland
-  - --socket=fallback-x11
+  # x11, not wayland+fallback-x11: the static release SDL3 is x11-only (vcpkg feature linux-static), and
+  # fallback-x11 withholds the X11 socket on a Wayland session, so the window would not open there.
+  - --socket=x11
   - --socket=pulseaudio
   - --share=ipc            # X11/Wayland shared-memory
   - --device=dri           # GPU (bgfx Vulkan/GL)

@@ -1950,6 +1950,31 @@ u32 serverItemSellPrice(u32 nameid) {
     return it->sell > 0 ? it->sell : it->buy / 2;
 }
 
+// The chance x100 the refine NPC gives to take nameid from +refine to +refine+1, as the server computes it:
+// status_refine20_chance (the safe levels from refine_db, then an even fall from the +safe+1 chance to the
+// original +10 chance at +20) + script.c refine2_classic_chance (above the safe levels +1% per 13 DEX and per
+// 14 LUK, full stats). -1 = not refinable, 0 = already +20 (uaRO-HD 3.0.25 "Шанс заточки в подсказках").
+int serverRefineChance(u32 nameid, int refine, int dex, int luk) {
+    std::size_t n = 0;
+    const ref::Item* all = ref::items(n);
+    const ref::Item* e = all + n;
+    const ref::Item* it = std::lower_bound(all, e, nameid, [](const ref::Item& m, u32 v) { return m.id < v; });
+    if (it == e || it->id != nameid || (it->type != 4 && it->type != 5) || !it->refineable) return -1;
+    const int wlv = it->type == 4 ? std::clamp(static_cast<int>(it->wlv), 0, 4) : 0;
+    const int next = refine + 1;
+    if (refine < 0 || next > 20) return 0;
+    const ref::RefineRow& r = ref::refineTable()[wlv];
+    const int safe = std::min<int>(r.safe, 9);
+    int c;
+    if (next <= safe) c = 10000;
+    else {
+        const int first = r.pct[safe] * 100, last = r.pct[9] * 100;
+        c = safe + 1 >= 20 ? first : first - (first - last) * (next - (safe + 1)) / (20 - (safe + 1));
+    }
+    if (c > 0 && c < 10000) c = std::min(10000, c + dex * 100 / 13 + luk * 100 / 14);
+    return c;
+}
+
 int itemTabBucket(u8 type) {
     switch (type) {
         case 0: case 2: case 11: case 18: return 0;
@@ -13195,6 +13220,7 @@ void GameScene::update(Application& app, double dt) {
                                 refOpenAt(1, l.id);  // Shift: the Reference card (who drops it)
                             } else {
                                 descItemId_ = l.id;
+                                descRefine_ = -1;
                                 for (int k = 0; k < 4; ++k) descCards_[k] = 0;
                             }
                         }
@@ -17109,6 +17135,7 @@ void GameScene::render(Application& app) {
                 if (hov) ui::panel(sb, lpx + 2.0f, ry, paneW - 4.0f, rh, ui::rgba(255, 255, 255, 18));
                 if (hov && app.input().rightDown && nameid) {  // RMB -> item description popup (S.)
                     descItemId_ = nameid;
+                    descRefine_ = -1;
                     for (int k = 0; k < 4; ++k) descCards_[k] = 0;  // buy list carries no cards
                     if (!buy)  // a sold item still has its inserted cards -> show them
                         if (auto iv = inventory_.find(shopSell_[i].index); iv != inventory_.end())
@@ -17308,6 +17335,7 @@ void GameScene::render(Application& app) {
             if (hov) ui::panel(sb, lpx + 2.0f, ry, paneW - 4.0f, rh, ui::rgba(255, 255, 255, 18));
             if (hov && app.input().rightDown) {  // RMB -> info popup carrying this item's cards (S. task 5)
                 descItemId_ = vit.nameid;
+                descRefine_ = vit.refine;
                 for (int k = 0; k < 4; ++k) descCards_[k] = vit.cards[k];
             }
             if (const ui::UiImage* ic = itemIcon(app, vit.nameid))
@@ -17807,6 +17835,7 @@ void GameScene::render(Application& app) {
                     ui::panel(sb, bx + 2.0f, ry, bw - 16.0f, rowH, ui::rgba(255, 200, 80, 60));
                 if (hov && app.input().rightDown) {  // RMB -> description popup + this item's inserted cards (S.)
                     descItemId_ = it.nameid;
+                    descRefine_ = it.refine;
                     for (int k = 0; k < 4; ++k) descCards_[k] = it.cards[k];  // carded equips in the bag/storage/cart
                 }
                 // Favorite star at the row's right end: gold when starred, dim on hover; a click toggles it.
@@ -18004,6 +18033,7 @@ void GameScene::render(Application& app) {
                     ui::panel(sb, bx + 2.0f, ry, bw - 16.0f, rowH, ui::rgba(255, 200, 80, 60));
                 if (hov && app.input().rightDown) {  // RMB -> description popup + this item's inserted cards (S.)
                     descItemId_ = it.nameid;
+                    descRefine_ = it.refine;
                     for (int k = 0; k < 4; ++k) descCards_[k] = it.cards[k];  // carded equips in the bag/storage/cart
                 }
                 if (const ui::UiImage* ic = itemIcon(app, it.nameid))
@@ -18114,6 +18144,7 @@ void GameScene::render(Application& app) {
                     ui::panel(sb, bx + 2.0f, ry, bw - 16.0f, rowH, ui::rgba(255, 200, 80, 60));
                 if (hov && app.input().rightDown) {  // RMB -> description popup + this item's inserted cards (S.)
                     descItemId_ = it.nameid;
+                    descRefine_ = it.refine;
                     for (int k = 0; k < 4; ++k) descCards_[k] = it.cards[k];  // carded equips in the bag/storage/cart
                 }
                 if (const ui::UiImage* ic = itemIcon(app, it.nameid))
@@ -18446,6 +18477,7 @@ void GameScene::render(Application& app) {
                         hov = full;  // full (untruncated) name + refine on hover, shown below
                         if (app.input().rightDown) {  // RMB -> item info window + inserted cards (S.)
                             descItemId_ = worn->nameid;
+                            descRefine_ = worn->refine;
                             for (int k = 0; k < 4; ++k) descCards_[k] = worn->cards[k];
                         }
                         // Press starts a drag (drop onto the bag = unequip).
@@ -18910,8 +18942,22 @@ void GameScene::render(Application& app) {
                 const float makerH = maker.empty() ? 0.0f : lh + 2.0f;
                 const u32 npcPays = serverItemSellPrice(descItemId_);
                 const float priceH = npcPays > 0 ? lh + 4.0f : 0.0f;
+                // The refine NPC's chance for the next level with my current DEX/LUK (a concrete item only).
+                std::string refineLine;
+                if (descRefine_ >= 0) {
+                    const int rc = serverRefineChance(descItemId_, descRefine_, cstat_.dex + cstat_.bonusDex,
+                                                      cstat_.luk + cstat_.bonusLuk);
+                    if (rc == 0) refineLine = "Refine: +20 is the maximum";
+                    else if (rc > 0) {
+                        char b[96];
+                        std::snprintf(b, sizeof b, "Refine +%d -> +%d: %d.%02d%%", descRefine_, descRefine_ + 1,
+                                      rc / 100, rc % 100);
+                        refineLine = b;
+                    }
+                }
+                const float refineH = refineLine.empty() ? 0.0f : lh + 4.0f;
                 const float dh = ui::kTitleBarH + picBlock + makerH + static_cast<float>(lines.size()) * lh + pad +
-                                 4.0f + cardH + priceH;
+                                 4.0f + cardH + priceH + refineH;
                 float dx = 24.0f, dy = std::max(70.0f, (static_cast<float>(uiH) - dh) * 0.5f);
                 ScopedLayer layerPopup12(*this, sb, uin, 100 + (POPUP_ITEM_DESC), false);
                 float ty = popupWindow(POPUP_ITEM_DESC, dx, dy, dw, dh,
@@ -18967,6 +19013,11 @@ void GameScene::render(Application& app) {
                 if (npcPays > 0) {  // the last line: what an NPC shop gives for it (uaRO-HD 3.0.24)
                     ty += 4.0f;
                     font.draw(sb, dx + pad, ty, sc, ui::color::kWinTextDim, "NPC pays: " + std::to_string(npcPays) + " z");
+                    ty += lh;
+                }
+                if (!refineLine.empty()) {
+                    ty += 4.0f;
+                    font.draw(sb, dx + pad, ty, sc, ui::color::kWinTextDim, refineLine);
                 }
                 uiBlockRects_.push_back({dx, dy, dw, dh});
                 // Second-level window: the description of a card RMB'd inside this popup (S.). Drawn on
@@ -20155,6 +20206,7 @@ void GameScene::render(Application& app) {
                 }
                 if (refSel_ < 65536 && ui::button(sb, font, uin, cardX + cardW - 110.0f, cardTop, 110.0f, 22.0f, "Description", 1.0f)) {
                     descItemId_ = static_cast<u16>(refSel_);
+                    descRefine_ = -1;
                     for (int k = 0; k < 4; ++k) descCards_[k] = 0;
                 }
                 cy2 += 6.0f;
@@ -21416,6 +21468,7 @@ void GameScene::render(Application& app) {
                 // "в обмене по пкм нету описание предмета")
                 if (nameid && uin.hit(px, ry, paneW, rowH) && app.input().rightDown) {
                     descItemId_ = nameid;
+                    descRefine_ = refine;
                     for (int k = 0; k < 4; ++k) descCards_[k] = cards ? cards[k] : 0;
                 }
                 if (const ui::UiImage* ic = itemIcon(app, nameid))

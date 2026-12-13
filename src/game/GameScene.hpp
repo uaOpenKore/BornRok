@@ -1216,6 +1216,7 @@ private:
     void scrollbarInput(const InputState& uin, bool hitTrack, float trackY, float trackH, float thumbY,
                         float thumbH, int& scroll, int maxScroll);
     u32 descItemId_ = 0;                         // item whose RMB description popup is open (0 = none)
+    int descRefine_ = -1;                        // its refine level, -1 = not a concrete item (shop/reference row)
     u16 descCards_[4] = {0, 0, 0, 0};            // its inserted cards (vending items only; 0 = none)
     u32 cardDescId_ = 0;                          // a card RMB'd inside the info popup -> its own description window (S.)
     std::unordered_map<std::string, std::string> skillDesc_;  // internalName -> English description (GRF)

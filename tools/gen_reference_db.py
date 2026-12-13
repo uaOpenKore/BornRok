@@ -141,7 +141,16 @@ for name in ("db/item_db.txt", "db/item_db2.txt"):
             m = re.match(r"\s*\{(.*?)\}", f[19])
             if m: sc = summary(m.group(1))
         items[int(f[0])] = dict(name=f[2].strip(), type=num(f[3]), buy=num(f[4]), sell=num(f[5]),
-                                w=num(f[6]), atk=num(f[7]), df=num(f[8]), slots=num(f[10]), elv=num(f[16]), sc=sc)
+                                w=num(f[6]), atk=num(f[7]), df=num(f[8]), slots=num(f[10]), elv=num(f[16]), sc=sc,
+                                wlv=num(f[15]), refineable=1 if f[17].strip() in ("", "1") else 0)
+
+refine_rows = []
+for line in open(os.path.join(root, "db/refine_db.txt"), encoding="utf-8", errors="replace"):
+    s = line.split("//")[0].strip()
+    if s:
+        refine_rows.append([num(x) for x in s.split(",") if x.strip()])
+refine_rows = refine_rows[:5]
+assert len(refine_rows) == 5 and all(len(r) >= 13 for r in refine_rows), "refine_db.txt: 5 rows of 13 numbers"
 
 spawns = {}  # mob -> {map: [count, delay]}
 npcs = []     # (map, name, x, y, kind 0 npc / 1 shop)
@@ -266,9 +275,15 @@ with open(OUT, "w", encoding="utf-8") as o:
     o.write("};\n\nstatic const Item kItems[] = {\n")
     for iid in item_ids:
         it = items[iid]
-        o.write("    {%d, %s, %d, %d, %d, %d, %d, %d, %d, %d, %s},\n" % (iid, cstr(it["name"]), it["type"], it["buy"],
-                it["sell"], it["w"], it["atk"], it["df"], it["slots"], it["elv"], cstr(it["sc"])))
+        o.write("    {%d, %s, %d, %d, %d, %d, %d, %d, %d, %d, %s, %d, %d},\n" % (iid, cstr(it["name"]), it["type"],
+                it["buy"], it["sell"], it["w"], it["atk"], it["df"], it["slots"], it["elv"], cstr(it["sc"]), it["wlv"],
+                it["refineable"]))
     o.write("};\n\n")
+    # db/refine_db.txt: armor, weapon Lv 1..4 -> the safe level and the +1..+10 chances (status.c percentrefinery)
+    o.write("static const RefineRow kRefine[5] = {\n")
+    for r in refine_rows:
+        o.write("    {%d, {%s}},\n" % (r[2], ", ".join(str(v) for v in r[3:13])))
+    o.write("};\nconst RefineRow* refineTable() { return kRefine; }\n\n")
     o.write("static const Npc kNpcs[] = {\n")
     for mp, nm, x, y, k in npcs:
         o.write("    {%s, %s, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k))

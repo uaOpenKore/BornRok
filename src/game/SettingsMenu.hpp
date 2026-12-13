@@ -858,6 +858,15 @@ public:
                         app.setRedCell(!rc);
                     y += 30.0f;
                 }
+                {
+                    static const char* kDmgStyle[3] = {"set.dmg_style_game", "set.dmg_style_outline", "set.dmg_style_gold"};
+                    const int ds = app.dmgStyle();
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.dmg_style"));
+                    if (selOpen_ < 0 &&
+                        ui::button(sb, font, uin, cx + cw - 110.0f, y, 110.0f, 24.0f, tr(kDmgStyle[ds]), 1.1f))
+                        app.setDmgStyle((ds + 1) % 3);  // click cycles Game -> Outline -> Gold
+                    y += 30.0f;
+                }
             }
         }
         backButton(app, sb, font, uin, cx, wy + wh - 40.0f, cw);

@@ -15872,6 +15872,7 @@ void GameScene::render(Application& app) {
                 blit(dmgBurst_, cx, cy, 1.65f * pop,
                      ui::rgba(255, 255, 255, static_cast<u8>(a * 0.85f)));
             }
+            const int style = app.dmgStyle();  // 0 game, 1 outline, 2 gold (uaRO-HD "Вид цифр урона")
             float total = 0.0f;
             for (char ch : d.text)
                 if (ch >= '0' && ch <= '9' && dmgDigit_[ch - '0'].valid())
@@ -15880,13 +15881,21 @@ void GameScene::render(Application& app) {
                              : d.kind == DmgKind::SpHeal ? ui::rgba(110, 170, 255, a)  // SP recover = blue
                              : d.toSelf ? ui::rgba(255, 90, 90, a)
                              : d.dbl    ? ui::rgba(255, 228, 110, a)
+                             : style == 2 ? ui::rgba(255, 196, 48, a)  // gold: damage we deal (and crits)
                                         : ui::rgba(255, 255, 255, a);  // crit + normal-dealt = white
+            const u32 outline = ui::rgba(0, 0, 0, a);
             float x = cx - total * 0.5f;
             for (char ch : d.text) {
                 if (ch < '0' || ch > '9') continue;
                 ui::UiImage& g = dmgDigit_[ch - '0'];
                 if (!g.valid()) continue;
                 const float gw = g.w * sc, gh = g.h * sc;
+                if (style >= 1)  // outline (style 1) / gold (style 2, outlined so gold reads on light ground)
+                    for (int ox = -1; ox <= 1; ++ox)
+                        for (int oy = -1; oy <= 1; ++oy)
+                            if (ox || oy)
+                                sb.draw(x + ox * 2.0f, cy - gh * 0.5f + oy * 2.0f, gw, gh, 0.0f, 0.0f, 1.0f, 1.0f,
+                                        outline, g.tex);
                 sb.draw(x, cy - gh * 0.5f, gw, gh, 0.0f, 0.0f, 1.0f, 1.0f, tint, g.tex);
                 x += gw + 1.0f;
             }

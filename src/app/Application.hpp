@@ -227,6 +227,9 @@ public:
     void setMouseSmooth(bool on) { mouseSmooth_ = on; saveConfig(); }
     bool redCell() const { return redCell_; }  // red square under the mouse on a cell you can't walk to (uaRO-HD)
     void setRedCell(bool on) { redCell_ = on; saveConfig(); }
+    // Damage numbers: 0 = as in the game, 1 = black outline, 2 = gold (uaRO-HD 3.0.25, S. 2026-12-13)
+    int dmgStyle() const { return dmgStyle_; }
+    void setDmgStyle(int s) { dmgStyle_ = std::clamp(s, 0, 2); saveConfig(); }
     bool mouseInvertY() const { return mouseInvertY_; }
     bool mouseLockY()   const { return mouseLockY_; }
     void setMouseLook(bool ix, bool iy, bool lockY);
@@ -395,6 +398,7 @@ private:
     bool padInvertRX_ = false, padInvertRY_ = false;
     bool mouseInvertX_ = false, mouseInvertY_ = false, mouseLockY_ = false;
     bool redCell_ = false;     // off by default, like uaRO-HD (S. 2026-12-10)
+    int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)

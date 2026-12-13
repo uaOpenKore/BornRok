@@ -867,6 +867,14 @@ public:
                         app.setDmgStyle((ds + 1) % 3);  // click cycles Game -> Outline -> Gold
                     y += 30.0f;
                 }
+                {
+                    const bool pb = app.partyBuffs();
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.party_buffs"));
+                    if (selOpen_ < 0 &&
+                        ui::button(sb, font, uin, cx + cw - 70.0f, y, 70.0f, 24.0f, pb ? tr("set.on") : tr("set.off"), 1.1f))
+                        app.setPartyBuffs(!pb);
+                    y += 30.0f;
+                }
             }
         }
         backButton(app, sb, font, uin, cx, wy + wh - 40.0f, cw);

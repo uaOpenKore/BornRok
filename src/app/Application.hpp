@@ -229,6 +229,9 @@ public:
     void setRedCell(bool on) { redCell_ = on; saveConfig(); }
     // Damage numbers: 0 = as in the game, 1 = black outline, 2 = gold (uaRO-HD 3.0.25, S. 2026-12-13)
     int dmgStyle() const { return dmgStyle_; }
+    // Buff icons next to party members in the Party list (uaRO-HD 3.0.25 "Бафы на панели группы"; on = All)
+    bool partyBuffs() const { return partyBuffs_; }
+    void setPartyBuffs(bool on) { partyBuffs_ = on; saveConfig(); }
     void setDmgStyle(int s) { dmgStyle_ = std::clamp(s, 0, 2); saveConfig(); }
     bool mouseInvertY() const { return mouseInvertY_; }
     bool mouseLockY()   const { return mouseLockY_; }
@@ -399,6 +402,7 @@ private:
     bool mouseInvertX_ = false, mouseInvertY_ = false, mouseLockY_ = false;
     bool redCell_ = false;     // off by default, like uaRO-HD (S. 2026-12-10)
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
+    bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)

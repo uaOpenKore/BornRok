@@ -699,6 +699,9 @@ private:
     // сервера" -> use the explicit flag=0). Track only aura-relevant SI_ per non-self gid; dropped on
     // flag-off / vanish (0x80) / map change. Self is driven by activeStatus_.
     std::unordered_map<u32, std::set<u16>> unitStatus_;  // gid -> active aura SI_ (allies)
+    // gid -> SI_ with an icon, for the Party list. 0x196 is AREA: we only see a member's buffs while they are
+    // in view, and the server does not resend them on re-entry, so the set is dropped when they leave view.
+    std::unordered_map<u32, std::set<u16>> partyStatus_;
     void drawMagnumDomes(const WorldSpritePass& pass);
 
     // Bolt-spell projectiles (S. spec, exe-sourced): `div` element balls FALL onto the target, each

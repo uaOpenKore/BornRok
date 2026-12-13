@@ -4134,6 +4134,7 @@ void GameScene::pumpStream(Application& app) {
                     spiritBalls_.erase(gid);  // drop this unit's spheres/devotion when it leaves view
                     devotion_.erase(gid);
                     unitStatus_.erase(gid);   // and its buff auras (#146)
+                    partyStatus_.erase(gid);  // and its Party-list buff icons
                     if (gid == attackTarget_) attackTarget_ = 0;  // target died/left
                     if (gid == hoveredGid_) hoveredGid_ = 0;
                     if (gid == dialogNpc_ && dialogOpen_) dialogOpen_ = false;  // NPC gone
@@ -7591,6 +7592,13 @@ void GameScene::pumpStream(Application& app) {
                     // #146 Persistent aura for OTHER units: 0x196 is AREA-broadcast, so we get allies'
                     // buff on/off accurately (S.: take the duration from the server = the flag=0). Track
                     // only aura-relevant SI_ per non-self gid; the render loop draws them at the unit.
+                    if (gid != app.session().accountId && statusDef(type)) {  // Party-list buff icons
+                        if (flag) partyStatus_[gid].insert(type);
+                        else if (auto ps = partyStatus_.find(gid); ps != partyStatus_.end()) {
+                            ps->second.erase(type);
+                            if (ps->second.empty()) partyStatus_.erase(ps);
+                        }
+                    }
                     if (gid != app.session().accountId) {
                         float ar, ag, ab;
                         if (statusAuraColor(type, ar, ag, ab) || type == 103) {  // 103=Aura Blade: gold tint, no aura
@@ -8080,6 +8088,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
+    partyStatus_.clear();
     mapPvpType_ = 0;       // reset pvp/gvg state; the new map re-sends 0x199 if it's a pvp/gvg map (S.)
     charMenuGid_ = 0;      // close a player context menu on warp
     followGid_ = 0;        // a follow ends on a map change (the target is gone from view)
@@ -20239,6 +20248,20 @@ void GameScene::render(Application& app) {
                         std::string label = (m.leader ? "* " : "") + m.name;
                         if (m.maxHp > 0) label += "  " + std::to_string(m.hp * 100 / m.maxHp) + "%";
                         font.draw(sb, cx + 18.0f, ry + 3.0f, 1.0f, ui::color::kWinText, label);
+                        // Buffs seen on this member (only while in view), small icons after the name.
+                        if (app.partyBuffs() && m.accountId != app.session().accountId)
+                            if (auto ps = partyStatus_.find(m.accountId); ps != partyStatus_.end()) {
+                                const float isz = rowH - 4.0f;
+                                float ix = cx + 24.0f + font.width(label, 1.0f);
+                                for (u16 si : ps->second) {
+                                    if (ix + isz > cx + fw - 16.0f) break;  // no room left in the row
+                                    if (const ui::UiImage* ic = statusIcon(app, si)) {
+                                        sb.draw(ix, ry + 2.0f, isz, isz, 0.0f, 0.0f, 1.0f, 1.0f,
+                                                ui::rgba(255, 255, 255, 255), ic->tex);
+                                        ix += isz + 1.0f;
+                                    }
+                                }
+                            }
                         if (uin.mousePressed && uin.hit(cx, ry, fw - 12.0f, rowH)) {
                             friendSel_ = idx;
                             if (skillTargeting_ && m.accountId != 0) {  // cast the armed skill on this member

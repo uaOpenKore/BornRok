@@ -1989,6 +1989,29 @@ int serverTameChance(u16 mobId, int mobLv, int baseLv, int luk, int hpPct, u32* 
     return std::clamp(c, 1, 10000);
 }
 
+// The chance x100 that Prepare Potion (AM_PHARMACY 228) makes nameid, as skill.c skill_produce_mix computes it:
+// Learning Potion x100 + Pharmacy x300 + job level x20 + INT x5 + DEX x10 + LUK x10, by item +20% (Red/Yellow/White
+// Potion, Anodyne, Aloevera) / -5% (Blue Potion) / -10% (Condensed potions, Glistening Coat) / +10% (Alcohol);
+// a baby class gets 80% of it (conf pp_rate 100). -1 = not a Pharmacy item. (uaRO-HD 3.0.25 "Шанс фармации")
+int serverPharmacyChance(u32 nameid, int learnLv, int pharmLv, int jobLv, int int_, int dex, int luk, bool baby) {
+    std::size_t n = 0;
+    const ref::Produce* all = ref::produce(n);
+    const ref::Produce* e = all + n;
+    const ref::Produce* p = std::lower_bound(all, e, nameid, [](const ref::Produce& m, u32 v) { return m.item < v; });
+    if (p == e || p->item != nameid || p->skill != 228) return -1;
+    int c = learnLv * 100 + pharmLv * 300 + jobLv * 20 + int_ * 5 + dex * 10 + luk * 10;
+    switch (nameid) {
+        case 501: case 503: case 504: case 605: case 606: c += 2000; break;
+        case 505: c -= 500; break;
+        case 545: case 546: case 547: c -= 1000; break;
+        case 970: c += 1000; break;
+        case 7139: c -= 1000; break;
+        default: break;
+    }
+    if (baby) c = c * 80 / 100;
+    return std::clamp(c, 1, 10000);
+}
+
 int itemTabBucket(u8 type) {
     switch (type) {
         case 0: case 2: case 11: case 18: return 0;
@@ -19489,6 +19512,23 @@ void GameScene::render(Application& app) {
                 std::string nm = app.itemDb().name(ci.nameid);
                 if (nm.empty()) nm = "#" + std::to_string(ci.nameid);
                 font.draw(sb, bx + 12.0f, ry + 4.0f, 0.95f, ui::color::kWinText, nm);
+                if (craftList_.kind == net::CraftKind::Produce) {  // Pharmacy: the chance with my skills and stats
+                    int learn = 0, pharm = 0;
+                    for (const net::SkillInfo& s : skills_) {
+                        if (s.id == 227) learn = s.level;
+                        else if (s.id == 228) pharm = s.level;
+                    }
+                    const int cls = app.session().charClass;
+                    const int pc = serverPharmacyChance(ci.nameid, learn, pharm, jobLevel_, cstat_.int_ + cstat_.bonusInt,
+                                                        cstat_.dex + cstat_.bonusDex, cstat_.luk + cstat_.bonusLuk,
+                                                        cls >= 4023 && cls <= 4045);
+                    if (pc > 0) {
+                        const std::string ps = std::to_string(pc / 100) + "." + (pc % 100 < 10 ? "0" : "") +
+                                               std::to_string(pc % 100) + "%";
+                        font.draw(sb, bx + bw - 30.0f - font.width(ps, 0.95f), ry + 4.0f, 0.95f,
+                                  pc >= 7000 ? ui::rgba(40, 140, 40, 255) : ui::rgba(170, 90, 30, 255), ps);
+                    }
+                }
                 if (hov && uin.mousePressed) {
                     conn_.send(net::buildCraftReply(craftList_.kind, ci));
                     // Arrow Crafting: arm the result plaque -- the next ZC_ITEM_ADD within a few seconds

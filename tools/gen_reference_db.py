@@ -156,6 +156,14 @@ for line in open(os.path.join(root, "db/pet_db.txt"), encoding="utf-8", errors="
     f = line.split("//")[0].split(",")
     if len(f) > 13 and f[0].strip().isdigit():
         pets[int(f[0])] = (num(f[3]), num(f[13]))
+# db/produce_db.txt: what each craftable item is made with (its required skill), for the craft list's chance
+produce = {}
+for line in open(os.path.join(root, "db/produce_db.txt"), encoding="utf-8", errors="replace"):
+    f = line.split("//")[0].split(",")
+    if len(f) > 3 and f[0].strip().isdigit():
+        iid, sk = int(f[0]), num(f[2])
+        if iid not in produce or sk == 228:  # an item made by several skills: Pharmacy wins
+            produce[iid] = sk
 assert len(refine_rows) == 5 and all(len(r) >= 13 for r in refine_rows), "refine_db.txt: 5 rows of 13 numbers"
 
 spawns = {}  # mob -> {map: [count, delay]}
@@ -294,6 +302,10 @@ with open(OUT, "w", encoding="utf-8") as o:
     for mid in sorted(pets):
         o.write("    {%d, %d, %d},\n" % (mid, pets[mid][0], pets[mid][1]))
     o.write("};\nconst Pet* pets(std::size_t& n) { n = sizeof(kPets) / sizeof(kPets[0]); return kPets; }\n\n")
+    o.write("static const Produce kProduce[] = {\n")
+    for iid in sorted(produce):
+        o.write("    {%d, %d},\n" % (iid, produce[iid]))
+    o.write("};\nconst Produce* produce(std::size_t& n) { n = sizeof(kProduce) / sizeof(kProduce[0]); return kProduce; }\n\n")
     o.write("static const Npc kNpcs[] = {\n")
     for mp, nm, x, y, k in npcs:
         o.write("    {%s, %s, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k))

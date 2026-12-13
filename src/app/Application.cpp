@@ -815,6 +815,7 @@ void Application::loadConfig() {
             else if (key == "redcell") redCell_ = (v != 0.0f);  // red non-walkable cell under the mouse
             else if (key == "partybuffs") partyBuffs_ = (v != 0.0f);  // buff icons in the party list
             else if (key == "skillcursor") skillOnCursor_ = (v != 0.0f);  // skill key casts at the cursor
+            else if (key == "seamlesswarp") seamlessWarp_ = (v != 0.0f);  // map change w/o loading screen
             else if (key == "dmgstyle") dmgStyle_ = std::clamp(static_cast<int>(v + 0.5f), 0, 2);  // damage numbers
             else if (key == "mouseinvy") mouseInvertY_ = (v != 0.0f);
             else if (key == "mouselocky") mouseLockY_ = (v != 0.0f);
@@ -1032,6 +1033,7 @@ void Application::saveConfig() const {
         << "dmgstyle " << dmgStyle_ << "\n"
         << "partybuffs " << (partyBuffs_ ? 1 : 0) << "\n"
         << "skillcursor " << (skillOnCursor_ ? 1 : 0) << "\n"
+        << "seamlesswarp " << (seamlessWarp_ ? 1 : 0) << "\n"
         << "mouseinvy " << (mouseInvertY_ ? 1 : 0) << "\n"
         << "mouselocky " << (mouseLockY_ ? 1 : 0) << "\n"
         << "animinterp " << (animInterp_ ? 1 : 0) << "\n"

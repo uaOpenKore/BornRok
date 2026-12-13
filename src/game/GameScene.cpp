@@ -8115,7 +8115,12 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     // handler) so the window keeps the pre-warp value and doesn't flicker down (S.).
     statSettleUntil_ = time_ + 4.0;
     if (!sameMap) {
-        drawLoadingOverlay(app);  // "Loading, please wait" while the new map's ground/textures/models load
+        // "Map change without loading screen" (uaRO-HD 3.0.25, off by default): present nothing until the new map
+        // is in, so the window keeps showing the last frame of the old map during the (blocking) load. The price:
+        // no frames run between the destroy and the load, so bgfx frees the old map's textures only after the new
+        // ones are up -- both maps in memory for a moment (see the two overlay frames below).
+        const bool seamless = app.seamlessWarp();
+        if (!seamless) drawLoadingOverlay(app);  // "Loading, please wait" while the new map's ground/textures/models load
         renderer_.destroy();
         // Free the previous map's mob/NPC sprite/animation/texture cache so each location caches only its
         // own (S. 2026-07-16). Player looks ("P...") stay cached — only mobs/NPCs ("M:...") drop, then
@@ -8125,8 +8130,10 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         // after that frame renders, so destroy + load in one frame kept BOTH maps' textures alive at once
         // (payon -> prontera ~3.5 GB of RGBA8 on the 1k pack; on a 4 GB Switch that is swap or worse). Two
         // more overlay frames: the first submits the destroys, the second waits until they have run.
-        drawLoadingOverlay(app);
-        drawLoadingOverlay(app);
+        if (!seamless) {
+            drawLoadingOverlay(app);
+            drawLoadingOverlay(app);
+        }
         renderer_.load(app, base);
         spawnMapEffects(app);  // torch flames etc. for the new map
     }

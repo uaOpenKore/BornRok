@@ -233,6 +233,10 @@ public:
     bool partyBuffs() const { return partyBuffs_; }
     // A skill key casts at once on the monster / player / cell under the mouse, no aiming click (uaRO-HD 3.0.25)
     bool skillOnCursor() const { return skillOnCursor_; }
+    // Map change without the loading screen (uaRO-HD 3.0.25): the old map stays on screen while the next one loads.
+    // Costs memory: both maps' textures live at once for the load (see GameScene::changeMap).
+    bool seamlessWarp() const { return seamlessWarp_; }
+    void setSeamlessWarp(bool on) { seamlessWarp_ = on; saveConfig(); }
     void setSkillOnCursor(bool on) { skillOnCursor_ = on; saveConfig(); }
     void setPartyBuffs(bool on) { partyBuffs_ = on; saveConfig(); }
     void setDmgStyle(int s) { dmgStyle_ = std::clamp(s, 0, 2); saveConfig(); }
@@ -407,6 +411,7 @@ private:
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD
+    bool seamlessWarp_ = false;   // off by default, like uaRO-HD
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)

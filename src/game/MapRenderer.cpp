@@ -289,7 +289,7 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
     radius_ = std::max(maxx - minx, maxz - minz) * 0.6f;
     if (radius_ < 1.0f) radius_ = 100.0f;
 
-    buildSandMask();
+    buildSandMask(mapName.rfind("xmas", 0) == 0);  // Lutie: xmas, xmas_fild01, xmas_dun01/02
     ready_ = true;
     log::info("MapRenderer: '{}' ready ({} verts, {} textures, {} batches)", mapName,
               map_.ground.vertices.size(), map_.textures.size(), map_.ground.batches.size());
@@ -457,7 +457,7 @@ void MapRenderer::pumpUploads(u64 budgetBytes) {
 // grass test) and is sand when the mean is yellow-ish: red >= green > blue, warm (red well above blue), green
 // close to red (yellow, not the red-brown of dirt), not dark, not pale grey stone. Green-led (grass) fails red >=
 // green on its own. Interiors (a ...내부 folder) never.
-void MapRenderer::buildSandMask() {
+void MapRenderer::buildSandMask(bool snowMap) {
     sandCells_.clear();
     sandW_ = sandH_ = 0;
     const Gnd& g = map_.gnd;
@@ -493,19 +493,22 @@ void MapRenderer::buildSandMask() {
             const float luma = 0.30f * r + 0.59f * gg + 0.11f * b;
             const float sat = r > 1e-4f ? (r - b) / r : 0.0f;
             const bool sand = r >= gg && gg > b && gg >= r * 0.72f && sat >= 0.22f && luma >= 0.30f && luma <= 0.92f;
-            if (sand) { sandCells_[x + y * W] = 1; ++n; }
+            // snow: near-white, barely tinted (bluish or neutral), on a snow map only
+            const float top = std::max({r, gg, b}), low = std::min({r, gg, b});
+            const bool snow = snowMap && luma >= 0.62f && top > 1e-4f && (top - low) / top <= 0.18f && b >= r * 0.92f;
+            if (sand || snow) { sandCells_[x + y * W] = sand ? 1 : 2; ++n; }
         }
     sandW_ = W;
     sandH_ = H;
-    log::info("MapRenderer: {} of {} ground cells are sand (footprints)", n, W * H);
+    log::info("MapRenderer: {} of {} ground cells are sand/snow (footprints{})", n, W * H, snowMap ? ", snow map" : "");
     if (n == 0) { sandCells_.clear(); sandW_ = sandH_ = 0; }
 }
 
-bool MapRenderer::sandAt(float wx, float wz) const {
-    if (sandCells_.empty()) return false;
+u8 MapRenderer::groundKind(float wx, float wz) const {
+    if (sandCells_.empty()) return 0;
     const int x = static_cast<int>(std::floor(static_cast<float>(sandW_) - wx)), y = static_cast<int>(std::floor(wz));
-    if (x < 0 || y < 0 || x >= static_cast<int>(sandW_) || y >= static_cast<int>(sandH_)) return false;
-    return sandCells_[static_cast<usize>(x) + static_cast<usize>(y) * sandW_] != 0;
+    if (x < 0 || y < 0 || x >= static_cast<int>(sandW_) || y >= static_cast<int>(sandH_)) return 0;
+    return sandCells_[static_cast<usize>(x) + static_cast<usize>(y) * sandW_];
 }
 
 void MapRenderer::destroy() {

@@ -11744,7 +11744,7 @@ void GameScene::updateAmbientFx(float dt) {
             }
         }
     }
-    // Footprints on sand (uaRO-HD 3.0.25): a dark print every step of a unit walking on a sand cell, left and
+    // Footprints on sand and Lutie snow (uaRO-HD 3.0.25): a print every step of a unit walking there, left and
     // right of its path in turn, lying flat on the ground and fading out over a few seconds.
     if (footprintsOn_ && renderer_.ready()) {
         footAcc_ += dt;
@@ -11752,7 +11752,8 @@ void GameScene::updateAmbientFx(float dt) {
         if (footAcc_ >= kStep) {
             footAcc_ -= kStep;
             auto print = [&](const Mover& mv, const Vec3& pos) {
-                if (!mv.active || !renderer_.sandAt(pos.x, pos.z)) return;
+                const u8 kind = mv.active ? renderer_.groundKind(pos.x, pos.z) : 0;
+                if (!kind) return;
                 float surfY;
                 if (waterSurfaceAt(pos.x, pos.z, surfY) && pos.y < surfY) return;  // wading: the water trail's job
                 float dx = mv.to.x - mv.from.x, dz = mv.to.z - mv.from.z;
@@ -11765,8 +11766,13 @@ void GameScene::updateAmbientFx(float dt) {
                 Particle p;
                 p.groundFlat = true;
                 p.alphaBlend = true;
-                p.r = 0.30f; p.g = 0.22f; p.b = 0.12f;  // dark wet-sand brown
-                p.a = 0.42f; p.da = -0.09f;             // fades over ~4.5 s
+                if (kind == 2) {  // snow: a soft blue-grey dent
+                    p.r = 0.45f; p.g = 0.52f; p.b = 0.62f;
+                    p.a = 0.38f; p.da = -0.08f;
+                } else {
+                    p.r = 0.30f; p.g = 0.22f; p.b = 0.12f;  // dark wet-sand brown
+                    p.a = 0.42f; p.da = -0.09f;             // fades over ~4.5 s
+                }
                 p.size = 0.13f;
                 p.life = 4.5f;
                 ambientFx_.emit(p);

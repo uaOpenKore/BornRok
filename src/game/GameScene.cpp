@@ -10924,6 +10924,23 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
         skillTargetId_ = id;
         skillTargetLevel_ = level;
         skillTargetInf_ = inf;
+        // "Skill on what's under the cursor" (uaRO-HD 3.0.25): no aiming click -- cast right now on the unit or
+        // cell under the mouse, as that click would. Mouse only (not touch / pad), and not with the mouse over a
+        // window. An attack skill with no monster under the cursor stays armed, so a click still aims it.
+        const InputState& cin = app.input();
+        if (app.skillOnCursor() && !app.touchMode() && !(cin.pad.connected && app.gamepadMode()) &&
+            !overWindowPrev(cin.mouseX, cin.mouseY)) {
+            constexpr u16 INF_GROUND_ = 2, INF_SUPPORT_ = 16, INF_TRAP_ = 32;
+            bool now = (inf & (INF_GROUND_ | INF_TRAP_ | INF_SUPPORT_)) != 0 || cin.shift;
+            if (!now) {
+                const u32 g = pickActor(cin.mouseX, cin.mouseY, kCursorMagnet);
+                now = g != 0 && isMobActor(g);
+            }
+            if (now) {
+                resolveSkillTarget(app);
+                skillTargeting_ = false;
+            }
+        }
     } else if (!(inf & INF_SELF)) {
         // inf is 0 OR a non-zero value with no SELF/TARGET bit we recognise -> legacy self-AID cast
         // (the server redirects). Previously only inf==0 fell here, so a self-buff whose inf came

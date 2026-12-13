@@ -231,6 +231,9 @@ public:
     int dmgStyle() const { return dmgStyle_; }
     // Buff icons next to party members in the Party list (uaRO-HD 3.0.25 "Бафы на панели группы"; on = All)
     bool partyBuffs() const { return partyBuffs_; }
+    // A skill key casts at once on the monster / player / cell under the mouse, no aiming click (uaRO-HD 3.0.25)
+    bool skillOnCursor() const { return skillOnCursor_; }
+    void setSkillOnCursor(bool on) { skillOnCursor_ = on; saveConfig(); }
     void setPartyBuffs(bool on) { partyBuffs_ = on; saveConfig(); }
     void setDmgStyle(int s) { dmgStyle_ = std::clamp(s, 0, 2); saveConfig(); }
     bool mouseInvertY() const { return mouseInvertY_; }
@@ -403,6 +406,7 @@ private:
     bool redCell_ = false;     // off by default, like uaRO-HD (S. 2026-12-10)
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
+    bool skillOnCursor_ = false;  // off by default, like uaRO-HD
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)

@@ -150,6 +150,12 @@ for line in open(os.path.join(root, "db/refine_db.txt"), encoding="utf-8", error
     if s:
         refine_rows.append([num(x) for x in s.split(",") if x.strip()])
 refine_rows = refine_rows[:5]
+# db/pet_db.txt: the tameable monsters -> lure item and capture rate (per 10000), for the target card's chance
+pets = {}
+for line in open(os.path.join(root, "db/pet_db.txt"), encoding="utf-8", errors="replace"):
+    f = line.split("//")[0].split(",")
+    if len(f) > 13 and f[0].strip().isdigit():
+        pets[int(f[0])] = (num(f[3]), num(f[13]))
 assert len(refine_rows) == 5 and all(len(r) >= 13 for r in refine_rows), "refine_db.txt: 5 rows of 13 numbers"
 
 spawns = {}  # mob -> {map: [count, delay]}
@@ -284,6 +290,10 @@ with open(OUT, "w", encoding="utf-8") as o:
     for r in refine_rows:
         o.write("    {%d, {%s}},\n" % (r[2], ", ".join(str(v) for v in r[3:13])))
     o.write("};\nconst RefineRow* refineTable() { return kRefine; }\n\n")
+    o.write("static const Pet kPets[] = {\n")
+    for mid in sorted(pets):
+        o.write("    {%d, %d, %d},\n" % (mid, pets[mid][0], pets[mid][1]))
+    o.write("};\nconst Pet* pets(std::size_t& n) { n = sizeof(kPets) / sizeof(kPets[0]); return kPets; }\n\n")
     o.write("static const Npc kNpcs[] = {\n")
     for mp, nm, x, y, k in npcs:
         o.write("    {%s, %s, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k))

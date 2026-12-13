@@ -1975,6 +1975,20 @@ int serverRefineChance(u32 nameid, int refine, int dex, int luk) {
     return c;
 }
 
+// The chance x100 that a taming item works on this monster now, as pet.c pet_catch_process2 computes it:
+// (capture + (my base level - mob level) * 30 + my LUK * 20) * (200 - mob HP%) / 100, at least 0.01%
+// (conf pet_catch_rate 100). -1 = not tameable. *lure = its taming item. (uaRO-HD 3.0.25 tame chance)
+int serverTameChance(u16 mobId, int mobLv, int baseLv, int luk, int hpPct, u32* lure) {
+    std::size_t n = 0;
+    const ref::Pet* all = ref::pets(n);
+    const ref::Pet* e = all + n;
+    const ref::Pet* p = std::lower_bound(all, e, mobId, [](const ref::Pet& m, u16 v) { return m.mob < v; });
+    if (p == e || p->mob != mobId) return -1;
+    if (lure) *lure = p->lure;
+    int c = (p->capture + (baseLv - mobLv) * 30 + luk * 20) * (200 - std::clamp(hpPct, 0, 100)) / 100;
+    return std::clamp(c, 1, 10000);
+}
+
 int itemTabBucket(u8 type) {
     switch (type) {
         case 0: case 2: case 11: case 18: return 0;
@@ -22197,8 +22211,23 @@ void GameScene::drawTargetCard(Application& app) {
         const std::string pct = std::to_string(hit->second) + "%";
         font.draw(sb, bx + bw - font.width(pct, 0.85f), by - 13.0f, 0.85f, ui::rgba(230, 230, 230, 255), pct);
     }
+    float below = y + h + 2.0f;  // lines under the card
+    if (mob) {  // tameable: the chance of its taming item right now (my level + LUK, its HP)
+        u32 lure = 0;
+        const auto hp = mobHpPct_.find(attackTarget_);
+        const int tc = serverTameChance(mob->id, static_cast<int>(mob->lv), baseLevel_, cstat_.luk + cstat_.bonusLuk,
+                                        hp != mobHpPct_.end() ? hp->second : 100, &lure);
+        if (tc > 0) {
+            char b[160];
+            std::snprintf(b, sizeof b, "Tame: %d.%02d%% with %s", tc / 100, tc % 100, app.itemDb().name(lure).c_str());
+            const float tw2 = font.width(b, 0.9f);
+            sb.draw(x0 + 2.0f, below - 1.0f, tw2 + 6.0f, 15.0f, ui::rgba(0, 0, 0, 140));
+            font.draw(sb, x0 + 4.0f, below, 0.9f, ui::rgba(150, 230, 150, 255), b);
+            below += 15.0f;
+        }
+    }
     if (hov && mob) {
-        font.draw(sb, x0 + 4.0f, y + h + 2.0f, 0.9f, ui::rgba(200, 200, 200, 220), "Click: its Reference card");
+        font.draw(sb, x0 + 4.0f, below, 0.9f, ui::rgba(200, 200, 200, 220), "Click: its Reference card");
         if (in.mousePressed) refOpenAt(0, mob->id);
     }
     uiBlockRects_.push_back({x0, y, w, h});  // a click on the card is not a walk under it

@@ -11744,6 +11744,43 @@ void GameScene::updateAmbientFx(float dt) {
             }
         }
     }
+    // Footprints on sand (uaRO-HD 3.0.25): a dark print every step of a unit walking on a sand cell, left and
+    // right of its path in turn, lying flat on the ground and fading out over a few seconds.
+    if (footprintsOn_ && renderer_.ready()) {
+        footAcc_ += dt;
+        constexpr float kStep = 0.3f;  // seconds between prints of one walking unit
+        if (footAcc_ >= kStep) {
+            footAcc_ -= kStep;
+            auto print = [&](const Mover& mv, const Vec3& pos) {
+                if (!mv.active || !renderer_.sandAt(pos.x, pos.z)) return;
+                float surfY;
+                if (waterSurfaceAt(pos.x, pos.z, surfY) && pos.y < surfY) return;  // wading: the water trail's job
+                float dx = mv.to.x - mv.from.x, dz = mv.to.z - mv.from.z;
+                const float len = std::sqrt(dx * dx + dz * dz);
+                if (len < 1e-4f) return;
+                dx /= len; dz /= len;
+                const float side = (footSeed_++ & 1) ? 0.09f : -0.09f;  // left / right foot
+                const float px = pos.x - dz * side, pz = pos.z + dx * side;
+                ambientFx_.setEmitter({px, surfaceHeight(px, pz) + 0.03f, pz});
+                Particle p;
+                p.groundFlat = true;
+                p.alphaBlend = true;
+                p.r = 0.30f; p.g = 0.22f; p.b = 0.12f;  // dark wet-sand brown
+                p.a = 0.42f; p.da = -0.09f;             // fades over ~4.5 s
+                p.size = 0.13f;
+                p.life = 4.5f;
+                ambientFx_.emit(p);
+            };
+            print(playerMove_, playerPos_);
+            constexpr float kFootCull = 35.0f;
+            for (const auto& kv : actors_) {
+                const MapActor& a = kv.second;
+                const float ddx = a.pos.x - playerPos_.x, ddz = a.pos.z - playerPos_.z;
+                if (ddx * ddx + ddz * ddz > kFootCull * kFootCull) continue;
+                print(a.move, a.pos);
+            }
+        }
+    }
     if (ambientEmitters_.empty()) return;
     constexpr float kCullDist = 80.0f;  // emit only near the player; far chimneys are invisible anyway
     for (AmbientEmitter& em : ambientEmitters_) {
@@ -12144,6 +12181,7 @@ void GameScene::update(Application& app, double dt) {
         }
     }
     skillParticles_.update(static_cast<float>(dt));  // advance coded skill-effect particles
+    footprintsOn_ = app.footprints();
     updateAmbientFx(static_cast<float>(dt));         // map smoke/fireflies/sparkles (#32)
     updateClouds(app, static_cast<float>(dt));       // airship/sky-map drifting clouds (roBrowser Sky.js)
     app.audio().updateListener(playerPos_);  // keep BGM looping + fade map ambients by distance (#103)

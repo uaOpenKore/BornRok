@@ -491,6 +491,9 @@ private:
     // Water wake trails (#watertrail): throttle + seed for ripple rings under moving units on water.
     float waterTrailAcc_ = 0;
     int waterTrailSeed_ = 0;
+    float footAcc_ = 0;
+    bool footprintsOn_ = true;  // Application::footprints(), copied each frame for updateAmbientFx
+    int footSeed_ = 0;
     // Airship sky clouds (ported from roBrowser Renderer/Effects/Sky.js): the airship maps
     // (airplane/airplane_01) and a few "sky" maps render a field of slowly drifting cloud billboards
     // around the player. Purely client-side, keyed on the map name (same list as skyColorForMap).

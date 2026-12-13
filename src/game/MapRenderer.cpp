@@ -289,6 +289,7 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
     radius_ = std::max(maxx - minx, maxz - minz) * 0.6f;
     if (radius_ < 1.0f) radius_ = 100.0f;
 
+    buildSandMask();
     ready_ = true;
     log::info("MapRenderer: '{}' ready ({} verts, {} textures, {} batches)", mapName,
               map_.ground.vertices.size(), map_.textures.size(), map_.ground.batches.size());
@@ -452,7 +453,64 @@ void MapRenderer::pumpUploads(u64 budgetBytes) {
     models_.pumpUploads(budgetBytes);
 }
 
+// Sand cells for footprints. A cell's top face samples the part of its texture it shows (8x8 points, like the
+// grass test) and is sand when the mean is yellow-ish: red >= green > blue, warm (red well above blue), green
+// close to red (yellow, not the red-brown of dirt), not dark, not pale grey stone. Green-led (grass) fails red >=
+// green on its own. Interiors (a ...내부 folder) never.
+void MapRenderer::buildSandMask() {
+    sandCells_.clear();
+    sandW_ = sandH_ = 0;
+    const Gnd& g = map_.gnd;
+    const u32 W = g.width(), H = g.height();
+    const auto& cubes = g.cubes();
+    const auto& surfs = g.surfaces();
+    const auto& names = g.textures();
+    if (W == 0 || H == 0 || cubes.size() < static_cast<usize>(W) * H) return;
+    sandCells_.assign(static_cast<usize>(W) * H, 0);
+    u32 n = 0;
+    for (u32 y = 0; y < H; ++y)
+        for (u32 x = 0; x < W; ++x) {
+            const GndCube& c = cubes[x + y * W];
+            if (c.tileUp < 0 || static_cast<usize>(c.tileUp) >= surfs.size()) continue;
+            const GndSurface& s = surfs[c.tileUp];
+            const int tid = s.textureId;
+            if (tid < 0 || static_cast<usize>(tid) >= map_.textures.size() || !map_.textures[tid]) continue;
+            if (static_cast<usize>(tid) < names.size() && names[tid].find("\xB3\xBB\xBA\xCE") != std::string::npos) continue;
+            const Image& img = *map_.textures[tid];
+            if (!img.valid() || img.width == 0 || img.height == 0) continue;
+            const float u0 = std::min({s.u[0], s.u[1], s.u[2], s.u[3]}), u1 = std::max({s.u[0], s.u[1], s.u[2], s.u[3]});
+            const float v0 = std::min({s.v[0], s.v[1], s.v[2], s.v[3]}), v1 = std::max({s.v[0], s.v[1], s.v[2], s.v[3]});
+            float r = 0, gg = 0, b = 0;
+            for (int j = 0; j < 8; ++j)
+                for (int k = 0; k < 8; ++k) {
+                    const float u = u0 + (u1 - u0) * (k + 0.5f) / 8.0f, v = v0 + (v1 - v0) * (j + 0.5f) / 8.0f;
+                    const int px = std::clamp(static_cast<int>(std::floor(u * img.width)), 0, static_cast<int>(img.width) - 1);
+                    const int py = std::clamp(static_cast<int>(std::floor(v * img.height)), 0, static_cast<int>(img.height) - 1);
+                    const u8* p = &img.rgba[(static_cast<usize>(py) * img.width + px) * 4];
+                    r += p[0]; gg += p[1]; b += p[2];
+                }
+            r /= 64.0f * 255.0f; gg /= 64.0f * 255.0f; b /= 64.0f * 255.0f;
+            const float luma = 0.30f * r + 0.59f * gg + 0.11f * b;
+            const float sat = r > 1e-4f ? (r - b) / r : 0.0f;
+            const bool sand = r >= gg && gg > b && gg >= r * 0.72f && sat >= 0.22f && luma >= 0.30f && luma <= 0.92f;
+            if (sand) { sandCells_[x + y * W] = 1; ++n; }
+        }
+    sandW_ = W;
+    sandH_ = H;
+    log::info("MapRenderer: {} of {} ground cells are sand (footprints)", n, W * H);
+    if (n == 0) { sandCells_.clear(); sandW_ = sandH_ = 0; }
+}
+
+bool MapRenderer::sandAt(float wx, float wz) const {
+    if (sandCells_.empty()) return false;
+    const int x = static_cast<int>(std::floor(static_cast<float>(sandW_) - wx)), y = static_cast<int>(std::floor(wz));
+    if (x < 0 || y < 0 || x >= static_cast<int>(sandW_) || y >= static_cast<int>(sandH_)) return false;
+    return sandCells_[static_cast<usize>(x) + static_cast<usize>(y) * sandW_] != 0;
+}
+
 void MapRenderer::destroy() {
+    sandCells_.clear();
+    sandW_ = sandH_ = 0;
     pendingGround_.clear();  // their placeholders are in textures_, freed below
     for (auto t : textures_)
         if (bgfx::isValid(t) && t.idx != white_.idx) bgfx::destroy(t);

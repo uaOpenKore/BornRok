@@ -23,6 +23,10 @@ public:
     bool load(Application& app, const std::string& mapName);
     void destroy();
     bool ready() const { return ready_; }
+    // Is the ground at world (wx, wz) sand? Footprints (uaRO-HD 3.0.25). Decided once per map at load from the
+    // colour of the part of its texture each ground cell shows (S. 2026-12-13: sand is yellow with shades, and
+    // has no grass).
+    bool sandAt(float wx, float wz) const;
     // Relief (normal) maps for the ground and the models exist only while Normals is on; call once a
     // frame - it builds them when Normals gets switched on and frees them when it gets switched off.
     void syncNormals(Application& app);
@@ -66,6 +70,9 @@ private:
     void ensureCpuTextures(Application& app);
     void releaseCpuTextures();
     bool cpuTexReleased_ = false;
+    std::vector<u8> sandCells_;  // per GND cell, 1 = sand (see sandAt)
+    u32 sandW_ = 0, sandH_ = 0;
+    void buildSandMask();
     void freeNormalMaps();
 
     struct PendingGround {

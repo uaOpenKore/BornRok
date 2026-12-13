@@ -237,6 +237,9 @@ public:
     // Costs memory: both maps' textures live at once for the load (see GameScene::changeMap).
     bool seamlessWarp() const { return seamlessWarp_; }
     void setSeamlessWarp(bool on) { seamlessWarp_ = on; saveConfig(); }
+    // Footprints on sand behind walking units (uaRO-HD 3.0.25).
+    bool footprints() const { return footprints_; }
+    void setFootprints(bool on) { footprints_ = on; saveConfig(); }
     void setSkillOnCursor(bool on) { skillOnCursor_ = on; saveConfig(); }
     void setPartyBuffs(bool on) { partyBuffs_ = on; saveConfig(); }
     void setDmgStyle(int s) { dmgStyle_ = std::clamp(s, 0, 2); saveConfig(); }
@@ -412,6 +415,7 @@ private:
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD
     bool seamlessWarp_ = false;   // off by default, like uaRO-HD
+    bool footprints_ = true;
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)

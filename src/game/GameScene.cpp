@@ -2288,6 +2288,7 @@ void GameScene::onEnter(Application& app) {
 void GameScene::onExit(Application& app) {
     onlinemark::clear(app.session().login);  // this window no longer plays this login
     writeHotbar(app);  // flush the latest layout (incl. any debounced change) immediately on leaving
+    if (collDirty_) collSave(app);
     conn_.disconnect();
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
     warps_.clear();
@@ -4116,6 +4117,11 @@ void GameScene::pumpStream(Application& app) {
                 u32 gid = 0;
                 u8 reason = 0;
                 if (net::decodeVanish(rx.data(), rx.size(), gid, reason) != 0) {
+                    if (killTouched_.erase(gid) && reason == 1)  // a monster I hit died: an all-time kill
+                        if (auto ait = actors_.find(gid); ait != actors_.end() && isMobActor(gid)) {
+                            ++killsByMob_[ait->second.info.class_];
+                            collDirty_ = true;
+                        }
                     if (reason == 1 && huntTouched_.erase(gid)) {  // a monster I hit died: my kill (Hunt panel)
                         std::string nm;
                         if (auto nit = names_.find(gid); nit != names_.end()) nm = nit->second;
@@ -8150,6 +8156,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
+    killTouched_.clear();
     partyStatus_.clear();
     mapPvpType_ = 0;       // reset pvp/gvg state; the new map re-sends 0x199 if it's a pvp/gvg map (S.)
     charMenuGid_ = 0;      // close a player context menu on warp
@@ -12550,6 +12557,11 @@ void GameScene::update(Application& app, double dt) {
     if (in.keyEquip) equipOpen_ = !equipOpen_;              // Alt+Q
     if (in.keySkills) skillsOpen_ = !skillsOpen_;           // Alt+S
     if (in.keyQuest) questOpen_ = !questOpen_;              // Alt+U -> quest journal (#136)
+    // Ctrl+L -> the Collection (cards, pets, kills; uaRO-HD 3.0.25)
+    if (in.ctrl && in.hotkeyRow == 2 && in.hotkeyCol == 8 && !chatFocused_) {
+        collOpen_ = !collOpen_;
+        collScroll_ = 0;
+    }
     // Ctrl+F -> the Reference (the F key by its position, any layout)
     if (in.ctrl && in.hotkeyRow == 2 && in.hotkeyCol == 3 && !chatFocused_) {
         refOpen_ = !refOpen_;
@@ -16025,6 +16037,8 @@ void GameScene::render(Application& app) {
     drawMvpTimers(app);    // below the status icons (S. 2026-11-24: it sat under them, unreadable)
     if (!dead_ && !menuOpen_) drawTargetCard(app);
     if (huntOpen_) drawHuntPanel(app);
+    collTick(app);
+    if (collOpen_) drawCollection(app);
     drawQuestTracker(app);
     // Auto-attack panel (#76): a bottom-right column -- Auto HP / Auto SP / Filter / AutoAttack (top
     // to bottom). AutoAttack toggles the nearest-mob attack; the other three open their windows (WIP).
@@ -22252,6 +22266,14 @@ void GameScene::drawTargetCard(Application& app) {
         font.draw(sb, bx + bw - font.width(pct, 0.85f), by - 13.0f, 0.85f, ui::rgba(230, 230, 230, 255), pct);
     }
     float below = y + h + 2.0f;  // lines under the card
+    if (mob) {  // this character's kills of it, all time
+        if (auto k = killsByMob_.find(mob->id); k != killsByMob_.end() && k->second > 0) {
+            const std::string ks = "Killed: " + std::to_string(k->second) + " (all time)";
+            sb.draw(x0 + 2.0f, below - 1.0f, font.width(ks, 0.9f) + 6.0f, 15.0f, ui::rgba(0, 0, 0, 140));
+            font.draw(sb, x0 + 4.0f, below, 0.9f, ui::rgba(230, 210, 140, 255), ks);
+            below += 15.0f;
+        }
+    }
     if (mob) {  // tameable: the chance of its taming item right now (my level + LUK, its HP)
         u32 lure = 0;
         const auto hp = mobHpPct_.find(attackTarget_);
@@ -22271,6 +22293,144 @@ void GameScene::drawTargetCard(Application& app) {
         if (in.mousePressed) refOpenAt(0, mob->id);
     }
     uiBlockRects_.push_back({x0, y, w, h});  // a click on the card is not a walk under it
+}
+
+// ---- Collection (uaRO-HD 3.0.25, Ctrl+L) ------------------------------------------------------------------------
+static std::string collPath(const std::string& file) {
+    std::string root = fs::data_dir();
+    if (!root.empty() && (root.back() == '/' || root.back() == '\\')) root.pop_back();
+    return (std::filesystem::path(root) / "settings" / file).string();
+}
+
+void GameScene::collTick(Application& app) {
+    const auto& s = app.session();
+    if (!collLoaded_ && !s.login.empty() && !s.charName.empty()) {
+        collLoaded_ = true;
+        std::ifstream h(collPath("collection-" + s.login + ".txt"));
+        unsigned long id = 0;
+        while (h >> id) collHad_.insert(static_cast<u32>(id));
+        std::ifstream k(collPath("kills-" + s.login + "-" + s.charName + ".txt"));
+        unsigned long mob = 0, n = 0;
+        while (k >> mob >> n) killsByMob_[static_cast<u16>(mob)] = static_cast<u32>(n);
+    }
+    if (time_ >= collScanAt_) {  // cards and pet eggs in my containers (and cards inserted in gear)
+        collScanAt_ = time_ + 5.0;
+        auto seen = [&](u32 id) {
+            const u8 t = serverItemType(id, 255);
+            if ((t == 6 || t == 7) && collHad_.insert(id).second) collDirty_ = true;
+        };
+        for (const auto* box : {&inventory_, &storage_, &cart_})
+            for (const auto& [ix, it] : *box) {
+                seen(it.nameid);
+                if (it.cards[0] != 0x00FF && it.cards[0] != 0x00FE && it.cards[0] != 0xFF00)
+                    for (u16 c : it.cards)
+                        if (c) seen(c);
+            }
+    }
+    if (collDirty_ && collLoaded_ && time_ >= collSaveAt_) {
+        collSaveAt_ = time_ + 30.0;
+        collSave(app);
+    }
+}
+
+void GameScene::collSave(Application& app) {
+    const auto& s = app.session();
+    if (!collLoaded_ || s.login.empty() || s.charName.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(collPath("x")).parent_path(), ec);
+    {
+        std::ofstream h(collPath("collection-" + s.login + ".txt"), std::ios::trunc);
+        for (u32 id : collHad_) h << id << '\n';
+    }
+    {
+        std::ofstream k(collPath("kills-" + s.login + "-" + s.charName + ".txt"), std::ios::trunc);
+        for (const auto& [mob, n] : killsByMob_) k << mob << ' ' << n << '\n';
+    }
+    collDirty_ = false;
+}
+
+void GameScene::drawCollection(Application& app) {
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    const InputState& in = app.input();
+    struct Row { std::string text; bool had; };
+    static std::vector<std::pair<u32, std::string>> cards;  // every card of the server, by name
+    if (cards.empty()) {
+        std::size_t n = 0;
+        const ref::Item* it = ref::items(n);
+        for (std::size_t i = 0; i < n; ++i)
+            if (it[i].type == 6) cards.push_back({it[i].id, it[i].name});
+        std::sort(cards.begin(), cards.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    }
+    std::size_t nm = 0;
+    const ref::Mob* mobs = ref::mobs(nm);
+    auto mobName = [&](u16 id) -> std::string {
+        const ref::Mob* e = mobs + nm;
+        const ref::Mob* m = std::lower_bound(mobs, e, id, [](const ref::Mob& a, u16 v) { return a.id < v; });
+        return m != e && m->id == id ? std::string(m->name) : "#" + std::to_string(id);
+    };
+    std::vector<Row> rows;
+    int have = 0, total = 0;
+    if (collTab_ == 0) {
+        for (const auto& [id, name] : cards) {
+            const bool h = collHad_.count(id) > 0;
+            rows.push_back({name, h});
+            have += h;
+        }
+        total = static_cast<int>(cards.size());
+    } else if (collTab_ == 1) {
+        std::size_t np = 0;
+        const ref::Pet* p = ref::pets(np);
+        for (std::size_t i = 0; i < np; ++i) {
+            const bool h = p[i].egg && collHad_.count(p[i].egg) > 0;
+            rows.push_back({mobName(p[i].mob), h});
+            have += h;
+        }
+        total = static_cast<int>(np);
+    } else {
+        std::vector<std::pair<u32, u16>> ks;
+        for (const auto& [mob, n] : killsByMob_) ks.push_back({n, mob});
+        std::sort(ks.begin(), ks.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (const auto& [n, mob] : ks) {
+            rows.push_back({mobName(mob) + "  x" + std::to_string(n), true});
+            total += static_cast<int>(n);
+        }
+        have = static_cast<int>(ks.size());
+    }
+    const float uiW = static_cast<float>(lastViewW_) / app.uiScale(), uiH = static_cast<float>(lastViewH_) / app.uiScale();
+    const float w = 380.0f, rowH = 17.0f;
+    const int vis = 20;
+    const float h = 22.0f + 24.0f + 18.0f + rowH * vis + 8.0f;
+    const float x = (uiW - w) * 0.5f, y = std::max(40.0f, (uiH - h) * 0.5f);
+    ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 205));
+    font.draw(sb, x + 6.0f, y + 3.0f, 0.95f, ui::rgba(255, 225, 60, 255), "Collection  (Ctrl+L)");
+    if (ui::button(sb, font, in, x + w - 20.0f, y + 2.0f, 16.0f, 16.0f, "x", 0.9f)) collOpen_ = false;
+    static const char* kTabs[3] = {"Cards", "Pets", "Kills"};
+    for (int t = 0; t < 3; ++t) {
+        const float bx = x + 6.0f + static_cast<float>(t) * 82.0f;
+        if (ui::button(sb, font, in, bx, y + 22.0f, 78.0f, 20.0f, kTabs[t], 0.9f)) { collTab_ = t; collScroll_ = 0; }
+        if (t == collTab_) ui::border(sb, bx, y + 22.0f, 78.0f, 20.0f, ui::rgba(255, 225, 60, 255));
+    }
+    const std::string sum = collTab_ == 2 ? std::to_string(have) + " kinds, " + std::to_string(total) + " kills by this character"
+                                          : "had " + std::to_string(have) + " of " + std::to_string(total) + " on this account";
+    font.draw(sb, x + 6.0f, y + 46.0f, 0.85f, ui::rgba(200, 200, 205, 255), sum);
+    const float listY = y + 64.0f;
+    const int n = static_cast<int>(rows.size());
+    if (in.wheel != 0.0f && in.hit(x, listY, w, rowH * vis)) collScroll_ -= static_cast<int>(in.wheel) * 3;
+    collScroll_ = std::clamp(collScroll_, 0, std::max(0, n - vis));
+    for (int i = 0; i < vis && collScroll_ + i < n; ++i) {
+        const Row& r = rows[static_cast<std::size_t>(collScroll_ + i)];
+        const float ry = listY + static_cast<float>(i) * rowH;
+        if (collTab_ != 2) font.draw(sb, x + 8.0f, ry, 0.9f, r.had ? ui::rgba(110, 230, 110, 255) : ui::rgba(90, 90, 98, 255),
+                                     r.had ? "v" : "-");
+        font.draw(sb, x + 22.0f, ry, 0.9f, r.had ? ui::rgba(235, 235, 240, 255) : ui::rgba(140, 140, 148, 255), r.text);
+    }
+    if (n > vis) {  // scroll position
+        const float th = std::max(12.0f, rowH * vis * static_cast<float>(vis) / static_cast<float>(n));
+        const float ty = listY + (rowH * vis - th) * static_cast<float>(collScroll_) / static_cast<float>(n - vis);
+        sb.draw(x + w - 6.0f, ty, 3.0f, th, ui::rgba(150, 150, 165, 220));
+    }
+    uiBlockRects_.push_back({x, y, w, h});
 }
 
 static std::string questTrackPath() {

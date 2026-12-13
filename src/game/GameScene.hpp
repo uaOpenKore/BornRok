@@ -195,11 +195,26 @@ private:
         huntTouched_.clear(); huntKills_.clear(); huntKillsTotal_ = 0;
     }
     void huntHit(u32 dst, i64 dmg) {
-        if (!huntOpen_ || dmg <= 0) return;
+        if (dmg <= 0) return;
+        killTouched_.insert(dst);  // all-time kills count even with the Hunt panel closed
+        if (!huntOpen_) return;
         huntHits_.push_back({time_, static_cast<u32>(dmg)});
         huntTouched_.insert(dst);
     }
     void drawHuntPanel(Application& app);
+    // Collection (uaRO-HD 3.0.25, Ctrl+L): every card and pet of the server, marked when this account ever had it
+    // (seen in the bag, storage, cart or inserted in gear; settings/collection-<login>.txt), and this character's
+    // kills of all time (a monster I hit that died; settings/kills-<login>-<char>.txt), also on the target card.
+    bool collOpen_ = false;
+    int collTab_ = 0, collScroll_ = 0;
+    std::unordered_map<u16, u32> killsByMob_;
+    std::unordered_set<u32> collHad_;
+    std::unordered_set<u32> killTouched_;  // monsters I hit that are still in view
+    bool collLoaded_ = false, collDirty_ = false;
+    double collSaveAt_ = 0.0, collScanAt_ = 0.0;
+    void collTick(Application& app);   // load once, scan the containers every 5 s, save dirty data every 30 s
+    void collSave(Application& app);
+    void drawCollection(Application& app);
     // Quest tracker (uaRO-HD's "Tracking", S.): quests pinned in the journal (click a title) show their
     // objectives on the screen. settings/questtrack.txt.
     std::set<u32> questTracked_;

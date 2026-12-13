@@ -155,7 +155,7 @@ pets = {}
 for line in open(os.path.join(root, "db/pet_db.txt"), encoding="utf-8", errors="replace"):
     f = line.split("//")[0].split(",")
     if len(f) > 13 and f[0].strip().isdigit():
-        pets[int(f[0])] = (num(f[3]), num(f[13]))
+        pets[int(f[0])] = (num(f[3]), num(f[13]), num(f[4]))
 # db/produce_db.txt: what each craftable item is made with (its required skill), for the craft list's chance
 produce = {}
 for line in open(os.path.join(root, "db/produce_db.txt"), encoding="utf-8", errors="replace"):
@@ -300,7 +300,7 @@ with open(OUT, "w", encoding="utf-8") as o:
     o.write("};\nconst RefineRow* refineTable() { return kRefine; }\n\n")
     o.write("static const Pet kPets[] = {\n")
     for mid in sorted(pets):
-        o.write("    {%d, %d, %d},\n" % (mid, pets[mid][0], pets[mid][1]))
+        o.write("    {%d, %d, %d, %d},\n" % (mid, pets[mid][0], pets[mid][1], pets[mid][2]))
     o.write("};\nconst Pet* pets(std::size_t& n) { n = sizeof(kPets) / sizeof(kPets[0]); return kPets; }\n\n")
     o.write("static const Produce kProduce[] = {\n")
     for iid in sorted(produce):

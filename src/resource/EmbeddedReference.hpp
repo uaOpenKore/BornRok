@@ -34,7 +34,7 @@ struct Item {
 struct RefineRow { std::uint8_t safe; std::uint8_t pct[10]; };
 const RefineRow* refineTable();  // 5 rows
 // db/pet_db.txt: tameable monster -> its lure item and capture rate per 10000 (sorted by mob)
-struct Pet { std::uint16_t mob; std::uint32_t lure; std::uint16_t capture; };
+struct Pet { std::uint16_t mob; std::uint32_t lure; std::uint16_t capture; std::uint32_t egg; };
 const Pet* pets(std::size_t& n);
 // db/produce_db.txt: craftable item -> the skill that makes it (228 = Pharmacy), sorted by item
 struct Produce { std::uint32_t item; std::uint16_t skill; };

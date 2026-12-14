@@ -572,6 +572,11 @@ std::vector<u8> buildDealSelect(u32 npcId, u8 type);  // CZ_ACK_SELECT_DEALTYPE 
 struct ShopBuyEntry { u16 nameid = 0; u16 amount = 0; };   // one line of a buy order
 struct ShopSellEntry { u16 index = 0; u16 amount = 0; };   // one line of a sell order (index = inv slot+2)
 std::vector<u8> buildBuyList(const std::vector<ShopBuyEntry>& items);    // CZ_PC_PURCHASE_ITEMLIST (0xc8)
+// Item type from the 0xc6 buy list: weapon 4 (eggs are sent as 4), armour 5, pet armour 8 don't stack.
+bool shopTypeStackable(u8 type);
+// The server hands out 1 of a non-stackable line whatever its amount, so such a line becomes N lines of 1.
+// types[i] is the 0xc6 type of order[i].
+std::vector<ShopBuyEntry> expandBuyOrder(const std::vector<ShopBuyEntry>& order, const std::vector<u8>& types);
 std::vector<u8> buildSellList(const std::vector<ShopSellEntry>& items);  // CZ_PC_SELL_ITEMLIST (0xc9)
 
 // Kafra storage (client -> server). index is the raw wire index we received: inventory uses slot+2

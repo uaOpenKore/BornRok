@@ -1324,6 +1324,22 @@ TEST_CASE(protocol_shop_buy_list) {
     CHECK_EQ(static_cast<u16>(ob[6] | (ob[7] << 8)), 501);  // nameid
 }
 
+TEST_CASE(protocol_shop_buy_nonstackable_split) {
+    // The server gives 1 of a weapon/armour/egg/pet-armour line whatever its amount ("hexed packet"
+    // warning, 14.12 log): such a line must go out as N separate lines of 1.
+    std::vector<net::ShopBuyEntry> order{{2608, 3}, {501, 5}, {9001, 2}};
+    const std::vector<u8> types{5, 0, 4};  // armour, usable, egg (0xc6 sends eggs as weapon 4)
+    const auto out = net::expandBuyOrder(order, types);
+    CHECK_EQ(out.size(), 6u);
+    CHECK_EQ(out[0].nameid, 2608); CHECK_EQ(out[0].amount, 1);
+    CHECK_EQ(out[2].nameid, 2608); CHECK_EQ(out[2].amount, 1);
+    CHECK_EQ(out[3].nameid, 501);  CHECK_EQ(out[3].amount, 5);
+    CHECK_EQ(out[4].nameid, 9001); CHECK_EQ(out[4].amount, 1);
+    CHECK_EQ(out[5].nameid, 9001); CHECK_EQ(out[5].amount, 1);
+    CHECK(net::shopTypeStackable(0) && net::shopTypeStackable(3) && net::shopTypeStackable(10));
+    CHECK(!net::shopTypeStackable(4) && !net::shopTypeStackable(5) && !net::shopTypeStackable(8));
+}
+
 TEST_CASE(protocol_shop_sell_list) {
     // ZC_PC_SELL_ITEMLIST (0xc7): 4-byte header + one 10B entry = 14.
     B b(14, 0);

@@ -545,6 +545,19 @@ std::vector<u8> buildBuyList(const std::vector<ShopBuyEntry>& items) {
     return w.data();
 }
 
+bool shopTypeStackable(u8 type) { return type != 4 && type != 5 && type != 7 && type != 8; }
+
+std::vector<ShopBuyEntry> expandBuyOrder(const std::vector<ShopBuyEntry>& order, const std::vector<u8>& types) {
+    std::vector<ShopBuyEntry> out;
+    for (usize i = 0; i < order.size(); ++i) {
+        if (i < types.size() && !shopTypeStackable(types[i]) && order[i].amount > 1)
+            out.insert(out.end(), order[i].amount, ShopBuyEntry{order[i].nameid, 1});
+        else
+            out.push_back(order[i]);
+    }
+    return out;
+}
+
 std::vector<u8> buildSellList(const std::vector<ShopSellEntry>& items) {
     // S 00c9 <len>.W { <index>.W <amount>.W }*  — 4-byte header, then 4B per entry.
     ByteWriter w;

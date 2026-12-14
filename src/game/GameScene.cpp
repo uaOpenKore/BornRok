@@ -17271,7 +17271,8 @@ void GameScene::render(Application& app) {
                         dropDialogOpen_ = true;
                         dropAction_ = 3;
                         dropShopIdx_ = i;
-                        dropMax_ = buy ? 10000 : owned;  // buy cap raised 999 -> 10000 (S.)
+                        // buy cap raised 999 -> 10000 (S.); gear goes out one line per piece -> 100
+                        dropMax_ = buy ? (net::shopTypeStackable(shopBuy_[i].type) ? 10000 : 100) : owned;
                         dropQty_ = buy ? 1 : owned;  // default: all owned (sell), 1 (buy)
                         dropQtyField_.value = std::to_string(dropQty_);
                         dropQtyField_.caret = dropQtyField_.value.size();
@@ -17376,10 +17377,14 @@ void GameScene::render(Application& app) {
                            buy ? "buy" : "sell", 1.5f, !cantBuy) && !cantBuy) {
                 if (buy) {
                     std::vector<net::ShopBuyEntry> order;
+                    std::vector<u8> types;
                     for (int i = 0; i < static_cast<int>(shopQty_.size()) && i < n; ++i)
-                        if (shopQty_[i] > 0)
+                        if (shopQty_[i] > 0) {
                             order.push_back({shopBuy_[i].nameid, static_cast<u16>(shopQty_[i])});
-                    if (!order.empty()) conn_.send(net::buildBuyList(order));
+                            types.push_back(shopBuy_[i].type);
+                        }
+                    // 5 swords = 5 lines of 1: the server gives only 1 of a gear line (14.12 log).
+                    if (!order.empty()) conn_.send(net::buildBuyList(net::expandBuyOrder(order, types)));
                 } else {
                     std::vector<net::ShopSellEntry> order;
                     for (int i = 0; i < static_cast<int>(shopQty_.size()) && i < n; ++i)

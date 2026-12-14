@@ -8632,7 +8632,13 @@ const ui::UiImage* GameScene::skillIcon(Application& app, const std::string& nam
     ui::UiImage img;
     static const std::string kItemDir =
         "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/";
-    if (auto bytes = app.vfs().readPreferPng(kItemDir + name + ".bmp"))  // hi-res .png over .bmp (S.)
+    // Server-added skills without an icon of their own borrow a look-alike (S. 2026-12-14: Return To Eclage,
+    // the Fairy Wing skill 1020, shows the Teleport icon).
+    static const std::unordered_map<std::string, std::string> kIconAlias = {{"ECLAGE_RECALL", "AL_TELEPORT"}};
+    auto bytes = app.vfs().readPreferPng(kItemDir + name + ".bmp");  // hi-res .png over .bmp (S.)
+    if (!bytes)
+        if (auto a = kIconAlias.find(name); a != kIconAlias.end()) bytes = app.vfs().readPreferPng(kItemDir + a->second + ".bmp");
+    if (bytes)
         if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
             applyMagentaKey(*dec);
             img.w = static_cast<int>(dec->width);

@@ -142,7 +142,7 @@ const std::vector<std::pair<unsigned short, std::string>>& skillConstList() {
         {1007,"Create Elemental Converter"},{1008,"Elemental Change Water"},{1009,"Phantasmic Arrow"},
         {1010,"Pang Voice"},{1011,"Wink of Charm"},{1012,"Unfair Trick"},{1013,"Greed"},{1014,"Redemptio"},
         {1015,"Ki Translation"},{1016,"Ki Explosion"},{1017,"Elemental Change Earth"},
-        {1018,"Elemental Change Fire"},{1019,"Elemental Change Wind"},{8001,"Healing Touch"},{8002,"Avoid"},
+        {1018,"Elemental Change Fire"},{1019,"Elemental Change Wind"},{1020,"Return To Eclage"},{8001,"Healing Touch"},{8002,"Avoid"},
         {8003,"Brain Surgery"},{8004,"Change"},{8005,"Castling"},{8006,"Defense"},{8007,"Adamantium Skin"},
         {8008,"Bloodlust"},{8009,"Moonlight"},{8010,"Fleeting Move"},{8011,"Speed"},{8012,"S.B.R.44"},
         {8013,"Caprice"},{8014,"Benediction of Chaos"},{8015,"Instruct"},{8016,"Bio Explosion"},{8201,"Bash"},

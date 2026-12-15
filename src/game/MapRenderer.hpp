@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,32 @@
 namespace uaro {
 
 class Application;
+class Vfs;
+
+// The CPU half of a map load (MapRenderer::prepare): everything that needs no GPU -- the map files read and
+// parsed, the ground tiles keyed / upscaled / mipped, the lightmap's mip chain, the per-cell light, the sand
+// mask, the relief maps (if Normals is on) and the models' textures. Made on a background thread by the
+// seamless-warp prefetch (S. 2026-12-15), turned into GPU resources by MapRenderer::finish on the main thread.
+struct MapPrep {
+    std::string name;
+    MapData map;
+    struct Tile {
+        u16 w = 0, h = 0;
+        std::vector<u8> chain;  // empty = no valid image (white)
+    };
+    std::vector<Tile> ground;   // parallel to map.textures
+    std::vector<Tile> relief;   // parallel to gnd.textures(), or empty when Normals was off
+    bool reliefBuilt = false;
+    std::vector<u8> lightmap;   // mip chain, empty = neutral 1x1
+    int lightmapW = 0, lightmapH = 0;
+    std::vector<Vec3> cellLight;
+    std::vector<u8> sandCells;
+    u32 sandW = 0, sandH = 0;
+    Vec3 center{0, 0, 0};
+    float radius = 100.0f;
+    std::shared_ptr<ModelTexPrep> models;
+    double msRead = 0, msCpu = 0;  // timings for the log
+};
 
 // Owns the GPU resources for one map's ground mesh and draws it with a
 // caller-supplied camera. Shared by the offline MapScene (orbit camera) and the
@@ -20,7 +47,13 @@ class Application;
 // water and effects are layered on later.
 class MapRenderer {
 public:
-    bool load(Application& app, const std::string& mapName);
+    bool load(Application& app, const std::string& mapName);  // = prepare + finish, on this thread
+    // The CPU half (see MapPrep): VFS reads and image work only, safe on a background thread. nullptr when the
+    // map cannot be read or has no ground. `threads` = worker threads for the image work (1 = this one only).
+    static std::unique_ptr<MapPrep> prepare(Vfs& vfs, const std::string& mapName, unsigned threads);
+    // The GPU half, on the main thread: buffers, uniforms, placeholders (the real textures follow through
+    // pumpUploads), models, water, grass. The renderer must be empty (fresh or destroyed).
+    bool finish(Application& app, std::unique_ptr<MapPrep> prep);
     void destroy();
     bool ready() const { return ready_; }
     // Is the ground at world (wx, wz) sand? Footprints (uaRO-HD 3.0.25). Decided once per map at load from the
@@ -74,7 +107,9 @@ private:
     bool cpuTexReleased_ = false;
     std::vector<u8> sandCells_;  // per GND cell, 1 = sand (see sandAt)
     u32 sandW_ = 0, sandH_ = 0;
-    void buildSandMask(bool snowMap);
+    static void buildSandMask(const MapData& map, bool snowMap, std::vector<u8>& cells, u32& w, u32& h);
+    static std::vector<MapPrep::Tile> buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads);
+    void uploadRelief(const std::vector<MapPrep::Tile>& tiles);
     void freeNormalMaps();
 
     struct PendingGround {

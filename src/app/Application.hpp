@@ -1,5 +1,8 @@
 #pragma once
 #include <algorithm>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>  // TARGET_OS_IOS (kWarpPrefetchPlatform)
+#endif
 #include <string>
 
 #include "app/SceneStack.hpp"
@@ -237,6 +240,10 @@ public:
     // Map change without the loading screen (uaRO-HD 3.0.25): the old map stays on screen while the next one loads.
     // Costs memory: both maps' textures live at once for the load (see GameScene::changeMap).
     bool seamlessWarp() const { return seamlessWarp_; }
+    // Seamless warps (S. 2026-12-15): the map behind a portal the player walks up to is prepared in the
+    // background and the one left behind is kept, so a walk through a portal shows no loading screen. PC only
+    // (S.: "это для пк, а для консолей и андроида не нужно"); game.cfg "warpprefetch 0" turns it off.
+    bool warpPrefetch() const { return kWarpPrefetchPlatform && warpPrefetch_; }
     void setSeamlessWarp(bool on) { seamlessWarp_ = on; saveConfig(); }
     // Footprints on sand behind walking units (uaRO-HD 3.0.25).
     bool footprints() const { return footprints_; }
@@ -355,6 +362,11 @@ private:
 #else
     static constexpr bool kDesktopDefaults = false;
 #endif
+#if defined(__APPLE__) && !(TARGET_OS_IOS || TARGET_OS_SIMULATOR)
+    static constexpr bool kWarpPrefetchPlatform = true;   // macOS
+#else
+    static constexpr bool kWarpPrefetchPlatform = kDesktopDefaults;  // Windows (not UWP/Xbox), Linux (not Android)
+#endif
     int fpsLimit_ = 30, worldFilter_ = 2, objFilter_ = 1;  // 30 fps (S. 2026-11-24: back from 60); world trilinear, objects bilinear
     std::string language_ = "en";  // UI language ISO code; loads texts/<code>.cfg (#104 i18n)
     int gameMode_ = 0;                   // 0 = Kbd+Mouse, 1 = TouchScreen, 2 = GamePad
@@ -416,6 +428,7 @@ private:
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD
     bool seamlessWarp_ = false;   // off by default, like uaRO-HD
+    bool warpPrefetch_ = true;    // see warpPrefetch()
     bool footprints_ = true;
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)

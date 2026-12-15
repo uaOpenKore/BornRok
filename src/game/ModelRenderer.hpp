@@ -2,6 +2,7 @@
 #include <bgfx/bgfx.h>
 
 #include <future>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,8 @@
 namespace uaro {
 
 class Application;
+class Vfs;
+struct ModelTexPrep;  // the CPU half of a model load (textures read + decoded), see prepareTextures
 
 // Renders the RSM model objects of a map (buildings, props, trees). Each unique
 // model is baked once — its node hierarchy transforms are composed and the
@@ -21,7 +24,10 @@ class Application;
 // camera); this only sets per-placement model matrices.
 class ModelRenderer {
 public:
-    bool load(Application& app, const MapData& map);
+    bool load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep = nullptr);
+    // Read + decode + key + mip every texture the map's models name (pure CPU and VFS reads, safe off the main
+    // thread: the seamless-warp prefetch runs it in the background). load() takes the result instead of doing it.
+    static std::shared_ptr<ModelTexPrep> prepareTextures(Vfs& vfs, const MapData& map, unsigned threads);
     void destroy();
     bool ready() const { return ready_; }
 

@@ -239,6 +239,23 @@ private:
     void drawLoadingOverlay(Application& app);
 
     MapRenderer renderer_;
+    // Seamless warps (S. 2026-12-15, PC only, Application::warpPrefetch): maps held ready beside the current one
+    // -- the one the player just left and the ones prepared behind a portal he walked up to. A walk through a
+    // portal swaps one of them in without a loading screen; maps more than one portal away are freed.
+    struct StandbyMap {
+        std::string name;                   // render map name (as mapBase_)
+        std::unique_ptr<MapRenderer> r;
+        double usedAt = 0.0;                // time_ it was last current / made (oldest goes first)
+    };
+    std::vector<StandbyMap> standby_;
+    std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)
+    std::string prefetchName_;
+    double prefetchStartT_ = 0.0, prefetchCheckT_ = 0.0;
+    std::set<std::string> prefetchFailed_;  // maps whose prepare failed (not retried)
+    void updatePrefetch(Application& app);
+    std::unique_ptr<MapRenderer> takeStandby(Application& app, const std::string& name);
+    void trimStandby(Application& app, const std::string& keepAlso);  // free maps not one portal away
+    void clearStandby();
     CharacterActor player_;
     bool charDyeSeen_ = true;  // the Character Dye setting (g_charDye) the PC sprites were composed with
     CharacterActor falcon_;        // hunter/sniper falcon (data/sprite/아이템/ht_falcon), drawn when OPTION_FALCON

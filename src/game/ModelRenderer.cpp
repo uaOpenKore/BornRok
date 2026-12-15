@@ -185,7 +185,37 @@ bgfx::TextureHandle uploadBmp(const std::vector<u8>& bytes, const char* dbgName 
 }
 } // namespace
 
-bool ModelRenderer::load(Application& app, const MapData& map) {
+struct ModelTexPrep {
+    std::unordered_map<std::string, PreparedTex> prepared;
+};
+
+std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const MapData& map, unsigned threads) {
+    auto out = std::make_shared<ModelTexPrep>();
+    auto& prepared = out->prepared;
+    std::vector<std::string> names;
+    std::vector<std::vector<u8>> blobs;
+    for (const Rsm& rsm : map.rsmCache)
+        for (const std::string& n : rsm.textures())
+            if (!n.empty() && prepared.emplace(n, PreparedTex{}).second)
+                if (auto bytes = vfs.readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
+                    names.push_back(n);
+                    blobs.push_back(std::move(*bytes));
+                }
+    std::vector<PreparedTex> results(names.size());
+    std::atomic<usize> next{0};
+    auto work = [&] {
+        for (usize i; (i = next.fetch_add(1)) < names.size();) results[i] = prepareTex(blobs[i], names[i].c_str());
+    };
+    const unsigned nThreads = std::max(1u, threads);
+    std::vector<std::thread> pool;
+    for (unsigned t = 1; t < nThreads && t < names.size(); ++t) pool.emplace_back(work);
+    work();
+    for (auto& t : pool) t.join();
+    for (usize i = 0; i < names.size(); ++i) prepared[names[i]] = std::move(results[i]);
+    return out;
+}
+
+bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep) {
     program_ = load_program(app.assetDir(), "vs_model", "fs_model");
     if (!bgfx::isValid(program_)) {
         log::warn("ModelRenderer: model shader unavailable; objects not drawn");
@@ -245,29 +275,9 @@ bool ModelRenderer::load(Application& app, const MapData& map) {
         tLap = now;
         return ms;
     };
-    std::unordered_map<std::string, PreparedTex> prepared;
-    {
-        std::vector<std::string> names;
-        std::vector<std::vector<u8>> blobs;
-        for (const Rsm& rsm : map.rsmCache)
-            for (const std::string& n : rsm.textures())
-                if (!n.empty() && prepared.emplace(n, PreparedTex{}).second)
-                    if (auto bytes = app.vfs().readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
-                        names.push_back(n);
-                        blobs.push_back(std::move(*bytes));
-                    }
-        std::vector<PreparedTex> results(names.size());
-        std::atomic<usize> next{0};
-        auto work = [&] {
-            for (usize i; (i = next.fetch_add(1)) < names.size();) results[i] = prepareTex(blobs[i], names[i].c_str());
-        };
-        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-        std::vector<std::thread> pool;
-        for (unsigned t = 1; t < nThreads && t < names.size(); ++t) pool.emplace_back(work);
-        work();
-        for (auto& t : pool) t.join();
-        for (usize i = 0; i < names.size(); ++i) prepared[names[i]] = std::move(results[i]);
-    }
+    // Prepared in the background already (seamless-warp prefetch), or here on all cores.
+    if (!prep) prep = prepareTextures(app.vfs(), map, std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
+    std::unordered_map<std::string, PreparedTex>& prepared = prep->prepared;
     const double msTex = lapMs();  // read + decode + key + mips (the uploads land in 'meshes', on first use)
     std::unordered_map<std::string, bgfx::TextureHandle> texCache;
     auto getTexture = [&](const std::string& name) -> bgfx::TextureHandle {

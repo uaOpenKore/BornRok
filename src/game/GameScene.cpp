@@ -1,4 +1,6 @@
 #include "game/GameScene.hpp"
+#include "core/FrameProf.hpp"
+#include "world/WarpLinks.hpp"
 #include "render/BgfxCompat.hpp"
 #include "resource/EmbeddedReference.hpp"
 #include "game/OnlineMark.hpp"
@@ -105,6 +107,14 @@ std::string stripExt(const std::string& s) {
     const auto dot = s.find_last_of('.');
     return dot == std::string::npos ? s : s.substr(0, dot);
 }
+std::string asciiLower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+// Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
+constexpr int kPrefetchCells = 64;
+constexpr usize kMaxStandby = 3;                    // maps held beside the current one
+constexpr u64 kStandbyUploadBudget = 6ull << 20;    // their deferred texture uploads, bytes per frame
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
 // Which map's files to draw: a server map with no files of its own (airplane_01, y_airport, PvP/guild
 // rooms, bossnia_01-04 ...) uses a clone named in the content's data/resnametable.txt, as the classic
@@ -2332,6 +2342,7 @@ void GameScene::onExit(Application& app) {
     app.vfs().clearPreloadCache();       // any warmed file bytes
     cursor_.destroy();
     app.setCursorVisible(true);  // restore the OS cursor for the other scenes
+    clearStandby();
     renderer_.destroy();
     player_.destroy();
     destroySpritePass();
@@ -8115,7 +8126,53 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     // server's recompute settles. Don't let those LOWER a stat bonus in the window (see the 0x141
     // handler) so the window keeps the pre-warp value and doesn't flicker down (S.).
     statSettleUntil_ = time_ + 4.0;
-    if (!sameMap) {
+    // Seamless warps (S. 2026-12-15): the new map was prepared in the background (a portal the player walked up
+    // to) or is the one he just left -> swap it in, no loading screen, the mob sprites stay cached. A map that is
+    // not ready (a far teleport) takes the loading screen below, after the maps not next to it are freed.
+    std::unique_ptr<MapRenderer> readyMap;
+    const std::string srvTo = asciiLower(stripExt(mc.mapName));
+    if (!sameMap && app.warpPrefetch()) {
+        readyMap = takeStandby(app, base);
+        if (!readyMap && prefetchFut_.valid() && prefetchName_ == base) {
+            // Through the portal before its background prepare was done: wait for it (the rest of a load).
+            const auto tw = std::chrono::steady_clock::now();
+            if (prefetchFut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready && !app.seamlessWarp())
+                drawLoadingOverlay(app);
+            std::unique_ptr<MapPrep> prep = prefetchFut_.get();
+            prefetchName_.clear();
+            const double waitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count();
+            if (prep) {
+                readyMap = std::make_unique<MapRenderer>();
+                if (!readyMap->finish(app, std::move(prep))) {
+                    readyMap->destroy();
+                    readyMap.reset();
+                }
+            }
+            log::info("[seamless] '{}': waited {:.0f} ms for its background prepare (started {:.1f} s before the warp){}",
+                      base, waitMs, time_ - prefetchStartT_, readyMap ? "" : " -- it failed");
+        }
+    }
+    if (!sameMap && readyMap) {
+        const std::string left = mapBase_;
+        std::swap(renderer_, *readyMap);
+        if (!left.empty()) {
+            standby_.push_back({left, std::move(readyMap), time_});
+        } else {
+            readyMap->destroy();
+        }
+        log::info("[seamless] '{}' -> '{}' without a loading screen ('{}' kept in standby)", left, base, left);
+        spawnMapEffects(app);  // torch flames etc. for the new map
+        trimStandby(app, srvTo);
+    } else if (!sameMap) {
+        if (app.warpPrefetch()) {
+            log::info("[seamless] '{}' was not prepared: loading screen", base);
+            if (!mapBase_.empty() && renderer_.ready()) {  // keep the map left behind (freed below if not next door)
+                auto keep = std::make_unique<MapRenderer>();
+                std::swap(renderer_, *keep);
+                standby_.push_back({mapBase_, std::move(keep), time_});
+            }
+            trimStandby(app, srvTo);  // free what is not one portal away from the new map before it loads
+        }
         // "Map change without loading screen" (uaRO-HD 3.0.25, off by default): present nothing until the new map
         // is in, so the window keeps showing the last frame of the old map during the (blocking) load. The price:
         // no frames run between the destroy and the load, so bgfx frees the old map's textures only after the new
@@ -8232,6 +8289,127 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         conn_.send(net::buildLoadEndAck());
         status_ = trf("st.in_game", {s.charName});
     }
+}
+
+// ---- Seamless warps (S. 2026-12-15, PC only) -------------------------------------------------------------------
+// Every frame: a finished background prepare gets its GPU half here; the standby maps get their texture uploads;
+// twice a second the nearest portal within kPrefetchCells of the player starts the prepare of its map (one at a
+// time) unless that map is current, in standby or failed before. Everything goes to the log with "[seamless]".
+void GameScene::updatePrefetch(Application& app) {
+    if (!app.warpPrefetch()) {
+        if (!standby_.empty()) {
+            log::info("[seamless] turned off: freeing {} standby map(s)", standby_.size());
+            for (auto& sm : standby_) sm.r->destroy();
+            standby_.clear();
+        }
+        return;
+    }
+    auto inStandby = [this](const std::string& n) {
+        return std::any_of(standby_.begin(), standby_.end(), [&](const StandbyMap& sm) { return sm.name == n; });
+    };
+    if (prefetchFut_.valid() && prefetchFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        std::unique_ptr<MapPrep> prep = prefetchFut_.get();
+        const std::string name = prefetchName_;
+        prefetchName_.clear();
+        const double bgMs = (time_ - prefetchStartT_) * 1000.0;
+        if (!prep) {
+            prefetchFailed_.insert(name);
+            log::warn("[seamless] background prepare of '{}' failed ({:.0f} ms); not retried", name, bgMs);
+        } else if (name == mapBase_ || inStandby(name)) {
+            log::info("[seamless] '{}' prepared ({:.0f} ms) but no longer needed", name, bgMs);
+        } else {
+            const double filesMs = prep->msRead, cpuMs = prep->msCpu;
+            const auto t0 = std::chrono::steady_clock::now();
+            auto r = std::make_unique<MapRenderer>();
+            if (r->finish(app, std::move(prep))) {
+                const double gpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                log::info("[seamless] '{}' ready in standby: background {:.0f} ms (files {:.0f}, cpu {:.0f}), then {:.0f} ms "
+                          "on the game thread",
+                          name, bgMs, filesMs, cpuMs, gpuMs);
+                standby_.push_back({name, std::move(r), time_});
+                trimStandby(app, asciiLower(stripExt(app.session().mapName)));
+            } else {
+                r->destroy();
+                prefetchFailed_.insert(name);
+                log::warn("[seamless] '{}': GPU part failed; not retried", name);
+            }
+        }
+    }
+    for (auto& sm : standby_) sm.r->pumpUploads(kStandbyUploadBudget);
+
+    if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
+    prefetchCheckT_ = time_ + 0.5;
+    u16 px = 0, py = 0;
+    if (!worldToCell(playerPos_, px, py)) return;
+    const std::string srv = asciiLower(stripExt(app.session().mapName));
+    const WarpLink* best = nullptr;
+    int bestD = kPrefetchCells + 1;
+    std::string bestName;
+    for (const WarpLink* l : warp_links_from(srv)) {
+        const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
+        if (d >= bestD) continue;
+        std::string target = renderMapName(app.vfs(), l->to);
+        if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;
+        best = l;
+        bestD = d;
+        bestName = std::move(target);
+    }
+    if (!best) return;
+    // A share of the cores (the game keeps the rest): 1 on a 4-core CPU, 2 from 8.
+    const unsigned threads = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 2u);
+    log::info("[seamless] player {},{} on '{}': portal {},{} -> {} {},{} is {} cells away; preparing '{}' in the "
+              "background ({} thread(s); {} in standby)",
+              px, py, srv, best->x, best->y, best->to, best->tx, best->ty, bestD, bestName, threads, standby_.size());
+    prefetchName_ = bestName;
+    prefetchStartT_ = time_;
+    Vfs* vfs = &app.vfs();
+    prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads]() {
+        prof::g_background = true;  // not a frame's work: keep it out of the hitch log
+        return MapRenderer::prepare(*vfs, name, threads);
+    });
+}
+
+std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::string& name) {
+    for (auto it = standby_.begin(); it != standby_.end(); ++it)
+        if (it->name == name) {
+            std::unique_ptr<MapRenderer> r = std::move(it->r);
+            standby_.erase(it);
+            return r;
+        }
+    return nullptr;
+}
+
+// Keep only the maps one portal away from server map `srv` (S.: free the ones further), at most kMaxStandby of
+// them (the longest unused goes first).
+void GameScene::trimStandby(Application& app, const std::string& srv) {
+    std::set<std::string> near;
+    for (const std::string& n : warp_neighbors(srv)) near.insert(renderMapName(app.vfs(), n));
+    for (auto it = standby_.begin(); it != standby_.end();) {
+        if (near.count(it->name)) {
+            ++it;
+            continue;
+        }
+        log::info("[seamless] freeing '{}' (not one portal away from '{}')", it->name, srv);
+        it->r->destroy();
+        it = standby_.erase(it);
+    }
+    while (standby_.size() > kMaxStandby) {
+        auto old = std::min_element(standby_.begin(), standby_.end(),
+                                    [](const StandbyMap& a, const StandbyMap& b) { return a.usedAt < b.usedAt; });
+        log::info("[seamless] freeing '{}' (more than {} maps in standby)", old->name, kMaxStandby);
+        old->r->destroy();
+        standby_.erase(old);
+    }
+}
+
+void GameScene::clearStandby() {
+    if (prefetchFut_.valid()) {  // let a running prepare end before the VFS / scene go away; drop its result
+        std::unique_ptr<MapPrep> drop = prefetchFut_.get();
+        prefetchName_.clear();
+    }
+    for (auto& sm : standby_) sm.r->destroy();
+    standby_.clear();
+    prefetchFailed_.clear();
 }
 
 // Chat-bar rectangle (bottom-left): the input box; recent lines sit just above it.
@@ -11905,6 +12083,7 @@ void GameScene::update(Application& app, double dt) {
     CharacterActor::beginFrame();  // sprite texture cache clock + budget (releases long-unused frames)
     renderer_.syncNormals(app);    // relief maps follow the Normals setting live (built/freed on change)
     renderer_.syncGrass(app);      // so does the grass: off frees its clumps/mesh/texture (#grass)
+    updatePrefetch(app);           // seamless warps: prepare the map behind a near portal, keep the last one
     if (charDyeSeen_ != g_charDye) {  // Character Dye toggled: every visible PC (and we) re-composed at once
         charDyeSeen_ = g_charDye;
         const auto& s = app.session();

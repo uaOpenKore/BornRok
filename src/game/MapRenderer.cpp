@@ -90,6 +90,141 @@ std::vector<u8> buildMipChain(const Image& img) {
 
 bool MapRenderer::load(Application& app, const std::string& mapName) {
     prof::Scope ps(prof::Map);
+    auto prep = prepare(app.vfs(), mapName, std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
+    return prep && finish(app, std::move(prep));
+}
+
+namespace {
+// Run work(i) for i in [0, n) on `threads` threads (this one included).
+template <class F>
+void parallelFor(usize n, unsigned threads, F&& work) {
+    std::atomic<usize> next{0};
+    auto run = [&] {
+        for (usize i; (i = next.fetch_add(1)) < n;) work(i);
+    };
+    std::vector<std::thread> pool;
+    for (unsigned t = 1; t < threads && t < n; ++t) pool.emplace_back(run);
+    run();
+    for (auto& t : pool) t.join();
+}
+}  // namespace
+
+std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads) {
+    using LoadClock = std::chrono::steady_clock;
+    const auto t0 = LoadClock::now();
+    threads = std::max(1u, threads);
+    auto md = MapLoader::load(vfs, mapName);
+    if (!md) {
+        log::error("MapRenderer: failed to load map '{}'", mapName);
+        return nullptr;
+    }
+    if (md->ground.vertices.empty()) {
+        log::warn("MapRenderer: '{}' has no ground geometry", mapName);
+        return nullptr;
+    }
+    auto p = std::make_unique<MapPrep>();
+    p->name = mapName;
+    p->map = std::move(*md);
+    MapData& map = p->map;
+    const auto t1 = LoadClock::now();
+    p->msRead = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+    // Texture size cap (g_texMaxDim, Settings -> Video -> Texture Size): shrink the decoded tiles IN
+    // PLACE, so the upload, the relief maps made from them and the copy kept in RAM for the whole map
+    // (grass reads its tint from it) are all capped.
+    if (g_texMaxDim > 0)
+        for (auto& img : map.textures)
+            if (img && img->valid()) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
+    // Key + xBR + mip chain of every tile (pure CPU work on independent images).
+    p->ground.resize(map.textures.size());
+    parallelFor(map.textures.size(), threads, [&](usize i) {
+        const auto& img = map.textures[i];
+        if (!img || !img->valid()) return;
+        // Punch out the magenta colour-key (#ff00ff) to alpha 0 so fs_ground can discard it --
+        // RO's floating walkways/platforms use it for their transparent border (S.: "розовый
+        // должен быть прозрачным") -- and despill the anti-aliased rim so a PNG override with
+        // soft edges over magenta doesn't leave a pink halo (shared with the model path).
+        Image keyed = *img;
+        keyAndDespillMagenta(keyed);
+        xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
+        p->ground[i].chain = buildMipChain(keyed);
+        p->ground[i].w = static_cast<u16>(keyed.width);
+        p->ground[i].h = static_cast<u16>(keyed.height);
+    });
+
+    // The per-tile relief maps exist only while Normals is on (see syncNormals).
+    if (g_normalsFactor > 0.001f) {
+        p->relief = buildReliefTiles(vfs, map, threads);
+        p->reliefBuilt = true;
+    }
+
+    // Lightmap (baked shadows + coloured light) with its mips (trilinear, S.: "трилинейные мипы на лайтмапу").
+    {
+        int lw = 0, lh = 0;
+        std::vector<u8> limg = GroundMesh::buildLightmap(map.gnd, lw, lh);
+        if (!limg.empty() && lw > 0 && lh > 0) {
+            Image lmImg;
+            lmImg.width = static_cast<u32>(lw);
+            lmImg.height = static_cast<u32>(lh);
+            lmImg.rgba = std::move(limg);
+            p->lightmap = buildMipChain(lmImg);  // 2x2 box mips, tightly packed
+            p->lightmapW = lw;
+            p->lightmapH = lh;
+        }
+    }
+
+    // Per-cell environment light for tinting actors (#118): RSW ambient + diffuse * baked shadow, so a
+    // sprite standing in a building's shadow is dimmed (RO does this). Same world->cell mapping as
+    // heightAt; shadow = the cell's average lightmap alpha, gamma-matched (1.9) to the ground shader.
+    {
+        const Gnd& g = map.gnd;
+        const int W = static_cast<int>(g.width()), H = static_cast<int>(g.height());
+        const int lmW = g.lightmapW(), lmH = g.lightmapH();
+        const std::vector<u8>& lm = g.lightmap();
+        const auto& cubes = g.cubes();
+        const auto& surfs = g.surfaces();
+        const RswLight& L = map.rsw.light();
+        p->cellLight.assign(static_cast<usize>(std::max(0, W)) * std::max(0, H), Vec3{1.0f, 1.0f, 1.0f});
+        const usize tileStride = static_cast<usize>(lmW) * lmH * 4;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const GndCube& c = cubes[static_cast<usize>(y) * W + x];
+                float s = 1.0f;
+                if (c.tileUp >= 0 && static_cast<usize>(c.tileUp) < surfs.size()) {
+                    const int lid = surfs[c.tileUp].lightmapId;
+                    if (lid >= 0 && static_cast<usize>(lid) * tileStride + tileStride <= lm.size()) {
+                        const usize tb = static_cast<usize>(lid) * tileStride;
+                        int sum = 0;
+                        for (int k = 0; k < lmW * lmH; ++k) sum += lm[tb + static_cast<usize>(k)];
+                        if (lmW * lmH > 0) s = static_cast<float>(sum) / (lmW * lmH) / 255.0f;
+                    }
+                }
+                s = std::pow(s, 1.9f);  // match the ground shader's kShadowGamma
+                p->cellLight[static_cast<usize>(y) * W + x] = {
+                    std::clamp(L.ambient[0] + L.diffuse[0] * s, 0.0f, 1.0f),
+                    std::clamp(L.ambient[1] + L.diffuse[1] * s, 0.0f, 1.0f),
+                    std::clamp(L.ambient[2] + L.diffuse[2] * s, 0.0f, 1.0f)};
+            }
+    }
+
+    float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f, minz = 1e30f, maxz = -1e30f;
+    for (const auto& v : map.ground.vertices) {
+        minx = std::min(minx, v.x); maxx = std::max(maxx, v.x);
+        miny = std::min(miny, v.y); maxy = std::max(maxy, v.y);
+        minz = std::min(minz, v.z); maxz = std::max(maxz, v.z);
+    }
+    p->center = {(minx + maxx) * 0.5f, (miny + maxy) * 0.5f, (minz + maxz) * 0.5f};
+    p->radius = std::max(maxx - minx, maxz - minz) * 0.6f;
+    if (p->radius < 1.0f) p->radius = 100.0f;
+
+    buildSandMask(map, mapName.rfind("xmas", 0) == 0, p->sandCells, p->sandW, p->sandH);  // Lutie: xmas*
+    p->models = ModelRenderer::prepareTextures(vfs, map, threads);
+    p->msCpu = std::chrono::duration<double, std::milli>(LoadClock::now() - t1).count();
+    return p;
+}
+
+bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
+    if (!prep) return false;
     using LoadClock = std::chrono::steady_clock;
     const auto tLoad0 = LoadClock::now();
     auto lapMs = [](LoadClock::time_point& t) {
@@ -99,17 +234,9 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
         return ms;
     };
     auto tLap = tLoad0;
-    auto md = MapLoader::load(app.vfs(), mapName);
-    const double msRead = lapMs(tLap);
-    if (!md) {
-        log::error("MapRenderer: failed to load map '{}'", mapName);
-        return false;
-    }
-    map_ = std::move(*md);
-    if (map_.ground.vertices.empty()) {
-        log::warn("MapRenderer: '{}' has no ground geometry", mapName);
-        return false;
-    }
+    const std::string mapName = prep->name;
+    map_ = std::move(prep->map);
+    cpuTexReleased_ = false;
 
     bgfx::VertexLayout layout;
     layout.begin()
@@ -131,85 +258,44 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
     const u8 whitePx[4] = {255, 255, 255, 255};
     white_ = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_NONE,
                                    bgfx::copy(whitePx, 4));
-
-    // Texture size cap (g_texMaxDim, Settings -> Video -> Texture Size): shrink the decoded tiles IN
-    // PLACE, so the upload, the relief maps made from them and the copy kept in RAM for the whole map
-    // (grass reads its tint from it) are all capped.
-    if (g_texMaxDim > 0)
-        for (auto& img : map_.textures)
-            if (img && img->valid()) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
     constexpr u64 kTexFlags = kGroundTexFlags;
-    textures_.reserve(map_.textures.size());
-    // Key + xBR + mip chain of every tile on all cores (pure CPU work on independent images); the
-    // uploads below stay on this thread (bgfx calls).
-    std::vector<Image> keyedAll(map_.textures.size());
-    std::vector<std::vector<u8>> chains(map_.textures.size());
-    {
-        std::atomic<usize> next{0};
-        auto work = [&] {
-            for (usize i; (i = next.fetch_add(1)) < map_.textures.size();) {
-                const auto& img = map_.textures[i];
-                if (!img || !img->valid()) continue;
-                // Punch out the magenta colour-key (#ff00ff) to alpha 0 so fs_ground can discard it —
-                // RO's floating walkways/platforms use it for their transparent border (S.: "розовый
-                // должен быть прозрачным") — and despill the anti-aliased rim so a PNG override with
-                // soft edges over magenta doesn't leave a pink halo (shared with the model path).
-                Image keyed = *img;
-                keyAndDespillMagenta(keyed);
-                xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
-                chains[i] = buildMipChain(keyed);
-                keyedAll[i] = std::move(keyed);
-            }
-        };
-        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-        std::vector<std::thread> pool;
-        for (unsigned t = 1; t < nThreads && t < map_.textures.size(); ++t) pool.emplace_back(work);
-        work();
-        for (auto& t : pool) t.join();
-    }
-    for (usize ti = 0; ti < map_.textures.size(); ++ti) {
-        const auto& img = map_.textures[ti];
-        if (img && img->valid()) {
-            const Image& keyed = keyedAll[ti];
-            std::vector<u8>& chain = chains[ti];
-            if (chain.size() >= 4) {  // deferred: the 1x1 average now (the last mip), the real one from pumpUploads
-                textures_.push_back(bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
-                                                          bgfx::copy(chain.data() + chain.size() - 4, 4)));
-                pendingGround_.push_back({ti, static_cast<u16>(keyed.width), static_cast<u16>(keyed.height), std::move(chain)});
-                continue;
-            }
-            textures_.push_back(bgfx::createTexture2D(
-                static_cast<u16>(keyed.width), static_cast<u16>(keyed.height), true, 1,
-                bgfx::TextureFormat::RGBA8, kTexFlags,
-                bgfx::copy(chain.data(), static_cast<u32>(chain.size()))));
+    textures_.reserve(prep->ground.size());
+    for (usize ti = 0; ti < prep->ground.size(); ++ti) {
+        MapPrep::Tile& t = prep->ground[ti];
+        if (t.chain.size() >= 4) {  // deferred: the 1x1 average now (the last mip), the real one from pumpUploads
+            textures_.push_back(bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
+                                                      bgfx::copy(t.chain.data() + t.chain.size() - 4, 4)));
+            pendingGround_.push_back({ti, t.w, t.h, std::move(t.chain)});
+        } else if (!t.chain.empty()) {
+            textures_.push_back(bgfx::createTexture2D(t.w, t.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
+                                                      bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size()))));
         } else {
             textures_.push_back(white_);
         }
     }
-    keyedAll.clear();
-    chains.clear();
+    prep->ground.clear();
     const double msGround = lapMs(tLap);
 
-    // Optional normal maps (#107): for each ground tile texture, try <name>_n.png. Missing
-    // maps fall back to flatNrm_ (tangent-space up) so the shader's slot-2 sampler is always
-    // bound and a map without any _n.png renders byte-identically to before. Mip + aniso like
-    // the diffuse tiles so the relief doesn't shimmer at distance.
+    // Optional normal maps (#107): see buildReliefTiles. Missing maps fall back to flatNrm_ (tangent-space
+    // up) so the shader's slot-2 sampler is always bound.
     nrmSampler_ = bgfx::createUniform("s_nrm", bgfx::UniformType::Sampler);
     nrmParams_ = bgfx::createUniform("u_nrmParams", bgfx::UniformType::Vec4);
     lightDir_ = bgfx::createUniform("u_lightDir", bgfx::UniformType::Vec4);
     const u8 flatPx[4] = {128, 128, 255, 255};  // (0,0,1) in tangent space = no perturbation
     flatNrm_ = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_NONE,
                                      bgfx::copy(flatPx, 4));
-    // The per-tile relief maps exist only while Normals is on: they are full-size RGBA8 copies of every
-    // ground texture (the same memory again). syncNormals() builds/frees them when the setting changes.
     normalTextures_.clear();
     normalsBuilt_ = false;
-    if (g_normalsFactor > 0.001f) buildNormalMaps(app);
+    if (g_normalsFactor > 0.001f) {
+        if (prep->reliefBuilt) {
+            uploadRelief(prep->relief);
+            normalsBuilt_ = true;
+        } else {
+            buildNormalMaps(app);  // Normals got switched on after the background prepare
+        }
+    }
+    prep->relief.clear();
 
-    // Lightmap texture (baked shadows + coloured light), sampled per-pixel by the
-    // ground shader for smooth shadows. Bilinear + clamp so it interpolates across
-    // cells; a map without lightmaps uploads a 1x1 neutral texel (full bright, no
-    // colour) so the shader reduces to plain ambient+diffuse lighting.
     lightmapSampler_ = bgfx::createUniform("s_lightmap", bgfx::UniformType::Sampler);
     mapDim_ = bgfx::createUniform("u_mapDim", bgfx::UniformType::Vec4);
     ambient_ = bgfx::createUniform("u_ambient", bgfx::UniformType::Vec4);
@@ -217,96 +303,50 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
     fade_ = bgfx::createUniform("u_fade", bgfx::UniformType::Vec4);  // ground x-ray opacity (#104)
     clip_ = bgfx::createUniform("u_clip", bgfx::UniformType::Vec4);  // below-water reflection clip (#water)
     {
-        int lw = 0, lh = 0;
-        const std::vector<u8> limg = GroundMesh::buildLightmap(map_.gnd, lw, lh);
-        // Trilinear + mipmaps on the lightmap (S.: "трилинейные мипы на лайтмапу"): no POINT flag =
-        // linear min/mag, and with a mip chain bgfx does linear-between-mips (trilinear), so distant
-        // shadows resolve to the smoother lower mips instead of shimmering/jagged. Matches GRF Editor's
-        // "Enable mipmapping".
+        // Bilinear + clamp so it interpolates across cells; with a mip chain bgfx goes trilinear. A map without
+        // lightmaps uploads a 1x1 neutral texel (full bright, no colour).
         const u64 lmFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
-        if (!limg.empty() && lw > 0 && lh > 0) {
-            Image lmImg;
-            lmImg.width = static_cast<u32>(lw);
-            lmImg.height = static_cast<u32>(lh);
-            lmImg.rgba = limg;
-            const std::vector<u8> chain = buildMipChain(lmImg);  // 2x2 box mips, tightly packed
+        if (!prep->lightmap.empty()) {
             lightmap_ = bgfx::createTexture2D(
-                static_cast<u16>(lw), static_cast<u16>(lh), true /*mips*/, 1,
+                static_cast<u16>(prep->lightmapW), static_cast<u16>(prep->lightmapH), true /*mips*/, 1,
                 bgfx::TextureFormat::RGBA8, lmFlags,
-                bgfx::copy(chain.data(), static_cast<u32>(chain.size())));
+                bgfx::copy(prep->lightmap.data(), static_cast<u32>(prep->lightmap.size())));
         } else {
             const u8 neutral[4] = {0, 0, 0, 255};  // no coloured light, full brightness
             lightmap_ = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, lmFlags,
                                               bgfx::copy(neutral, 4));
         }
     }
-
-    // Per-cell environment light for tinting actors (#118): RSW ambient + diffuse * baked shadow, so a
-    // sprite standing in a building's shadow is dimmed (RO does this). Same world->cell mapping as
-    // heightAt; shadow = the cell's average lightmap alpha, gamma-matched (1.9) to the ground shader.
-    {
-        const Gnd& g = map_.gnd;
-        const int W = static_cast<int>(g.width()), H = static_cast<int>(g.height());
-        const int lmW = g.lightmapW(), lmH = g.lightmapH();
-        const std::vector<u8>& lm = g.lightmap();
-        const auto& cubes = g.cubes();
-        const auto& surfs = g.surfaces();
-        const RswLight& L = map_.rsw.light();
-        cellLight_.assign(static_cast<usize>(std::max(0, W)) * std::max(0, H), Vec3{1.0f, 1.0f, 1.0f});
-        const usize tileStride = static_cast<usize>(lmW) * lmH * 4;
-        for (int y = 0; y < H; ++y)
-            for (int x = 0; x < W; ++x) {
-                const GndCube& c = cubes[static_cast<usize>(y) * W + x];
-                float s = 1.0f;
-                if (c.tileUp >= 0 && static_cast<usize>(c.tileUp) < surfs.size()) {
-                    const int lid = surfs[c.tileUp].lightmapId;
-                    if (lid >= 0 && static_cast<usize>(lid) * tileStride + tileStride <= lm.size()) {
-                        const usize tb = static_cast<usize>(lid) * tileStride;
-                        int sum = 0;
-                        for (int k = 0; k < lmW * lmH; ++k) sum += lm[tb + static_cast<usize>(k)];
-                        if (lmW * lmH > 0) s = static_cast<float>(sum) / (lmW * lmH) / 255.0f;
-                    }
-                }
-                s = std::pow(s, 1.9f);  // match the ground shader's kShadowGamma
-                cellLight_[static_cast<usize>(y) * W + x] = {
-                    std::clamp(L.ambient[0] + L.diffuse[0] * s, 0.0f, 1.0f),
-                    std::clamp(L.ambient[1] + L.diffuse[1] * s, 0.0f, 1.0f),
-                    std::clamp(L.ambient[2] + L.diffuse[2] * s, 0.0f, 1.0f)};
-            }
-    }
+    cellLight_ = std::move(prep->cellLight);
 
     program_ = load_program(app.assetDir(), "vs_ground", "fs_ground");
     if (!bgfx::isValid(program_))
         log::warn("MapRenderer: ground shader program unavailable (shaders not compiled?)");
 
-    float minx = 1e30f, maxx = -1e30f, miny = 1e30f, maxy = -1e30f, minz = 1e30f, maxz = -1e30f;
-    for (const auto& v : map_.ground.vertices) {
-        minx = std::min(minx, v.x); maxx = std::max(maxx, v.x);
-        miny = std::min(miny, v.y); maxy = std::max(maxy, v.y);
-        minz = std::min(minz, v.z); maxz = std::max(maxz, v.z);
-    }
-    center_ = {(minx + maxx) * 0.5f, (miny + maxy) * 0.5f, (minz + maxz) * 0.5f};
-    radius_ = std::max(maxx - minx, maxz - minz) * 0.6f;
-    if (radius_ < 1.0f) radius_ = 100.0f;
-
-    buildSandMask(mapName.rfind("xmas", 0) == 0);  // Lutie: xmas, xmas_fild01, xmas_dun01/02
+    center_ = prep->center;
+    radius_ = prep->radius;
+    sandCells_ = std::move(prep->sandCells);
+    sandW_ = prep->sandW;
+    sandH_ = prep->sandH;
     ready_ = true;
     log::info("MapRenderer: '{}' ready ({} verts, {} textures, {} batches)", mapName,
               map_.ground.vertices.size(), map_.textures.size(), map_.ground.batches.size());
 
     const double msOther = lapMs(tLap);
-    models_.load(app, map_);  // RSM objects (best-effort; ground renders regardless)
+    models_.load(app, map_, std::move(prep->models));  // RSM objects (best-effort; ground renders regardless)
     const double msModels = lapMs(tLap);
     water_.load(app, map_);   // animated water surface (best-effort; skipped if none)
     const double msWater = lapMs(tLap);
     grassLoaded_ = false;
     syncGrass(app);  // ground-grass billboards on grassy cells (best-effort; #grass) -- only while Grass is on
     const double msGrass = lapMs(tLap);
-    // Where a slow map load goes (S. 2026-11-30: Prontera took 25 s).
-    log::info("MapRenderer: '{}' loaded in {:.0f} ms (files {:.0f}, ground textures {:.0f}, lightmap/normals {:.0f}, "
-              "models {:.0f}, water {:.0f}, grass {:.0f})",
-              mapName, std::chrono::duration<double, std::milli>(LoadClock::now() - tLoad0).count(), msRead, msGround,
-              msOther, msModels, msWater, msGrass);
+    // Where a slow map load goes (S. 2026-11-30: Prontera took 25 s). files + cpu ran on the preparing thread
+    // (the background one for a seamless-warp prefetch); the rest on this one.
+    log::info("MapRenderer: '{}' loaded: files {:.0f} ms, cpu {:.0f} ms (prepare) + gpu {:.0f} ms (ground {:.0f}, "
+              "lightmap/normals {:.0f}, models {:.0f}, water {:.0f}, grass {:.0f})",
+              mapName, prep->msRead, prep->msCpu,
+              std::chrono::duration<double, std::milli>(LoadClock::now() - tLoad0).count(), msGround, msOther,
+              msModels, msWater, msGrass);
     return true;
 }
 
@@ -340,62 +380,57 @@ void MapRenderer::buildNormalMaps(Application& app) {
     freeNormalMaps();
     const bool hadCpu = !cpuTexReleased_;
     ensureCpuTextures(app);
-    const usize n = map_.gnd.textures().size();
-    normalTextures_.reserve(n);
-    // Read the optional _n maps here (the VFS stays on this thread), decode / derive the relief + mips on all
-    // cores, upload after (S. 2026-11-30: 0.6 s for Prontera one tile after another).
-    struct Job {
-        std::optional<std::vector<u8>> nbytes;  // a hand-authored normal map
-        Image img;                              // the decoded / derived relief
-        std::vector<u8> chain;
-    };
-    std::vector<Job> jobs(n);
-    for (usize ti = 0; ti < n; ++ti) {
-        const auto& name = map_.gnd.textures()[ti];
-        // Optional hand-authored normal map: probe _n.webp then _n.png QUIETLY -- most tiles have none, and
-        // all content ships as .webp, so an absent _n.png must NOT spam the missing-resource log (S.: "в лог
-        // не должно писаться отсутствующая текстура, если её находит по webp -- у нас все изображения в webp").
-        const std::string np = normalMapPath("data/texture/" + name);  // ..._n.png
-        if (np.size() > 4) jobs[ti].nbytes = app.vfs().readQuiet(np.substr(0, np.size() - 4) + ".webp");
-        if (!jobs[ti].nbytes) jobs[ti].nbytes = app.vfs().readQuiet(np);
-    }
-    {
-        std::atomic<usize> next{0};
-        auto work = [&] {
-            for (usize ti; (ti = next.fetch_add(1)) < n;) {
-                Job& j = jobs[ti];
-                if (j.nbytes) {
-                    if (auto img = decodeImage(*j.nbytes); img && img->valid()) {
-                        downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
-                        j.img = std::move(*img);
-                    }
-                    j.nbytes.reset();
-                } else if (ti < map_.textures.size() && map_.textures[ti] && map_.textures[ti]->valid()) {
-                    // No hand-authored _n.png: derive relief from the diffuse's own luminance (S.:
-                    // "исходя из яркости пикселя сделать высоту нормали"). Subtle strength -- the dark
-                    // seams of stone/brick become grooves without over-embossing painted detail.
-                    j.img = normalFromLuminance(*map_.textures[ti], 3.0f);  // x2 base; scaled live by g_normalsFactor
-                }
-                if (j.img.valid()) j.chain = buildMipChain(j.img);
-            }
-        };
-        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-        std::vector<std::thread> pool;
-        for (unsigned t = 1; t < nThreads && t < n; ++t) pool.emplace_back(work);
-        work();
-        for (auto& t : pool) t.join();
-    }
-    for (usize ti = 0; ti < n; ++ti) {
-        bgfx::TextureHandle h = flatNrm_;
-        const Job& j = jobs[ti];
-        if (j.img.valid() && !j.chain.empty())
-            h = bgfx::createTexture2D(static_cast<u16>(j.img.width), static_cast<u16>(j.img.height), true, 1,
-                                      bgfx::TextureFormat::RGBA8, kGroundTexFlags,
-                                      bgfx::copy(j.chain.data(), static_cast<u32>(j.chain.size())));
-        normalTextures_.push_back(h);
-    }
+    uploadRelief(buildReliefTiles(app.vfs(), map_, std::clamp(std::thread::hardware_concurrency(), 1u, 8u)));
     normalsBuilt_ = true;
     if (!hadCpu) releaseCpuTextures();  // a rebuild later in the map: free them again
+}
+
+// Read the optional _n maps, decode / derive the relief + mips on `threads` threads (S. 2026-11-30: 0.6 s for
+// Prontera one tile after another). VFS + CPU only: runs in the background for a seamless-warp prefetch.
+std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads) {
+    const usize n = map.gnd.textures().size();
+    std::vector<std::optional<std::vector<u8>>> nbytes(n);
+    for (usize ti = 0; ti < n; ++ti) {
+        const auto& name = map.gnd.textures()[ti];
+        // Optional hand-authored normal map: probe _n.webp then _n.png QUIETLY -- most tiles have none, and
+        // all content ships as .webp, so an absent _n.png must NOT spam the missing-resource log (S.).
+        const std::string np = normalMapPath("data/texture/" + name);  // ..._n.png
+        if (np.size() > 4) nbytes[ti] = vfs.readQuiet(np.substr(0, np.size() - 4) + ".webp");
+        if (!nbytes[ti]) nbytes[ti] = vfs.readQuiet(np);
+    }
+    std::vector<MapPrep::Tile> out(n);
+    parallelFor(n, std::max(1u, threads), [&](usize ti) {
+        Image img;
+        if (nbytes[ti]) {
+            if (auto d = decodeImage(*nbytes[ti]); d && d->valid()) {
+                downscaleToMaxDim(*d, static_cast<u32>(std::max(0, g_texMaxDim)));
+                img = std::move(*d);
+            }
+            nbytes[ti].reset();
+        } else if (ti < map.textures.size() && map.textures[ti] && map.textures[ti]->valid()) {
+            // No hand-authored _n.png: derive relief from the diffuse's own luminance (S.: "исходя из яркости
+            // пикселя сделать высоту нормали"). Subtle strength -- the dark seams of stone/brick become grooves
+            // without over-embossing painted detail.
+            img = normalFromLuminance(*map.textures[ti], 3.0f);  // x2 base; scaled live by g_normalsFactor
+        }
+        if (img.valid()) {
+            out[ti].chain = buildMipChain(img);
+            out[ti].w = static_cast<u16>(img.width);
+            out[ti].h = static_cast<u16>(img.height);
+        }
+    });
+    return out;
+}
+
+void MapRenderer::uploadRelief(const std::vector<MapPrep::Tile>& tiles) {
+    normalTextures_.reserve(tiles.size());
+    for (const MapPrep::Tile& t : tiles) {
+        bgfx::TextureHandle h = flatNrm_;
+        if (!t.chain.empty())
+            h = bgfx::createTexture2D(t.w, t.h, true, 1, bgfx::TextureFormat::RGBA8, kGroundTexFlags,
+                                      bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size())));
+        normalTextures_.push_back(h);
+    }
 }
 
 void MapRenderer::freeNormalMaps() {
@@ -457,16 +492,16 @@ void MapRenderer::pumpUploads(u64 budgetBytes) {
 // grass test) and is sand when the mean is yellow-ish: red >= green > blue, warm (red well above blue), green
 // close to red (yellow, not the red-brown of dirt), not dark, not pale grey stone. Green-led (grass) fails red >=
 // green on its own. Interiors (a ...내부 folder) never.
-void MapRenderer::buildSandMask(bool snowMap) {
-    sandCells_.clear();
-    sandW_ = sandH_ = 0;
-    const Gnd& g = map_.gnd;
+void MapRenderer::buildSandMask(const MapData& map, bool snowMap, std::vector<u8>& cells, u32& outW, u32& outH) {
+    cells.clear();
+    outW = outH = 0;
+    const Gnd& g = map.gnd;
     const u32 W = g.width(), H = g.height();
     const auto& cubes = g.cubes();
     const auto& surfs = g.surfaces();
     const auto& names = g.textures();
     if (W == 0 || H == 0 || cubes.size() < static_cast<usize>(W) * H) return;
-    sandCells_.assign(static_cast<usize>(W) * H, 0);
+    cells.assign(static_cast<usize>(W) * H, 0);
     u32 n = 0;
     for (u32 y = 0; y < H; ++y)
         for (u32 x = 0; x < W; ++x) {
@@ -474,9 +509,9 @@ void MapRenderer::buildSandMask(bool snowMap) {
             if (c.tileUp < 0 || static_cast<usize>(c.tileUp) >= surfs.size()) continue;
             const GndSurface& s = surfs[c.tileUp];
             const int tid = s.textureId;
-            if (tid < 0 || static_cast<usize>(tid) >= map_.textures.size() || !map_.textures[tid]) continue;
+            if (tid < 0 || static_cast<usize>(tid) >= map.textures.size() || !map.textures[tid]) continue;
             if (static_cast<usize>(tid) < names.size() && names[tid].find("\xB3\xBB\xBA\xCE") != std::string::npos) continue;
-            const Image& img = *map_.textures[tid];
+            const Image& img = *map.textures[tid];
             if (!img.valid() || img.width == 0 || img.height == 0) continue;
             const float u0 = std::min({s.u[0], s.u[1], s.u[2], s.u[3]}), u1 = std::max({s.u[0], s.u[1], s.u[2], s.u[3]});
             const float v0 = std::min({s.v[0], s.v[1], s.v[2], s.v[3]}), v1 = std::max({s.v[0], s.v[1], s.v[2], s.v[3]});
@@ -496,12 +531,12 @@ void MapRenderer::buildSandMask(bool snowMap) {
             // snow: near-white, barely tinted (bluish or neutral), on a snow map only
             const float top = std::max({r, gg, b}), low = std::min({r, gg, b});
             const bool snow = snowMap && luma >= 0.62f && top > 1e-4f && (top - low) / top <= 0.18f && b >= r * 0.92f;
-            if (sand || snow) { sandCells_[x + y * W] = sand ? 1 : 2; ++n; }
+            if (sand || snow) { cells[x + y * W] = sand ? 1 : 2; ++n; }
         }
-    sandW_ = W;
-    sandH_ = H;
+    outW = W;
+    outH = H;
     log::info("MapRenderer: {} of {} ground cells are sand/snow (footprints{})", n, W * H, snowMap ? ", snow map" : "");
-    if (n == 0) { sandCells_.clear(); sandW_ = sandH_ = 0; }
+    if (n == 0) { cells.clear(); outW = outH = 0; }
 }
 
 u8 MapRenderer::groundKind(float wx, float wz) const {

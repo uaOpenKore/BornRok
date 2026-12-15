@@ -817,6 +817,7 @@ void Application::loadConfig() {
             else if (key == "skillcursor") skillOnCursor_ = (v != 0.0f);  // skill key casts at the cursor
             else if (key == "footprints") footprints_ = (v != 0.0f);  // footprints on sand
             else if (key == "seamlesswarp") seamlessWarp_ = (v != 0.0f);  // map change w/o loading screen
+            else if (key == "warpprefetch") warpPrefetch_ = (v != 0.0f);  // prepare the map behind a near portal
             else if (key == "dmgstyle") dmgStyle_ = std::clamp(static_cast<int>(v + 0.5f), 0, 2);  // damage numbers
             else if (key == "mouseinvy") mouseInvertY_ = (v != 0.0f);
             else if (key == "mouselocky") mouseLockY_ = (v != 0.0f);
@@ -1035,6 +1036,7 @@ void Application::saveConfig() const {
         << "partybuffs " << (partyBuffs_ ? 1 : 0) << "\n"
         << "skillcursor " << (skillOnCursor_ ? 1 : 0) << "\n"
         << "seamlesswarp " << (seamlessWarp_ ? 1 : 0) << "\n"
+        << "warpprefetch " << (warpPrefetch_ ? 1 : 0) << "\n"
         << "footprints " << (footprints_ ? 1 : 0) << "\n"
         << "mouseinvy " << (mouseInvertY_ ? 1 : 0) << "\n"
         << "mouselocky " << (mouseLockY_ ? 1 : 0) << "\n"

@@ -135,10 +135,10 @@ std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat) {
     const usize n = static_cast<usize>(w) * static_cast<usize>(std::max(h, 0));
     std::vector<u8> rim(n, 0);
     if (w <= 0 || h <= 0 || g.cubes().size() < n) return rim;
-    // walkable ground cells (any of its 2 x 2 .gat cells), then each cell's distance to one (Chebyshev, capped)
-    std::vector<int> walkDist;
+    // walkable ground cells: any of its 2 x 2 .gat cells
+    std::vector<u8> walk;
     if (gat && gat->width() == g.width() * 2 && gat->height() == g.height() * 2) {
-        std::vector<u8> walk(n, 0);
+        walk.assign(n, 0);
         const u32 gw = gat->width();
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
@@ -146,52 +146,30 @@ std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat) {
                     const u32 ax = static_cast<u32>(x * 2 + (k & 1)), ay = static_cast<u32>(y * 2 + (k >> 1));
                     if (gat->cells()[static_cast<usize>(ay) * gw + ax].walkable()) walk[static_cast<usize>(y) * w + x] = 1;
                 }
-        walkDist.assign(n, 1 << 20);
-        std::deque<int> q;
-        for (int i = 0; i < w * h; ++i)
-            if (walk[static_cast<usize>(i)]) walkDist[static_cast<usize>(i)] = 0, q.push_back(i);
-        while (!q.empty()) {
-            const int i = q.front();
-            q.pop_front();
-            const int x = i % w, y = i / w, d = walkDist[static_cast<usize>(i)];
-            if (d > kWalkKeep) continue;
-            for (int dy = -1; dy <= 1; ++dy)
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int nx = x + dx, ny = y + dy;
-                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-                    int& nd = walkDist[static_cast<usize>(ny) * w + nx];
-                    if (nd > d + 1) nd = d + 1, q.push_back(ny * w + nx);
-                }
-        }
     }
-    const auto candidate = [&](int x, int y) {
-        if (std::min({x, y, w - 1 - x, h - 1 - y}) >= kRimMax) return false;
+    const auto cut = [&](int x, int y) {
         const usize i = static_cast<usize>(y) * w + x;
         const GndCube& c = g.cubes()[i];
         if (c.tileUp < 0 || fillerTop(g, c)) return true;
-        return !walkDist.empty() && walkDist[i] > kWalkKeep;
+        return !walk.empty() && !walk[i];
     };
-    std::deque<int> q;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-            if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && candidate(x, y)) {
-                rim[static_cast<usize>(y) * w + x] = 1;
-                q.push_back(y * w + x);
-            }
-    while (!q.empty()) {
-        const int i = q.front();
-        q.pop_front();
-        const int x = i % w, y = i / w;
-        const int nb[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
-        for (const auto& p : nb) {
-            if (p[0] < 0 || p[1] < 0 || p[0] >= w || p[1] >= h) continue;
-            const usize j = static_cast<usize>(p[1]) * w + p[0];
-            if (rim[j] || !candidate(p[0], p[1])) continue;
-            rim[j] = 1;
-            q.push_back(p[1] * w + p[0]);
-        }
+    // S. 15.12: «обрезать до проходимых краёв» -- along every row and column, from each edge in up to the first walkable
+    // cell (at most kRimMax); the side it was reached from as a bit, so only the sides with a neighbour are cut
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < std::min(w, kRimMax) && cut(x, y); ++x) rim[static_cast<usize>(y) * w + x] |= kRimCellXLow;
+        for (int x = w - 1; x >= std::max(0, w - kRimMax) && cut(x, y); --x) rim[static_cast<usize>(y) * w + x] |= kRimCellXHigh;
+    }
+    for (int x = 0; x < w; ++x) {
+        for (int y = 0; y < std::min(h, kRimMax) && cut(x, y); ++y) rim[static_cast<usize>(y) * w + x] |= kRimYLow;
+        for (int y = h - 1; y >= std::max(0, h - kRimMax) && cut(x, y); --y) rim[static_cast<usize>(y) * w + x] |= kRimYHigh;
     }
     return rim;
+}
+
+std::vector<u8> rim_on_sides(const std::vector<u8>& rim, u8 sides) {
+    std::vector<u8> out(rim.size(), 0);
+    for (usize i = 0; i < rim.size(); ++i) out[i] = (rim[i] & sides) ? 1 : 0;
+    return out;
 }
 
 usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const std::vector<u8>& theirRim, int sx,

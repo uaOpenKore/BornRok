@@ -8557,7 +8557,32 @@ void GameScene::startSeams() {
     };
     std::vector<Job> jobs;
     const MapData& od = renderer_.data();
-    jobs.push_back({mapBase_, od.gnd, od.rim, 0, 0, 0.0f, true});
+    // The sides of each map with another map beside them (S. 15.12: cut to the walkable edge only there, «если соседа
+    // нету, то не обрезать край вообще»); kRim* bits, world rects in the current map's world.
+    struct Rect { float x0, z0, x1, z1; };
+    const auto rectOf = [](const MapData& d, const Mat4& off) {
+        return Rect{off.m[12], off.m[14], off.m[12] + static_cast<float>(d.gnd.width()),
+                    off.m[14] + static_cast<float>(d.gnd.height())};
+    };
+    std::vector<Rect> rects{rectOf(od, Mat4::identity())};
+    for (const StandbyMap& sm : standby_)
+        if (sm.beside) rects.push_back(rectOf(sm.r->data(), sm.offset));
+    const auto sidesOf = [&](const Rect& m) {
+        constexpr float kBand = 8.0f;  // a map within this many cells past a side lies beside it
+        const auto hit = [](const Rect& a, float x0, float z0, float x1, float z1) {
+            return a.x0 < x1 - 0.5f && a.x1 > x0 + 0.5f && a.z0 < z1 - 0.5f && a.z1 > z0 + 0.5f;
+        };
+        u8 s = 0;
+        for (const Rect& o : rects) {
+            if (o.x0 == m.x0 && o.z0 == m.z0 && o.x1 == m.x1 && o.z1 == m.z1) continue;
+            if (hit(o, m.x0, m.z0 - kBand, m.x1, m.z0 + 1.0f)) s |= kRimYLow;
+            if (hit(o, m.x0, m.z1 - 1.0f, m.x1, m.z1 + kBand)) s |= kRimYHigh;
+            if (hit(o, m.x1 - 1.0f, m.z0, m.x1 + kBand, m.z1)) s |= kRimCellXLow;   // world x high = cell x low
+            if (hit(o, m.x0 - kBand, m.z0, m.x0 + 1.0f, m.z1)) s |= kRimCellXHigh;
+        }
+        return s;
+    };
+    jobs.push_back({mapBase_, od.gnd, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
     jobs.back().gnd.cubesMutable() = od.cubesLoaded;
     jobs.back().grass = renderer_.grassSnapshot();
     bool any = renderer_.groundBlended();
@@ -8565,7 +8590,7 @@ void GameScene::startSeams() {
         const MapData& nd = sm.r->data();
         if (nd.rim.empty() || nd.cubesLoaded.empty()) continue;
         if (!sm.beside && !sm.r->groundBlended()) continue;
-        Job j{sm.name, nd.gnd, nd.rim};
+        Job j{sm.name, nd.gnd, sm.beside ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
         j.gnd.cubesMutable() = nd.cubesLoaded;
         j.grass = sm.r->grassSnapshot();
         if (sm.beside) {

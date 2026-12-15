@@ -28,12 +28,16 @@ usize heal_gnd_filler(Gnd& g, int openEdge = 0);
 float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const Gnd& theirs, bool theirWater,
                           float theirLevel);
 
-// S. 15.12, option 2 («обрезать по периметру у обеих и сводить по шву»; uaRO Graphics' near ring: healFiller,
-// fillGaps, softenBorders): a map's rim -- cells within kRimMax of its edge that are the makers' filler, the open
-// margin, or (with a .gat) unwalkable backdrop more than kWalkKeep cells from any walkable cell (a way's landing
-// kept), joined to the edge through such cells. Computed before heal_gnd_filler (it reads the filler's pictures).
-constexpr int kRimMax = 20, kWalkKeep = 1;  // S. 15.12 (0.0.248): cut more of the edge (was 12, 3)
+// S. 15.12, option 2 («обрезать по периметру у обеих и сводить по шву»), then «обрезать до проходимых краёв для
+// состыковки с соседями, если соседа нету, то не обрезать край вообще»: a map's rim -- along each row and column, from
+// each edge in to the first walkable cell (.gat; without one only the makers' filler and the open margin), at most
+// kRimMax deep. Each rim cell holds the sides it was reached from (kRim* bits, the world sides: y low = world z low,
+// cell x low = world x high, as the X mirror puts it); rim_on_sides() keeps those with a neighbour beside them.
+// Computed before heal_gnd_filler (it reads the filler's pictures).
+constexpr int kRimMax = 40;
+constexpr u8 kRimYLow = 1, kRimYHigh = 2, kRimCellXLow = 4, kRimCellXHigh = 8;
 std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat);
+std::vector<u8> rim_on_sides(const std::vector<u8>& rim, u8 sides);  // 0/1 per cell, for blend_seam
 
 // The rims of two neighbours rebuilt as one slope across the seam: theirs placed with its cell (x, y) at our cell
 // (x + sx, y + sy) (whole cells, the X mirror the same in both), its heights raised `lift` (world y). Each rim cell

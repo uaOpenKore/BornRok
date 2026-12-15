@@ -149,7 +149,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     strips_.clear();
     cellIdx_ = static_cast<u32>(idx.size());
     if (!verts.empty()) {
-        constexpr int kEdgeReach = 20;  // as the rim (kRimMax)
+        constexpr int kEdgeReach = 20;
         constexpr float kHorizon = 1000.0f;
         const int iW = static_cast<int>(W), iH = static_cast<int>(H);
         auto isWet = [&](int x, int y) { return wet[static_cast<usize>(x) + static_cast<usize>(y) * W] != 0; };

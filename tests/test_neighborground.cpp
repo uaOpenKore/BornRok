@@ -178,8 +178,8 @@ TEST_CASE(neighborground_lift_by_the_portal_and_its_landing) {
     CHECK(!portal_lift_world(ours, 5, 0, theirs, 0, 0, lift));  // off the map: not known
 }
 
-// Option 2 of S. 15.12 («обрезать по периметру у обеих и сводить по шву»): each map's rim -- the makers' filler, the
-// open margin and the unwalkable backdrop within kRimMax of the edge (cells within kWalkKeep of a walkable one kept)
+// S. 15.12 («обрезать до проходимых краёв ... если соседа нету, то не обрезать край вообще»): each map's rim -- along
+// each row and column from each edge in to the first walkable cell, the side it came from as a bit
 TEST_CASE(neighborground_rim_is_the_unwalkable_border_reached_from_the_edge) {
     // 30 x 30 ground, its .gat (60 x 60) walkable only in ground cells [10, 20) both ways
     std::vector<int> top(30 * 30, 0);
@@ -196,11 +196,19 @@ TEST_CASE(neighborground_rim_is_the_unwalkable_border_reached_from_the_edge) {
     const Gat gat = *Gat::parse(b);
     const std::vector<u8> rim = gnd_rim(g, &gat);
     CHECK_EQ(rim.size(), static_cast<usize>(30 * 30));
-    CHECK_EQ(rim[15 * 30 + 0], 1);   // the edge, far from the walkable
-    CHECK_EQ(rim[15 * 30 + 8], 1);   // 2 off the walkable: still the backdrop (kWalkKeep 1)
-    CHECK_EQ(rim[15 * 30 + 9], 0);   // next to the walkable: kept (a way's landing)
-    CHECK_EQ(rim[15 * 30 + 15], 0);  // the walkable middle
-    CHECK_EQ(rim[0], 1);             // a corner
+    CHECK(rim[15 * 30 + 0] & kRimCellXLow);   // the west edge of a walkable row
+    CHECK(rim[15 * 30 + 9] & kRimCellXLow);   // right up to the walkable
+    CHECK_EQ(rim[15 * 30 + 10], 0);           // the first walkable cell: kept
+    CHECK_EQ(rim[15 * 30 + 15], 0);           // the walkable middle
+    CHECK(rim[15 * 30 + 29] & kRimCellXHigh); // the east side
+    CHECK(rim[0] & kRimYLow);                 // a corner, from both sides
+    CHECK(rim[0] & kRimCellXLow);
+    // only the sides with a neighbour: here the east one
+    const std::vector<u8> east = rim_on_sides(rim, kRimCellXHigh);
+    CHECK_EQ(east[15 * 30 + 0], 0);
+    CHECK_EQ(east[15 * 30 + 29], 1);
+    CHECK_EQ(east[15 * 30 + 20], 1);
+    CHECK_EQ(east[15 * 30 + 19], 0);
     const std::vector<u8> none = gnd_rim(g, nullptr);  // no .gat: only filler / open
     CHECK_EQ(none[15 * 30 + 0], 0);
 }

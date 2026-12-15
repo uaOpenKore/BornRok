@@ -255,6 +255,46 @@ bool GrassRenderer::prepareClumps(const MapData& map, bool hasWater, std::vector
     // Tufts per grass cell, spread EVENLY via stratified sampling (S.: "12 ... равномерно расбрасывать"):
     // split the cell into a gx*gy grid and drop one jittered tuft per sub-cell, so they cover the tile
     // uniformly instead of clumping like pure random jitter did.
+    // The baked shadow (GND lightmap alpha) per cell, the way the ground draws it (GroundMesh::buildLightmap:
+    // gamma 1.9, floor 0.12), read between cell centres at each tuft: a tuft in a house's or a tree's shadow is
+    // as dark as the ground under it (S. 15.12: трава в тени объектов была яркой, будто под солнцем).
+    std::vector<float> cellShade(static_cast<usize>(W) * H, 1.0f);
+    {
+        const int lmW = g.lightmapW(), lmH = g.lightmapH();
+        const std::vector<u8>& lm = g.lightmap();
+        const usize stride = static_cast<usize>(std::max(0, lmW)) * std::max(0, lmH) * 4;
+        // the inner texels: the outer ring of an 8x8 lightmap is the border shared with the neighbours
+        const int x0 = lmW > 2 ? 1 : 0, x1 = lmW > 2 ? lmW - 1 : lmW, y0 = lmH > 2 ? 1 : 0, y1 = lmH > 2 ? lmH - 1 : lmH;
+        for (u32 i = 0; i < W * H && stride > 0; ++i) {
+            const GndCube& c = cubes[i];
+            if (c.tileUp < 0 || static_cast<usize>(c.tileUp) >= surfs.size()) continue;
+            const int lid = surfs[c.tileUp].lightmapId;
+            if (lid < 0 || static_cast<usize>(lid) * stride + stride > lm.size()) continue;
+            const usize tb = static_cast<usize>(lid) * stride;
+            int sum = 0, n = 0;
+            for (int ly = y0; ly < y1; ++ly)
+                for (int lx = x0; lx < x1; ++lx) { sum += lm[tb + static_cast<usize>(ly) * lmW + lx]; ++n; }
+            if (n > 0) cellShade[i] = std::max(0.12f, std::pow(static_cast<float>(sum) / n / 255.0f, 1.9f));
+        }
+    }
+    auto shadeAt = [&](float fx, float fy) -> float {  // cell space; cell centres at +0.5
+        const float gx = fx - 0.5f, gy = fy - 0.5f;
+        const int ix = static_cast<int>(std::floor(gx)), iy = static_cast<int>(std::floor(gy));
+        const float tx = gx - ix, ty = gy - iy;
+        auto at = [&](int cx, int cy) {
+            cx = std::clamp(cx, 0, static_cast<int>(W) - 1);
+            cy = std::clamp(cy, 0, static_cast<int>(H) - 1);
+            return cellShade[static_cast<usize>(cx) + static_cast<usize>(cy) * W];
+        };
+        const float a = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
+        const float b = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
+        return a + (b - a) * ty;
+    };
+    auto shaded = [](u32 abgr, float k) -> u32 {
+        const auto ch = [&](u32 v) { return static_cast<u32>(std::clamp(static_cast<float>(v) * k + 0.5f, 0.0f, 255.0f)); };
+        return ch(abgr & 0xffu) | (ch((abgr >> 8) & 0xffu) << 8) | (ch((abgr >> 16) & 0xffu) << 16) | (abgr & 0xff000000u);
+    };
+
     constexpr int kPerCell = 9;
     constexpr int kGx = 3, kGy = 3;  // 3*3 = 9 sub-cells
     for (u32 y = 0; y < H && clumps_.size() < kMaxClumps; ++y) {
@@ -292,7 +332,8 @@ bool GrassRenderer::prepareClumps(const MapData& map, bool hasWater, std::vector
                 if (hash01(x, y, 4u + k * 7u) > slopeKeep) continue;  // thinned out by the slope
                 const float es = edgeScale(static_cast<float>(x) + jx, static_cast<float>(y) + jz) * (0.5f + 0.5f * slopeKeep);
                 if (es < 0.05f) continue;  // the very edge of the field: no tuft
-                clumps_.push_back({wx, wz, gy, tint, static_cast<u8>(m), static_cast<u8>(es * 255.0f + 0.5f)});
+                const u32 lit = shaded(tint, shadeAt(static_cast<float>(x) + jx, static_cast<float>(y) + jz));
+                clumps_.push_back({wx, wz, gy, lit, static_cast<u8>(m), static_cast<u8>(es * 255.0f + 0.5f)});
             }
         }
     }

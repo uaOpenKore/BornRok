@@ -82,6 +82,11 @@ public:
     // The animated water surface on its own: GameScene draws it AFTER the units so a unit standing in
     // water has its legs under the surface (the official look), instead of walking on top of it.
     void renderWater(double time, const ReflectionParams& refl) const;
+    // Seamless warps (S. 2026-12-15, after uaRO Graphics' "neighbour maps beside"): this map drawn as a neighbour of
+    // the current one -- its ground and models moved by `offset` (a translation into the current map's world). The
+    // view transform is the current map's (render() set it this frame); camPos/playerPos in the current map's world.
+    void renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time, const Vec3& camPos,
+                        const Vec3& playerPos) const;
 
     // World Y of the water plane (RSW water level in world units), or NaN if the map has no water.
     // GameScene uses it to build the mirror camera for planar reflections (#water).

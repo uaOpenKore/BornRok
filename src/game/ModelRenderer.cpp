@@ -719,14 +719,16 @@ void ModelRenderer::destroy() {
 }
 
 void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
-                           const Vec3& playerPos, double time, float forceFade) const {
+                           const Vec3& playerPos, double time, float forceFade, const Mat4* offset) const {
     (void)map;  // placements were composed at load (placed_)
     if (!ready_ || !bgfx::isValid(program_)) return;
     const bool xray = forceFade < 0.999f;  // Camera Lock: fade every model, not just line occluders
     // Skip placements whose bounding sphere is entirely outside the camera frustum: at the default zoom
     // the camera sees a small part of a town, and every placement used to be submitted every frame
     // (one draw per node x texture - ~3 000+ draws in Prontera, a lot for a slow CPU and its GL driver).
-    const Frustum frustum = Frustum::fromViewProj(proj * view);
+    // A neighbour map drawn beside ours (seamless warps): its models moved by `offset`; camPos/playerPos come in its
+    // own coordinates, so the culling and the fade below work unchanged.
+    const Frustum frustum = Frustum::fromViewProj(offset ? proj * view * *offset : proj * view);
     // Opaque world geometry: write colour+alpha+depth, depth-test less.
     const u64 opaqueState = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
                             BGFX_STATE_DEPTH_TEST_LESS;
@@ -775,11 +777,13 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
 
     for (const Placed& P : placed_) {
         const Model& M = models_[P.mi];
-        const Mat4& place = P.place;  // RSW placement -> world (composed once at load)
+        const Mat4 placeMoved = offset ? *offset * P.place : Mat4{};
+        const Mat4& place0 = P.place;  // RSW placement -> world (composed once at load), in the map's own coordinates
+        const Mat4& place = offset ? placeMoved : place0;
 
         // LOD cull: skip objects outside the radius (all directions).
         if (lodOn) {
-            const f32 ox = place.m[12] - playerPos.x, oz = place.m[14] - playerPos.z;
+            const f32 ox = place0.m[12] - playerPos.x, oz = place0.m[14] - playerPos.z;
             if (ox * ox + oz * oz > lodR2) continue;
         }
         // Frustum cull (see above).
@@ -789,7 +793,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         // flattened cam->player line. Occludes when t in (0.05..1.0) (between the camera and the
         // player) and the horizontal distance to the line is under kFadeRadius — height is ignored
         // so a tall wall always counts, at any zoom.
-        const f32 px = place.m[12] - tcamX, pz = place.m[14] - tcamZ;
+        const f32 px = place0.m[12] - tcamX, pz = place0.m[14] - tcamZ;
         bool occludes = false;
         if (abXZ2 > 1e-4f) {
             const f32 t = (px * abx + pz * abz) / abXZ2;

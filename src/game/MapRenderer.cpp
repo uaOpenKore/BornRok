@@ -624,6 +624,51 @@ Vec3 MapRenderer::lightAt(float wx, float wz) const {
     return cellLight_[static_cast<usize>(iy) * W + ix];
 }
 
+void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time,
+                                 const Vec3& camPos, const Vec3& playerPos) const {
+    if (!ready_ || !bgfx::isValid(program_)) return;
+    const RswLight& L = map_.rsw.light();
+    const float mapDim[4] = {static_cast<float>(map_.gnd.width()), static_cast<float>(map_.gnd.height()), 0.0f, 0.0f};
+    const float kAmbMax = 0.55f;  // as render()
+    const float amb[4] = {std::min(L.ambient[0], kAmbMax), std::min(L.ambient[1], kAmbMax),
+                          std::min(L.ambient[2], kAmbMax), 1.0f};
+    const float dif[4] = {L.diffuse[0], L.diffuse[1], L.diffuse[2], 1.0f};
+    const float lon = radians(static_cast<float>(L.longitude));
+    const float lat = radians(static_cast<float>(L.latitude));
+    const float ldir[4] = {std::cos(lat) * std::sin(lon), std::cos(lon), std::sin(lat) * std::sin(lon), 0.0f};
+    const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
+    const float fadeVec[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    const float noNrm[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // a neighbour without relief (cheaper; it is far)
+    const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
+    for (const auto& b : map_.ground.batches) {
+        bgfx::TextureHandle tex = white_;
+        if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
+            bgfx::isValid(textures_[b.textureId]))
+            tex = textures_[b.textureId];
+        bgfx::setTransform(offset.m);
+        bgfx::setVertexBuffer(0, vbh_);
+        bgfx::setIndexBuffer(ibh_, b.indexStart, b.indexCount);
+        bgfx::setTexture(0, sampler_, tex, wFlags);
+        bgfx::setTexture(1, lightmapSampler_, lightmap_);
+        bgfx::setTexture(2, nrmSampler_, flatNrm_, wFlags);
+        bgfx::setUniform(mapDim_, mapDim);
+        bgfx::setUniform(ambient_, amb);
+        bgfx::setUniform(diffuse_, dif);
+        bgfx::setUniform(fade_, fadeVec);
+        bgfx::setUniform(nrmParams_, noNrm);
+        bgfx::setUniform(lightDir_, ldir);
+        bgfx::setUniform(clip_, clipOff);
+        bgfx::setState(state);
+        bgfx::submit(0, program_);
+    }
+    // The models: culled and faded in this map's own coordinates (the offset is a translation).
+    const Vec3 t{offset.m[12], offset.m[13], offset.m[14]};
+    const Vec3 camLocal{camPos.x - t.x, camPos.y - t.y, camPos.z - t.z};
+    const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
+    models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset);
+}
+
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,
                          const Vec3& playerPos, float worldFade, const ReflectionParams& refl,
                          bool drawWater) const {

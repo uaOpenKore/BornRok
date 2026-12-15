@@ -246,10 +246,15 @@ private:
         std::string name;                   // render map name (as mapBase_)
         std::unique_ptr<MapRenderer> r;
         double usedAt = 0.0;                // time_ it was last current / made (oldest goes first)
+        std::string srv;                    // server map name (warp table, world sheet)
+        bool beside = false;                // drawn beside the current map (placeNeighbors)
+        Mat4 offset = Mat4::identity();     // its world -> the current map's world
     };
+    std::string neighborsKey_;              // what placeNeighbors last placed (current + standby maps)
+    void placeNeighbors(Application& app);  // the standby maps next to the current one, placed by the warps
     std::vector<StandbyMap> standby_;
     std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)
-    std::string prefetchName_;
+    std::string prefetchName_, prefetchSrv_;  // render / server name of the map being prepared
     double prefetchStartT_ = 0.0, prefetchCheckT_ = 0.0;
     std::set<std::string> prefetchFailed_;  // maps whose prepare failed (not retried)
     void updatePrefetch(Application& app);

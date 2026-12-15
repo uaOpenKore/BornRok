@@ -1,5 +1,6 @@
 #include "game/GameScene.hpp"
 #include "core/FrameProf.hpp"
+#include "world/WorldPlace.hpp"
 #include "world/WarpLinks.hpp"
 #include "render/BgfxCompat.hpp"
 #include "resource/EmbeddedReference.hpp"
@@ -8157,7 +8158,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         const std::string left = mapBase_;
         std::swap(renderer_, *readyMap);
         if (!left.empty()) {
-            standby_.push_back({left, std::move(readyMap), time_});
+            standby_.push_back({left, std::move(readyMap), time_, asciiLower(stripExt(app.session().mapName))});
         } else {
             readyMap->destroy();
         }
@@ -8170,7 +8171,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
             if (!mapBase_.empty() && renderer_.ready()) {  // keep the map left behind (freed below if not next door)
                 auto keep = std::make_unique<MapRenderer>();
                 std::swap(renderer_, *keep);
-                standby_.push_back({mapBase_, std::move(keep), time_});
+                standby_.push_back({mapBase_, std::move(keep), time_, asciiLower(stripExt(app.session().mapName))});
             }
             trimStandby(app, srvTo);  // free what is not one portal away from the new map before it loads
         }
@@ -8341,7 +8342,7 @@ void GameScene::updatePrefetch(Application& app) {
                 log::info("[seamless] '{}' ready in standby: background {:.0f} ms (files {:.0f}, cpu {:.0f}), then {:.0f} ms "
                           "on the game thread",
                           name, bgMs, filesMs, cpuMs, gpuMs);
-                standby_.push_back({name, std::move(r), time_});
+                standby_.push_back({name, std::move(r), time_, prefetchSrv_});
                 trimStandby(app, asciiLower(stripExt(app.session().mapName)));
             } else {
                 r->destroy();
@@ -8351,6 +8352,7 @@ void GameScene::updatePrefetch(Application& app) {
         }
     }
     for (auto& sm : standby_) sm.r->pumpUploads(kStandbyUploadBudget);
+    placeNeighbors(app);
 
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
@@ -8376,12 +8378,89 @@ void GameScene::updatePrefetch(Application& app) {
               "background ({} thread(s); {} in standby)",
               px, py, srv, best->x, best->y, best->to, best->tx, best->ty, bestD, bestName, threads, standby_.size());
     prefetchName_ = bestName;
+    prefetchSrv_ = best->to;
     prefetchStartT_ = time_;
     Vfs* vfs = &app.vfs();
     prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
         return MapRenderer::prepare(*vfs, name, threads);
     });
+}
+
+// The standby maps next to the current one placed as uaRO Graphics places its "neighbour maps beside" (world/
+// WorldPlace): by the warps between them, edges touching; else touching on the world sheet. Each kept one is drawn
+// beyond the current map's edge (renderNeighbor). Again only when the current map or the standby set changes.
+void GameScene::placeNeighbors(Application& app) {
+    std::string key = mapBase_;
+    for (const auto& sm : standby_) key += "|" + sm.name;
+    if (key == neighborsKey_) return;
+    neighborsKey_ = key;
+    for (auto& sm : standby_) sm.beside = false;
+    if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
+    std::size_t nTiles = 0;
+    int sheetW = 0, sheetH = 0;
+    const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
+    auto tileOf = [&](const std::string& m) -> const ref::WorldTile* {
+        for (std::size_t i = 0; i < nTiles; ++i)
+            if (m == tiles[i].map) return &tiles[i];
+        return nullptr;
+    };
+    const std::string srv = asciiLower(stripExt(app.session().mapName));
+    const ref::WorldTile* ot = tileOf(srv);
+    if (!ot || ot->w <= 0 || ot->h <= 0) {
+        log::info("[seamless] '{}' is not on the world map: no neighbours drawn", srv);
+        return;
+    }
+    const MapData& od = renderer_.data();
+    worldplace::Map ours;
+    ours.map = srv;
+    ours.w = static_cast<int>(od.gat->width());
+    ours.h = static_cast<int>(od.gat->height());
+    ours.l = ot->l, ours.t = ot->t, ours.sw = ot->w, ours.sh = ot->h;
+    std::vector<worldplace::Map> places;
+    std::vector<std::size_t> which;
+    std::set<std::string> names{srv};
+    for (std::size_t i = 0; i < standby_.size(); ++i) {
+        const StandbyMap& sm = standby_[i];
+        const ref::WorldTile* t = tileOf(sm.srv);
+        if (!t || !sm.r->ready() || !sm.r->data().gat || t->w <= 0 || t->h <= 0) continue;
+        worldplace::Map m;
+        m.map = sm.srv;
+        m.w = static_cast<int>(sm.r->data().gat->width());
+        m.h = static_cast<int>(sm.r->data().gat->height());
+        m.l = t->l, m.t = t->t, m.sw = t->w, m.sh = t->h;
+        // The sheet's guess (middle from ours, cells; the sheet's y down = south): the fallback and the check.
+        m.dx = ((t->l + t->w * 0.5f) - (ot->l + ot->w * 0.5f)) * (static_cast<float>(ours.w) / ot->w);
+        m.dz = -((t->t + t->h * 0.5f) - (ot->t + ot->h * 0.5f)) * (static_cast<float>(ours.h) / ot->h);
+        places.push_back(m);
+        which.push_back(i);
+        names.insert(sm.srv);
+    }
+    if (places.empty()) return;
+    std::vector<worldplace::Link> links;
+    for (const std::string& n : names)
+        for (const WarpLink* l : warp_links_from(n))
+            if (names.count(l->to) && n != l->to) links.push_back({n, l->x, l->y, l->to, l->tx, l->ty});
+    worldplace::place(ours, places, links);
+    // Cells -> world: X mirrored (east = -x), GAT cells gnd/gat world units each; middles matched.
+    const float osx = static_cast<float>(od.gnd.width()) / od.gat->width();
+    const float osz = static_cast<float>(od.gnd.height()) / od.gat->height();
+    for (std::size_t k = 0; k < places.size(); ++k) {
+        const worldplace::Map& p = places[k];
+        StandbyMap& sm = standby_[which[k]];
+        const char* how = p.via == 2 ? "by a warp" : p.via == 1 ? "touching on the world map" : "by the world map";
+        if (!p.keep) {
+            log::info("[seamless] neighbour '{}' left out (would lie over another map)", sm.srv);
+            continue;
+        }
+        const MapData& nd = sm.r->data();
+        const Vec3 t{od.gnd.width() * 0.5f - p.dx * osx - nd.gnd.width() * 0.5f, 0.0f,
+                     od.gnd.height() * 0.5f + p.dz * osz - nd.gnd.height() * 0.5f};
+        sm.offset = Mat4::translation(t);
+        sm.beside = true;
+        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({})", sm.srv, srv, p.dx, p.dz,
+                  how);
+    }
 }
 
 std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::string& name) {
@@ -14506,6 +14585,9 @@ void GameScene::render(Application& app) {
         // the surface covers the legs of anyone standing in it (S.: "мобы и чары ходят по воде, а не по
         // земле в воде"). Sprites discard transparent texels, so the water is cut only by the body.
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
+        // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).
+        for (const auto& sm : standby_)
+            if (sm.beside) sm.r->renderNeighbor(view, proj, sm.offset, time_, eye, fadeTarget);
         bool waterDrawn = false;
         vp = proj * view;
         haveVp = true;

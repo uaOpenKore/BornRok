@@ -37,7 +37,7 @@ public:
     // placements crossing the camera->player line. (#104)
     // view/proj = the main camera (view 0): placements outside its frustum are skipped.
     void render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
-                const Vec3& playerPos, double time, float forceFade = 1.0f) const;
+                const Vec3& playerPos, double time, float forceFade = 1.0f, const Mat4* offset = nullptr) const;
 
     // Planar-reflection pass (#water): draw every placement OPAQUE into `view` with the mirror
     // camera (mirrorView = main view * reflection matrix), same projection as the scene. No

@@ -8707,6 +8707,8 @@ void GameScene::startSeams() {
         float lift = 0.0f;
         bool beside = false;
         std::shared_ptr<GrassRenderer::Prepared> grass;
+        std::string sig;
+        bool skip = false;  // cut as last time: blended (it shapes the current map) but not rebuilt
     };
     std::vector<Job> jobs;
     const MapData& od = renderer_.data();
@@ -8755,6 +8757,38 @@ void GameScene::startSeams() {
         jobs.push_back(std::move(j));
     }
     if (!any) return;  // nothing beside, nothing to put back
+    // Only the maps whose cut changed are rebuilt (S. 15.12: every new standby map rebuilt all of them, ~1-2 s of
+    // worker, 100-330 ms on the game thread and then a 200-570 ms present): a neighbour by its own placement and
+    // sides, the current map by all of them.
+    {
+        const auto f = [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))); };
+        // a map loaded afresh (freed and prepared again, or loaded with a loading screen) has its own ground again
+        for (auto it = seamSig_.begin(); it != seamSig_.end();) {
+            const MapRenderer* r = it->first == mapBase_ ? &renderer_ : nullptr;
+            for (const StandbyMap& sm : standby_)
+                if (!r && sm.name == it->first) r = sm.r.get();
+            if (!r || !r->groundBlended()) it = seamSig_.erase(it);
+            else ++it;
+        }
+        std::string all;
+        for (usize i = 1; i < jobs.size(); ++i) {
+            Job& j = jobs[i];
+            u8 sides = 0;
+            for (u8 r : j.rim) sides |= r;
+            j.sig = mapBase_ + (j.beside ? "|" + std::to_string(j.sx) + "," + std::to_string(j.sy) + "," + f(j.lift) +
+                                               "|" + std::to_string(sides)
+                                         : std::string("|apart"));
+            all += j.name + ":" + j.sig + ";";
+            const auto it = seamSig_.find(j.name);
+            j.skip = it != seamSig_.end() && it->second == j.sig;
+        }
+        u8 sides = 0;
+        for (u8 r : jobs[0].rim) sides |= r;
+        jobs[0].sig = all + std::to_string(sides);
+        const auto it = seamSig_.find(jobs[0].name);
+        jobs[0].skip = it != seamSig_.end() && it->second == jobs[0].sig;
+        if (std::all_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.skip; })) return;  // all as they are
+    }
     if (seamFut_.valid()) seamOld_.push_back(std::move(seamFut_));  // superseded: dropped when it is done
     seamStartT_ = time_;
     seamFut_ = std::async(std::launch::async, [jobs = std::move(jobs)]() mutable {
@@ -8772,6 +8806,12 @@ void GameScene::startSeams() {
         for (usize i = 0; i < jobs.size(); ++i) {
             SeamGround g;
             g.name = jobs[i].name;
+            g.sig = jobs[i].sig;
+            if (jobs[i].skip) {
+                g.skip = true;
+                out.push_back(std::move(g));
+                continue;
+            }
             g.mesh = GroundMesh::build(jobs[i].gnd);
             g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
             if (jobs[i].grass) {
@@ -8792,24 +8832,33 @@ void GameScene::pumpSeams() {
     std::erase_if(seamOld_, [](std::future<std::vector<SeamGround>>& f) {
         return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     });
-    if (!seamFut_.valid() || seamFut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    std::vector<SeamGround> res = seamFut_.get();
+    if (seamFut_.valid() && seamFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        seamPending_ = seamFut_.get();  // a newer result supersedes what was left of the last one
+        std::erase_if(seamPending_, [](const SeamGround& g) { return g.skip; });
+        seamWhat_.clear();
+        seamApplyMs_ = 0.0;
+        if (seamPending_.empty()) log::info("[seamless] seams: nothing changed (worker {:.0f} ms)", (time_ - seamStartT_) * 1000.0);
+    }
+    if (seamPending_.empty()) return;
+    // one map a frame: its mesh, lightmap and grass go up in that frame's submit, not all of them in one
+    SeamGround g = std::move(seamPending_.front());
+    seamPending_.erase(seamPending_.begin());
     const auto t0 = std::chrono::steady_clock::now();
-    std::string what;
-    for (SeamGround& g : res) {
-        MapRenderer* r = nullptr;
-        if (g.name == mapBase_) r = &renderer_;
-        for (StandbyMap& sm : standby_)
-            if (!r && sm.name == g.name) r = sm.r.get();
-        if (!r || !r->ready()) continue;
-        if (!g.blended && !r->groundBlended()) continue;  // was its own, stays its own
+    MapRenderer* r = nullptr;
+    if (g.name == mapBase_) r = &renderer_;
+    for (StandbyMap& sm : standby_)
+        if (!r && sm.name == g.name) r = sm.r.get();
+    if (r && r->ready() && (g.blended || r->groundBlended())) {
         r->applyGround(std::move(g.cubes), std::move(g.surfaces), std::move(g.mesh), g.blended, g.grass.get(), &g.lightmap,
                        g.lmW, g.lmH);
-        what += " '" + g.name + "' " + std::to_string(g.cells);
+        seamSig_[g.name] = g.sig;
+        seamWhat_ += " '" + g.name + "' " + std::to_string(g.cells);
     }
-    log::info("[seamless] seams: rim cells rebuilt{} (worker {:.0f} ms, then {:.0f} ms on the game thread)",
-              what.empty() ? std::string(" none") : what, (time_ - seamStartT_) * 1000.0,
-              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    seamApplyMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (seamPending_.empty())
+        log::info("[seamless] seams: rim cells rebuilt{} (worker {:.0f} ms, then {:.0f} ms on the game thread, one map a "
+                  "frame)",
+                  seamWhat_.empty() ? std::string(" none") : seamWhat_, (time_ - seamStartT_) * 1000.0, seamApplyMs_);
 }
 
 std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::string& name) {

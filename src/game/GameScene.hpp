@@ -264,8 +264,14 @@ private:
         std::shared_ptr<GrassRenderer::Prepared> grass;  // its tufts set on the new ground (null: no grass)
         std::vector<u8> lightmap;  // MapRenderer::lightmapChain of the new tops
         int lmW = 0, lmH = 0;
+        std::string sig;  // what it was cut against (placement, sides): same as applied -> not rebuilt
+        bool skip = false;
     };
     std::future<std::vector<SeamGround>> seamFut_;
+    std::map<std::string, std::string> seamSig_;  // per map: the sig of the ground applied (startSeams skips equal)
+    std::vector<SeamGround> seamPending_;         // results applied one map a frame (S. 15.12: present spikes)
+    std::string seamWhat_;
+    double seamApplyMs_ = 0.0;
     std::vector<std::future<std::vector<SeamGround>>> seamOld_;
     double seamStartT_ = 0.0;
     void startSeams();

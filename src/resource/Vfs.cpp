@@ -3,6 +3,8 @@
 #include "core/FrameProf.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
@@ -264,10 +266,33 @@ void Vfs::reportMiss(const std::string& norm) const {
         log::debug("missing resource (not in loose/zip/grf): {}", norm);  // content gap, not an error -> debug (S.: не спамить)
 }
 
+namespace {
+// One read on the game thread over 5 ms is logged with its path and size (at most 300 a session): the S. 15.12
+// log showed 3-4 found sprite files costing ~20 ms together while 66 misses cost 1 ms.
+struct SlowReadLog {
+    const std::string& path;
+    usize bytes = 0;  // set after the read (the result itself dies before this does)
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    u64 wait0 = prof::g_slots[prof::IoWait].us.load();
+    explicit SlowReadLog(const std::string& p) : path(p) {}
+    ~SlowReadLog() {
+        if (prof::g_background) return;
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        static std::atomic<int> logged{0};
+        if (ms < 5.0 || logged.fetch_add(1) >= 300) return;
+        const double waitMs = (prof::g_slots[prof::IoWait].us.load() - wait0) / 1000.0;
+        log::info("slow vfs read {:.1f} ms ({:.1f} ms waiting for the archive lock): '{}' {} bytes", ms, waitMs, path,
+                  bytes);
+    }
+};
+}  // namespace
+
 std::optional<std::vector<u8>> Vfs::read(const std::string& vpath) const {
     prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
+    SlowReadLog slow(vpath);
     std::optional<prof::Scope> miss(std::in_place, prof::VfsMiss);
     auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/true);
+    slow.bytes = r ? r->size() : 0;
     if (r) {
         prof::addBytes(prof::Vfs, r->size());
         miss->c = prof::kCount;  // found: not a miss
@@ -277,8 +302,10 @@ std::optional<std::vector<u8>> Vfs::read(const std::string& vpath) const {
 
 std::optional<std::vector<u8>> Vfs::readQuiet(const std::string& vpath) const {
     prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
+    SlowReadLog slow(vpath);
     std::optional<prof::Scope> miss(std::in_place, prof::VfsMiss);
     auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/false);
+    slow.bytes = r ? r->size() : 0;
     if (r) {
         prof::addBytes(prof::Vfs, r->size());
         miss->c = prof::kCount;  // found: not a miss

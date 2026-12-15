@@ -9,6 +9,7 @@
 #include "core/math/Math.hpp"
 #include "formats/Rsm.hpp"   // RsmRotKey — animated node rotation keyframes (spinning airship propellers etc.)
 #include "world/MapData.hpp"
+#include "world/NeighborGround.hpp"
 
 namespace uaro {
 
@@ -37,7 +38,11 @@ public:
     // placements crossing the camera->player line. (#104)
     // view/proj = the main camera (view 0): placements outside its frustum are skipped.
     void render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
-                const Vec3& playerPos, double time, float forceFade = 1.0f, const Mat4* offset = nullptr) const;
+                const Vec3& playerPos, double time, float forceFade = 1.0f, const Mat4* offset = nullptr,
+                const std::vector<u8>* hidden = nullptr) const;
+    // Seamless warps' seam test (world/NeighborGround): each drawable placement's file, middle, long way and size
+    // in this map's world, moved by `offset` (parallel to the `hidden` mask render() takes).
+    std::vector<SeamModel> seamModels(const MapData& map, const Mat4& offset) const;
 
     // Planar-reflection pass (#water): draw every placement OPAQUE into `view` with the mirror
     // camera (mirrorView = main view * reflection matrix), same projection as the scene. No
@@ -93,6 +98,7 @@ private:
         std::vector<Batch> batches;
         std::vector<AnimNode> animNodes;  // rotating sub-parts drawn per-frame (usually empty)
         f32 radiusXZ = 0.0f;  // model-space horizontal bounding-circle radius (camera-occlude fade)
+        f32 halfX = 0.0f, halfZ = 0.0f;  // model-space half extents on X/Z (the seam test's length/width)
         Vec3 boundCenter{};   // model-space bounding sphere of the static geometry (frustum culling)
         f32 boundRadius = 0.0f;
         bool cullable = false;  // false when spinning parts reach outside the sphere
@@ -105,6 +111,7 @@ private:
         f32 radius = 0.0f;
         f32 sxz = 1.0f;  // max |scale| on X/Z (camera-occlude capture radius)
         int mi = 0;      // index into models_
+        usize obj = 0;   // index into map.placements (its .rsw entry)
         bool cull = false;
     };
 

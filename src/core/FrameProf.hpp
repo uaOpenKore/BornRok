@@ -22,11 +22,12 @@ enum Cat : int {
     Map,       // map load (ground, models, water) on a map change
     VfsMiss,   // the part of Vfs that found nothing (every loose dir + archive probed in vain)
     Loose,     // loose-folder probes/reads (disk, not archives) inside Vfs
+    IoWait,    // waiting for an archive's I/O lock (another thread -- a background map prepare -- was reading)
     kCount
 };
 
 inline const char* name(Cat c) {
-    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map", "miss", "loose"};
+    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map", "miss", "loose", "iowait"};
     return n[c];
 }
 

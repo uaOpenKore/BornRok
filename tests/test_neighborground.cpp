@@ -92,3 +92,41 @@ TEST_CASE(neighborground_lift_a_sea_to_our_water) {
     Gnd sea = makeGnd(3, 1, {"sand.bmp"}, {0, 0, 0}, {40.0f, 40.0f, -60.0f});
     CHECK(std::fabs(neighbor_lift_world(ours, true, 5.0f, sea, true, 15.0f) - 1.0f) < 1e-4f);  // (15 - 5) * 0.1
 }
+
+// Seam copies (uaRO Graphics 3.0.24-beta.71/.72/.85, «двойная стена»): a field keeps by its edge a painted copy of the
+// town's wall; with the town drawn beside it there stood two. A neighbour's model of a file of ours near our edge is
+// left out -- only between a town and a field, never trees/props; one that goes on from ours end to end (a bridge's
+// next span) stays. Coordinates: our world (cells), our map [0,W] x [0,H].
+TEST_CASE(neighborground_seam_copy_rule) {
+    const std::string wall = "\xc7\xc1\xb7\xd0\xc5\xd7\xb6\xf3\\wall.rsm";  // 프론테라\wall.rsm
+    CHECK(seam_copy("prt_fild06", "prontera", wall));
+    CHECK(seam_copy("prontera", "prt_fild06", wall));
+    CHECK(!seam_copy("prt_fild06", "prt_fild07", wall));  // two fields: no backdrops between them
+    CHECK(!seam_copy("prt_fild06", "prontera", "\xB3\xAA\xB9\xAB\xC0\xE2\xC3\xCA\xB2\xC9\\tree.rsm"));  // 나무잡초꽃
+}
+
+TEST_CASE(neighborground_drops_the_towns_wall_beside_our_painted_copy) {
+    // our field 100 x 100; our painted wall square (short) at x 5; the town's wall at x -10 (beside, not end to end)
+    std::vector<SeamModel> ours{{"town\\wall.rsm", 5.0f, 50.0f, 0.0f, 1.0f, 4.0f, 4.0f}};
+    std::vector<SeamModel> theirs{{"town\\wall.rsm", -10.0f, 50.0f, 0.0f, 1.0f, 4.0f, 4.0f},
+                                  {"town\\house.rsm", -10.0f, 60.0f, 0.0f, 1.0f, 4.0f, 4.0f},   // not ours: kept
+                                  {"town\\wall.rsm", -80.0f, 50.0f, 0.0f, 1.0f, 4.0f, 4.0f}};  // far off the seam
+    const std::vector<u8> out = neighbor_seam_copies("prt_fild06", "prontera", ours, 100.0f, 100.0f, theirs);
+    CHECK_EQ(out.size(), static_cast<usize>(3));
+    CHECK_EQ(out[0], 1);
+    CHECK_EQ(out[1], 0);
+    CHECK_EQ(out[2], 0);
+    CHECK_EQ(neighbor_seam_copies("prt_fild06", "prt_fild07", ours, 100.0f, 100.0f, theirs)[0], 0);  // field-field
+}
+
+TEST_CASE(neighborground_keeps_a_bridge_span_going_on_from_ours) {
+    // our bridge span along z (long 20, narrow 4) at z 95; theirs 20 further along z: its next span
+    std::vector<SeamModel> ours{{"town\\bridge.rsm", 50.0f, 95.0f, 0.0f, 1.0f, 20.0f, 4.0f}};
+    std::vector<SeamModel> theirs{{"town\\bridge.rsm", 50.0f, 115.0f, 0.0f, 1.0f, 20.0f, 4.0f},
+                                  {"town\\bridge.rsm", 50.0f, 135.0f, 0.0f, 1.0f, 20.0f, 4.0f},   // the span after
+                                  {"town\\bridge.rsm", 62.0f, 95.0f, 0.0f, 1.0f, 20.0f, 4.0f}};  // beside: a copy
+    const std::vector<u8> out = neighbor_seam_copies("pay_fild01", "payon", ours, 100.0f, 100.0f, theirs);
+    CHECK_EQ(out[0], 0);
+    CHECK_EQ(out[1], 0);
+    CHECK_EQ(out[2], 1);
+}

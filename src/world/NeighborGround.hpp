@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 #include "core/Types.hpp"
 #include "formats/Gnd.hpp"
@@ -22,5 +23,26 @@ usize heal_gnd_filler(Gnd& g);
 // under its water (a sea map): their water levels matched instead.
 float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const Gnd& theirs, bool theirWater,
                           float theirLevel);
+
+// Seam copies (uaRO Graphics 3.0.24-beta.71/.72/.85, S. 15.12 «сшивка некорректная»: two walls at prt_fild06's west
+// edge): a field keeps by its edge a painted copy of the town's wall; with the town drawn beside it there stood two.
+// Whether a neighbour's model of a file of ours by the seam counts as such a copy: never between two fields (a map
+// with "fild" in its name is a field), never of the common folders (나무잡초꽃 trees/flowers, 외부소품 and
+// 내부소품 props). `file` as the .rsw names it (CP949).
+bool seam_copy(const std::string& ourMap, const std::string& theirMap, const std::string& file);
+
+// One model placement for the seam test, in OUR world (cells; our map [0,W] x [0,H]): its file, its middle, its
+// long way (unit, on the ground) and its length/width along/across it.
+struct SeamModel {
+    std::string file;
+    float x = 0, z = 0, axisX = 1, axisZ = 0, length = 0, width = 0;
+};
+constexpr float kSeamCopyReach = 20.0f;  // cells off our edge a copy is looked for (uaRO Graphics' kSeamCopy 200)
+// The neighbour's models to leave out (1) -- the seam copies of ours. One that goes on from one of ours end to end
+// (elongated, 1.5x as long as wide, offset along its long way, no more than 1.5 lengths off: a bridge's next span,
+// a road's) stays, and the next from it, one after another.
+std::vector<u8> neighbor_seam_copies(const std::string& ourMap, const std::string& theirMap,
+                                     const std::vector<SeamModel>& ours, float ourW, float ourH,
+                                     const std::vector<SeamModel>& theirs, float reach = kSeamCopyReach);
 
 }  // namespace uaro

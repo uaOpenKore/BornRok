@@ -8425,8 +8425,9 @@ void GameScene::placeNeighbors(Application& app) {
     for (const auto& sm : standby_) key += "|" + sm.name;
     if (key == neighborsKey_) return;
     neighborsKey_ = key;
-    for (auto& sm : standby_) sm.beside = false;
+    for (auto& sm : standby_) sm.beside = false, sm.hidden.clear();
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
+    std::vector<SeamModel> oursSeam;  // the current map's models for the seam test (built when first needed)
     std::size_t nTiles = 0;
     int sheetW = 0, sheetH = 0;
     const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
@@ -8491,8 +8492,15 @@ void GameScene::placeNeighbors(Application& app) {
                      od.gnd.height() * 0.5f + p.dz * osz - nd.gnd.height() * 0.5f};
         sm.offset = Mat4::translation(t);
         sm.beside = true;
-        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), raised {:.2f}", sm.srv, srv,
-                  p.dx, p.dz, how, lift);
+        // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
+        // town's own wall drawn beside it -- the neighbour's copy of a file of ours by the seam left out.
+        if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
+        sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
+                                         static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+        const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
+        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), raised {:.2f}, "
+                  "{} of {} models left out as copies of ours",
+                  sm.srv, srv, p.dx, p.dz, how, lift, hiddenN, sm.hidden.size());
     }
 }
 
@@ -14637,7 +14645,7 @@ void GameScene::render(Application& app) {
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
         // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).
         for (const auto& sm : standby_)
-            if (sm.beside) sm.r->renderNeighbor(view, proj, sm.offset, time_, eye, fadeTarget);
+            if (sm.beside) sm.r->renderNeighbor(view, proj, sm.offset, time_, eye, fadeTarget, &sm.hidden);
         bool waterDrawn = false;
         vp = proj * view;
         haveVp = true;

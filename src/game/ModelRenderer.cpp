@@ -450,6 +450,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         Model& M = models_[mi];
         // Horizontal bounding-circle radius about the (now centred) origin, for the camera-occlude fade.
         M.radiusXZ = std::sqrt(hx * hx + hz * hz);
+        M.halfX = hx;
+        M.halfZ = hz;
         // Bounding sphere of the static geometry for the frustum test, in the centred model space (Y spans
         // [-2*hy, 0] after the base was moved to 0). Spinning parts (propellers) reach outside it, so a model
         // that has them is never culled; neither is one with no static geometry.
@@ -499,11 +501,13 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         // Mirror the X axis (x -> width - x) so models match the left<->right-flipped ground.
         const Mat4 mirror = Mat4::translation({static_cast<f32>(map.gnd.width()), 0.0f, 0.0f}) *
                             Mat4::scaling({-1.0f, 1.0f, 1.0f});
-        for (const auto& [obj, mi] : map.placements) {
+        for (usize oi = 0; oi < map.placements.size(); ++oi) {
+            const auto& [obj, mi] = map.placements[oi];
             if (mi < 0 || static_cast<usize>(mi) >= models_.size() || !models_[mi].ok) continue;
             const Model& M = models_[mi];
             Placed pl;
             pl.mi = mi;
+            pl.obj = oi;
             // RSW placement -> world. pos maps with the /10 + half-extent offset found empirically; the
             // model is scaled 1/10 with Y flipped (RSM Y points down).
             pl.place = mirror *
@@ -719,7 +723,8 @@ void ModelRenderer::destroy() {
 }
 
 void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
-                           const Vec3& playerPos, double time, float forceFade, const Mat4* offset) const {
+                           const Vec3& playerPos, double time, float forceFade, const Mat4* offset,
+                           const std::vector<u8>* hidden) const {
     (void)map;  // placements were composed at load (placed_)
     if (!ready_ || !bgfx::isValid(program_)) return;
     const bool xray = forceFade < 0.999f;  // Camera Lock: fade every model, not just line occluders
@@ -775,7 +780,9 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     const bool lodOn = lodR > 0.5f;
     const f32 lodR2 = lodR * lodR;
 
-    for (const Placed& P : placed_) {
+    for (usize pi = 0; pi < placed_.size(); ++pi) {
+        const Placed& P = placed_[pi];
+        if (hidden && pi < hidden->size() && (*hidden)[pi]) continue;  // a seam copy of the current map's model
         const Model& M = models_[P.mi];
         const Mat4 placeMoved = offset ? *offset * P.place : Mat4{};
         const Mat4& place0 = P.place;  // RSW placement -> world (composed once at load), in the map's own coordinates
@@ -927,3 +934,29 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
 }
 
 } // namespace uaro
+
+namespace uaro {
+std::vector<SeamModel> ModelRenderer::seamModels(const MapData& map, const Mat4& offset) const {
+    std::vector<SeamModel> out;
+    out.reserve(placed_.size());
+    for (const Placed& P : placed_) {
+        const Model& M = models_[P.mi];
+        const Mat4 pl = offset * P.place;
+        // the model's own X and Z axes in the world (with its scale): their lengths size it, the longer one its way
+        const float c0x = pl.at(0, 0), c0z = pl.at(0, 2), c2x = pl.at(2, 0), c2z = pl.at(2, 2);
+        const float l0 = std::sqrt(c0x * c0x + c0z * c0z), l2 = std::sqrt(c2x * c2x + c2z * c2z);
+        const float ex = 2.0f * M.halfX * l0, ez = 2.0f * M.halfZ * l2;
+        SeamModel s;
+        s.file = P.obj < map.placements.size() ? map.placements[P.obj].first.filename : std::string{};
+        const Vec4 mid = pl * Vec4{0.0f, 0.0f, 0.0f, 1.0f};
+        s.x = mid.x;
+        s.z = mid.z;
+        if (ex >= ez && l0 > 0.0f) s.axisX = c0x / l0, s.axisZ = c0z / l0;
+        else if (l2 > 0.0f) s.axisX = c2x / l2, s.axisZ = c2z / l2;
+        s.length = std::max(ex, ez);
+        s.width = std::min(ex, ez);
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+}  // namespace uaro

@@ -1,4 +1,5 @@
 #include "resource/Zip.hpp"
+#include "core/FrameProf.hpp"
 
 #include <zlib.h>
 
@@ -293,7 +294,11 @@ std::optional<std::vector<u8>> ZipArchive::read(const std::string& vpath) {
     // reads, see ioMu_); the inflate below runs outside it.
     std::vector<u8> comp(static_cast<usize>(ent->compressed));
     {
-        std::lock_guard<std::mutex> l(ioMu_);
+        std::unique_lock<std::mutex> l(ioMu_, std::defer_lock);
+        {
+            prof::Scope wait(prof::IoWait);  // the hitch log: time lost to another thread's read
+            l.lock();
+        }
         stream_.clear();
         u8 lh[30];
         stream_.seekg(static_cast<std::streamoff>(ent->localHeaderOffset));

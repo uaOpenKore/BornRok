@@ -1,4 +1,5 @@
 #include "resource/Grf.hpp"
+#include "core/FrameProf.hpp"
 
 #include <zlib.h>
 
@@ -299,7 +300,11 @@ std::optional<std::vector<u8>> GrfArchive::read(const std::string& vpath) {
         std::vector<u8> raw(e->uncompressed);
         std::streamsize got = 0;
         {
-            std::lock_guard<std::mutex> l(ioMu_);
+            std::unique_lock<std::mutex> l(ioMu_, std::defer_lock);
+            {
+                prof::Scope wait(prof::IoWait);  // the hitch log: time lost to another thread's read
+                l.lock();
+            }
             stream_.clear();
             stream_.seekg(static_cast<std::streamoff>(kHeaderSize + e->offset), std::ios::beg);
             stream_.read(reinterpret_cast<char*>(raw.data()), e->uncompressed);
@@ -315,7 +320,11 @@ std::optional<std::vector<u8>> GrfArchive::read(const std::string& vpath) {
     std::vector<u8> comp(e->compressedAligned);
     std::streamsize got = 0;
     {
-        std::lock_guard<std::mutex> l(ioMu_);
+        std::unique_lock<std::mutex> l(ioMu_, std::defer_lock);
+        {
+            prof::Scope wait(prof::IoWait);  // the hitch log: time lost to another thread's read
+            l.lock();
+        }
         stream_.clear();
         stream_.seekg(static_cast<std::streamoff>(kHeaderSize + e->offset), std::ios::beg);
         stream_.read(reinterpret_cast<char*>(comp.data()), e->compressedAligned);

@@ -628,7 +628,7 @@ Vec3 MapRenderer::lightAt(float wx, float wz) const {
 }
 
 void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time,
-                                 const Vec3& camPos, const Vec3& playerPos) const {
+                                 const Vec3& camPos, const Vec3& playerPos, const std::vector<u8>* hiddenModels) const {
     if (!ready_ || !bgfx::isValid(program_)) return;
     const RswLight& L = map_.rsw.light();
     const float mapDim[4] = {static_cast<float>(map_.gnd.width()), static_cast<float>(map_.gnd.height()), 0.0f, 0.0f};
@@ -669,7 +669,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const Vec3 t{offset.m[12], offset.m[13], offset.m[14]};
     const Vec3 camLocal{camPos.x - t.x, camPos.y - t.y, camPos.z - t.z};
     const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
-    models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset);
+    models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
 }
 
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,

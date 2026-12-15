@@ -1,6 +1,9 @@
 #include "world/NeighborGround.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <map>
+#include <utility>
 #include <cctype>
 #include <deque>
 #include <vector>
@@ -100,6 +103,72 @@ float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const 
         if (under * 3 > all) return (theirLevel - ourLevel) * 0.1f;
     }
     return (dryMedian(theirs, theirWater, theirLevel) - dryMedian(ours, ourWater, ourLevel)) * 0.1f;
+}
+
+namespace {
+std::string lowerAscii(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');  // CP949 lead bytes left alone
+    for (char& c : s)
+        if (c == '/') c = '\\';
+    return s;
+}
+bool goesOn(const SeamModel& m, const std::vector<std::pair<float, float>>& ours) {
+    if (!(m.length >= 1.5f * m.width) || m.length <= 0.0f || ours.empty()) return false;  // no long way: a copy
+    const float axis = std::sqrt(m.axisX * m.axisX + m.axisZ * m.axisZ);
+    if (axis <= 0.0f) return false;
+    float best = 1e30f, bx = 0.0f, bz = 0.0f;
+    for (const auto& p : ours) {
+        const float d = std::hypot(m.x - p.first, m.z - p.second);
+        if (d < best) best = d, bx = m.x - p.first, bz = m.z - p.second;
+    }
+    if (best > 1.5f * m.length + 0.1f) return false;  // too far on to be its next span
+    const float along = std::fabs(bx * m.axisX + bz * m.axisZ) / axis;
+    return along >= 0.9f * best;  // within some 25 degrees of its long way: end to end
+}
+}  // namespace
+
+bool seam_copy(const std::string& ourMap, const std::string& theirMap, const std::string& file) {
+    const auto field = [](const std::string& m) { return m.find("fild") != std::string::npos; };
+    if (field(ourMap) && field(theirMap)) return false;  // two fields: no backdrops between them
+    static const char* const kCommon[] = {
+        "\xB3\xAA\xB9\xAB\xC0\xE2\xC3\xCA\xB2\xC9",  // 나무잡초꽃: trees, weeds, flowers
+        "\xBF\xDC\xBA\xCE\xBC\xD2\xC7\xB0",            // 외부소품: outdoor props
+        "\xB3\xBB\xBA\xCE\xBC\xD2\xC7\xB0"};           // 내부소품: indoor props
+    const std::string f = lowerAscii(file);
+    const std::string folder = f.substr(0, f.find('\\'));
+    for (const char* c : kCommon)
+        if (folder == c) return false;
+    return true;
+}
+
+std::vector<u8> neighbor_seam_copies(const std::string& ourMap, const std::string& theirMap,
+                                     const std::vector<SeamModel>& ours, float ourW, float ourH,
+                                     const std::vector<SeamModel>& theirs, float reach) {
+    std::vector<u8> out(theirs.size(), 0);
+    std::map<std::string, std::vector<std::pair<float, float>>> ourAt;
+    for (const SeamModel& m : ours) ourAt[lowerAscii(m.file)].push_back({m.x, m.z});
+    std::vector<usize> copies;
+    for (usize k = 0; k < theirs.size(); ++k) {
+        const SeamModel& m = theirs[k];
+        const bool bySeam = m.x > -reach && m.x < ourW + reach && m.z > -reach && m.z < ourH + reach;
+        if (bySeam && ourAt.count(lowerAscii(m.file)) && seam_copy(ourMap, theirMap, m.file)) {
+            out[k] = 1;
+            copies.push_back(k);
+        }
+    }
+    for (bool more = !copies.empty(); more;) {  // spans going on from ours, then from those
+        more = false;
+        for (const usize k : copies) {
+            if (!out[k]) continue;
+            auto& places = ourAt[lowerAscii(theirs[k].file)];
+            if (!goesOn(theirs[k], places)) continue;
+            places.push_back({theirs[k].x, theirs[k].z});
+            out[k] = 0;
+            more = true;
+        }
+    }
+    return out;
 }
 
 }  // namespace uaro

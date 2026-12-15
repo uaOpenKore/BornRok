@@ -249,6 +249,7 @@ private:
         std::string srv;                    // server map name (warp table, world sheet)
         bool beside = false;                // drawn beside the current map (placeNeighbors)
         Mat4 offset = Mat4::identity();     // its world -> the current map's world
+        std::vector<u8> hidden;             // its models left out: seam copies of the current map's (NeighborGround)
     };
     std::string neighborsKey_;              // what placeNeighbors last placed (current + standby maps)
     void placeNeighbors(Application& app);  // the standby maps next to the current one, placed by the warps

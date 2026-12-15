@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <string>
+#include <optional>
 #include <vector>
 
 #include "core/math/Math.hpp"
@@ -109,6 +110,8 @@ public:
     std::shared_ptr<GrassRenderer::Prepared> grassSnapshot() const { return grass_.snapshot(); }
     // Seamless warps: the sides with another map beside them (WaterRenderer::render's edgeBlock bits).
     void setWaterEdgeBlock(u8 mask) { waterEdgeBlock_ = mask; }
+    // Drawn beside another map with water: its water at that world height (one sea); nullopt = its own, moved.
+    void setNeighborWaterY(std::optional<float> y) { neighborWaterY_ = y; }
     // Seamless warps: its models left out (under a docked town's ground), by placement; empty = all drawn.
     void setOwnHidden(std::vector<u8> hidden) { ownHidden_ = std::move(hidden); }
     bool groundBlended() const { return groundBlended_; }
@@ -148,6 +151,7 @@ private:
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it
     bool ready_ = false;
     u8 waterEdgeBlock_ = 0;       // setWaterEdgeBlock
+    std::optional<float> neighborWaterY_;  // setNeighborWaterY
     std::vector<u8> ownHidden_;   // setOwnHidden
     bool groundBlended_ = false;  // applyGround(blended=true) in effect
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;

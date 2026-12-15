@@ -8637,6 +8637,9 @@ void GameScene::placeNeighbors(Application& app) {
         }
         sm.offset = Mat4::translation(t);
         sm.beside = true;
+        sm.r->setNeighborWaterY(renderer_.hasWater() && sm.r->hasWater()
+                                    ? std::optional<float>(-od.rsw.water().level * 0.1f)
+                                    : std::nullopt);
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
         // town's own wall drawn beside it -- the neighbour's copy of a file of ours by the seam left out.
         if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());

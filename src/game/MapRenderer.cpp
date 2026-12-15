@@ -734,7 +734,12 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
     models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
     grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr);  // its grass too (S. 15.12), LOD-faded as ours
-    water_.render(time, {}, offset.m, waterEdgeBlock_);  // and its water (S. 15.12), no mirror pass (that is the current map's)
+    // and its water (S. 15.12), no mirror pass (that is the current map's); one sea: at the current map's water height
+    // when both have water (S. 15.12: izlude's sea stood above prt_fild08's -- the levels differ, the maps are levelled
+    // by the portal's ground)
+    Mat4 wofs = offset;
+    if (neighborWaterY_) wofs.m[13] = *neighborWaterY_ + map_.rsw.water().level * 0.1f;  // its plane is at -level*0.1
+    water_.render(time, {}, wofs.m, waterEdgeBlock_);
 }
 
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,

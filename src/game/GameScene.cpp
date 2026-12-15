@@ -8452,12 +8452,6 @@ void GameScene::placeNeighbors(Application& app) {
     renderer_.setOwnHidden({});
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
     std::vector<SeamModel> oursSeam;  // the current map's models for the seam test (built when first needed)
-    std::vector<u8> ownHidden;        // the current map's models under a docked town's ground (left out)
-    struct OwnHiddenAfter {
-        MapRenderer& r;
-        std::vector<u8>& v;
-        ~OwnHiddenAfter() { r.setOwnHidden(std::move(v)); }
-    } ownHiddenAfter{renderer_, ownHidden};
     std::size_t nTiles = 0;
     int sheetW = 0, sheetH = 0;
     const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
@@ -8546,12 +8540,12 @@ void GameScene::placeNeighbors(Application& app) {
             if (alongX) ourSide = ddx > 0 ? kRimCellXLow : kRimCellXHigh,  // world x high = cell x low
                         theirSide = ddx > 0 ? kRimCellXHigh : kRimCellXLow;
             else ourSide = ddz > 0 ? kRimYHigh : kRimYLow, theirSide = ddz > 0 ? kRimYLow : kRimYHigh;
-            // S. 15.12 (0.0.255: Prontera came too far over prt_fild08, its houses in the wall): 2 cells of the rims
-            // left between the walkable edges for the joint («1 или 2 клетки оставить на стык»), blended
+            // Only the neighbour is cut, the current map stays whole (S. 15.12: «ты соседнюю локацию не обрезал, а
+            // накатил на текущую»): moved in by its own rim, 2 cells of it left for the joint («1 или 2 клетки оставить
+            // на стык»), blended to our edge.
             constexpr int kDockKeep = 2;
-            if (!od.rim.empty() && !nd.rim.empty())
-                dock = std::max(0, rim_side_depth(od.rim, wo, ho, ourSide) + rim_side_depth(nd.rim, wn, hn, theirSide) -
-                                       kDockKeep);
+            if (!nd.rim.empty()) dock = std::max(0, rim_side_depth(nd.rim, wn, hn, theirSide) - kDockKeep);
+            (void)ourSide;
             if (alongX) t.x += ddx > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
             else t.z += ddz > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
         }
@@ -8562,39 +8556,16 @@ void GameScene::placeNeighbors(Application& app) {
         if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
         // A field beside a town: the town's own models stay (its wall), the field's painted copies go with its rim
         // (below); the copy test only otherwise (S. 15.12, 0.0.255: Prontera's wall gone, seen from prt_fild08).
-        const bool fieldBesideTown = srv.find("fild") != std::string::npos && sm.srv.find("fild") == std::string::npos;
-        sm.hidden = fieldBesideTown ? std::vector<u8>(sm.r->seamModels(sm.offset).size(), 0)
-                                    : neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
-                                                           static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
-        // Docked, each map's rim lies under the other's real ground: the models standing there go too -- the
-        // neighbour's over our real ground, and ours over theirs when we are a field beside a town (a town's own
-        // models, its wall, stay; S. 15.12: the field's trees must not stand in Prontera).
-        {
-            const auto field = [](const std::string& m) { return m.find("fild") != std::string::npos; };
-            const bool townOverUs = field(srv) && !field(sm.srv);
+        sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
+                                         static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+        // Its models standing over our ground (on its rim, which goes there) go too.
+        if (dock > 0) {
             const int wo = static_cast<int>(od.gnd.width()), ho = static_cast<int>(od.gnd.height());
-            const int wn = static_cast<int>(nd.gnd.width()), hn = static_cast<int>(nd.gnd.height());
-            const auto real = [](const MapData& d, int w, int h, u8 side, int x, int y) {
-                if (x < 0 || y < 0 || x >= w || y >= h) return false;
-                const usize i = static_cast<usize>(y) * w + x;
-                const bool rim = i < d.rim.size() && (d.rim[i] & side);
-                const auto& cs = d.cubesLoaded.empty() ? d.gnd.cubes() : d.cubesLoaded;
-                return !rim && i < cs.size() && cs[i].tileUp >= 0;
-            };
-            if (dock > 0 && !townOverUs) {
-                const std::vector<SeamModel> tm = sm.r->seamModels(sm.offset);
-                for (usize k = 0; k < tm.size() && k < sm.hidden.size(); ++k)
-                    if (real(od, wo, ho, ourSide, static_cast<int>(std::floor(wo - tm[k].x)),
-                             static_cast<int>(std::floor(tm[k].z))))
-                        sm.hidden[k] = 1;
-            }
-            if (dock > 0 && townOverUs) {
-                if (ownHidden.size() != oursSeam.size()) ownHidden.assign(oursSeam.size(), 0);
-                for (usize k = 0; k < oursSeam.size(); ++k)
-                    if (real(nd, wn, hn, 0 /*rim too: the town's ground at all*/,
-                             static_cast<int>(std::floor(wn - (oursSeam[k].x - t.x))),
-                             static_cast<int>(std::floor(oursSeam[k].z - t.z))))
-                        ownHidden[k] = 1;
+            const auto& cs = od.cubesLoaded.empty() ? od.gnd.cubes() : od.cubesLoaded;
+            const std::vector<SeamModel> tm = sm.r->seamModels(sm.offset);
+            for (usize k = 0; k < tm.size() && k < sm.hidden.size(); ++k) {
+                const int x = static_cast<int>(std::floor(wo - tm[k].x)), y = static_cast<int>(std::floor(tm[k].z));
+                if (x >= 0 && y >= 0 && x < wo && y < ho && cs[static_cast<usize>(y) * wo + x].tileUp >= 0) sm.hidden[k] = 1;
             }
         }
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
@@ -8649,7 +8620,8 @@ void GameScene::startSeams() {
         }
         return s;
     };
-    jobs.push_back({mapBase_, od.gnd, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
+    // the current map keeps its edges (only the neighbours are cut, S. 15.12)
+    jobs.push_back({mapBase_, od.gnd, std::vector<u8>(od.rim.size(), 0), 0, 0, 0.0f, true});
     jobs.back().gnd.cubesMutable() = od.cubesLoaded;
     if (od.surfacesLoaded) jobs.back().gnd.surfacesMutable().resize(od.surfacesLoaded);  // the last seams' copies out
     jobs.back().grass = renderer_.grassSnapshot();

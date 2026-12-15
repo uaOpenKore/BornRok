@@ -120,6 +120,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
             ++topCells;
             if (!under) continue;  // this cell's ground stays above the water plane
             wet[x + y * W] = 1;
+            quadCell_.push_back(x + y * W);
             // Mirror X exactly like GroundMesh (xm = W - x) -- it bakes an X flip into the terrain for
             // the original client's handedness. The old map-wide quad spanned 0..W symmetrically so the
             // flip didn't matter, but a PER-CELL quad must sit on the mirrored cell or it lands on the
@@ -279,12 +280,36 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         bgfx::copy(verts.data(), static_cast<u32>(verts.size() * sizeof(WVertex))), layout);
     ibh_ = bgfx::createIndexBuffer(
         bgfx::copy(idx.data(), static_cast<u32>(idx.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
+    idx0_ = std::move(idx);
+    cellIdx0_ = cellIdx_;
+    strips0_ = strips_;
 
     ready_ = true;
     log::info("WaterRenderer: type {} ({} frames) at y={}, {} water cells on {}x{} + {} strips to the horizon "
               "(level={} GND height [{}..{}])",
               type, frames_.size(), waterY, verts.size() / 4 - edgeStrips, W, H, edgeStrips, level, minH, maxH);
     return true;
+}
+
+void WaterRenderer::reshape(const Gnd& gnd) {
+    if (!ready_ || idx0_.empty()) return;
+    const auto& cubes = gnd.cubes();
+    std::vector<u32> idx;
+    idx.reserve(idx0_.size());
+    for (usize q = 0; q < quadCell_.size() && q * 6 + 6 <= cellIdx0_; ++q) {
+        const u32 c = quadCell_[q];
+        if (c < cubes.size() && cubes[c].tileUp < 0) continue;  // the cell went (under the other map's ground)
+        idx.insert(idx.end(), idx0_.begin() + static_cast<std::ptrdiff_t>(q * 6),
+                   idx0_.begin() + static_cast<std::ptrdiff_t>(q * 6 + 6));
+    }
+    const u32 cells = static_cast<u32>(idx.size());
+    idx.insert(idx.end(), idx0_.begin() + cellIdx0_, idx0_.end());
+    strips_ = strips0_;
+    for (Strip& st : strips_) st.start = st.start - cellIdx0_ + cells;
+    cellIdx_ = cells;
+    if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
+    ibh_ = bgfx::createIndexBuffer(bgfx::copy(idx.data(), static_cast<u32>(idx.size() * sizeof(u32))),
+                                   BGFX_BUFFER_INDEX32);
 }
 
 void WaterRenderer::pumpFrames(u64& budgetBytes) {
@@ -303,6 +328,10 @@ void WaterRenderer::destroy() {
         if (bgfx::isValid(t)) bgfx::destroy(t);
     frames_.clear();
     pending_.clear();
+    quadCell_.clear();
+    idx0_.clear();
+    strips0_.clear();
+    cellIdx0_ = 0;
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);

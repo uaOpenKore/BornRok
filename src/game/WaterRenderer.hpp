@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "core/Types.hpp"
+#include "formats/Gnd.hpp"
 #include "formats/Image.hpp"
 #include "core/math/Math.hpp"
 
@@ -47,6 +48,8 @@ public:
     bool ready() const { return ready_; }
     // The decoded frames load() left for later, uploaded within `budgetBytes` (the budget is spent).
     void pumpFrames(u64& budgetBytes);
+    // The ground's cells changed (seamless warps' seams): the water of a cell that went (no top) is left out.
+    void reshape(const Gnd& gnd);
 
     // Submits the water quad on view 0 with the animation frame chosen from `time`. `refl` selects the
     // reflection mode + supplies the reflection texture (modes 2/3); default = off (classic look).
@@ -72,6 +75,10 @@ private:
     struct Strip { u8 mask; u32 start, count; };
     std::vector<Strip> strips_;                // the strips to the horizon, by side (index ranges after the cells)
     u32 cellIdx_ = 0;                          // indices of the water cells themselves (from 0)
+    std::vector<u32> quadCell_;                // each water quad's cell (load order)
+    std::vector<u32> idx0_;                    // the indices as loaded (all cells, then the strips)
+    std::vector<Strip> strips0_;
+    u32 cellIdx0_ = 0;
     int animSpeed_ = 3;                         // RSW water anim speed (frame pacing)
     bool ready_ = false;
 };

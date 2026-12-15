@@ -644,6 +644,7 @@ void MapRenderer::applyGround(std::vector<GndCube> cubes, std::vector<GndSurface
         bgfx::copy(map_.ground.indices.data(), static_cast<u32>(map_.ground.indices.size() * sizeof(u32))),
         BGFX_BUFFER_INDEX32);
     groundBlended_ = blended;
+    water_.reshape(map_.gnd);  // the water of the cells that went (under the other map's ground) goes too
     // the baked light by position follows the new tops (S. 15.12: the rim kept its old dark lightmap -- prt_fild08's
     // painted copy of Prontera's south wall showed as a black band)
     if (lightmap && !lightmap->empty() && lmW > 0 && lmH > 0) {

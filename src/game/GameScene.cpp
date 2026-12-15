@@ -117,7 +117,38 @@ std::string asciiLower(std::string s) {
 }
 // Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
 constexpr int kPrefetchCells = 64;
-constexpr usize kMaxStandby = 6;                    // maps held beside the current one (S. 15.12: 3 -> 6)
+constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12: 3 -> 6; + the diagonal ones -> 10)
+
+// The maps touching this one on the world map with no portal between (the diagonal ones, S. 15.12: «нужно подгружать
+// не просто соседние локации, а диагональные тоже, а то смотрится пусто»): two portals away, their world-map tile
+// touching ours (corners too).
+std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
+    std::size_t nTiles = 0;
+    int sheetW = 0, sheetH = 0;
+    const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
+    auto tileOf = [&](const std::string& m) -> const ref::WorldTile* {
+        for (std::size_t i = 0; i < nTiles; ++i)
+            if (m == tiles[i].map && tiles[i].w > 0 && tiles[i].h > 0) return &tiles[i];
+        return nullptr;
+    };
+    std::vector<std::string> out;
+    const ref::WorldTile* o = tileOf(srv);
+    if (!o) return out;
+    const std::vector<std::string> direct = warp_neighbors(srv);
+    auto touch = [](int a0, int a1, int b0, int b1, int tol) { return a0 <= b1 + tol && b0 <= a1 + tol; };
+    for (const std::string& n1 : direct)
+        for (const std::string& n2 : warp_neighbors(n1)) {
+            if (n2 == srv || std::find(direct.begin(), direct.end(), n2) != direct.end() ||
+                std::find(out.begin(), out.end(), n2) != out.end())
+                continue;
+            const ref::WorldTile* t = tileOf(n2);
+            if (!t) continue;
+            const int tol = std::max(1, std::min<int>(o->w, o->h) / 10);
+            if (touch(o->l, o->l + o->w, t->l, t->l + t->w, tol) && touch(o->t, o->t + o->h, t->t, t->t + t->h, tol))
+                out.push_back(n2);
+        }
+    return out;
+}
 constexpr u64 kStandbyUploadBudget = 2ull << 20;    // their deferred uploads, bytes per frame (S. 15.12: 6 -> 2 MB)
 constexpr double kPrefetchGap = 3.0;                 // seconds between two neighbours' prepares (S.: растянуть)
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
@@ -8442,7 +8473,31 @@ void GameScene::updatePrefetch(Application& app) {
         bestD = d;
         bestName = std::move(target);
     }
-    if (!best) return;
+    std::string diagSrv;
+    if (!best && weOnSheet)  // the sides all in: the diagonal ones next
+        for (const std::string& n : sheet_touching_neighbors(srv)) {
+            std::string target = renderMapName(app.vfs(), n);
+            if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;
+            diagSrv = n;
+            bestName = std::move(target);
+            break;
+        }
+    if (!best && diagSrv.empty()) return;
+    if (!best) {
+        log::info("[seamless] player {},{} on '{}': diagonal neighbour '{}' on the world map; preparing '{}' in the "
+                  "background ({} in standby)",
+                  px, py, srv, diagSrv, bestName, standby_.size());
+        prefetchName_ = bestName;
+        prefetchSrv_ = diagSrv;
+        prefetchStartT_ = time_;
+        Vfs* vfs = &app.vfs();
+        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName]() {
+            prof::g_background = true;
+            configureCurrentThread(ThreadRole::Background, "map prefetch");
+            return MapRenderer::prepare(*vfs, name, 1, /*healFiller=*/true);
+        });
+        return;
+    }
     // One thread at the lowest priority (S. 15.12: «снизить приоритет»): the game keeps the cores.
     const unsigned threads = 1;
     log::info("[seamless] player {},{} on '{}': portal {},{} -> {} {},{} is {} cells away; preparing '{}' in the "
@@ -8569,7 +8624,15 @@ void GameScene::placeNeighbors(Application& app) {
             constexpr int kDockKeep = 2;
             if (!nd.rim.empty()) dock = std::max(0, rim_side_depth(nd.rim, wn, hn, theirSide) - kDockKeep);
             (void)ourSide;
-            if (alongX) t.x += ddx > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
+            // A diagonal one (by a corner of ours): in on both axes, as the two side ones beside it are
+            const bool corner = std::fabs(ddx) >= 0.9f * (wo + wn) * 0.5f && std::fabs(ddz) >= 0.9f * (ho + hn) * 0.5f;
+            if (corner && !nd.rim.empty()) {
+                const int dX = std::max(0, rim_side_depth(nd.rim, wn, hn, ddx > 0 ? kRimCellXHigh : kRimCellXLow) - kDockKeep);
+                const int dZ = std::max(0, rim_side_depth(nd.rim, wn, hn, ddz > 0 ? kRimYLow : kRimYHigh) - kDockKeep);
+                t.x += ddx > 0 ? -static_cast<float>(dX) : static_cast<float>(dX);
+                t.z += ddz > 0 ? -static_cast<float>(dZ) : static_cast<float>(dZ);
+                dock = std::max(dX, dZ);
+            } else if (alongX) t.x += ddx > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
             else t.z += ddz > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
         }
         sm.offset = Mat4::translation(t);
@@ -8741,6 +8804,7 @@ std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::str
 void GameScene::trimStandby(Application& app, const std::string& srv) {
     std::set<std::string> near;
     for (const std::string& n : warp_neighbors(srv)) near.insert(renderMapName(app.vfs(), n));
+    for (const std::string& n : sheet_touching_neighbors(srv)) near.insert(renderMapName(app.vfs(), n));
     for (auto it = standby_.begin(); it != standby_.end();) {
         if (near.count(it->name)) {
             ++it;

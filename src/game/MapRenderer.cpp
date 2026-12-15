@@ -702,7 +702,6 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const float ldir[4] = {std::cos(lat) * std::sin(lon), std::cos(lon), std::sin(lat) * std::sin(lon), 0.0f};
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
     const float fadeVec[4] = {1.0f, 0.0f, 0.0f, 0.0f};
-    const float noNrm[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // a neighbour without relief (cheaper; it is far)
     const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
     const Frustum nfr = Frustum::fromViewProj(proj * view * offset);  // in the neighbour's own (mesh) space
@@ -717,12 +716,20 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
         bgfx::setIndexBuffer(ibh_, b.indexStart, b.indexCount);
         bgfx::setTexture(0, sampler_, tex, wFlags);
         bgfx::setTexture(1, lightmapSampler_, lightmap_);
-        bgfx::setTexture(2, nrmSampler_, flatNrm_, wFlags);
+        // its relief too, as the current map's (S. 15.12: without it Izlude's ground beside prt_fild08 looked flat,
+        // «будто текстур не хватает»)
+        bgfx::TextureHandle nrm = flatNrm_;
+        if (b.textureId >= 0 && static_cast<usize>(b.textureId) < normalTextures_.size() &&
+            bgfx::isValid(normalTextures_[b.textureId]) && normalTextures_[b.textureId].idx != flatNrm_.idx)
+            nrm = normalTextures_[b.textureId];
+        const float nrmParams[4] = {(nrm.idx != flatNrm_.idx && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
+                                    g_normalsFactor, 0.0f, 0.0f};
+        bgfx::setTexture(2, nrmSampler_, nrm, wFlags);
         bgfx::setUniform(mapDim_, mapDim);
         bgfx::setUniform(ambient_, amb);
         bgfx::setUniform(diffuse_, dif);
         bgfx::setUniform(fade_, fadeVec);
-        bgfx::setUniform(nrmParams_, noNrm);
+        bgfx::setUniform(nrmParams_, nrmParams);
         bgfx::setUniform(lightDir_, ldir);
         bgfx::setUniform(clip_, clipOff);
         bgfx::setState(state);

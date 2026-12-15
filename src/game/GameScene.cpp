@@ -28,6 +28,7 @@
 #include "platform/Input.hpp"
 
 #include "app/Application.hpp"
+#include "core/DropTarget.hpp"
 #include "core/Log.hpp"
 #include "formats/Bmp.hpp"
 #include "formats/ImageIO.hpp"  // decodeImage: hi-res PNG over BMP/TGA for icons/minimap/cutin (S.)
@@ -13647,13 +13648,17 @@ void GameScene::update(Application& app, double dt) {
                         dropQtyField_.maxLen = 6;
                     };
                     int hr = 0, hc = 0;
+                    // Bag / storage / cart: the one on top under the cursor takes the drop (S. 15.12: storage ->
+                    // cart fell into the bag lying under the cart, or into its stale rect after it was closed).
+                    const int topItemWin = clickWin_ == WIN_INVENTORY ? 1 : clickWin_ == WIN_STORAGE ? 3
+                                         : clickWin_ == WIN_CART ? 4 : 0;
+                    const int tgt = ui::itemDropTarget(over(invRect_), storageOpen_ && over(storageRect_),
+                                                       cartOpen_ && over(cartRect_), topItemWin);
                     // A selected row dragged with others: every selected item, whole stacks, to the container
                     // it is dropped on (no quantity dialog; the server refuses what does not fit).
                     int multiDst = 0;
                     if (multiSel_.size() > 1 && multiHas(dragSrc_, dragIndex_)) {
-                        if (dragSrc_ != 1 && over(invRect_)) multiDst = 1;
-                        else if (dragSrc_ != 3 && storageOpen_ && over(storageRect_)) multiDst = 3;
-                        else if (dragSrc_ != 4 && cartOpen_ && over(cartRect_)) multiDst = 4;
+                        if (tgt != 0 && tgt != dragSrc_) multiDst = tgt;
                     }
                     if (multiDst != 0) {
                         const auto& from = dragSrc_ == 1 ? inventory_ : dragSrc_ == 3 ? storage_ : cart_;
@@ -13681,24 +13686,24 @@ void GameScene::update(Application& app, double dt) {
                     } else if (dragSrc_ == 1 && over(equipRect_)) {
                         if (dragEquipMask_ != 0)  // bag -> equip window: wear it
                             conn_.send(net::buildWearEquip(dragIndex_, dragEquipMask_));
-                    } else if (dragSrc_ == 2 && over(invRect_)) {
+                    } else if (dragSrc_ == 2 && tgt == 1) {
                         conn_.send(net::buildTakeoffEquip(dragIndex_));  // worn -> bag: take off
-                    } else if (dragSrc_ == 1 && over(storageRect_)) {  // bag -> storage: store it
+                    } else if (dragSrc_ == 1 && tgt == 3) {  // bag -> storage: store it
                         if (dragAmount_ > 1) openQty(1, dragIndex_, dragAmount_);
                         else conn_.send(net::buildStorageStore(dragIndex_, 1));
-                    } else if (dragSrc_ == 3 && over(invRect_)) {  // storage -> bag: retrieve it
+                    } else if (dragSrc_ == 3 && tgt == 1) {  // storage -> bag: retrieve it
                         if (dragAmount_ > 1) openQty(2, dragIndex_, dragAmount_);
                         else conn_.send(net::buildStorageRetrieve(dragIndex_, 1));
-                    } else if (dragSrc_ == 3 && cartOpen_ && over(cartRect_)) {  // storage -> cart (S. 22.11)
+                    } else if (dragSrc_ == 3 && tgt == 4) {  // storage -> cart (S. 22.11)
                         if (dragAmount_ > 1) openQty(11, dragIndex_, dragAmount_);
                         else conn_.send(net::buildStoreToCart(dragIndex_, 1));
-                    } else if (dragSrc_ == 4 && storageOpen_ && over(storageRect_)) {  // cart -> storage
+                    } else if (dragSrc_ == 4 && tgt == 3) {  // cart -> storage
                         if (dragAmount_ > 1) openQty(12, dragIndex_, dragAmount_);
                         else conn_.send(net::buildCartToStore(dragIndex_, 1));
-                    } else if (dragSrc_ == 1 && over(cartRect_)) {  // bag -> cart: load it
+                    } else if (dragSrc_ == 1 && tgt == 4) {  // bag -> cart: load it
                         if (dragAmount_ > 1) openQty(5, dragIndex_, dragAmount_);
                         else conn_.send(net::buildCartAdd(dragIndex_, 1));
-                    } else if (dragSrc_ == 4 && over(invRect_)) {  // cart -> bag: take it out
+                    } else if (dragSrc_ == 4 && tgt == 1) {  // cart -> bag: take it out
                         if (dragAmount_ > 1) openQty(6, dragIndex_, dragAmount_);
                         else conn_.send(net::buildCartGet(dragIndex_, 1));
                     } else if (dragSrc_ == 1 && autoHpOpen_ && over(autoHpRect_)) {

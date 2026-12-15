@@ -8657,8 +8657,8 @@ void GameScene::placeNeighbors(Application& app) {
         // (below); the copy test only otherwise (S. 15.12, 0.0.255: Prontera's wall gone, seen from prt_fild08).
         sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
                                          static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
-        // Docked, each map's rim lies under the other's walkable ground: the models standing there go -- theirs over
-        // our ground, ours over theirs (a wall of a rim stays where no ground of the other is).
+        // Docked, its rim lies under our walkable ground: its models standing there go (ours never: the current map
+        // first).
         if (dock > 0) {
             const int wo = static_cast<int>(od.gnd.width()), ho = static_cast<int>(od.gnd.height());
             const int wn = static_cast<int>(nd.gnd.width()), hn = static_cast<int>(nd.gnd.height());
@@ -8672,12 +8672,8 @@ void GameScene::placeNeighbors(Application& app) {
             for (usize k = 0; k < tm.size() && k < sm.hidden.size(); ++k)
                 if (real(od, wo, ho, static_cast<int>(std::floor(wo - tm[k].x)), static_cast<int>(std::floor(tm[k].z))))
                     sm.hidden[k] = 1;
-            if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
-            if (ownHidden.size() != oursSeam.size()) ownHidden.assign(oursSeam.size(), 0);
-            for (usize k = 0; k < oursSeam.size(); ++k)
-                if (real(nd, wn, hn, static_cast<int>(std::floor(wn - (oursSeam[k].x - t.x))),
-                         static_cast<int>(std::floor(oursSeam[k].z - t.z))))
-                    ownHidden[k] = 1;
+            // the current map's own models all stay (S. 15.12, 0.0.263: Izlude's bridge went where it spans the joint)
+            (void)wn, (void)hn;
         }
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
         log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), docked {} cells closer by the "

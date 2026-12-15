@@ -8546,8 +8546,12 @@ void GameScene::placeNeighbors(Application& app) {
             if (alongX) ourSide = ddx > 0 ? kRimCellXLow : kRimCellXHigh,  // world x high = cell x low
                         theirSide = ddx > 0 ? kRimCellXHigh : kRimCellXLow;
             else ourSide = ddz > 0 ? kRimYHigh : kRimYLow, theirSide = ddz > 0 ? kRimYLow : kRimYHigh;
+            // S. 15.12 (0.0.255: Prontera came too far over prt_fild08, its houses in the wall): 2 cells of the rims
+            // left between the walkable edges for the joint («1 или 2 клетки оставить на стык»), blended
+            constexpr int kDockKeep = 2;
             if (!od.rim.empty() && !nd.rim.empty())
-                dock = rim_side_depth(od.rim, wo, ho, ourSide) + rim_side_depth(nd.rim, wn, hn, theirSide);
+                dock = std::max(0, rim_side_depth(od.rim, wo, ho, ourSide) + rim_side_depth(nd.rim, wn, hn, theirSide) -
+                                       kDockKeep);
             if (alongX) t.x += ddx > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
             else t.z += ddz > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
         }
@@ -8556,8 +8560,12 @@ void GameScene::placeNeighbors(Application& app) {
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
         // town's own wall drawn beside it -- the neighbour's copy of a file of ours by the seam left out.
         if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
-        sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
-                                         static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+        // A field beside a town: the town's own models stay (its wall), the field's painted copies go with its rim
+        // (below); the copy test only otherwise (S. 15.12, 0.0.255: Prontera's wall gone, seen from prt_fild08).
+        const bool fieldBesideTown = srv.find("fild") != std::string::npos && sm.srv.find("fild") == std::string::npos;
+        sm.hidden = fieldBesideTown ? std::vector<u8>(sm.r->seamModels(sm.offset).size(), 0)
+                                    : neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
+                                                           static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
         // Docked, each map's rim lies under the other's real ground: the models standing there go too -- the
         // neighbour's over our real ground, and ours over theirs when we are a field beside a town (a town's own
         // models, its wall, stay; S. 15.12: the field's trees must not stand in Prontera).
@@ -8583,7 +8591,8 @@ void GameScene::placeNeighbors(Application& app) {
             if (dock > 0 && townOverUs) {
                 if (ownHidden.size() != oursSeam.size()) ownHidden.assign(oursSeam.size(), 0);
                 for (usize k = 0; k < oursSeam.size(); ++k)
-                    if (real(nd, wn, hn, theirSide, static_cast<int>(std::floor(wn - (oursSeam[k].x - t.x))),
+                    if (real(nd, wn, hn, 0 /*rim too: the town's ground at all*/,
+                             static_cast<int>(std::floor(wn - (oursSeam[k].x - t.x))),
                              static_cast<int>(std::floor(oursSeam[k].z - t.z))))
                         ownHidden[k] = 1;
             }

@@ -16,7 +16,10 @@ bool gnd_filler_texture(const std::string& name);
 // Every cell whose top is filler (sunk 30-120 under the ground round each field, a black trench at the seam with a
 // neighbour) takes the top and the mean height of the nearest real cell (flat; its walls dropped). Returns the cells
 // healed; none when the map has no real top.
-usize heal_gnd_filler(Gnd& g);
+// openEdge > 0: the makers' open margin too (cells with no top within openEdge of the map's edge, uaRO Graphics'
+// fillGaps: «два ряда пустоты за краем»), so two neighbours' grounds meet; a hole deeper in stays the map's own.
+constexpr int kOpenEdge = 8;
+usize heal_gnd_filler(Gnd& g, int openEdge = 0);
 
 // How far (world y) to raise `theirs` to sit level with `ours`: the median of their dry tops' corners (filler left
 // out; over water only the corners above it, unless fewer than a tenth are); two water maps with `theirs` mostly

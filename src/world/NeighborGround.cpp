@@ -41,7 +41,7 @@ float dryMedian(const Gnd& g, bool water, float level) {
 }
 }  // namespace
 
-usize heal_gnd_filler(Gnd& g) {
+usize heal_gnd_filler(Gnd& g, int openEdge) {
     const int w = static_cast<int>(g.width()), h = static_cast<int>(g.height());
     std::vector<GndCube>& cubes = g.cubesMutable();
     if (w <= 0 || h <= 0 || cubes.size() < static_cast<usize>(w) * h) return 0;
@@ -51,7 +51,9 @@ usize heal_gnd_filler(Gnd& g) {
     std::deque<int> q;
     for (int i = 0; i < w * h; ++i) {
         const GndCube& c = cubes[static_cast<usize>(i)];
-        if (fillerTop(g, c)) {
+        const int x = i % w, y = i / w;
+        const bool margin = c.tileUp < 0 && std::min({x, y, w - 1 - x, h - 1 - y}) < openEdge;
+        if (fillerTop(g, c) || margin) {
             filler[static_cast<usize>(i)] = 1;
         } else if (c.tileUp >= 0) {
             from[static_cast<usize>(i)] = i;

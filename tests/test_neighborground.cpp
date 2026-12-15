@@ -130,3 +130,21 @@ TEST_CASE(neighborground_keeps_a_bridge_span_going_on_from_ours) {
     CHECK_EQ(out[1], 0);
     CHECK_EQ(out[2], 1);
 }
+
+// The makers' open margin (cells with no top at all, uaRO Graphics' fillGaps «два ряда пустоты за краем prt_fild08»):
+// within kOpenEdge of the map's edge healed like the filler, so two neighbours' grounds meet; a hole deeper in stays.
+TEST_CASE(neighborground_heals_the_open_margin_at_the_edge_only) {
+    // 12 x 1: two open cells at the west edge, real ground, an open hole 10 cells in, real ground
+    std::vector<int> top{-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    std::vector<float> hs(12, -10.0f);
+    Gnd g = makeGnd(12, 1, {"grass.bmp"}, top, hs);
+    CHECK_EQ(heal_gnd_filler(g, 0), static_cast<usize>(0));  // margin left alone when not asked
+    CHECK_EQ(heal_gnd_filler(g, 8), static_cast<usize>(2));
+    CHECK_EQ(g.cubes()[0].tileUp, 0);
+    CHECK_EQ(g.cubes()[1].tileUp, 0);
+    std::vector<int> holeTop(20 * 20, 0);
+    holeTop[10 * 20 + 10] = -1;  // 10 cells from every edge: a hole of the map's own
+    Gnd h = makeGnd(20, 20, {"grass.bmp"}, holeTop, std::vector<float>(20 * 20, -10.0f));
+    CHECK_EQ(heal_gnd_filler(h, 8), static_cast<usize>(0));
+    CHECK_EQ(h.cubes()[10 * 20 + 10].tileUp, -1);
+}

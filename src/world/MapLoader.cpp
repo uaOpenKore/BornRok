@@ -55,8 +55,8 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
                     mapName, m.rsw.gatFile(), mapName);
 
     if (healFiller)
-        if (const usize n = heal_gnd_filler(m.gnd))
-            log::info("map '{}': {} edge filler cells healed to the nearest ground (seamless warps)", mapName, n);
+        if (const usize n = heal_gnd_filler(m.gnd, kOpenEdge))
+            log::info("map '{}': {} edge filler / open margin cells healed to the nearest ground (seamless warps)", mapName, n);
     m.ground = GroundMesh::build(m.gnd);
 
     // Ground textures live under data/texture/.

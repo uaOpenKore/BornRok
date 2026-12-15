@@ -38,6 +38,9 @@ constexpr int kRimMax = 40;
 constexpr u8 kRimYLow = 1, kRimYHigh = 2, kRimCellXLow = 4, kRimCellXHigh = 8;
 std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat);
 std::vector<u8> rim_on_sides(const std::vector<u8>& rim, u8 sides);  // 0/1 per cell, for blend_seam
+// How deep a side's rim is (cells from the edge to the walkable ground, the 10th percentile of its rows/columns; lines
+// with no walkable ground within kRimMax left out): the maps are docked by their walkable edges (placeNeighbors).
+int rim_side_depth(const std::vector<u8>& rim, int w, int h, u8 side);
 
 // The rims of two neighbours rebuilt as one slope across the seam: theirs placed with its cell (x, y) at our cell
 // (x + sx, y + sy) (whole cells, the X mirror the same in both), its heights raised `lift` (world y). Each rim cell

@@ -257,6 +257,7 @@ private:
     struct SeamGround {
         std::string name;
         std::vector<GndCube> cubes;
+        std::vector<GndSurface> surfaces;  // with the seams' unlit copies
         GroundMesh mesh;
         bool blended = false;
         usize cells = 0;

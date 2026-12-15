@@ -231,9 +231,13 @@ TEST_CASE(neighborground_seam_blends_both_rims_into_one_slope) {
     // rising all the way (world y), their rim's last corner meets their real ground
     CHECK(wy(ours.cubes()[4].height[1], 0.0f) <= a + 1e-4f);
     CHECK(std::fabs(theirs.cubes()[1].height[1] + 20.0f) < 1e-4f);
-    // each rim cell keeps its own map's nearest real top
-    CHECK_EQ(ours.cubes()[5].tileUp, 0);
-    CHECK_EQ(theirs.cubes()[0].tileUp, 0);
+    // each rim cell takes its own map's nearest real top's picture, without its baked light (an unlit copy)
+    const auto& os = ours.surfaces()[static_cast<usize>(ours.cubes()[5].tileUp)];
+    const auto& ts = theirs.surfaces()[static_cast<usize>(theirs.cubes()[0].tileUp)];
+    CHECK_EQ(os.textureId, ours.surfaces()[0].textureId);
+    CHECK_EQ(ts.textureId, theirs.surfaces()[0].textureId);
+    CHECK_EQ(os.lightmapId, -1);
+    CHECK_EQ(ts.lightmapId, -1);
 }
 
 // A placing that overlaps (the sheet's sizes are not the maps'): their cells under ours are left out, with their
@@ -248,4 +252,19 @@ TEST_CASE(neighborground_seam_leaves_out_their_cells_under_ours) {
     CHECK_EQ(theirs.cubes()[1].tileUp, -1);
     CHECK_EQ(theirs.cubes()[2].tileUp, 0);
     CHECK_EQ(ours.cubes()[5].tileUp, 0);
+}
+
+// Docked by the walkable edges (S. 15.12): our rim under their real ground goes, their real ground stays; the corners
+// where the two maps meet at one height
+TEST_CASE(neighborground_docked_rim_under_real_ground_goes) {
+    // ours 6 x 1: 0-3 real at h 0, 4-5 rim; theirs 6 x 1 from our x 4: 0-1 real at h -20 (under our rim), 2-5 real
+    Gnd ours = makeGnd(6, 1, {"grass.bmp"}, {0, 0, 0, 0, 0, 0}, std::vector<float>(6, 0.0f));
+    Gnd theirs = makeGnd(6, 1, {"grass.bmp"}, {0, 0, 0, 0, 0, 0}, std::vector<float>(6, -20.0f));
+    const std::vector<u8> ourRim{0, 0, 0, 0, 1, 1}, theirRim(6, 0);
+    blend_seam(ours, ourRim, theirs, theirRim, 4, 0, 0.0f);
+    CHECK_EQ(ours.cubes()[4].tileUp, -1);   // our rim under their real ground: dropped
+    CHECK_EQ(ours.cubes()[5].tileUp, -1);
+    CHECK(theirs.cubes()[0].tileUp >= 0);   // theirs stays
+    // our last real cell's east corner and their first cell's west corner: one height
+    CHECK(std::fabs(ours.cubes()[3].height[1] - theirs.cubes()[0].height[0]) < 1e-3f);
 }

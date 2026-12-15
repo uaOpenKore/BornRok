@@ -166,6 +166,27 @@ std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat) {
     return rim;
 }
 
+int rim_side_depth(const std::vector<u8>& rim, int w, int h, u8 side) {
+    if (w <= 0 || h <= 0 || rim.size() < static_cast<usize>(w) * h) return 0;
+    const bool rows = side == kRimCellXLow || side == kRimCellXHigh;  // scanned along rows (x) or columns (y)
+    const int lines = rows ? h : w, len = rows ? w : h;
+    std::vector<int> depth;
+    depth.reserve(static_cast<usize>(lines));
+    for (int l = 0; l < lines; ++l) {
+        int d = 0;
+        for (; d < len; ++d) {
+            const int k = (side == kRimCellXLow || side == kRimYLow) ? d : len - 1 - d;
+            const int x = rows ? k : l, y = rows ? l : k;
+            if (!(rim[static_cast<usize>(y) * w + x] & side)) break;
+        }
+        if (d < kRimMax && d < len) depth.push_back(d);  // a line cut all the way (no walkable within reach) says nothing
+    }
+    if (depth.empty()) return 0;
+    // the walkable ground's outermost reach along the side, past a stray line or two: the 10th percentile
+    std::sort(depth.begin(), depth.end());
+    return depth[depth.size() / 10];
+}
+
 std::vector<u8> rim_on_sides(const std::vector<u8>& rim, u8 sides) {
     std::vector<u8> out(rim.size(), 0);
     for (usize i = 0; i < rim.size(); ++i) out[i] = (rim[i] & sides) ? 1 : 0;
@@ -194,16 +215,28 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
             const usize m = mi(x + sx, y + sy), i = static_cast<usize>(y) * wt + x;
             who[m] = 2, cube[m] = &tc[i], isRim[m] = theirRim[i];
         }
-    usize covered = 0;  // their cells under ours (a placing that overlaps): left out, ours is drawn there
+    // Where both lie (the maps docked by their walkable edges overlap by their rims, S. 15.12): real ground over rim,
+    // ours over theirs; the cell left under is dropped with its own map's walls towards it.
+    const auto drop = [&](u8 side, int lx, int ly) {
+        std::vector<GndCube>& cs = side == 1 ? oc : tc;
+        const int lw = side == 1 ? wo : wt;
+        GndCube& c = cs[static_cast<usize>(ly) * lw + lx];
+        c.tileUp = c.tileFront = c.tileRight = -1;
+        if (lx > 0) cs[static_cast<usize>(ly) * lw + lx - 1].tileRight = -1;
+        if (ly > 0) cs[static_cast<usize>(ly - 1) * lw + lx].tileFront = -1;
+    };
+    usize covered = 0;
     for (int y = 0; y < ho; ++y)
         for (int x = 0; x < wo; ++x) {
             const usize m = mi(x, y), i = static_cast<usize>(y) * wo + x;
-            if (who[m] == 2 && cube[m]->tileUp >= 0) {
-                cube[m]->tileUp = cube[m]->tileFront = cube[m]->tileRight = -1;
-                // and their walls towards it from the west/south (a cell there is still theirs only outside ours)
-                if (x - 1 >= x0 && who[mi(x - 1, y)] == 2) cube[mi(x - 1, y)]->tileRight = -1;
-                if (y - 1 >= y0 && who[mi(x, y - 1)] == 2) cube[mi(x, y - 1)]->tileFront = -1;
-                ++covered;
+            const bool ourReal = !ourRim[i] && oc[i].tileUp >= 0;
+            if (who[m] == 2) {
+                const bool theirReal = !isRim[m] && cube[m]->tileUp >= 0;
+                if (theirReal && !ourReal) {  // their real ground wins: ours under it goes
+                    if (oc[i].tileUp >= 0) drop(1, x, y), ++covered;
+                    continue;
+                }
+                if (cube[m]->tileUp >= 0) drop(2, x - sx, y - sy), ++covered;
             }
             who[m] = 1, cube[m] = &oc[i], isRim[m] = ourRim[i];
         }
@@ -253,7 +286,34 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
         blended[m] = 1;
         ++count;
     }
-    if (count == 0) return covered;
+    // Where the two maps' cells meet (real ground docked to real ground, or a rim cell), their shared corners at one
+    // height -- no crack between the grids (there are no walls between two maps).
+    const auto stitch = [&]() -> usize {
+    usize stitched = 0;
+    for (int cy = y0; cy <= y1; ++cy)
+        for (int cx = x0; cx <= x1; ++cx) {
+            usize ms[4];
+            int ks[4], n = 0;
+            bool one = false, two = false;
+            for (int k = 0; k < 4; ++k) {
+                const int X = cx - (k & 1), Y = cy - (k >> 1);
+                if (X < x0 || Y < y0 || X >= x1 || Y >= y1) continue;
+                const usize m = mi(X, Y);
+                if (who[m] == 0 || !cube[m] || cube[m]->tileUp < 0) continue;
+                (who[m] == 1 ? one : two) = true;
+                ms[n] = m, ks[n] = k, ++n;
+            }
+            if (!one || !two) continue;
+            float sum = 0.0f;
+            for (int j = 0; j < n; ++j) sum += worldY(ms[j], ks[j]);
+            const float y = sum / static_cast<float>(n);
+            for (int j = 0; j < n; ++j)
+                cube[ms[j]]->height[ks[j]] = -(y - (who[ms[j]] == 2 ? lift : 0.0f)) * 10.0f;
+            ++stitched;
+        }
+    return stitched ? 1 : 0;
+    };
+    if (count == 0) { const usize st = stitch(); return covered ? covered : st; }  // stitched only: 1, to apply it
     // Corners: a real cell's own height where one meets it, else the mean of the rim cells round it.
     const auto cornerY = [&](int cx, int cy) {
         float keptSum = 0.0f, blendSum = 0.0f;
@@ -274,6 +334,22 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
             if (!blended[m]) continue;
             for (int k = 0; k < 4; ++k) newY[m * 4 + static_cast<usize>(k)] = cornerY(X + (k & 1), Y + (k >> 1));
         }
+    // A rim cell's top: its map's nearest real cell's picture, without that cell's baked light (its shadows -- a wall's
+    // merlons -- repeated down the rim as stripes, S. 15.12): a copy of the surface with no lightmap, once per surface.
+    std::map<std::pair<int, i32>, i32> unlit;
+    const auto unlitTop = [&](int side, i32 top) -> i32 {
+        Gnd& g = side == 1 ? ours : theirs;
+        std::vector<GndSurface>& sf = g.surfacesMutable();
+        if (top < 0 || static_cast<usize>(top) >= sf.size() || sf[static_cast<usize>(top)].lightmapId < 0) return top;
+        const auto key = std::make_pair(side, top);
+        if (auto it = unlit.find(key); it != unlit.end()) return it->second;
+        GndSurface c = sf[static_cast<usize>(top)];
+        c.lightmapId = -1;
+        sf.push_back(c);
+        const i32 id = static_cast<i32>(sf.size() - 1);
+        unlit[key] = id;
+        return id;
+    };
     for (int Y = y0; Y < y1; ++Y)
         for (int X = x0; X < x1; ++X) {
             const usize m = mi(X, Y);
@@ -281,7 +357,7 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
             GndCube& c = *cube[m];
             const float lf = who[m] == 2 ? lift : 0.0f;
             for (int k = 0; k < 4; ++k) c.height[k] = -(newY[m * 4 + static_cast<usize>(k)] - lf) * 10.0f;
-            c.tileUp = who[m] == 1 ? nO[m].top : nT[m].top;
+            c.tileUp = unlitTop(who[m], who[m] == 1 ? nO[m].top : nT[m].top);
             c.tileFront = c.tileRight = -1;
             // the same map's cell west/south of it: no wall towards it
             if (X - 1 >= x0) {
@@ -293,6 +369,7 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
                 if (who[d] == who[m] && cube[d]) cube[d]->tileFront = -1;
             }
         }
+    stitch();
     return count + covered;
 }
 

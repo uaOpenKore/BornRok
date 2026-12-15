@@ -26,6 +26,7 @@ struct MapData {
     // (healed) -- each new set of neighbours blends the rim from these (blend_seam). Empty when the feature is off.
     std::vector<u8> rim;
     std::vector<GndCube> cubesLoaded;
+    usize surfacesLoaded = 0;  // the GND's own surfaces; the seams append unlit copies past them
 
     // Decoded GND textures, parallel to gnd.textures() (nullopt if missing/undecodable).
     std::vector<std::optional<Image>> textures;

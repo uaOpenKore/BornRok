@@ -8449,8 +8449,15 @@ void GameScene::placeNeighbors(Application& app) {
         ~SeamsAfter() { s->startSeams(); }
     } seamsAfter{this};
     for (auto& sm : standby_) sm.beside = false, sm.hidden.clear();
+    renderer_.setOwnHidden({});
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
     std::vector<SeamModel> oursSeam;  // the current map's models for the seam test (built when first needed)
+    std::vector<u8> ownHidden;        // the current map's models under a docked town's ground (left out)
+    struct OwnHiddenAfter {
+        MapRenderer& r;
+        std::vector<u8>& v;
+        ~OwnHiddenAfter() { r.setOwnHidden(std::move(v)); }
+    } ownHiddenAfter{renderer_, ownHidden};
     std::size_t nTiles = 0;
     int sheetW = 0, sheetH = 0;
     const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
@@ -8525,8 +8532,25 @@ void GameScene::placeNeighbors(Application& app) {
             levelBy = "the ground's medians";
         }
         // Whole ground cells, so the two grids line up cell for cell at the seam.
-        const Vec3 t{std::round(od.gnd.width() * 0.5f - p.dx * osx - nd.gnd.width() * 0.5f), lift,
-                     std::round(od.gnd.height() * 0.5f + p.dz * osz - nd.gnd.height() * 0.5f)};
+        Vec3 t{std::round(od.gnd.width() * 0.5f - p.dx * osx - nd.gnd.width() * 0.5f), lift,
+               std::round(od.gnd.height() * 0.5f + p.dz * osz - nd.gnd.height() * 0.5f)};
+        // Docked by the walkable edges (S. 15.12: «обрезать до проходимых краёв для состыковки с соседями»): moved
+        // toward us by both rims' depth on the facing sides, the rims then lie under the other map's ground.
+        int dock = 0;
+        u8 ourSide = 0, theirSide = 0;
+        {
+            const int wo = static_cast<int>(od.gnd.width()), ho = static_cast<int>(od.gnd.height());
+            const int wn = static_cast<int>(nd.gnd.width()), hn = static_cast<int>(nd.gnd.height());
+            const float ddx = t.x + wn * 0.5f - wo * 0.5f, ddz = t.z + hn * 0.5f - ho * 0.5f;  // centres, world
+            const bool alongX = std::fabs(ddx) / ((wo + wn) * 0.5f) > std::fabs(ddz) / ((ho + hn) * 0.5f);
+            if (alongX) ourSide = ddx > 0 ? kRimCellXLow : kRimCellXHigh,  // world x high = cell x low
+                        theirSide = ddx > 0 ? kRimCellXHigh : kRimCellXLow;
+            else ourSide = ddz > 0 ? kRimYHigh : kRimYLow, theirSide = ddz > 0 ? kRimYLow : kRimYHigh;
+            if (!od.rim.empty() && !nd.rim.empty())
+                dock = rim_side_depth(od.rim, wo, ho, ourSide) + rim_side_depth(nd.rim, wn, hn, theirSide);
+            if (alongX) t.x += ddx > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
+            else t.z += ddz > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
+        }
         sm.offset = Mat4::translation(t);
         sm.beside = true;
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
@@ -8534,16 +8558,57 @@ void GameScene::placeNeighbors(Application& app) {
         if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
         sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
                                          static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+        // Docked, each map's rim lies under the other's real ground: the models standing there go too -- the
+        // neighbour's over our real ground, and ours over theirs when we are a field beside a town (a town's own
+        // models, its wall, stay; S. 15.12: the field's trees must not stand in Prontera).
+        {
+            const auto field = [](const std::string& m) { return m.find("fild") != std::string::npos; };
+            const bool townOverUs = field(srv) && !field(sm.srv);
+            const int wo = static_cast<int>(od.gnd.width()), ho = static_cast<int>(od.gnd.height());
+            const int wn = static_cast<int>(nd.gnd.width()), hn = static_cast<int>(nd.gnd.height());
+            const auto real = [](const MapData& d, int w, int h, u8 side, int x, int y) {
+                if (x < 0 || y < 0 || x >= w || y >= h) return false;
+                const usize i = static_cast<usize>(y) * w + x;
+                const bool rim = i < d.rim.size() && (d.rim[i] & side);
+                const auto& cs = d.cubesLoaded.empty() ? d.gnd.cubes() : d.cubesLoaded;
+                return !rim && i < cs.size() && cs[i].tileUp >= 0;
+            };
+            if (dock > 0 && !townOverUs) {
+                const std::vector<SeamModel> tm = sm.r->seamModels(sm.offset);
+                for (usize k = 0; k < tm.size() && k < sm.hidden.size(); ++k)
+                    if (real(od, wo, ho, ourSide, static_cast<int>(std::floor(wo - tm[k].x)),
+                             static_cast<int>(std::floor(tm[k].z))))
+                        sm.hidden[k] = 1;
+            }
+            if (dock > 0 && townOverUs) {
+                if (ownHidden.size() != oursSeam.size()) ownHidden.assign(oursSeam.size(), 0);
+                for (usize k = 0; k < oursSeam.size(); ++k)
+                    if (real(nd, wn, hn, theirSide, static_cast<int>(std::floor(wn - (oursSeam[k].x - t.x))),
+                             static_cast<int>(std::floor(oursSeam[k].z - t.z))))
+                        ownHidden[k] = 1;
+            }
+        }
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
-        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), raised {:.2f} (level by {}), "
-                  "{} of {} models left out as copies of ours",
-                  sm.srv, srv, p.dx, p.dz, how, lift, levelBy, hiddenN, sm.hidden.size());
+        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), docked {} cells closer by the "
+                  "walkable edges, raised {:.2f} (level by {}), {} of {} models left out as copies of ours",
+                  sm.srv, srv, p.dx, p.dz, how, dock, lift, levelBy, hiddenN, sm.hidden.size());
     }
 }
 
 // The rims rebuilt across the seams (S. 15.12, option 2: «обрезать по периметру у обеих и сводить по шву»): from
 // each map's loaded ground, the current one blended with every neighbour beside it (world/NeighborGround
 // blend_seam), the meshes rebuilt on a worker; a map blended before and beside nothing now goes back to its own.
+// Which side of rect m (world x0,z0..x1,z1) rect o lies beside, as a kRim* bit (world x high = cell x low): by the
+// direction between their centres, when they touch or overlap along it (docked maps overlap by their rims); else 0.
+static u8 side_toward(float mx0, float mz0, float mx1, float mz1, float ox0, float oz0, float ox1, float oz1) {
+    constexpr float kGap = 8.0f;
+    const float dx = (ox0 + ox1 - mx0 - mx1) * 0.5f, dz = (oz0 + oz1 - mz0 - mz1) * 0.5f;
+    const float hx = (mx1 - mx0 + ox1 - ox0) * 0.5f, hz = (mz1 - mz0 + oz1 - oz0) * 0.5f;  // half-sizes summed
+    if (std::fabs(dx) > hx + kGap || std::fabs(dz) > hz + kGap) return 0;  // apart
+    if (std::fabs(dx) / hx > std::fabs(dz) / hz) return dx > 0 ? kRimCellXLow : kRimCellXHigh;
+    return dz > 0 ? kRimYHigh : kRimYLow;
+}
+
 void GameScene::startSeams() {
     if (!renderer_.ready() || renderer_.data().rim.empty()) return;
     struct Job {
@@ -8568,22 +8633,16 @@ void GameScene::startSeams() {
     for (const StandbyMap& sm : standby_)
         if (sm.beside) rects.push_back(rectOf(sm.r->data(), sm.offset));
     const auto sidesOf = [&](const Rect& m) {
-        constexpr float kBand = 8.0f;  // a map within this many cells past a side lies beside it
-        const auto hit = [](const Rect& a, float x0, float z0, float x1, float z1) {
-            return a.x0 < x1 - 0.5f && a.x1 > x0 + 0.5f && a.z0 < z1 - 0.5f && a.z1 > z0 + 0.5f;
-        };
         u8 s = 0;
         for (const Rect& o : rects) {
             if (o.x0 == m.x0 && o.z0 == m.z0 && o.x1 == m.x1 && o.z1 == m.z1) continue;
-            if (hit(o, m.x0, m.z0 - kBand, m.x1, m.z0 + 1.0f)) s |= kRimYLow;
-            if (hit(o, m.x0, m.z1 - 1.0f, m.x1, m.z1 + kBand)) s |= kRimYHigh;
-            if (hit(o, m.x1 - 1.0f, m.z0, m.x1 + kBand, m.z1)) s |= kRimCellXLow;   // world x high = cell x low
-            if (hit(o, m.x0 - kBand, m.z0, m.x0 + 1.0f, m.z1)) s |= kRimCellXHigh;
+            s |= side_toward(m.x0, m.z0, m.x1, m.z1, o.x0, o.z0, o.x1, o.z1);
         }
         return s;
     };
     jobs.push_back({mapBase_, od.gnd, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
     jobs.back().gnd.cubesMutable() = od.cubesLoaded;
+    if (od.surfacesLoaded) jobs.back().gnd.surfacesMutable().resize(od.surfacesLoaded);  // the last seams' copies out
     jobs.back().grass = renderer_.grassSnapshot();
     bool any = renderer_.groundBlended();
     for (const StandbyMap& sm : standby_) {
@@ -8592,6 +8651,7 @@ void GameScene::startSeams() {
         if (!sm.beside && !sm.r->groundBlended()) continue;
         Job j{sm.name, nd.gnd, sm.beside ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
         j.gnd.cubesMutable() = nd.cubesLoaded;
+        if (nd.surfacesLoaded) j.gnd.surfacesMutable().resize(nd.surfacesLoaded);
         j.grass = sm.r->grassSnapshot();
         if (sm.beside) {
             // their cell x lies at our cell x + sx: both grids mirror X (world x = W - x)
@@ -8629,6 +8689,7 @@ void GameScene::startSeams() {
                 g.grass = std::move(jobs[i].grass);
             }
             g.cubes = std::move(jobs[i].gnd.cubesMutable());
+            g.surfaces = std::move(jobs[i].gnd.surfacesMutable());
             g.blended = cells[i] > 0;
             g.cells = cells[i];
             out.push_back(std::move(g));
@@ -8652,7 +8713,8 @@ void GameScene::pumpSeams() {
             if (!r && sm.name == g.name) r = sm.r.get();
         if (!r || !r->ready()) continue;
         if (!g.blended && !r->groundBlended()) continue;  // was its own, stays its own
-        r->applyGround(std::move(g.cubes), std::move(g.mesh), g.blended, g.grass.get(), &g.lightmap, g.lmW, g.lmH);
+        r->applyGround(std::move(g.cubes), std::move(g.surfaces), std::move(g.mesh), g.blended, g.grass.get(), &g.lightmap,
+                       g.lmW, g.lmH);
         what += " '" + g.name + "' " + std::to_string(g.cells);
     }
     log::info("[seamless] seams: rim cells rebuilt{} (worker {:.0f} ms, then {:.0f} ms on the game thread)",
@@ -14810,19 +14872,10 @@ void GameScene::render(Application& app) {
             if (renderer_.ready()) rects.push_back(rectOf(renderer_, Mat4::identity()));
             for (auto& sm : standby_)
                 if (sm.beside && sm.r && sm.r->ready()) rects.push_back(rectOf(*sm.r, sm.offset));
-            constexpr float kBand = 60.0f;  // how far past a side another map still counts as beside it
-            const auto overlaps = [](const Rect& a, float x0, float z0, float x1, float z1) {
-                return a.x0 < x1 - 0.5f && a.x1 > x0 + 0.5f && a.z0 < z1 - 0.5f && a.z1 > z0 + 0.5f;
-            };
             for (const Rect& m : rects) {
                 u8 mask = 0;
-                for (const Rect& o : rects) {
-                    if (o.r == m.r) continue;
-                    if (overlaps(o, m.x0, m.z0 - kBand, m.x1, m.z0)) mask |= 1;
-                    if (overlaps(o, m.x0, m.z1, m.x1, m.z1 + kBand)) mask |= 2;
-                    if (overlaps(o, m.x1, m.z0, m.x1 + kBand, m.z1)) mask |= 4;
-                    if (overlaps(o, m.x0 - kBand, m.z0, m.x0, m.z1)) mask |= 8;
-                }
+                for (const Rect& o : rects)
+                    if (o.r != m.r) mask |= side_toward(m.x0, m.z0, m.x1, m.z1, o.x0, o.z0, o.x1, o.z1);
                 m.r->setWaterEdgeBlock(mask);
             }
         }

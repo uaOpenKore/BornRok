@@ -101,7 +101,7 @@ public:
     const MapData& data() const { return map_; }
     // Seamless warps: the ground rebuilt with its rim blended towards the neighbours (cubes + their mesh, made on a
     // worker from data().cubesLoaded); the vertex/index buffers recreated. blended=false: back to the loaded ground.
-    void applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended,
+    void applyGround(std::vector<GndCube> cubes, std::vector<GndSurface> surfaces, GroundMesh mesh, bool blended,
                      GrassRenderer::Prepared* grass = nullptr,  // grass: regrounded on the worker (null: here)
                      const std::vector<u8>* lightmap = nullptr, int lmW = 0, int lmH = 0);  // lightmapChain of the cubes
     // The ground's lightmap atlas with its mips (as the prepare uploads it), for a GND.
@@ -109,6 +109,8 @@ public:
     std::shared_ptr<GrassRenderer::Prepared> grassSnapshot() const { return grass_.snapshot(); }
     // Seamless warps: the sides with another map beside them (WaterRenderer::render's edgeBlock bits).
     void setWaterEdgeBlock(u8 mask) { waterEdgeBlock_ = mask; }
+    // Seamless warps: its models left out (under a docked town's ground), by placement; empty = all drawn.
+    void setOwnHidden(std::vector<u8> hidden) { ownHidden_ = std::move(hidden); }
     bool groundBlended() const { return groundBlended_; }
     Vec3 center() const { return center_; }
     float radius() const { return radius_; }
@@ -146,6 +148,7 @@ private:
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it
     bool ready_ = false;
     u8 waterEdgeBlock_ = 0;       // setWaterEdgeBlock
+    std::vector<u8> ownHidden_;   // setOwnHidden
     bool groundBlended_ = false;  // applyGround(blended=true) in effect
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;

@@ -621,10 +621,12 @@ void MapRenderer::destroy() {
     ready_ = false;
 }
 
-void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended, GrassRenderer::Prepared* grass,
+void MapRenderer::applyGround(std::vector<GndCube> cubes, std::vector<GndSurface> surfaces, GroundMesh mesh, bool blended,
+                              GrassRenderer::Prepared* grass,
                               const std::vector<u8>* lightmap, int lmW, int lmH) {
     if (!ready_ || cubes.size() != map_.gnd.cubes().size()) return;
     map_.gnd.cubesMutable() = std::move(cubes);
+    if (!surfaces.empty()) map_.gnd.surfacesMutable() = std::move(surfaces);
     map_.ground = std::move(mesh);
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
@@ -810,7 +812,8 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
         bgfx::submit(0, program_);
     }
 
-    models_.render(map_, view, proj, camPos, playerPos, time, worldFade);  // RSM objects (faded too in x-ray; time spins animated nodes)
+    models_.render(map_, view, proj, camPos, playerPos, time, worldFade, nullptr,
+                   ownHidden_.empty() ? nullptr : &ownHidden_);  // RSM objects (faded too in x-ray; time spins animated nodes)
     grass_.render(time, playerPos.x, playerPos.z, nullptr, &fr);  // ground-grass (#grass); LOD radius + camera culled
 
     // Planar water reflection pass (#water): re-render the terrain from the mirror camera into the

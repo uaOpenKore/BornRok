@@ -241,7 +241,7 @@ void WaterRenderer::destroy() {
     ready_ = false;
 }
 
-void WaterRenderer::render(double time, const ReflectionParams& refl) const {
+void WaterRenderer::render(double time, const ReflectionParams& refl, const float* offset) const {
     if (!ready_ || frames_.empty()) return;
     // Cycle one texture every ~animSpeed*50ms (animSpeed 3 -> 0.15s/frame, ~5s loop).
     const double framePeriod = 0.05 * static_cast<double>(animSpeed_ > 0 ? animSpeed_ : 3);
@@ -254,6 +254,7 @@ void WaterRenderer::render(double time, const ReflectionParams& refl) const {
     // drawn afterwards stay visible rather than being clipped by the water plane. Drawn
     // after the opaque ground/models.
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA;
+    if (offset) bgfx::setTransform(offset);
     bgfx::setVertexBuffer(0, vbh_);
     bgfx::setIndexBuffer(ibh_);
     bgfx::setTexture(0, sampler_, frames_[frame]);

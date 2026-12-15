@@ -715,6 +715,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
     models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
     grass_.render(time, playerLocal.x, playerLocal.z, offset.m);  // its grass too (S. 15.12), LOD-faded as ours
+    water_.render(time, {}, offset.m);  // and its water (S. 15.12), no mirror pass (that is the current map's)
 }
 
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,

@@ -50,7 +50,8 @@ public:
 
     // Submits the water quad on view 0 with the animation frame chosen from `time`. `refl` selects the
     // reflection mode + supplies the reflection texture (modes 2/3); default = off (classic look).
-    void render(double time, const ReflectionParams& refl = {}) const;
+    // offset: a neighbour map's water (seamless warps), moved into the current map's world.
+    void render(double time, const ReflectionParams& refl = {}, const float* offset = nullptr) const;
 
 private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_water + fs_water (or sprite3d fallback)

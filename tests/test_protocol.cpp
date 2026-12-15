@@ -1999,3 +1999,29 @@ TEST_CASE(protocol_rental_expired) {  // 0x299: index.W nameid.W (6B); index == 
     CHECK_EQ(idx, 7);
     CHECK_EQ(nid, 909);
 }
+
+// Guild management from the window (S. 2026-12-15, after uaRO-HD 3.0.27): expel a member, answer an alliance offer,
+// break an alliance / end a war. Layouts: uAthena db/packet_db.txt (0x15b 54, 0x172 10, 0x183 10).
+TEST_CASE(protocol_build_guild_expel_ally_reply_delete_relation) {
+    const B e = net::buildGuildExpel(7, 2000001, 150002, "spam");
+    CHECK_EQ(e.size(), 54u);
+    CHECK_EQ(net::peekId(e), 0x015b);
+    CHECK_EQ(e[2] | (e[3] << 8) | (e[4] << 16) | (e[5] << 24), 7);           // guild id @2
+    CHECK_EQ(e[6] | (e[7] << 8) | (e[8] << 16) | (e[9] << 24), 2000001);     // account @6
+    CHECK_EQ(e[10] | (e[11] << 8) | (e[12] << 16) | (e[13] << 24), 150002);  // char @10
+    CHECK_EQ(e[14], 's');                                                     // reason @14 (40B)
+    CHECK_EQ(e[53], 0);
+
+    const B a = net::buildGuildAllyReply(2000009, true);
+    CHECK_EQ(a.size(), 10u);
+    CHECK_EQ(net::peekId(a), 0x0172);
+    CHECK_EQ(a[2] | (a[3] << 8) | (a[4] << 16) | (a[5] << 24), 2000009);  // the inviter's account @2
+    CHECK_EQ(a[6], 1);                                                     // 1 accept @6
+    CHECK_EQ(net::buildGuildAllyReply(2000009, false)[6], 0);
+
+    const B d = net::buildGuildDelRelation(12, true);
+    CHECK_EQ(d.size(), 10u);
+    CHECK_EQ(net::peekId(d), 0x0183);
+    CHECK_EQ(d[2] | (d[3] << 8) | (d[4] << 16) | (d[5] << 24), 12);  // the other guild @2
+    CHECK_EQ(d[6], 1);                                                // 1 = enemy, 0 = ally @6
+}

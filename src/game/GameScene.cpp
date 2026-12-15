@@ -7256,10 +7256,12 @@ void GameScene::pumpStream(Application& app) {
                 if (rx.size() >= 6) guildMaster_ = (net::pktU32(rx.data(), 2) == 0xd7);
                 break;
             }
-            case net::PKT_ZC_GUILD_REQ_ALLIANCE: {  // 0x171: another guild requests an alliance
-                if (rx.size() >= 30)
-                    pushChatToast(net::pktName(rx.data(), rx.size(), 6, 24) + " requests an alliance.",
-                                  ui::color::kWinText);
+            case net::PKT_ZC_GUILD_REQ_ALLIANCE: {  // 0x171: another guild requests an alliance: inviterAID.L name.24
+                if (rx.size() >= 30) {
+                    guildAllyReqAid_ = net::pktU32(rx.data(), 2);
+                    guildAllyReqName_ = net::pktName(rx.data(), rx.size(), 6, 24);
+                    pushChatToast(guildAllyReqName_ + " requests an alliance.", ui::color::kWinText);
+                }
                 break;
             }
             case net::PKT_ZC_GUILD_ALLIANCE_ACK: {  // 0x173: alliance request result
@@ -7283,7 +7285,34 @@ void GameScene::pumpStream(Application& app) {
                 break;
             }
             case net::PKT_ZC_GUILD_DEL_ALLIANCE: {  // 0x184: an alliance/opposition was removed
+                if (rx.size() >= 10) {  // drop it from the Info list (it stayed there until the next 0x14c)
+                    const u32 other = net::pktU32(rx.data(), 2);
+                    const bool enemy = net::pktU32(rx.data(), 6) != 0;
+                    guildAllies_.erase(std::remove_if(guildAllies_.begin(), guildAllies_.end(),
+                                                      [&](const net::GuildAlly& a) {
+                                                          return a.guildId == other && a.enemy == enemy;
+                                                      }),
+                                       guildAllies_.end());
+                    guildRelSel_ = -1;
+                }
                 pushChatToast("A guild relationship was removed.", ui::color::kWinText);
+                break;
+            }
+            case net::PKT_ZC_GUILD_EXPELLED: {  // 0x15c: a member was expelled (sent to the whole guild)
+                if (rx.size() >= 66) {
+                    const std::string who = net::pktName(rx.data(), rx.size(), 2, 24);
+                    const std::string why = net::pktName(rx.data(), rx.size(), 26, 40);
+                    pushChatToast(who + " was expelled from the guild" + (why.empty() ? "." : ": " + why),
+                                  ui::color::kError);
+                    if (who == app.session().charName) {  // us: out of the guild
+                        guildId_ = 0;
+                        guildMaster_ = false;
+                        guildOpen_ = false;
+                    } else if (guildId_ != 0) {
+                        conn_.send(net::buildGuildInfoRequest(1));  // the member list without them
+                    }
+                    guildMemberSel_ = -1;
+                }
                 break;
             }
             case net::PKT_ZC_GUILD_MEMBER_XY: {  // 0x1eb: a guild member's live map position (minimap dot)
@@ -21040,6 +21069,26 @@ void GameScene::render(Application& app) {
             }
             uiBlockRects_.push_back({dx, dy, dw, dh});
         }
+        // Incoming alliance offer (0x171): the other guild's master asks -> Accept / Refuse (0x172).
+        if (guildAllyReqAid_) {
+            const float dw = 360.0f, dh = kSkinTitleH + 90.0f;
+            float dx = (static_cast<float>(uiW) - dw) * 0.5f, dy = (static_cast<float>(uiH) - dh) * 0.5f;
+            ScopedLayer layerPopupAlly(*this, sb, uin, 100 + (POPUP_GUILD_ALLY), false);
+            const float cy = popupWindow(POPUP_GUILD_ALLY, dx, dy, dw, dh, tr("win.guild"));
+            font.draw(sb, dx + 16.0f, cy + 8.0f, 1.1f, ui::color::kWinText, guildAllyReqName_);
+            font.draw(sb, dx + 16.0f, cy + 28.0f, 1.0f, ui::color::kWinText, "offers your guild an alliance.");
+            if (ui::button(sb, font, uin, dx + 50.0f, dy + dh - 34.0f, 100.0f, 26.0f, "Accept", 1.2f)) {
+                conn_.send(net::buildGuildAllyReply(guildAllyReqAid_, true));
+                guildAllyReqAid_ = 0;
+                guildAllyReqName_.clear();
+            }
+            if (ui::button(sb, font, uin, dx + dw - 150.0f, dy + dh - 34.0f, 100.0f, 26.0f, "Refuse", 1.2f)) {
+                conn_.send(net::buildGuildAllyReply(guildAllyReqAid_, false));
+                guildAllyReqAid_ = 0;
+                guildAllyReqName_.clear();
+            }
+            uiBlockRects_.push_back({dx, dy, dw, dh});
+        }
         // Mercenary status window (#79): opened by ZC_MER_INIT (0x29b). Stats + HP/SP bars + the
         // contract timer; a Dismiss button fires CZ_MER_COMMAND option 2. The server now sends these
         // to the PV7 client (x64: PACKETVER_MERC_WINDOW lowered).
@@ -21501,14 +21550,26 @@ void GameScene::render(Application& app) {
                 };
                 // Alliances/antagonists from 0x14c (split by the opposition flag). (S.)
                 bool anyAlly = false, anyEnemy = false;
+                std::vector<int> relOf(info.size(), -1);  // info line -> guildAllies_ index (the master picks one)
                 info.push_back("Alliances :");
-                for (const net::GuildAlly& a : guildAllies_)
-                    if (!a.enemy) { info.push_back("  " + a.name); anyAlly = true; }
+                relOf.push_back(-1);
+                for (usize ai = 0; ai < guildAllies_.size(); ++ai)
+                    if (!guildAllies_[ai].enemy) {
+                        info.push_back("  " + guildAllies_[ai].name);
+                        relOf.push_back(static_cast<int>(ai));
+                        anyAlly = true;
+                    }
                 if (!anyAlly) info.back() = "Alliances : (none)";
                 info.push_back("Antagonists :");
-                for (const net::GuildAlly& a : guildAllies_)
-                    if (a.enemy) { info.push_back("  " + a.name); anyEnemy = true; }
+                relOf.push_back(-1);
+                for (usize ai = 0; ai < guildAllies_.size(); ++ai)
+                    if (guildAllies_[ai].enemy) {
+                        info.push_back("  " + guildAllies_[ai].name);
+                        relOf.push_back(static_cast<int>(ai));
+                        anyEnemy = true;
+                    }
                 if (!anyEnemy) info.back() = "Antagonists : (none)";
+                if (guildRelSel_ >= static_cast<int>(guildAllies_.size())) guildRelSel_ = -1;
                 // Emblem top-right of the panel.
                 if (auto eit = guildEmblems_.find(guildId_); eit != guildEmblems_.end() && eit->second.valid())
                     ui::image(sb, eit->second, cx + (gw - 16.0f) - static_cast<float>(eit->second.w) - 8.0f,
@@ -21564,16 +21625,43 @@ void GameScene::render(Application& app) {
                 if (uin.wheel != 0.0f && uin.hit(cx, panelY, gw - 16.0f, panelH))
                     guildScroll_ -= static_cast<int>(uin.wheel);
                 guildScroll_ = std::clamp(guildScroll_, 0, std::max(0, total - rows));
-                for (int i = 0; i < rows && guildScroll_ + i < total; ++i)
-                    font.draw(sb, px, panelY + 6.0f + static_cast<float>(i) * 16.0f, 0.95f,
-                              ui::color::kWinText, info[static_cast<usize>(guildScroll_ + i)]);
+                for (int i = 0; i < rows && guildScroll_ + i < total; ++i) {
+                    const usize li = static_cast<usize>(guildScroll_ + i);
+                    const float ly = panelY + 6.0f + static_cast<float>(i) * 16.0f;
+                    const int rel = li < relOf.size() ? relOf[li] : -1;
+                    if (rel >= 0 && rel == guildRelSel_)
+                        ui::panel(sb, px - 2.0f, ly - 1.0f, 200.0f, 15.0f, ui::rgba(95, 140, 215, 90));
+                    // Master: pick an alliance / antagonist to break / end it (0x183).
+                    if (infMaster && rel >= 0 && uin.mousePressed && uin.hit(px - 2.0f, ly - 1.0f, 200.0f, 15.0f)) {
+                        guildRelSel_ = guildRelSel_ == rel ? -1 : rel;
+                        guildRelConfirm_ = false;
+                    }
+                    font.draw(sb, px, ly, 0.95f, rel >= 0 && infMaster ? ui::rgba(40, 90, 180, 255) : ui::color::kWinText,
+                              info[li]);
+                }
+                if (infMaster && guildRelSel_ >= 0) {
+                    const net::GuildAlly& ga = guildAllies_[static_cast<usize>(guildRelSel_)];
+                    const std::string label = guildRelConfirm_ ? (ga.enemy ? "Sure? End war" : "Sure? Break")
+                                                               : (ga.enemy ? "End war" : "Break alliance");
+                    if (ui::button(sb, font, uin, cx + (gw - 16.0f) - 140.0f, panelY + panelH - 22.0f, 128.0f, 20.0f,
+                                   label, 0.9f)) {
+                        if (!guildRelConfirm_) {
+                            guildRelConfirm_ = true;  // a second click sends
+                        } else {
+                            conn_.send(net::buildGuildDelRelation(ga.guildId, ga.enemy));
+                            guildRelSel_ = -1;  // the server answers 0x184 -> the list updates
+                            guildRelConfirm_ = false;
+                        }
+                    }
+                }
                 vscroll(total, rows);
                 if (guildInfo_.id == 0)
                     font.draw(sb, px, panelY + panelH - 16.0f, 1.0f, ui::color::kWinTextDim, "(not in a guild)");
             } else if (guildTab_ == 1) {  // Members
                 font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, "Name / Position / Job / Lv");
-                const int rows = static_cast<int>((panelH - 24.0f) / 16.0f);
+                const int rows = static_cast<int>((panelH - 46.0f) / 16.0f);  // the action bar below the list
                 const int n = static_cast<int>(guildMembers_.size());
+                if (guildMemberSel_ >= n) guildMemberSel_ = -1;
                 if (uin.wheel != 0.0f && uin.hit(cx, panelY, gw - 16.0f, panelH))
                     guildScroll_ -= static_cast<int>(uin.wheel);
                 guildScroll_ = std::clamp(guildScroll_, 0, std::max(0, n - rows));
@@ -21584,6 +21672,13 @@ void GameScene::render(Application& app) {
                     if (idx >= n) break;
                     const net::GuildMember& m = guildMembers_[static_cast<usize>(idx)];
                     const float ry = panelY + 22.0f + static_cast<float>(i) * 16.0f;
+                    if (idx == guildMemberSel_)
+                        ui::panel(sb, px + 8.0f, ry - 1.0f, 118.0f, 15.0f, ui::rgba(95, 140, 215, 90));
+                    // Pick a member (its name) -> the action bar below (S. 2026-12-15, after uaRO-HD 3.0.27).
+                    if (uin.mousePressed && uin.hit(px + 8.0f, ry - 1.0f, 118.0f, 15.0f)) {
+                        guildMemberSel_ = guildMemberSel_ == idx ? -1 : idx;
+                        guildExpelConfirm_ = false;
+                    }
                     ui::panel(sb, px - 2.0f, ry + 3.0f, 7.0f, 7.0f,
                               m.online ? ui::rgba(60, 200, 80, 255) : ui::rgba(155, 155, 160, 255));
                     font.draw(sb, px + 10.0f, ry, 0.85f, ui::color::kWinText, m.name);
@@ -21609,6 +21704,48 @@ void GameScene::render(Application& app) {
                 vscroll(n, rows);
                 if (n == 0)
                     font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, "(no members loaded)");
+                // Action bar for the picked member. Offline: no whisper / party / friend (the server only answers
+                // "not online"); the master can expel anyone but himself (second click confirms; 0x15b).
+                if (guildMemberSel_ >= 0) {
+                    const net::GuildMember& m = guildMembers_[static_cast<usize>(guildMemberSel_)];
+                    const bool me = m.accountId == app.session().accountId;
+                    const float ay = panelY + panelH - 22.0f;
+                    float ax = px;
+                    font.draw(sb, ax, ay + 3.0f, 0.85f, ui::color::kWinText, m.name);
+                    ax += 120.0f;
+                    if (!me && m.online) {
+                        if (ui::button(sb, font, uin, ax, ay, 62.0f, 20.0f, "Whisper", 0.85f)) {
+                            chatInput_.value = "/w " + m.name + " ";
+                            chatInput_.caret = chatInput_.value.size();
+                            chatFocused_ = true;
+                        }
+                        ax += 66.0f;
+                        if (ui::button(sb, font, uin, ax, ay, 52.0f, 20.0f, "Party", 0.85f)) {
+                            conn_.send(net::buildPartyInvite(m.accountId));
+                            pushChatToast("Party invite sent: " + m.name, ui::color::kWinText);
+                        }
+                        ax += 56.0f;
+                        if (ui::button(sb, font, uin, ax, ay, 52.0f, 20.0f, "Friend", 0.85f)) {
+                            conn_.send(net::buildAddFriend(m.name));
+                            pushChatToast("Friend request sent: " + m.name, ui::color::kWinText);
+                        }
+                        ax += 56.0f;
+                    } else if (!me) {
+                        font.draw(sb, ax, ay + 3.0f, 0.8f, ui::color::kWinTextDim, "offline");
+                        ax += 60.0f;
+                    }
+                    if (memMaster && !me &&
+                        ui::button(sb, font, uin, cx + (gw - 16.0f) - 84.0f, ay, 76.0f, 20.0f,
+                                   guildExpelConfirm_ ? "Sure?" : "Expel", 0.85f)) {
+                        if (!guildExpelConfirm_) {
+                            guildExpelConfirm_ = true;
+                        } else {
+                            conn_.send(net::buildGuildExpel(guildId_, m.accountId, m.charId, ""));
+                            guildMemberSel_ = -1;  // the server broadcasts 0x15c -> the list refreshes
+                            guildExpelConfirm_ = false;
+                        }
+                    }
+                }
             } else if (guildTab_ == 2) {  // Position: title + invite/punish perms + tax (master edits)
                 font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim,
                           "Title / Invite / Punish / Tax");

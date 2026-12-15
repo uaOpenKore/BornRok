@@ -1018,6 +1018,15 @@ private:
     int guildTab_ = 0;             // 0 Info, 1 Member, 2 Position, 3 Skill, 4 Expel, 5 Notice
     int guildScroll_ = 0;
     u32 guildInviteId_ = 0;        // pending incoming guild invite (0 = none)
+    // Guild management in the window (S. 2026-12-15, after uaRO-HD 3.0.27): an alliance offer to answer (0x171 ->
+    // 0x172), the member picked on Members (whisper / party / friend when online; expel for the master), the
+    // alliance or antagonist picked on Info (break / end, master). Each destructive action asks a second click.
+    u32 guildAllyReqAid_ = 0;
+    std::string guildAllyReqName_;
+    int guildMemberSel_ = -1;
+    bool guildExpelConfirm_ = false;
+    int guildRelSel_ = -1;         // index into guildAllies_
+    bool guildRelConfirm_ = false;
     std::string guildInviteName_;
 
     // Mercenary status window (#79). 0x29b opens it; 0x2a2 live-updates a single stat.
@@ -1220,7 +1229,8 @@ private:
         POPUP_BUYSELL, POPUP_TRADE, POPUP_EXCHANGE, POPUP_ITEM_DESC, POPUP_SKILL_DESC,
         POPUP_AUTOATTACK, POPUP_SHORTCUT, POPUP_STATUS_ALT, POPUP_EQUIP_ALT, POPUP_DEAD,
         POPUP_GUILD_INVITE, POPUP_POT_HP, POPUP_POT_SP, POPUP_MERC, POPUP_HOMUN, POPUP_RENT,
-        POPUP_PET, POPUP_PET_EGG, POPUP_CARD_DESC, POPUP_SENSE, POPUP_AUTOSPELL, POPUP_PARTY_INVITE
+        POPUP_PET, POPUP_PET_EGG, POPUP_CARD_DESC, POPUP_SENSE, POPUP_AUTOSPELL, POPUP_PARTY_INVITE,
+        POPUP_GUILD_ALLY
     };
     struct PopupPos { float x = 0.0f, y = 0.0f; bool placed = false; };
     std::unordered_map<int, PopupPos> popupPos_;

@@ -1537,6 +1537,32 @@ std::vector<u8> buildGuildLeave(u32 guildId, u32 aid, u32 cid) {
     return w.data();
 }
 
+std::vector<u8> buildGuildExpel(u32 guildId, u32 aid, u32 cid, const std::string& reason) {
+    ByteWriter w;  // S 015b <guildID>.L <AID>.L <CID>.L <reason>.40B (54B)
+    w.u16le(PKT_CZ_GUILD_EXPEL);
+    w.u32le(guildId);
+    w.u32le(aid);
+    w.u32le(cid);
+    writeFixed(w, reason, 40);
+    return w.data();
+}
+
+std::vector<u8> buildGuildAllyReply(u32 inviterAid, bool accept) {
+    ByteWriter w;  // S 0172 <inviterAID>.L <answer>.L (10B)
+    w.u16le(PKT_CZ_GUILD_ALLY_REPLY);
+    w.u32le(inviterAid);
+    w.u32le(accept ? 1u : 0u);
+    return w.data();
+}
+
+std::vector<u8> buildGuildDelRelation(u32 otherGuildId, bool enemy) {
+    ByteWriter w;  // S 0183 <guildID>.L <relation>.L (10B; 0 ally, 1 enemy)
+    w.u16le(PKT_CZ_GUILD_DEL_RELATION);
+    w.u32le(otherGuildId);
+    w.u32le(enemy ? 1u : 0u);
+    return w.data();
+}
+
 std::vector<u8> buildGuildCreate(u32 charId, const std::string& name) {
     ByteWriter w;  // S 0165 <charID>.L <name>.24B (30B)
     w.u16le(PKT_CZ_GUILD_CREATE);

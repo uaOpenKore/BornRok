@@ -162,6 +162,7 @@ enum : u16 {
     PKT_ZC_GUILD_ALLIANCE_ACK = 0x0173,  // M->C  alliance result: flag(L)@2, 6B
     PKT_ZC_GUILD_OPPOSITION_ACK=0x0181,  // M->C  opposition result: flag(B)@2, 3B
     PKT_ZC_GUILD_DEL_ALLIANCE = 0x0184,  // M->C  alliance removed: guild_id(L)@2 flag(L)@6, 10B
+    PKT_ZC_GUILD_EXPELLED    = 0x015c,  // M->C  a member was expelled (to the guild): name.24@2 reason.40@26 "dummy".24@66, 90B
     PKT_ZC_GUILD_MEMBER_XY    = 0x01eb,  // M->C  guild member pos: account_id(L)@2 x(W)@6 y(W)@8, 10B
 
     // Kafra storage (and GUILD storage — identical packet ids; the server routes by storage_flag,
@@ -252,6 +253,9 @@ enum : u16 {
     PKT_CZ_GUILD_INVITE_REPLY = 0x016b, // C->M  reply: guildID.L flag.L (10B; 1=accept, 0=reject)
     PKT_CZ_GUILD_INVITE_REQ  = 0x0168,  // C->M  invite a player: targetAID.L myAID.L myCID.L (14B)
     PKT_CZ_GUILD_LEAVE       = 0x0159,  // C->M  leave: guildID.L AID.L CID.L reason.40 (54B)
+    PKT_CZ_GUILD_EXPEL       = 0x015b,  // C->M  expel a member (master/punish right): guildID.L AID.L CID.L reason.40 (54B)
+    PKT_CZ_GUILD_ALLY_REPLY  = 0x0172,  // C->M  answer an alliance offer: inviterAID.L answer.L (10B; 1=accept)
+    PKT_CZ_GUILD_DEL_RELATION = 0x0183, // C->M  break an alliance / end a war: guildID.L relation.L (10B; 0 ally, 1 enemy)
     PKT_CZ_GUILD_CREATE      = 0x0165,  // C->M  create: charID.L name.24 (30B)
     PKT_CZ_REQ_GUILD_MENU    = 0x014f,  // C->M  request a guild page: type.L (6B; 0=info, 1=members)
     PKT_CZ_GUILD_CHANGE_POSITION = 0x0161,  // C->M  change a position: len.W { id.L mode.L rank.L tax.L name.24 }
@@ -735,6 +739,9 @@ usize decodeGuildMemberOnline(const u8* p, usize n, u32& aid, u32& cid, bool& on
 std::vector<u8> buildGuildReply(u32 guildId, bool accept);   // 0x16b: 1=accept, 0=reject
 std::vector<u8> buildGuildInvite(u32 targetAid, u32 myAid, u32 myCid);  // 0x168
 std::vector<u8> buildGuildLeave(u32 guildId, u32 aid, u32 cid);  // 0x159
+std::vector<u8> buildGuildExpel(u32 guildId, u32 aid, u32 cid, const std::string& reason);  // 0x15b
+std::vector<u8> buildGuildAllyReply(u32 inviterAid, bool accept);  // 0x172 (answer to 0x171)
+std::vector<u8> buildGuildDelRelation(u32 otherGuildId, bool enemy);  // 0x183
 std::vector<u8> buildGuildCreate(u32 charId, const std::string& name);  // 0x165
 std::vector<u8> buildGuildInfoRequest(u32 page);  // 0x14f: 0=info+emblem, 1=members+positions
 std::vector<u8> buildGuildChangePosition(u32 posId, bool canInvite, bool canPunish, u32 ranking,

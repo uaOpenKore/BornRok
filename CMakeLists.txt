@@ -52,7 +52,9 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(CLIENT_CORE_ONLY "Build only the dependency-free core library and its tests" OFF)
-option(CLIENT_BUILD_TESTS "Build unit tests" ON)
+# Off by default (S. 15.12: the test binary built last and the game build does not need it). With it on the
+# tests still stay out of the default build unless CLIENT_CORE_ONLY: `cmake --build . --target client_core_tests`.
+option(CLIENT_BUILD_TESTS "Build unit tests" OFF)
 option(CLIENT_BUILD_SHADERS "Compile bgfx shaders next to the client (needs shaderc)" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")

@@ -101,7 +101,9 @@ public:
     const MapData& data() const { return map_; }
     // Seamless warps: the ground rebuilt with its rim blended towards the neighbours (cubes + their mesh, made on a
     // worker from data().cubesLoaded); the vertex/index buffers recreated. blended=false: back to the loaded ground.
-    void applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended);
+    void applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended,
+                     GrassRenderer::Prepared* grass = nullptr);  // grass: regrounded on the worker (null: here)
+    std::shared_ptr<GrassRenderer::Prepared> grassSnapshot() const { return grass_.snapshot(); }
     bool groundBlended() const { return groundBlended_; }
     Vec3 center() const { return center_; }
     float radius() const { return radius_; }

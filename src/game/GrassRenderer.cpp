@@ -513,9 +513,38 @@ void GrassRenderer::destroy() {
 
 void GrassRenderer::reground(const Gnd& gnd) {
     if (!ready_ || clumps_.empty()) return;
+    regroundClumps(clumps_, gnd);
+    if (builtHeight_ >= 0.0f) buildMesh(builtHeight_);
+}
+
+std::shared_ptr<GrassRenderer::Prepared> GrassRenderer::snapshot() const {
+    if (!ready_ || clumps_.empty() || builtHeight_ < 0.0f) return nullptr;
+    auto p = std::make_shared<Prepared>();
+    p->clumps = clumps_;
+    p->frac = builtHeight_;
+    p->flowers = builtFlowers_;
+    return p;
+}
+
+void GrassRenderer::regroundPrepared(Prepared& p, const Gnd& gnd) {
+    regroundClumps(p.clumps, gnd);
+    meshOf(p.clumps, p.frac, p.flowers, p.vb, p.idx, p.chunks);
+    p.ok = true;
+}
+
+void GrassRenderer::adopt(Prepared& p) {
+    if (!ready_ || !p.ok || p.clumps.size() != clumps_.size()) return;
+    clumps_ = std::move(p.clumps);
+    if (p.frac == builtHeight_ && p.flowers == builtFlowers_)
+        uploadMesh(p.vb, p.idx, std::move(p.chunks), p.frac, p.flowers);
+    else if (builtHeight_ >= 0.0f)
+        buildMesh(builtHeight_);  // the setting changed meanwhile
+}
+
+void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd) {
     const int W = static_cast<int>(gnd.width()), H = static_cast<int>(gnd.height());
     if (W <= 0 || H <= 0 || gnd.cubes().size() < static_cast<usize>(W) * H) return;
-    for (Clump& c : clumps_) {
+    for (Clump& c : clumps) {
         const float gx = static_cast<float>(W) - c.x;  // un-mirror (world = W - cell)
         const int ix = std::clamp(static_cast<int>(std::floor(gx)), 0, W - 1);
         const int iy = std::clamp(static_cast<int>(std::floor(c.z)), 0, H - 1);
@@ -526,7 +555,6 @@ void GrassRenderer::reground(const Gnd& gnd) {
         const float bot = q.height[2] + (q.height[3] - q.height[2]) * jx;
         c.groundY = -(top + (bot - top) * jz) * 0.1f;
     }
-    if (builtHeight_ >= 0.0f) buildMesh(builtHeight_);
 }
 
 void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset) {

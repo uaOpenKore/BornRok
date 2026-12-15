@@ -60,9 +60,15 @@ public:
         bool ok = false;
     };
     static std::shared_ptr<Prepared> prepare(const MapData& map, bool hasWater);
+    // reground() split for a worker (seamless warps' seams): a copy of the tufts now, set on the new ground and
+    // meshed on the worker, then adopt() uploads (S. 15.12: 53-111 ms of seams on the game thread).
+    std::shared_ptr<Prepared> snapshot() const;  // null: no grass
+    static void regroundPrepared(Prepared& p, const Gnd& gnd);
+    void adopt(Prepared& p);
 
 private:
     void buildMesh(float heightFrac);  // (re)upload the cross-quad mesh at the given height fraction
+    static void regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd);
     static bool prepareClumps(const MapData& map, bool hasWater, std::vector<Clump>& clumps, u32& grassyTex);
     static void meshOf(const std::vector<Clump>& clumps, float heightFrac, bool flowers, std::vector<u8>& vb,
                        std::vector<u32>& idx, std::vector<Chunk>& chunks);

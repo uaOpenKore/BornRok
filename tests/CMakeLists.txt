@@ -1,6 +1,13 @@
 # Dependency-free unit tests for core/. Built with a tiny in-tree harness
 # (tests/microtest.hpp) so they run with nothing but a C++20 compiler.
-add_executable(client_core_tests
+# Out of the default build (S. 15.12), except the core-only build whose point the tests are; an existing build
+# dir keeps CLIENT_BUILD_TESTS=ON in its cache, so this is what drops it from `cmake --build`.
+if(CLIENT_CORE_ONLY)
+  set(_tests_all "")
+else()
+  set(_tests_all EXCLUDE_FROM_ALL)
+endif()
+add_executable(client_core_tests ${_tests_all}
   test_main.cpp
   test_io.cpp
   test_math.cpp

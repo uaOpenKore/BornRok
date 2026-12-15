@@ -619,7 +619,7 @@ void MapRenderer::destroy() {
     ready_ = false;
 }
 
-void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended) {
+void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended, GrassRenderer::Prepared* grass) {
     if (!ready_ || cubes.size() != map_.gnd.cubes().size()) return;
     map_.gnd.cubesMutable() = std::move(cubes);
     map_.ground = std::move(mesh);
@@ -639,7 +639,10 @@ void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool 
         bgfx::copy(map_.ground.indices.data(), static_cast<u32>(map_.ground.indices.size() * sizeof(u32))),
         BGFX_BUFFER_INDEX32);
     groundBlended_ = blended;
-    grass_.reground(map_.gnd);  // its tufts on the new heights
+    if (grass && grass->ok)
+        grass_.adopt(*grass);  // its tufts on the new heights, set and meshed on the worker
+    else
+        grass_.reground(map_.gnd);
 }
 
 float MapRenderer::heightAt(float wx, float wz) const {

@@ -8553,11 +8553,13 @@ void GameScene::startSeams() {
         int sx = 0, sy = 0;
         float lift = 0.0f;
         bool beside = false;
+        std::shared_ptr<GrassRenderer::Prepared> grass;
     };
     std::vector<Job> jobs;
     const MapData& od = renderer_.data();
     jobs.push_back({mapBase_, od.gnd, od.rim, 0, 0, 0.0f, true});
     jobs.back().gnd.cubesMutable() = od.cubesLoaded;
+    jobs.back().grass = renderer_.grassSnapshot();
     bool any = renderer_.groundBlended();
     for (const StandbyMap& sm : standby_) {
         const MapData& nd = sm.r->data();
@@ -8565,6 +8567,7 @@ void GameScene::startSeams() {
         if (!sm.beside && !sm.r->groundBlended()) continue;
         Job j{sm.name, nd.gnd, nd.rim};
         j.gnd.cubesMutable() = nd.cubesLoaded;
+        j.grass = sm.r->grassSnapshot();
         if (sm.beside) {
             // their cell x lies at our cell x + sx: both grids mirror X (world x = W - x)
             j.sx = static_cast<int>(od.gnd.width()) - static_cast<int>(nd.gnd.width()) -
@@ -8595,6 +8598,10 @@ void GameScene::startSeams() {
             SeamGround g;
             g.name = jobs[i].name;
             g.mesh = GroundMesh::build(jobs[i].gnd);
+            if (jobs[i].grass) {
+                GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);
+                g.grass = std::move(jobs[i].grass);
+            }
             g.cubes = std::move(jobs[i].gnd.cubesMutable());
             g.blended = cells[i] > 0;
             g.cells = cells[i];
@@ -8619,7 +8626,7 @@ void GameScene::pumpSeams() {
             if (!r && sm.name == g.name) r = sm.r.get();
         if (!r || !r->ready()) continue;
         if (!g.blended && !r->groundBlended()) continue;  // was its own, stays its own
-        r->applyGround(std::move(g.cubes), std::move(g.mesh), g.blended);
+        r->applyGround(std::move(g.cubes), std::move(g.mesh), g.blended, g.grass.get());
         what += " '" + g.name + "' " + std::to_string(g.cells);
     }
     log::info("[seamless] seams: rim cells rebuilt{} (worker {:.0f} ms, then {:.0f} ms on the game thread)",

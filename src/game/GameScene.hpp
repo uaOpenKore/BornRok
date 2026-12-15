@@ -260,6 +260,7 @@ private:
         GroundMesh mesh;
         bool blended = false;
         usize cells = 0;
+        std::shared_ptr<GrassRenderer::Prepared> grass;  // its tufts set on the new ground (null: no grass)
     };
     std::future<std::vector<SeamGround>> seamFut_;
     std::vector<std::future<std::vector<SeamGround>>> seamOld_;

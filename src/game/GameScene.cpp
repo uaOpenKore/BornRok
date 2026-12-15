@@ -12320,7 +12320,8 @@ void GameScene::update(Application& app, double dt) {
                 chatFocused_ = true;
             }
         } else if (in.keyEnter && bindEditIndex_ < 0 && !roomActive_ && !warpOpen_ &&
-                   !dropDialogOpen_) {  // (not while
+                   !dropDialogOpen_ && !vendAddOpen_ && !vendSetupOpen_) {  // (not while the vending setup is
+            // up either, S. 15.12: Enter in its quantity / price fields went to the chat; not while
             // editing a bind row -> that Enter commits; not while the Warp/Teleport picker is open ->
             // that Enter activates the focused destination, S.: "в окне телепорта ентер пробивается в
             // окно чата"). While a chat room is open, Enter belongs to the room input ONLY -- the global
@@ -17753,7 +17754,13 @@ void GameScene::render(Application& app) {
             vendAddPriceField_.drawInField(sb, font, pfx + 5.0f, pfy, 22.0f, vendAddPriceFocus_, time_);
             const bool okb = ui::button(sb, font, din, dx + dw - 150.0f, dy + dh - 28.0f, 64.0f, 22.0f, tr("common.ok"), 1.4f);
             const bool cancelb = ui::button(sb, font, din, dx + dw - 78.0f, dy + dh - 28.0f, 64.0f, 22.0f, tr("common.cancel_lc"), 1.4f);
-            if (okb) {
+            // Enter (S. 15.12): in the quantity field -> on to the price; in the price field -> OK.
+            bool enterOk = false;
+            if (din.keyEnter) {
+                if (!vendAddPriceFocus_) vendAddPriceFocus_ = true;
+                else enterOk = true;
+            }
+            if (okb || enterOk) {
                 auto digits = [](const std::string& s) { long v = 0; for (char c : s) if (c >= '0' && c <= '9') v = v * 10 + (c - '0'); return v; };
                 long q = digits(vendAddQtyField_.value), pr = digits(vendAddPriceField_.value);
                 if (q < 1) q = 1;

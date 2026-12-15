@@ -216,9 +216,17 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
             const usize m = mi(x + sx, y + sy), i = static_cast<usize>(y) * wt + x;
             who[m] = 2, cube[m] = &tc[i], isRim[m] = theirRim[i];
         }
+    usize covered = 0;  // their cells under ours (a placing that overlaps): left out, ours is drawn there
     for (int y = 0; y < ho; ++y)
         for (int x = 0; x < wo; ++x) {
             const usize m = mi(x, y), i = static_cast<usize>(y) * wo + x;
+            if (who[m] == 2 && cube[m]->tileUp >= 0) {
+                cube[m]->tileUp = cube[m]->tileFront = cube[m]->tileRight = -1;
+                // and their walls towards it from the west/south (a cell there is still theirs only outside ours)
+                if (x - 1 >= x0 && who[mi(x - 1, y)] == 2) cube[mi(x - 1, y)]->tileRight = -1;
+                if (y - 1 >= y0 && who[mi(x, y - 1)] == 2) cube[mi(x, y - 1)]->tileFront = -1;
+                ++covered;
+            }
             who[m] = 1, cube[m] = &oc[i], isRim[m] = ourRim[i];
         }
     const auto worldY = [&](usize m, int k) { return -cube[m]->height[k] * 0.1f + (who[m] == 2 ? lift : 0.0f); };
@@ -267,7 +275,7 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
         blended[m] = 1;
         ++count;
     }
-    if (count == 0) return 0;
+    if (count == 0) return covered;
     // Corners: a real cell's own height where one meets it, else the mean of the rim cells round it.
     const auto cornerY = [&](int cx, int cy) {
         float keptSum = 0.0f, blendSum = 0.0f;
@@ -307,7 +315,7 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
                 if (who[d] == who[m] && cube[d]) cube[d]->tileFront = -1;
             }
         }
-    return count;
+    return count + covered;
 }
 
 bool portal_lift_world(const Gat& ours, int px, int py, const Gat& theirs, int tx, int ty, float& lift) {

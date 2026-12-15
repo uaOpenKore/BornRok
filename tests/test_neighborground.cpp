@@ -197,8 +197,8 @@ TEST_CASE(neighborground_rim_is_the_unwalkable_border_reached_from_the_edge) {
     const std::vector<u8> rim = gnd_rim(g, &gat);
     CHECK_EQ(rim.size(), static_cast<usize>(30 * 30));
     CHECK_EQ(rim[15 * 30 + 0], 1);   // the edge, far from the walkable
-    CHECK_EQ(rim[15 * 30 + 6], 1);   // 4 off the walkable: still the backdrop
-    CHECK_EQ(rim[15 * 30 + 7], 0);   // within 3 of the walkable: kept (a way's landing)
+    CHECK_EQ(rim[15 * 30 + 8], 1);   // 2 off the walkable: still the backdrop (kWalkKeep 1)
+    CHECK_EQ(rim[15 * 30 + 9], 0);   // next to the walkable: kept (a way's landing)
     CHECK_EQ(rim[15 * 30 + 15], 0);  // the walkable middle
     CHECK_EQ(rim[0], 1);             // a corner
     const std::vector<u8> none = gnd_rim(g, nullptr);  // no .gat: only filler / open
@@ -226,4 +226,18 @@ TEST_CASE(neighborground_seam_blends_both_rims_into_one_slope) {
     // each rim cell keeps its own map's nearest real top
     CHECK_EQ(ours.cubes()[5].tileUp, 0);
     CHECK_EQ(theirs.cubes()[0].tileUp, 0);
+}
+
+// A placing that overlaps (the sheet's sizes are not the maps'): their cells under ours are left out, with their
+// walls towards them -- ours is drawn there (S. 15.12: prt_fild06 drawn over Prontera's east edge)
+TEST_CASE(neighborground_seam_leaves_out_their_cells_under_ours) {
+    Gnd ours = makeGnd(6, 1, {"grass.bmp"}, {0, 0, 0, 0, 0, 0}, std::vector<float>(6, 0.0f));
+    Gnd theirs = makeGnd(6, 1, {"grass.bmp"}, {0, 0, 0, 0, 0, 0}, std::vector<float>(6, -20.0f));
+    const std::vector<u8> none(6, 0);
+    // theirs from our x 4: their cells 0-1 lie under our 4-5
+    CHECK_EQ(blend_seam(ours, none, theirs, none, 4, 0, 0.0f), static_cast<usize>(2));
+    CHECK_EQ(theirs.cubes()[0].tileUp, -1);
+    CHECK_EQ(theirs.cubes()[1].tileUp, -1);
+    CHECK_EQ(theirs.cubes()[2].tileUp, 0);
+    CHECK_EQ(ours.cubes()[5].tileUp, 0);
 }

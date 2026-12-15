@@ -3099,6 +3099,7 @@ bool GameScene::screenToCell(int mx, int my, u16& cx, u16& cy) const {
 
 void GameScene::startMove(Mover& m, const Vec3& from, u16 srcX, u16 srcY, u16 dstX, u16 dstY,
                           bool route, u16 speedMs) {
+    if (&m == &playerMove_) runInGlide_ = false;  // a new move ends the seamless run-in (its caller sets it again)
     // Route around obstacles with A* over the GAT (player only — pathfinding every
     // background actor would thrash). Fall back to a straight hop with no GAT / no
     // path (e.g. the dst is momentarily out of reach).
@@ -8165,6 +8166,17 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     // not ready (a far teleport) takes the loading screen below, after the maps not next to it are freed.
     std::unique_ptr<MapRenderer> readyMap;
     const std::string srvTo = asciiLower(stripExt(mc.mapName));
+    // Where the char stands on screen, in the new map's world, when that map is drawn beside this one: the run-in
+    // starts there, so neither he nor the camera jumps (S. 15.12: «скачок телепорта некрасивый блинк»).
+    bool carryPos = false;
+    Vec3 carried{};
+    if (!sameMap && app.warpPrefetch())
+        for (const auto& sm : standby_)
+            if (sm.name == base && sm.beside) {
+                carried = Vec3{playerPos_.x - sm.offset.m[12], playerPos_.y - sm.offset.m[13],
+                               playerPos_.z - sm.offset.m[14]};
+                carryPos = true;
+            }
     if (!sameMap && app.warpPrefetch()) {
         readyMap = takeStandby(app, base);
         if (!readyMap && prefetchFut_.valid() && prefetchName_ == base) {
@@ -8325,7 +8337,18 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         // After a seamless swap the char runs in from the edge it came through (S. 2026-12-15: "пусть делает
         // вид, что сам перебегает туда"): shown a few cells back, gliding into the server's arrival cell. Only the
         // picture -- the server has him on the arrival cell already.
-        if (swapped && renderer_.data().gat) {
+        const Vec3 arrive = playerPos_;
+        const float carryCells = length(Vec3{carried.x - arrive.x, 0.0f, carried.z - arrive.z}) * 2.0f;
+        if (swapped && carryPos && carryCells < 60.0f) {
+            // From where he stood, straight to the arrival cell, at his speed but within 1.5 s
+            playerPos_ = carried;
+            const u16 speed = static_cast<u16>(std::clamp(
+                carryCells > 0.5f ? 1500.0f / carryCells : static_cast<float>(playerSpeed_), 40.0f,
+                static_cast<float>(std::max<u16>(playerSpeed_, 40))));
+            startMove(playerMove_, carried, auth_.x, auth_.y, auth_.x, auth_.y, /*route=*/false, speed);
+            runInGlide_ = true;
+            log::info("[seamless] run-in from where he stood, {:.0f} cells -> {},{}", carryCells, auth_.x, auth_.y);
+        } else if (swapped && renderer_.data().gat) {
             const Gat& g = *renderer_.data().gat;
             u16 sx = 0, sy = 0;
             if (warp_run_in_start(g.width(), g.height(), auth_.x, auth_.y,
@@ -14356,7 +14379,12 @@ void GameScene::update(Application& app, double dt) {
         const double t = d > 1e-4 ? (time_ - m.start) / d : 1.0;
         if (t < 1.0) {
             pos = m.from + (m.to - m.from) * static_cast<float>(t);
-            pos.y = surfaceHeight(pos.x, pos.z);  // follow the terrain mid-glide -- a straight line between
+            // the run-in across the seam: off the walkable ground (the cut edge, the other map) the height is
+            // the straight line, not the rim's walls
+            u16 rcx = 0, rcy = 0;
+            if (!(&m == &playerMove_ && runInGlide_ &&
+                  !(worldToCell(pos, rcx, rcy) && cellWalkable(rcx, rcy))))
+                pos.y = surfaceHeight(pos.x, pos.z);  // follow the terrain mid-glide -- a straight line between
             // two cell-centre heights dips BELOW the ground mesh on any slope, so units sank into the floor
             // while walking (S.: "спрайты мобов проваливаются в текстуру земли при передвижении").
             return false;
@@ -14364,6 +14392,7 @@ void GameScene::update(Application& app, double dt) {
         pos = m.to;  // reached this waypoint; advance to the next (at most one per frame so a moving
         if (++m.idx >= m.waypoints.size()) {  // mob never teleports cells -- a multi-cell catch-up
             m.active = false;                 // made the cursor magnet on mobs jumpy (S.)
+            if (&m == &playerMove_) runInGlide_ = false;
             return true;
         }
         m.from = m.to;

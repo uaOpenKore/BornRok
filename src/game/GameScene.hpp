@@ -691,6 +691,7 @@ private:
     net::MapAuth auth_;
     bool haveAuth_ = false;
     Vec3 playerPos_{0, 0, 0};
+    bool runInGlide_ = false;  // the seamless run-in from where he stood (height off the walkable ground: straight)
 
     // Combat: the monster we're attacking (continuous attack, server-driven) and
     // floating damage numbers shown above the unit that took the hit.

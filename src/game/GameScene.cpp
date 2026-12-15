@@ -12245,6 +12245,9 @@ void GameScene::update(Application& app, double dt) {
             chatConsumedKey = true;
             if (in.escape) {
                 chatFocused_ = false;
+            } else if (in.keyTab) {  // Tab -> the whisper-name field (S. 15.12)
+                chatFocused_ = false;
+                chatWhisperFocused_ = true;
             } else if (in.keyUp && !chatHistory_.empty()) {  // recall the previous sent line (S.)
                 if (chatHistoryIdx_ < 0) chatHistoryIdx_ = static_cast<int>(chatHistory_.size());
                 if (chatHistoryIdx_ > 0) --chatHistoryIdx_;
@@ -12315,7 +12318,10 @@ void GameScene::update(Application& app, double dt) {
             chatConsumedKey = true;
             if (in.escape)
                 chatWhisperFocused_ = false;
-            else if (chatWhisperField_.update(in, true)) {
+            else if (in.keyTab) {  // Tab -> back to the message (S. 15.12)
+                chatWhisperFocused_ = false;
+                chatFocused_ = true;
+            } else if (chatWhisperField_.update(in, true)) {
                 chatWhisperFocused_ = false;
                 chatFocused_ = true;
             }
@@ -12565,11 +12571,13 @@ void GameScene::update(Application& app, double dt) {
 
     // Tab toggles the minimap overlay (RO binds the minimap to Tab; the key is unused
     // elsewhere in-game).
-    if (in.keyTab && !chatFocused_ && !app.session().walkMode) minimapOpen_ = !minimapOpen_;
+    // Not while a text field has focus or a form window is up: there Tab moves between the fields (S. 15.12).
+    const bool tabForFields = uiTextFocus();
+    if (in.keyTab && !tabForFields && !app.session().walkMode) minimapOpen_ = !minimapOpen_;
     // Walk-mode combat (uaRO-HD 3.0.24 '3D combat', stages 1-2): Tab pins the next target -- first the
     // monsters that hit me in the last 8 s (latest first), then the nearest ones; Space attacks the pinned
     // target, or with none: whoever hits me, else the nearest monster (not a far one under the cursor).
-    if (app.session().walkMode && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && !dead_ &&
+    if (app.session().walkMode && !tabForFields && !dead_ &&
         !dialogOpen_ && haveAuth_ && (in.keyTab || in.keySpace)) {
         auto alive = [&](u32 gid) {
             auto it = actors_.find(gid);
@@ -17742,6 +17750,7 @@ void GameScene::render(Application& app) {
             const float qfx = dx + 74.0f, qfy = dy + 34.0f, qfw = dw - 84.0f;
             ui::panel(sb, qfx, qfy, qfw, 22.0f, ui::rgba(252, 252, 254, 255));
             ui::border(sb, qfx, qfy, qfw, 22.0f, ui::rgba(120, 124, 140, 255));
+            if (din.keyTab) vendAddPriceFocus_ = !vendAddPriceFocus_;  // Tab: quantity <-> price (S. 15.12)
             if (din.mousePressed && din.hit(qfx, qfy, qfw, 22.0f)) vendAddPriceFocus_ = false;
             vendAddQtyField_.update(din, !vendAddPriceFocus_);
             vendAddQtyField_.drawInField(sb, font, qfx + 5.0f, qfy, 22.0f, !vendAddPriceFocus_, time_);
@@ -20640,6 +20649,7 @@ void GameScene::render(Application& app) {
                 tf.update(uin, foc);
                 ry += 26.0f;
             };
+            if (uin.keyTab) chatRoomFocus_ ^= 1;  // Tab: title <-> limit (S. 15.12)
             crField(chatRoomTitle_, "Title", fw2, 0, "room title");
             crField(chatRoomLimit_, "Limit", 60.0f, 1, "20");
             if (ui::button(sb, font, uin, bx + 20.0f, by + ch - 32.0f, 110.0f, 24.0f, tr("common.create"), 1.2f)) {
@@ -21404,6 +21414,7 @@ void GameScene::render(Application& app) {
                     // one takes keystrokes, so typing no longer mirrors into both (S.: "разделить по
                     // вводу и по фокусу").
                     const float nfW = (gw - 16.0f) - 16.0f;
+                    if (uin.keyTab) guildNoticeFocus_ ^= 1;  // Tab: subject <-> body (S. 15.12)
                     font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, tr("guild.subject"));
                     guildNoticeSubjField_.fontScale = 0.95f;
                     {
@@ -21551,6 +21562,7 @@ void GameScene::render(Application& app) {
             };
             font.draw(sb, lx, ry, 0.85f, ui::color::kWinTextDim, "-- Owner --");
             ry += 16.0f;
+            if (uin.keyTab) bsFocus_ = (bsFocus_ + (uin.shift ? 4 : 1)) % 5;  // Tab / Shift+Tab: next / previous field
             bsField(bsItemId_, "Item ID", 0, "id");
             bsField(bsAmount_, "Amount", 1, "qty");
             bsField(bsPrice_, "Price", 2, "zeny");

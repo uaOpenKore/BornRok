@@ -1122,6 +1122,13 @@ private:
     void drawMakerSuffix(SpriteBatch& sb, const Font& font, float x, float y, float scale, const u16 cards[4]);
     // A dialog that takes typed input over everything else (quantity, NPC input(), vending add): the
     // inventory/storage filters give up their focus while one is open, so the keys go to one field only.
+    // A text field has keyboard focus or a window with fields is up: Tab moves between its fields there and
+    // never reaches the world (the minimap toggle / walk-mode targeting), S. 15.12.
+    bool uiTextFocus() const {
+        return chatFocused_ || chatWhisperFocused_ || chatSearchFocused_ || refSearchFocused_ || invFilterFocus_ ||
+               storageFilterFocus_ || petRenameFocus_ || textDialogOpen() || vendSetupOpen_ || chatRoomOpen_ ||
+               buyStoreOpen_ || guildNoticeEdit_;
+    }
     bool textDialogOpen() const {
         return dropDialogOpen_ || vendAddOpen_ ||
                (dialogOpen_ && (dialogMode_ == DialogMode::Input || dialogMode_ == DialogMode::InputStr));

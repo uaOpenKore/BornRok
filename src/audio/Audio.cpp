@@ -3,6 +3,8 @@
 #include "core/FrameProf.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <cctype>
 #include <cmath>
 #include <unordered_map>
@@ -198,6 +200,14 @@ Pcm loadAudioPreferFlac(const Vfs& vfs, const std::string& dir, const std::strin
 }  // namespace
 #endif
 
+// One BGM track read + decoded to S16 (off the game thread: the S. 15.12 log showed 300-490 ms freezes when a map
+// change started the next track).
+struct BgmDecoded {
+    std::string path;
+    std::vector<short> pcm;
+    int channels = 0, freq = 0;
+};
+
 struct Audio::Impl {
     bool ready = false;
     float masterVol = 1.0f;            // scales both buses (Sound setup) (#103/#104)
@@ -218,6 +228,9 @@ struct Audio::Impl {
     std::vector<short> bgmPcm;     // interleaved S16, kept alive for looping
     SDL_AudioSpec bgmSpec{};
     std::string bgmPath;           // currently-playing track (so playBgm() is a no-op if unchanged)
+    std::future<BgmDecoded> bgmPending;               // the track decoding on a worker
+    std::vector<std::future<BgmDecoded>> bgmAbandoned;  // superseded decodes, dropped once done
+    void startPendingBgm();
 
     struct Amb {
         Pcm pcm;
@@ -643,9 +656,13 @@ bool Audio::init() {
 void Audio::update() {
     if (!impl_->ready) return;
     // Keep the looping BGM topped up so it never runs dry (works in every scene, incl. login).
+    impl_->startPendingBgm();
     if (impl_->bgmStream && !impl_->bgmPcm.empty())
         Impl::topUp(impl_->bgmStream, impl_->bgmPcm.data(),
                     static_cast<int>(impl_->bgmPcm.size() * sizeof(short)));
+    std::erase_if(impl_->bgmAbandoned, [](std::future<BgmDecoded>& f) {
+        return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
     impl_->reap();  // drop finished one-shot SFX voices
 }
 
@@ -687,63 +704,75 @@ void Audio::warmSfx(const Vfs& vfs, const std::string& name) {
     impl_->loadSfx(vfs, name);  // decode + cache (or negative-cache a miss); no playback
 }
 
+namespace {
+BgmDecoded decodeBgm(const Vfs& vfs, const std::string& path) {
+    prof::g_background = true;  // a worker thread: keep these reads out of the frame's asset-load counters
+    BgmDecoded out;
+    out.path = path;
+    // Prefer a same-named .flac over the .mp3 (S.: all audio re-packed as FLAC in the ZIP). dr_flac
+    // decodes straight to S16, matching the BGM pipeline. Falls back to the mp3 decoder on a miss.
+    std::string flacPath = path;
+    if (const usize dot = flacPath.find_last_of('.'); dot != std::string::npos) flacPath.resize(dot);
+    flacPath += ".flac";
+    if (flacPath != path)
+        if (auto fb = vfs.readQuiet(flacPath); fb && !fb->empty()) {
+            unsigned int ch = 0, fr = 0;
+            drflac_uint64 fc = 0;
+            drflac_int16* fp =
+                drflac_open_memory_and_read_pcm_frames_s16(fb->data(), fb->size(), &ch, &fr, &fc, nullptr);
+            if (fp && ch && fr) {
+                out.pcm.assign(fp, fp + fc * ch);
+                out.channels = static_cast<int>(ch);
+                out.freq = static_cast<int>(fr);
+            }
+            if (fp) drflac_free(fp, nullptr);
+            if (!out.pcm.empty()) return out;
+        }
+    auto bytes = vfs.read(path);
+    if (!bytes) {
+        log::info("audio: BGM not found: {}", path);
+        return out;
+    }
+    drmp3_config cfg{};
+    drmp3_uint64 frames = 0;
+    drmp3_int16* pcm = drmp3_open_memory_and_read_pcm_frames_s16(bytes->data(), bytes->size(), &cfg, &frames, nullptr);
+    if (!pcm || cfg.channels == 0 || cfg.sampleRate == 0) {
+        if (pcm) drmp3_free(pcm, nullptr);
+        log::warn("audio: BGM decode failed: {}", path);
+        return out;
+    }
+    out.pcm.assign(pcm, pcm + frames * cfg.channels);
+    drmp3_free(pcm, nullptr);
+    out.channels = static_cast<int>(cfg.channels);
+    out.freq = static_cast<int>(cfg.sampleRate);
+    return out;
+}
+}  // namespace
+
 void Audio::playBgm(const Vfs& vfs, const std::string& path) {
     if (!impl_->ready) return;
-    // Already playing this exact track? Keep it going (don't restart on a scene change that
+    // Already playing (or decoding) this exact track? Keep it going (don't restart on a scene change that
     // shares the same BGM, e.g. login -> char-select both on new_zone01's theme).
-    if (impl_->bgmStream && path == impl_->bgmPath) return;
+    if (path == impl_->bgmPath && (impl_->bgmStream || impl_->bgmPending.valid())) return;
     stopBgm();
     if (path.empty()) return;
     impl_->bgmPath = path;
-    // Prefer a same-named .flac over the .mp3 (S.: all audio re-packed as FLAC in the ZIP). dr_flac
-    // decodes straight to S16, matching the BGM pipeline. Falls back to the mp3 decoder on a miss.
-    bool decoded = false;
-    {
-        std::string flacPath = path;
-        if (const usize dot = flacPath.find_last_of('.'); dot != std::string::npos) flacPath.resize(dot);
-        flacPath += ".flac";
-        if (flacPath != path)
-            if (auto fb = vfs.readQuiet(flacPath); fb && !fb->empty()) {
-                unsigned int ch = 0, fr = 0;
-                drflac_uint64 fc = 0;
-                drflac_int16* fp = drflac_open_memory_and_read_pcm_frames_s16(
-                    fb->data(), fb->size(), &ch, &fr, &fc, nullptr);
-                if (fp && ch && fr) {
-                    impl_->bgmPcm.assign(fp, fp + fc * ch);
-                    impl_->bgmSpec.format = SDL_AUDIO_S16;
-                    impl_->bgmSpec.channels = static_cast<int>(ch);
-                    impl_->bgmSpec.freq = static_cast<int>(fr);
-                    decoded = true;
-                }
-                if (fp) drflac_free(fp, nullptr);
-            }
-    }
-    if (!decoded) {
-        auto bytes = vfs.read(path);
-        if (!bytes) {
-            log::info("audio: BGM not found: {}", path);
-            return;
-        }
-        drmp3_config cfg{};
-        drmp3_uint64 frames = 0;
-        drmp3_int16* pcm = drmp3_open_memory_and_read_pcm_frames_s16(bytes->data(), bytes->size(),
-                                                                     &cfg, &frames, nullptr);
-        if (!pcm || cfg.channels == 0 || cfg.sampleRate == 0) {
-            if (pcm) drmp3_free(pcm, nullptr);
-            log::warn("audio: BGM decode failed: {}", path);
-            return;
-        }
-        impl_->bgmPcm.assign(pcm, pcm + frames * cfg.channels);
-        drmp3_free(pcm, nullptr);
-        impl_->bgmSpec.format = SDL_AUDIO_S16;
-        impl_->bgmSpec.channels = static_cast<int>(cfg.channels);
-        impl_->bgmSpec.freq = static_cast<int>(cfg.sampleRate);
-    }
-    impl_->bgmStream = impl_->makeBound(impl_->bgmSpec);
-    if (!impl_->bgmStream) { impl_->bgmPcm.clear(); return; }
-    SDL_SetAudioStreamGain(impl_->bgmStream, (impl_->bgmOn ? impl_->bgmVol : 0.0f) * impl_->masterVol);
-    SDL_PutAudioStreamData(impl_->bgmStream, impl_->bgmPcm.data(),
-                           static_cast<int>(impl_->bgmPcm.size() * sizeof(short)));
+    // Decoded on a worker; update() starts the stream when it is in (the old track stops now).
+    impl_->bgmPending = std::async(std::launch::async, decodeBgm, std::cref(vfs), path);
+}
+
+void Audio::Impl::startPendingBgm() {
+    if (!bgmPending.valid() || bgmPending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    BgmDecoded d = bgmPending.get();
+    if (d.path != bgmPath || d.pcm.empty()) return;  // superseded, or nothing decoded
+    bgmPcm = std::move(d.pcm);
+    bgmSpec.format = SDL_AUDIO_S16;
+    bgmSpec.channels = d.channels;
+    bgmSpec.freq = d.freq;
+    bgmStream = makeBound(bgmSpec);
+    if (!bgmStream) { bgmPcm.clear(); return; }
+    SDL_SetAudioStreamGain(bgmStream, (bgmOn ? bgmVol : 0.0f) * masterVol);
+    SDL_PutAudioStreamData(bgmStream, bgmPcm.data(), static_cast<int>(bgmPcm.size() * sizeof(short)));
 }
 
 void Audio::stopBgm() {
@@ -752,6 +781,7 @@ void Audio::stopBgm() {
         SDL_DestroyAudioStream(impl_->bgmStream);  // unbinds
         impl_->bgmStream = nullptr;
     }
+    if (impl_->bgmPending.valid()) impl_->bgmAbandoned.push_back(std::move(impl_->bgmPending));  // no blocking wait
     impl_->bgmPcm.clear();
     impl_->bgmPath.clear();
 }

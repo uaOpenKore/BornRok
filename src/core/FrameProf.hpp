@@ -20,11 +20,13 @@ enum Cat : int {
     Effect,    // skill effect .str load (+ its layer textures)
     Sound,     // sound effect decode on first play
     Map,       // map load (ground, models, water) on a map change
+    VfsMiss,   // the part of Vfs that found nothing (every loose dir + archive probed in vain)
+    Loose,     // loose-folder probes/reads (disk, not archives) inside Vfs
     kCount
 };
 
 inline const char* name(Cat c) {
-    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map"};
+    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map", "miss", "loose"};
     return n[c];
 }
 
@@ -49,7 +51,7 @@ struct Scope {
     std::chrono::steady_clock::time_point t0;
     explicit Scope(Cat cat) : c(cat), t0(std::chrono::steady_clock::now()) {}
     ~Scope() {
-        if (g_background) return;
+        if (g_background || c >= kCount) return;  // kCount: cancelled (e.g. a Vfs read that did find its file)
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0);
         g_slots[c].n.fetch_add(1, std::memory_order_relaxed);
         g_slots[c].us.fetch_add(static_cast<uint64_t>(us.count()), std::memory_order_relaxed);

@@ -880,6 +880,10 @@ private:
     // drawn top-right with a player marker; Tab toggles it. Loaded once per map.
     ui::UiImage minimap_;
     std::string minimapFor_;       // map the minimap_ was decoded for ("" = none/failed)
+    // The minimap picture read + decoded on a worker (a hi-res PNG froze the first frame on a new map 100-280 ms,
+    // S. log 15.12); superseded decodes wait in minimapOld_ until done so no future's destructor blocks a frame.
+    std::future<std::optional<Image>> minimapPending_;
+    std::vector<std::future<std::optional<Image>>> minimapOld_;
     ui::UiImage minimapArrow_;     // map_arrow.bmp — player position/facing marker
     bool minimapArrowTried_ = false;
     bool minimapOpen_ = true;

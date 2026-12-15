@@ -38,6 +38,7 @@ struct MapPrep {
     Vec3 center{0, 0, 0};
     float radius = 100.0f;
     std::shared_ptr<ModelTexPrep> models;
+    std::vector<Image> water;   // the 32 water frames decoded (WaterRenderer::decodeFrames); empty = decode later
     double msRead = 0, msCpu = 0;  // timings for the log
 };
 

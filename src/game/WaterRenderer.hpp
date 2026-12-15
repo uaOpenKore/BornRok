@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "core/Types.hpp"
+#include "formats/Image.hpp"
 #include "core/math/Math.hpp"
 
 namespace uaro {
@@ -35,9 +36,13 @@ struct ReflectionParams {
 // gives the constant translucency), depth-tested against the already-drawn terrain so
 // the water only shows where the ground dips below the water level (canals, ponds,
 // flooded dungeon floors). Owned by MapRenderer, rendered after the ground and models.
+class Vfs;
 class WaterRenderer {
 public:
-    bool load(Application& app, const MapData& map);
+    // The 32 animation frames read + decoded off the game thread (seamless warps' background prepare); none when
+    // the map has no water level. load() takes them instead of decoding on the game thread (S. log 15.12: 253 ms).
+    static std::vector<Image> decodeFrames(const Vfs& vfs, const MapData& map);
+    bool load(Application& app, const MapData& map, std::vector<Image>* frames = nullptr);
     void destroy();
     bool ready() const { return ready_; }
 

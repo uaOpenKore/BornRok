@@ -10421,21 +10421,38 @@ void GameScene::setGuildEmblem(const net::GuildEmblem& e) {
 }
 
 void GameScene::loadMinimap(Application& app) {
-    if (minimapFor_ == mapBase_) return;  // already decoded (or tried) for this map
-    minimapFor_ = mapBase_;
-    minimap_.tex.destroy();  // free the previous map's texture before replacing
-    minimap_ = ui::UiImage{};
-    // data/texture/<유저인터페이스>/map/<map>.bmp — the map overview bitmap.
-    static const std::string kMapDir =
-        "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
-    if (auto bytes = app.vfs().readPreferPng(kMapDir + mapBase_ + ".bmp"))  // hi-res .png over .bmp (S.)
-        if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
-            applyMagentaKey(*dec);
-            minimap_.w = static_cast<int>(dec->width);
-            minimap_.h = static_cast<int>(dec->height);
-            minimap_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                                dec->rgba.data(), /*smooth=*/true);
-        }
+    std::erase_if(minimapOld_, [](std::future<std::optional<Image>>& f) {
+        return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
+    if (minimapFor_ != mapBase_) {  // a new map: start its decode (the old picture goes now)
+        minimapFor_ = mapBase_;
+        minimap_.tex.destroy();  // free the previous map's texture before replacing
+        minimap_ = ui::UiImage{};
+        if (minimapPending_.valid()) minimapOld_.push_back(std::move(minimapPending_));
+        // data/texture/<유저인터페이스>/map/<map>.bmp — the map overview bitmap.
+        static const std::string kMapDir =
+            "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
+        const Vfs* vfs = &app.vfs();
+        minimapPending_ = std::async(std::launch::async, [vfs, path = kMapDir + mapBase_ + ".bmp"]() {
+            prof::g_background = true;  // a worker: not a frame's asset loads
+            std::optional<Image> out;
+            if (auto bytes = vfs->readPreferPng(path))  // hi-res .png over .bmp (S.)
+                if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
+                    applyMagentaKey(*dec);
+                    out = std::move(dec);
+                }
+            return out;
+        });
+    }
+    if (!minimapPending_.valid() ||
+        minimapPending_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    if (std::optional<Image> dec = minimapPending_.get()) {
+        minimap_.w = static_cast<int>(dec->width);
+        minimap_.h = static_cast<int>(dec->height);
+        minimap_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
+                            /*smooth=*/true);
+    }
 }
 
 void GameScene::drawMinimap(Application& app) {

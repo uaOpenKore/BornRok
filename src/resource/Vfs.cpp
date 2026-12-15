@@ -266,15 +266,23 @@ void Vfs::reportMiss(const std::string& norm) const {
 
 std::optional<std::vector<u8>> Vfs::read(const std::string& vpath) const {
     prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
+    std::optional<prof::Scope> miss(std::in_place, prof::VfsMiss);
     auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/true);
-    if (r) prof::addBytes(prof::Vfs, r->size());
+    if (r) {
+        prof::addBytes(prof::Vfs, r->size());
+        miss->c = prof::kCount;  // found: not a miss
+    }
     return r;
 }
 
 std::optional<std::vector<u8>> Vfs::readQuiet(const std::string& vpath) const {
     prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
+    std::optional<prof::Scope> miss(std::in_place, prof::VfsMiss);
     auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/false);
-    if (r) prof::addBytes(prof::Vfs, r->size());
+    if (r) {
+        prof::addBytes(prof::Vfs, r->size());
+        miss->c = prof::kCount;  // found: not a miss
+    }
     return r;
 }
 
@@ -309,9 +317,12 @@ std::optional<std::vector<u8>> Vfs::readImpl(const std::string& norm, bool recor
 
     // Probe one candidate path: loose dirs (override everything) then the archive source chain.
     auto probe = [&](const std::string& cand) -> std::optional<std::vector<u8>> {
-        for (const auto& root : dirs_)
-            if (looseDirExists(root, cand))
-                if (auto data = read_loose(root, cand)) return data;
+        {
+            prof::Scope lp(prof::Loose);  // disk probes: the hitch log tells them from archive reads
+            for (const auto& root : dirs_)
+                if (looseDirExists(root, cand))
+                    if (auto data = read_loose(root, cand)) return data;
+        }
         for (usize i = 0; i < chainLen; ++i)
             if (auto data = readTagged(cand, chain[i])) return data;
         return std::nullopt;

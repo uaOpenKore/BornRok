@@ -678,10 +678,30 @@ bool CharacterActor::loadHeadgear(const Vfs& vfs, int part, u16 viewId, const st
     return false;
 }
 
+namespace {
+// Names a sprite load that took long enough to show as a hitch (S. 15.12 log: 20-90 ms spr loads with ~120 Vfs
+// calls each): which sprite, how many Vfs calls found nothing, and how long the loose-folder probes took.
+struct SlowSpriteLog {
+    const std::string* label;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    u32 n0 = prof::g_slots[prof::Vfs].n.load(), m0 = prof::g_slots[prof::VfsMiss].n.load();
+    u64 l0 = prof::g_slots[prof::Loose].us.load();
+    explicit SlowSpriteLog(const std::string* l) : label(l) {}
+    ~SlowSpriteLog() {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (ms < 20.0 || prof::g_background) return;
+        log::info("slow sprite load {:.1f} ms: '{}' (vfs {} calls, {} found nothing, loose-folder probes {:.1f} ms)",
+                  ms, *label, prof::g_slots[prof::Vfs].n.load() - n0, prof::g_slots[prof::VfsMiss].n.load() - m0,
+                  (prof::g_slots[prof::Loose].us.load() - l0) / 1000.0);
+    }
+};
+}  // namespace
+
 bool CharacterActor::load(const Vfs& vfs, u16 classId, u8 sex, u16 hair, u16 headBottom,
                           u16 headMid, u16 headTop, bool riding, u16 weapon, u16 shield,
                           u16 hairColor, u16 clothColor) {
     prof::Scope ps(prof::Sprite);
+    SlowSpriteLog slow(&appearanceKey_);
     destroy();
     if (!g_charDye) hairColor = clothColor = 0;  // Character Dye off: the sprites' own colours, no palette work
     // Shared-cache identity: every param that changes a composed pixel (job/sex/hair/headgear/mount/
@@ -1042,6 +1062,7 @@ std::string CharacterActor::probeSpriteFiles(const Vfs& vfs, const std::string& 
 bool CharacterActor::loadActor(const Vfs& vfs, const std::string& nameIn, int classId,
                                const std::string& actNameIn) {
     prof::Scope ps(prof::Sprite);
+    SlowSpriteLog slow(&nameIn);
     destroy();
     // Old mercenaries 6017-6046 are named "<sex>\\<job>" (jobname: "여\\활용병", "남\\창용병"): like a player
     // body they live in data/sprite/인간족/몸통/<sex>/<job>_<sex> (S. 08.12 log: archer mercenary 6017 "failed to

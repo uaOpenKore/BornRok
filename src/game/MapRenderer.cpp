@@ -221,6 +221,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
 
     buildSandMask(map, mapName.rfind("xmas", 0) == 0, p->sandCells, p->sandW, p->sandH);  // Lutie: xmas*
     p->models = ModelRenderer::prepareTextures(vfs, map, threads);
+    p->water = WaterRenderer::decodeFrames(vfs, p->map);
     p->msCpu = std::chrono::duration<double, std::milli>(LoadClock::now() - t1).count();
     return p;
 }
@@ -337,7 +338,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     const double msOther = lapMs(tLap);
     models_.load(app, map_, std::move(prep->models));  // RSM objects (best-effort; ground renders regardless)
     const double msModels = lapMs(tLap);
-    water_.load(app, map_);   // animated water surface (best-effort; skipped if none)
+    water_.load(app, map_, &prep->water);  // animated water surface (best-effort; skipped if none)
     const double msWater = lapMs(tLap);
     grassLoaded_ = false;
     syncGrass(app);  // ground-grass billboards on grassy cells (best-effort; #grass) -- only while Grass is on

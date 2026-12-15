@@ -23,20 +23,42 @@ constexpr float kWaterAlpha = 0.55f;  // surface translucency
 // 워터 (water texture folder), EUC-KR.
 const char* const kWaterDir = "data/texture/\xbf\xf6\xc5\xcd/";
 
-bgfx::TextureHandle decodeJpgToTexture(const std::vector<u8>& bytes) {
+std::optional<Image> decodeFrame(const std::vector<u8>& bytes) {
     auto img = decodeImage(bytes);  // JPG/PNG/BMP/TGA by magic (water textures are usually JPG)
-    if (!img || !img->valid()) return BGFX_INVALID_HANDLE;
+    if (!img || !img->valid()) return std::nullopt;
     // Texture size cap (g_texMaxDim): 32 animation frames of 512^2-1024^2 are 32-128 MB uncapped.
     downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
+    return img;
+}
+bgfx::TextureHandle frameTexture(const Image* img) {
+    if (!img || !img->valid()) return BGFX_INVALID_HANDLE;
     // Default (wrap) sampling so the tiled UVs repeat the texture across the map.
     return bgfx::createTexture2D(
         static_cast<u16>(img->width), static_cast<u16>(img->height), false, 1,
         bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_NONE,
         bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
 }
+std::string frameName(int type, int nn) {
+    char name[32];
+    std::snprintf(name, sizeof(name), "water%d%02d.jpg", type, nn);
+    return std::string(kWaterDir) + name;
+}
 }  // namespace
 
-bool WaterRenderer::load(Application& app, const MapData& map) {
+std::vector<Image> WaterRenderer::decodeFrames(const Vfs& vfs, const MapData& map) {
+    std::vector<Image> out;
+    bool under = false;  // any ground below the water level (up is -h)? A dry map decodes nothing
+    for (const GndCube& c : map.gnd.cubes())
+        for (float h : c.height) under = under || h > map.rsw.water().level;
+    if (!under) return out;
+    const int type = std::clamp(map.rsw.water().type, 0, 7);
+    for (int nn = 0; nn < 32; ++nn)
+        if (auto bytes = vfs.readPreferPng(frameName(type, nn)))  // hi-res .png over .jpg (S.)
+            if (auto img = decodeFrame(*bytes)) out.push_back(std::move(*img));
+    return out;
+}
+
+bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image>* pre) {
     // Pair fs_sprite3d with vs_sprite3d, NOT vs_model: vs_model emits v_wnormal/v_wtangent varyings
     // that fs_sprite3d doesn't read, so that program fails to LINK on strict backends (DX11) and the
     // water silently vanished (S. log: "createProgram vs_model+fs_sprite3d FAILED (dx11)"). vs_sprite3d
@@ -133,12 +155,19 @@ bool WaterRenderer::load(Application& app, const MapData& map) {
     const int type = std::clamp(map.rsw.water().type, 0, 7);
 
     // Decode the 32 animation frames water<type>00..31.jpg.
-    for (int nn = 0; nn < 32; ++nn) {
-        char name[32];
-        std::snprintf(name, sizeof(name), "water%d%02d.jpg", type, nn);
-        bgfx::TextureHandle t = BGFX_INVALID_HANDLE;
-        if (auto bytes = app.vfs().readPreferPng(std::string(kWaterDir) + name)) t = decodeJpgToTexture(*bytes);  // hi-res .png over .jpg (S.)
-        if (bgfx::isValid(t)) frames_.push_back(t);
+    if (pre && !pre->empty()) {  // decoded in the background prepare: upload only
+        for (const Image& img : *pre) {
+            bgfx::TextureHandle t = frameTexture(&img);
+            if (bgfx::isValid(t)) frames_.push_back(t);
+        }
+        pre->clear();
+    } else {
+        for (int nn = 0; nn < 32; ++nn) {
+            std::optional<Image> img;
+            if (auto bytes = app.vfs().readPreferPng(frameName(type, nn))) img = decodeFrame(*bytes);  // .png over .jpg (S.)
+            bgfx::TextureHandle t = frameTexture(img ? &*img : nullptr);
+            if (bgfx::isValid(t)) frames_.push_back(t);
+        }
     }
     if (frames_.empty()) {
         log::warn("WaterRenderer: no water textures decoded (type {})", type);

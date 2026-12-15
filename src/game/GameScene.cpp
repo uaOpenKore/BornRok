@@ -9,6 +9,7 @@
 
 #include "net/RxCursor.hpp"
 
+#include <limits>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -115,7 +116,7 @@ std::string asciiLower(std::string s) {
 }
 // Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
 constexpr int kPrefetchCells = 64;
-constexpr usize kMaxStandby = 3;                    // maps held beside the current one
+constexpr usize kMaxStandby = 6;                    // maps held beside the current one (S. 15.12: 3 -> 6)
 constexpr u64 kStandbyUploadBudget = 6ull << 20;    // their deferred texture uploads, bytes per frame
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
 // Which map's files to draw: a server map with no files of its own (airplane_01, y_airport, PvP/guild
@@ -8389,12 +8390,24 @@ void GameScene::updatePrefetch(Application& app) {
     u16 px = 0, py = 0;
     if (!worldToCell(playerPos_, px, py)) return;
     const std::string srv = asciiLower(stripExt(app.session().mapName));
+    // S. 15.12: the maps drawn beside this one (on the world map: fields, towns) are prepared right away, nearest
+    // portal first, wherever the player stands; the others (interiors, dungeons) only within kPrefetchCells.
+    std::size_t nTiles = 0;
+    int sheetW = 0, sheetH = 0;
+    const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
+    auto onSheet = [&](const std::string& m) {
+        for (std::size_t i = 0; i < nTiles; ++i)
+            if (m == tiles[i].map) return tiles[i].w > 0 && tiles[i].h > 0;
+        return false;
+    };
+    const bool weOnSheet = onSheet(srv);
     const WarpLink* best = nullptr;
-    int bestD = kPrefetchCells + 1;
+    int bestD = std::numeric_limits<int>::max();
     std::string bestName;
     for (const WarpLink* l : warp_links_from(srv)) {
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
         if (d >= bestD) continue;
+        if (d > kPrefetchCells && !(weOnSheet && onSheet(l->to))) continue;  // far, and not drawn beside us
         std::string target = renderMapName(app.vfs(), l->to);
         if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;
         best = l;

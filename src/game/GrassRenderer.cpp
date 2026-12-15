@@ -422,7 +422,7 @@ void GrassRenderer::destroy() {
     ready_ = false;
 }
 
-void GrassRenderer::render(double time, float playerX, float playerZ) {
+void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset) {
     if (!ready_ || !g_grassEnabled) return;
     if (g_grassHeightFrac != builtHeight_ || g_grassFlowers != builtFlowers_) buildMesh(g_grassHeightFrac);
     if (quadCount_ == 0 || !bgfx::isValid(vbh_)) return;
@@ -446,6 +446,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ) {
     const float gfade[4] = {playerX, playerZ, lodR, lodR > 0.5f ? std::max(4.0f, lodR * 0.2f) : 0.0f};
 
     auto submitRange = [&](u32 start, u32 count) {
+        if (offset) bgfx::setTransform(offset);
         bgfx::setVertexBuffer(0, vbh_);
         bgfx::setIndexBuffer(ibh_, start, count);
         bgfx::setTexture(0, sampler_, grassTex_);

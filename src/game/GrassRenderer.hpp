@@ -27,7 +27,9 @@ public:
     // Draws the grass on view 0. Rebuilds the mesh first if the height fraction changed; skips entirely
     // when g_grassEnabled is false. When LOD is on (g_lodRadius > 0) only the chunks within that radius
     // of the player (playerX/playerZ, world XZ) are drawn (#lod).
-    void render(double time, float playerX, float playerZ);
+    // offset: a neighbour map's grass (seamless warps) moved into the current map's world; playerX/Z then in this
+    // map's own coordinates (the LOD fade compares them with the local vertex positions).
+    void render(double time, float playerX, float playerZ, const float* offset = nullptr);
 
 private:
     struct Clump {

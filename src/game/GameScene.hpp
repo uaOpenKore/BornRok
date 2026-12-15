@@ -261,6 +261,8 @@ private:
         bool blended = false;
         usize cells = 0;
         std::shared_ptr<GrassRenderer::Prepared> grass;  // its tufts set on the new ground (null: no grass)
+        std::vector<u8> lightmap;  // MapRenderer::lightmapChain of the new tops
+        int lmW = 0, lmH = 0;
     };
     std::future<std::vector<SeamGround>> seamFut_;
     std::vector<std::future<std::vector<SeamGround>>> seamOld_;

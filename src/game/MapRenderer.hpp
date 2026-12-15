@@ -102,7 +102,10 @@ public:
     // Seamless warps: the ground rebuilt with its rim blended towards the neighbours (cubes + their mesh, made on a
     // worker from data().cubesLoaded); the vertex/index buffers recreated. blended=false: back to the loaded ground.
     void applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended,
-                     GrassRenderer::Prepared* grass = nullptr);  // grass: regrounded on the worker (null: here)
+                     GrassRenderer::Prepared* grass = nullptr,  // grass: regrounded on the worker (null: here)
+                     const std::vector<u8>* lightmap = nullptr, int lmW = 0, int lmH = 0);  // lightmapChain of the cubes
+    // The ground's lightmap atlas with its mips (as the prepare uploads it), for a GND.
+    static std::vector<u8> lightmapChain(const Gnd& gnd, int& w, int& h);
     std::shared_ptr<GrassRenderer::Prepared> grassSnapshot() const { return grass_.snapshot(); }
     // Seamless warps: the sides with another map beside them (WaterRenderer::render's edgeBlock bits).
     void setWaterEdgeBlock(u8 mask) { waterEdgeBlock_ = mask; }

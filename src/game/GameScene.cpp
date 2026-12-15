@@ -8598,6 +8598,7 @@ void GameScene::startSeams() {
             SeamGround g;
             g.name = jobs[i].name;
             g.mesh = GroundMesh::build(jobs[i].gnd);
+            g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
             if (jobs[i].grass) {
                 GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);
                 g.grass = std::move(jobs[i].grass);
@@ -8626,7 +8627,7 @@ void GameScene::pumpSeams() {
             if (!r && sm.name == g.name) r = sm.r.get();
         if (!r || !r->ready()) continue;
         if (!g.blended && !r->groundBlended()) continue;  // was its own, stays its own
-        r->applyGround(std::move(g.cubes), std::move(g.mesh), g.blended, g.grass.get());
+        r->applyGround(std::move(g.cubes), std::move(g.mesh), g.blended, g.grass.get(), &g.lightmap, g.lmW, g.lmH);
         what += " '" + g.name + "' " + std::to_string(g.cells);
     }
     log::info("[seamless] seams: rim cells rebuilt{} (worker {:.0f} ms, then {:.0f} ms on the game thread)",

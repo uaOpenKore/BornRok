@@ -111,6 +111,19 @@ void parallelFor(usize n, unsigned threads, F&& work) {
 }
 }  // namespace
 
+std::vector<u8> MapRenderer::lightmapChain(const Gnd& gnd, int& w, int& h) {
+    w = h = 0;
+    int lw = 0, lh = 0;
+    std::vector<u8> limg = GroundMesh::buildLightmap(gnd, lw, lh);
+    if (limg.empty() || lw <= 0 || lh <= 0) return {};
+    Image lmImg;
+    lmImg.width = static_cast<u32>(lw);
+    lmImg.height = static_cast<u32>(lh);
+    lmImg.rgba = std::move(limg);
+    w = lw, h = lh;
+    return buildMipChain(lmImg);  // 2x2 box mips, tightly packed
+}
+
 std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
                                               bool healFiller) {
     using LoadClock = std::chrono::steady_clock;
@@ -162,19 +175,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     }
 
     // Lightmap (baked shadows + coloured light) with its mips (trilinear, S.: "трилинейные мипы на лайтмапу").
-    {
-        int lw = 0, lh = 0;
-        std::vector<u8> limg = GroundMesh::buildLightmap(map.gnd, lw, lh);
-        if (!limg.empty() && lw > 0 && lh > 0) {
-            Image lmImg;
-            lmImg.width = static_cast<u32>(lw);
-            lmImg.height = static_cast<u32>(lh);
-            lmImg.rgba = std::move(limg);
-            p->lightmap = buildMipChain(lmImg);  // 2x2 box mips, tightly packed
-            p->lightmapW = lw;
-            p->lightmapH = lh;
-        }
-    }
+    p->lightmap = lightmapChain(map.gnd, p->lightmapW, p->lightmapH);
 
     // Per-cell environment light for tinting actors (#118): RSW ambient + diffuse * baked shadow, so a
     // sprite standing in a building's shadow is dimmed (RO does this). Same world->cell mapping as
@@ -620,7 +621,8 @@ void MapRenderer::destroy() {
     ready_ = false;
 }
 
-void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended, GrassRenderer::Prepared* grass) {
+void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended, GrassRenderer::Prepared* grass,
+                              const std::vector<u8>* lightmap, int lmW, int lmH) {
     if (!ready_ || cubes.size() != map_.gnd.cubes().size()) return;
     map_.gnd.cubesMutable() = std::move(cubes);
     map_.ground = std::move(mesh);
@@ -640,6 +642,14 @@ void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool 
         bgfx::copy(map_.ground.indices.data(), static_cast<u32>(map_.ground.indices.size() * sizeof(u32))),
         BGFX_BUFFER_INDEX32);
     groundBlended_ = blended;
+    // the baked light by position follows the new tops (S. 15.12: the rim kept its old dark lightmap -- prt_fild08's
+    // painted copy of Prontera's south wall showed as a black band)
+    if (lightmap && !lightmap->empty() && lmW > 0 && lmH > 0) {
+        if (bgfx::isValid(lightmap_)) bgfx::destroy(lightmap_);
+        lightmap_ = bgfx::createTexture2D(static_cast<u16>(lmW), static_cast<u16>(lmH), true, 1, bgfx::TextureFormat::RGBA8,
+                                          BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+                                          bgfx::copy(lightmap->data(), static_cast<u32>(lightmap->size())));
+    }
     if (grass && grass->ok)
         grass_.adopt(*grass);  // its tufts on the new heights, set and meshed on the worker
     else

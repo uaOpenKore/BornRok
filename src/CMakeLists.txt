@@ -215,6 +215,7 @@ add_library(client_world STATIC
   world/RomModel.cpp
   world/WarpLinks.cpp
   world/WarpRunIn.cpp
+  world/WorldPlace.cpp
 )
 target_include_directories(client_world PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_world PUBLIC uaro::core uaro::formats)
@@ -527,6 +528,10 @@ add_library(client_app STATIC
   game/PatcherScene.cpp
 )
 target_include_directories(client_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# GameScene.cpp outgrew the 2^16 COFF sections of a normal MSVC object (C1128, S. 2026-12-15): big object format.
+if(MSVC)
+  target_compile_options(client_app PRIVATE /bigobj)
+endif()
 target_link_libraries(client_app PUBLIC uaro::core uaro::platform uaro::render uaro::resource uaro::formats uaro::world uaro::net uaro::ui uaro::audio uaro::patcher
   PRIVATE uaro::lua51)  # game/HomunAi.cpp embeds the Lua 5.1 VM for the homunculus AI (#148); resource links lua51 PRIVATE so its headers don't propagate here
 add_library(uaro::app ALIAS client_app)

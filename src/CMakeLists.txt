@@ -214,6 +214,7 @@ add_library(client_world STATIC
   world/Pathfind.cpp
   world/RomModel.cpp
   world/WarpLinks.cpp
+  world/WarpRunIn.cpp
 )
 target_include_directories(client_world PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_world PUBLIC uaro::core uaro::formats)

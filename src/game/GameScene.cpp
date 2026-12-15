@@ -8152,7 +8152,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
                       base, waitMs, time_ - prefetchStartT_, readyMap ? "" : " -- it failed");
         }
     }
-    if (!sameMap && readyMap) {
+    const bool swapped = !sameMap && readyMap;
+    if (swapped) {
         const std::string left = mapBase_;
         std::swap(renderer_, *readyMap);
         if (!left.empty()) {
@@ -8286,6 +8287,20 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         auth_.y = mc.y;
         haveAuth_ = true;
         computePlayerPos();
+        // After a seamless swap the char runs in from the edge it came through (S. 2026-12-15: "пусть делает
+        // вид, что сам перебегает туда"): shown a few cells back, gliding into the server's arrival cell. Only the
+        // picture -- the server has him on the arrival cell already.
+        if (swapped && renderer_.data().gat) {
+            const Gat& g = *renderer_.data().gat;
+            u16 sx = 0, sy = 0;
+            if (warp_run_in_start(g.width(), g.height(), auth_.x, auth_.y,
+                                  [&g](u16 x, u16 y) { return g.at(x, y).walkable(); }, sx, sy)) {
+                playerPos_ = cellToWorld(sx, sy);
+                startMove(playerMove_, playerPos_, sx, sy, auth_.x, auth_.y, /*route=*/false,
+                          static_cast<u16>(playerSpeed_));
+                log::info("[seamless] run-in {},{} -> {},{}", sx, sy, auth_.x, auth_.y);
+            }
+        }
         conn_.send(net::buildLoadEndAck());
         status_ = trf("st.in_game", {s.charName});
     }

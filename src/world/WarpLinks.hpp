@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,5 +24,13 @@ std::vector<const WarpLink*> warp_links_from(std::string_view from);
 // The maps one portal away from `from` (itself left out), each once.
 std::vector<std::string> warp_neighbors(std::string_view from);
 usize warp_links_count();
+
+// The run-in after a seamless warp (S. 2026-12-15: "пусть делает вид, что сам перебегает туда"): the cell up to
+// kRunInCells behind arrival cell (ax, ay) toward the nearest map edge -- when that edge is within kRunInEdgeZone
+// cells (a field-to-field portal; an indoor one has none) -- over walkable cells only. False when there is none.
+constexpr int kRunInCells = 3;
+constexpr int kRunInEdgeZone = 25;
+bool warp_run_in_start(u32 w, u32 h, u16 ax, u16 ay, const std::function<bool(u16, u16)>& walkable, u16& sx,
+                       u16& sy);
 
 }  // namespace uaro

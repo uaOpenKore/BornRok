@@ -222,6 +222,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     buildSandMask(map, mapName.rfind("xmas", 0) == 0, p->sandCells, p->sandW, p->sandH);  // Lutie: xmas*
     p->models = ModelRenderer::prepareTextures(vfs, map, threads);
     p->water = WaterRenderer::decodeFrames(vfs, p->map);
+    p->grass = GrassRenderer::prepare(p->map, !p->water.empty());  // the tufts + their mesh (CPU), off the game thread
     p->msCpu = std::chrono::duration<double, std::milli>(LoadClock::now() - t1).count();
     return p;
 }
@@ -290,8 +291,12 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     normalTextures_.clear();
     normalsBuilt_ = false;
     if (g_normalsFactor > 0.001f) {
-        if (prep->reliefBuilt) {
-            uploadRelief(prep->relief);
+        if (prep->reliefBuilt) {  // flat placeholders now, the real ones a few a frame (pumpUploads)
+            for (usize i = 0; i < prep->relief.size(); ++i) {
+                normalTextures_.push_back(flatNrm_);
+                if (!prep->relief[i].chain.empty())
+                    pendingRelief_.push_back({i, prep->relief[i].w, prep->relief[i].h, std::move(prep->relief[i].chain)});
+            }
             normalsBuilt_ = true;
         } else {
             buildNormalMaps(app);  // Normals got switched on after the background prepare
@@ -341,6 +346,11 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     water_.load(app, map_, &prep->water);  // animated water surface (best-effort; skipped if none)
     const double msWater = lapMs(tLap);
     grassLoaded_ = false;
+    if (prep->grass && prep->grass->ok && g_grassEnabled) {  // tufts and mesh made in the background: upload only
+        grass_.load(app, map_, water_.ready(), prep->grass.get());
+        grassLoaded_ = true;
+        prep->grass.reset();
+    }
     syncGrass(app);  // ground-grass billboards on grassy cells (best-effort; #grass) -- only while Grass is on
     const double msGrass = lapMs(tLap);
     // Where a slow map load goes (S. 2026-11-30: Prontera took 25 s). files + cpu ran on the preparing thread
@@ -440,6 +450,7 @@ void MapRenderer::freeNormalMaps() {
     for (auto t : normalTextures_)
         if (bgfx::isValid(t) && t.idx != flatNrm_.idx) bgfx::destroy(t);
     normalTextures_.clear();
+    pendingRelief_.clear();
     normalsBuilt_ = false;
 }
 
@@ -478,6 +489,15 @@ void MapRenderer::syncGrass(Application& app) {
 
 void MapRenderer::pumpUploads(u64 budgetBytes) {
     constexpr u64 kTexFlags = kGroundTexFlags;
+    while (!pendingRelief_.empty() && budgetBytes > 0) {  // the ground's relief maps finish() left for later
+        PendingGround p = std::move(pendingRelief_.back());
+        pendingRelief_.pop_back();
+        budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
+        if (p.ti >= normalTextures_.size() || !normalsBuilt_) continue;
+        normalTextures_[p.ti] = bgfx::createTexture2D(p.w, p.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
+                                                      bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size())));
+    }
+    water_.pumpFrames(budgetBytes);
     while (!pendingGround_.empty() && budgetBytes > 0) {
         PendingGround p = std::move(pendingGround_.back());
         pendingGround_.pop_back();
@@ -553,6 +573,7 @@ void MapRenderer::destroy() {
     sandCells_.clear();
     sandW_ = sandH_ = 0;
     pendingGround_.clear();  // their placeholders are in textures_, freed below
+    pendingRelief_.clear();
     for (auto t : textures_)
         if (bgfx::isValid(t) && t.idx != white_.idx) bgfx::destroy(t);
     textures_.clear();

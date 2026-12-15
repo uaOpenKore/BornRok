@@ -4,6 +4,8 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <vector>
 
 #include "app/Application.hpp"
@@ -180,18 +182,13 @@ void cellLook(const Image& img, const GndSurface& s, float& green, float& stone)
 bool interiorTexture(const std::string& name) { return name.find("\xB3\xBB\xBA\xCE") != std::string::npos; }
 }  // namespace
 
-bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
-    program_ = load_program(app.assetDir(), "vs_grass", "fs_sprite3d");
-    if (!bgfx::isValid(program_)) {
-        log::warn("GrassRenderer: sprite shader unavailable; no grass");
-        return false;
-    }
+bool GrassRenderer::prepareClumps(const MapData& map, bool hasWater, std::vector<Clump>& clumps_, u32& grassyTexOut) {
     const Gnd& g = map.gnd;
     const u32 W = g.width(), H = g.height();
     const auto& cubes = g.cubes();
     const auto& surfs = g.surfaces();
     if (W == 0 || H == 0 || cubes.size() < static_cast<usize>(W) * H) {
-        bgfx::destroy(program_); program_ = BGFX_INVALID_HANDLE; return false;
+        return false;
     }
 
     // Which ground textures are grass (green-dominant)? Also keep each tile's MEAN colour as the tuft
@@ -235,7 +232,7 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
         }
     log::info("GrassRenderer: {} of {} cells grow grass ({} paved cells left out)", grassyCells, W * H, pavedOut);
     if (grassyCells == 0) {  // no grass on this map -> nothing to do (indoor/desert/etc.)
-        bgfx::destroy(program_); program_ = BGFX_INVALID_HANDLE; return false;
+        return false;
     }
     // the share of grass cells round a point (itself and four points 0.8 of a cell off): a tuft's height goes
     // down to nothing toward the field's edge (none under a quarter, whole from 0.85) instead of a wall along it
@@ -299,13 +296,44 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
             }
         }
     }
-    if (clumps_.empty()) { bgfx::destroy(program_); program_ = BGFX_INVALID_HANDLE; return false; }
+    if (clumps_.empty()) { return false; }
 
     // Group tufts into spatial chunks so render() can draw only the chunks within the LOD radius (#lod).
     std::stable_sort(clumps_.begin(), clumps_.end(), [](const Clump& a, const Clump& b) {
         return grassChunkId(a.x, a.z) < grassChunkId(b.x, b.z);
     });
 
+    grassyTexOut = grassyTex;
+    return true;
+}
+
+std::shared_ptr<GrassRenderer::Prepared> GrassRenderer::prepare(const MapData& map, bool hasWater) {
+    auto p = std::make_shared<Prepared>();
+    if (!g_grassEnabled) return p;  // built when the setting turns on (MapRenderer::syncGrass)
+    if (!prepareClumps(map, hasWater, p->clumps, p->grassyTex)) return p;
+    p->frac = g_grassHeightFrac;
+    p->flowers = g_grassFlowers;
+    meshOf(p->clumps, p->frac, p->flowers, p->vb, p->idx, p->chunks);
+    p->ok = true;
+    return p;
+}
+
+bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Prepared* pre) {
+    program_ = load_program(app.assetDir(), "vs_grass", "fs_sprite3d");
+    if (!bgfx::isValid(program_)) {
+        log::warn("GrassRenderer: sprite shader unavailable; no grass");
+        return false;
+    }
+    u32 grassyTex = 0;
+    const bool prepared = pre && pre->ok && pre->frac == g_grassHeightFrac && pre->flowers == g_grassFlowers;
+    if (prepared) {
+        clumps_ = std::move(pre->clumps);
+        grassyTex = pre->grassyTex;
+    } else if (!prepareClumps(map, hasWater, clumps_, grassyTex)) {
+        clumps_.clear();
+        bgfx::destroy(program_); program_ = BGFX_INVALID_HANDLE; return false;
+    }
+    const u32 W = map.gnd.width(), H = map.gnd.height();
     grassTex_ = makeGrassAtlas();  // 5 tuft variants side by side (UV picks one per clump)
     sampler_ = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
     fade_ = bgfx::createUniform("u_spriteFade", bgfx::UniformType::Vec4);
@@ -313,7 +341,12 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
     wind_ = bgfx::createUniform("u_wind", bgfx::UniformType::Vec4);
     gfade_ = bgfx::createUniform("u_grassFade", bgfx::UniformType::Vec4);
     ready_ = true;
-    buildMesh(g_grassHeightFrac);
+    if (prepared) {  // the mesh made on the worker: upload only
+        uploadMesh(pre->vb, pre->idx, std::move(pre->chunks), pre->frac, pre->flowers);
+        pre->vb.clear(), pre->idx.clear();
+    } else {
+        buildMesh(g_grassHeightFrac);
+    }
     log::info("GrassRenderer: {} tufts on {} grassy textures ({}x{}), height frac {}",
               clumps_.size(), grassyTex, W, H, g_grassHeightFrac);
     return true;
@@ -321,12 +354,20 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater) {
 
 void GrassRenderer::buildMesh(float heightFrac) {
     if (!ready_ || clumps_.empty()) { quadCount_ = 0; return; }
+    std::vector<u8> vb;
+    std::vector<u32> idx;
+    std::vector<Chunk> chunks;
+    meshOf(clumps_, heightFrac, g_grassFlowers, vb, idx, chunks);
+    uploadMesh(vb, idx, std::move(chunks), heightFrac, g_grassFlowers);
+}
+
+void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, bool flowers, std::vector<u8>& vbOut,
+                           std::vector<u32>& idx, std::vector<Chunk>& chunks_) {
     const float frac = std::clamp(heightFrac, 0.05f, 1.0f);
-    const bool flowers = g_grassFlowers;  // #grassflowers: bright heads on a scattered subset of tufts
     const float h = kHeightBase * frac;    // tuft height
     const float hw = kWidthBase * frac;    // tuft half-width (independent of height now)
     std::vector<GVertex> verts;
-    std::vector<u32> idx;
+    idx.clear();
     verts.reserve(clumps_.size() * 8);
     idx.reserve(clumps_.size() * 12);
     chunks_.clear();
@@ -386,6 +427,12 @@ void GrassRenderer::buildMesh(float heightFrac) {
         idx.push_back(base + 0); idx.push_back(base + 2); idx.push_back(base + 3);
     }
     closeChunk(static_cast<u32>(idx.size()));  // finalise the last chunk
+    vbOut.resize(verts.size() * sizeof(GVertex));
+    if (!verts.empty()) std::memcpy(vbOut.data(), verts.data(), vbOut.size());
+}
+
+void GrassRenderer::uploadMesh(const std::vector<u8>& vb, const std::vector<u32>& idx, std::vector<Chunk> chunks,
+                               float heightFrac, bool flowers) {
     if (bgfx::isValid(vbh_)) { bgfx::destroy(vbh_); vbh_ = BGFX_INVALID_HANDLE; }
     if (bgfx::isValid(ibh_)) { bgfx::destroy(ibh_); ibh_ = BGFX_INVALID_HANDLE; }
     bgfx::VertexLayout layout;
@@ -394,8 +441,9 @@ void GrassRenderer::buildMesh(float heightFrac) {
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
         .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
         .end();
-    vbh_ = bgfx::createVertexBuffer(bgfx::copy(verts.data(), static_cast<u32>(verts.size() * sizeof(GVertex))), layout);
+    vbh_ = bgfx::createVertexBuffer(bgfx::copy(vb.data(), static_cast<u32>(vb.size())), layout);
     ibh_ = bgfx::createIndexBuffer(bgfx::copy(idx.data(), static_cast<u32>(idx.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
+    chunks_ = std::move(chunks);
     quadCount_ = static_cast<u32>(clumps_.size()) * 2;
     builtHeight_ = heightFrac;
     builtFlowers_ = flowers;

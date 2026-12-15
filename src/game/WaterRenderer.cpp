@@ -155,11 +155,10 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     const int type = std::clamp(map.rsw.water().type, 0, 7);
 
     // Decode the 32 animation frames water<type>00..31.jpg.
-    if (pre && !pre->empty()) {  // decoded in the background prepare: upload only
-        for (const Image& img : *pre) {
-            bgfx::TextureHandle t = frameTexture(&img);
-            if (bgfx::isValid(t)) frames_.push_back(t);
-        }
+    if (pre && !pre->empty()) {  // decoded in the background prepare: the first frame now, the rest a few a frame
+        bgfx::TextureHandle t = frameTexture(&pre->front());
+        if (bgfx::isValid(t)) frames_.push_back(t);
+        pending_.assign(std::make_move_iterator(pre->begin() + 1), std::make_move_iterator(pre->end()));
         pre->clear();
     } else {
         for (int nn = 0; nn < 32; ++nn) {
@@ -202,10 +201,22 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     return true;
 }
 
+void WaterRenderer::pumpFrames(u64& budgetBytes) {
+    while (!pending_.empty() && budgetBytes > 0) {
+        const Image img = std::move(pending_.front());
+        pending_.erase(pending_.begin());
+        const u64 bytes = img.rgba.size();
+        bgfx::TextureHandle t = frameTexture(&img);
+        if (bgfx::isValid(t)) frames_.push_back(t);  // the animation cycles the frames in so far
+        budgetBytes = budgetBytes > bytes ? budgetBytes - bytes : 0;
+    }
+}
+
 void WaterRenderer::destroy() {
     for (auto t : frames_)
         if (bgfx::isValid(t)) bgfx::destroy(t);
     frames_.clear();
+    pending_.clear();
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);

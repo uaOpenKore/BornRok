@@ -1,5 +1,6 @@
 #include "game/GameScene.hpp"
 #include "core/FrameProf.hpp"
+#include "core/thread/ThreadRole.hpp"
 #include "world/NeighborGround.hpp"
 #include "world/WorldPlace.hpp"
 #include "world/WarpLinks.hpp"
@@ -117,7 +118,8 @@ std::string asciiLower(std::string s) {
 // Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
 constexpr int kPrefetchCells = 64;
 constexpr usize kMaxStandby = 6;                    // maps held beside the current one (S. 15.12: 3 -> 6)
-constexpr u64 kStandbyUploadBudget = 6ull << 20;    // their deferred texture uploads, bytes per frame
+constexpr u64 kStandbyUploadBudget = 2ull << 20;    // their deferred uploads, bytes per frame (S. 15.12: 6 -> 2 MB)
+constexpr double kPrefetchGap = 3.0;                 // seconds between two neighbours' prepares (S.: растянуть)
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
 // Which map's files to draw: a server map with no files of its own (airplane_01, y_airport, PvP/guild
 // rooms, bossnia_01-04 ...) uses a clone named in the content's data/resnametable.txt, as the classic
@@ -8296,9 +8298,10 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     dialogMenu_.clear();
     dead_ = false;
     orbitPendAz_ = orbitPendPitch_ = 0.0f;  // a smooth turn in flight does not carry over
-    azimuth_ = kPi;  // a warp snaps only the DIRECTION back to default south->north;
-                     // zoom + pitch stay as the player set them (S.: "при смене карты зум и
-                     // угол остаются такие же, только выставляется направление")
+    // A warp snaps only the DIRECTION back to default south->north; zoom + pitch stay as the player set them (S.:
+    // "при смене карты зум и угол остаются такие же, только выставляется направление"). A seamless swap keeps the
+    // direction too (S. 15.12: «при изменении локации позицию камеры не нужно менять»).
+    if (!swapped) azimuth_ = kPi;
 
     auto& s = app.session();
     s.mapName = mc.mapName;
@@ -8358,6 +8361,7 @@ void GameScene::updatePrefetch(Application& app) {
         std::unique_ptr<MapPrep> prep = prefetchFut_.get();
         const std::string name = prefetchName_;
         prefetchName_.clear();
+        prefetchCheckT_ = time_ + kPrefetchGap;  // the next neighbour a little later (S. 15.12: растянуть во времени)
         const double bgMs = (time_ - prefetchStartT_) * 1000.0;
         if (!prep) {
             prefetchFailed_.insert(name);
@@ -8416,8 +8420,8 @@ void GameScene::updatePrefetch(Application& app) {
         bestName = std::move(target);
     }
     if (!best) return;
-    // A share of the cores (the game keeps the rest): 1 on a 4-core CPU, 2 from 8.
-    const unsigned threads = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 2u);
+    // One thread at the lowest priority (S. 15.12: «снизить приоритет»): the game keeps the cores.
+    const unsigned threads = 1;
     log::info("[seamless] player {},{} on '{}': portal {},{} -> {} {},{} is {} cells away; preparing '{}' in the "
               "background ({} thread(s); {} in standby)",
               px, py, srv, best->x, best->y, best->to, best->tx, best->ty, bestD, bestName, threads, standby_.size());
@@ -8427,6 +8431,7 @@ void GameScene::updatePrefetch(Application& app) {
     Vfs* vfs = &app.vfs();
     prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
+        configureCurrentThread(ThreadRole::Background, "map prefetch");
         return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true);
     });
 }
@@ -8576,6 +8581,7 @@ void GameScene::startSeams() {
     seamStartT_ = time_;
     seamFut_ = std::async(std::launch::async, [jobs = std::move(jobs)]() mutable {
         prof::g_background = true;  // not a frame's work
+        configureCurrentThread(ThreadRole::Background, "map seams");
         std::vector<SeamGround> out;
         std::vector<usize> cells(jobs.size(), 0);
         for (usize i = 1; i < jobs.size(); ++i)

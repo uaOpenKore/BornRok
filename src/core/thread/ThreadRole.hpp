@@ -11,6 +11,7 @@ enum class ThreadRole {
     Logic,    // efficiency core: input + network receive + game simulation
     Audio,    // efficiency core: audio output (placeholder until an audio system exists)
     NetSend,  // efficiency core: drain the outgoing packet queue to the socket
+    Background,  // lowest priority: seamless warps' neighbour-map prepare and the like (S. 15.12: «снизить приоритет»)
 };
 
 // Name the current thread (for debuggers/profilers) and bias its scheduling toward

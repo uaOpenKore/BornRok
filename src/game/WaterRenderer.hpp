@@ -45,6 +45,8 @@ public:
     bool load(Application& app, const MapData& map, std::vector<Image>* frames = nullptr);
     void destroy();
     bool ready() const { return ready_; }
+    // The decoded frames load() left for later, uploaded within `budgetBytes` (the budget is spent).
+    void pumpFrames(u64& budgetBytes);
 
     // Submits the water quad on view 0 with the animation frame chosen from `time`. `refl` selects the
     // reflection mode + supplies the reflection texture (modes 2/3); default = off (classic look).
@@ -63,6 +65,7 @@ private:
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;
     std::vector<bgfx::TextureHandle> frames_;  // 32 animated water textures
+    std::vector<Image> pending_;               // decoded frames still to upload (pumpFrames)
     int animSpeed_ = 3;                         // RSW water anim speed (frame pacing)
     bool ready_ = false;
 };

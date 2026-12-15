@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <memory>
 #include <vector>
 
 #include "core/Types.hpp"
@@ -19,9 +20,10 @@ struct MapData;
 class Gnd;
 class GrassRenderer {
 public:
+    struct Prepared;  // below: the CPU half of load()
     // hasWater: the map actually draws water (WaterRenderer built a surface) -> skip under-water cells.
     // When false the water level is meaningless, so the under-water skip is not applied.
-    bool load(Application& app, const MapData& map, bool hasWater);
+    bool load(Application& app, const MapData& map, bool hasWater, Prepared* pre = nullptr);
     void destroy();
     bool ready() const { return ready_; }
 
@@ -34,7 +36,6 @@ public:
     // The ground's heights changed (seamless warps' rim rebuilt): each tuft set on it again, the mesh rebuilt.
     void reground(const Gnd& gnd);
 
-private:
     struct Clump {
         float x, z, groundY;  // world position (X already mirrored) + ground height
         u32 abgr;             // per-tuft tint = the cell tile's mean colour
@@ -46,7 +47,27 @@ private:
         float cx, cz, radius;   // bounding circle (world XZ)
         u32 idxStart, idxCount; // range into the shared index buffer
     };
+    // The CPU half of load() -- the tufts and their mesh -- made on a worker (seamless warps' background prepare,
+    // S. 15.12: 107-270 ms of grass on the game thread when a neighbour came in); load() then only uploads.
+    struct Prepared {
+        std::vector<Clump> clumps;
+        u32 grassyTex = 0;
+        std::vector<u8> vb;
+        std::vector<u32> idx;
+        std::vector<Chunk> chunks;
+        float frac = -1.0f;
+        bool flowers = false;
+        bool ok = false;
+    };
+    static std::shared_ptr<Prepared> prepare(const MapData& map, bool hasWater);
+
+private:
     void buildMesh(float heightFrac);  // (re)upload the cross-quad mesh at the given height fraction
+    static bool prepareClumps(const MapData& map, bool hasWater, std::vector<Clump>& clumps, u32& grassyTex);
+    static void meshOf(const std::vector<Clump>& clumps, float heightFrac, bool flowers, std::vector<u8>& vb,
+                       std::vector<u32>& idx, std::vector<Chunk>& chunks);
+    void uploadMesh(const std::vector<u8>& vb, const std::vector<u32>& idx, std::vector<Chunk> chunks, float heightFrac,
+                    bool flowers);
 
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_grass + fs_sprite3d
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;   // s_tex

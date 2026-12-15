@@ -9,6 +9,8 @@
   #include <pthread.h>
   #include <sched.h>
   #include <unistd.h>
+  #include <sys/resource.h>
+  #include <sys/syscall.h>
 
   #include <fstream>
   #include <vector>
@@ -65,16 +67,21 @@ void configureCurrentThread(ThreadRole role, const std::string& name) {
 #if defined(_WIN32)
     const std::wstring wname(name.begin(), name.end());
     SetThreadDescription(GetCurrentThread(), wname.c_str());
-    if (role != ThreadRole::Render)  // bias background roles toward the E-cores
+    if (role == ThreadRole::Background)
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    else if (role != ThreadRole::Render)  // bias background roles toward the E-cores
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #elif defined(__APPLE__)
     pthread_setname_np(name.c_str());
-    const qos_class_t qos =
-        (role == ThreadRole::Render) ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_UTILITY;
+    const qos_class_t qos = (role == ThreadRole::Render)       ? QOS_CLASS_USER_INTERACTIVE
+                            : (role == ThreadRole::Background) ? QOS_CLASS_BACKGROUND
+                                                               : QOS_CLASS_UTILITY;
     pthread_set_qos_class_self_np(qos, 0);
 #elif defined(__linux__)
     pthread_setname_np(pthread_self(), name.substr(0, 15).c_str());  // 16 bytes incl. NUL
     pinTo(coresByCapacity(/*wantMax=*/role == ThreadRole::Render));
+    if (role == ThreadRole::Background)  // a thread's own nice value (Linux: per thread)
+        setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
 #else
     (void)role;  // PS5 / Switch: fill in with the platform SDK's affinity API
     (void)name;

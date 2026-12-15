@@ -146,12 +146,24 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     // it, per column/row, and the corner squares where both sides go on. The ground in between (the healed rim)
     // stands above the plane and hides it; so does a neighbour map's ground drawn beside us.
     u32 edgeStrips = 0;
+    strips_.clear();
+    cellIdx_ = static_cast<u32>(idx.size());
     if (!verts.empty()) {
-        constexpr int kEdgeReach = 12;
+        constexpr int kEdgeReach = 20;  // as the rim (kRimMax)
         constexpr float kHorizon = 1000.0f;
         const int iW = static_cast<int>(W), iH = static_cast<int>(H);
         auto isWet = [&](int x, int y) { return wet[static_cast<usize>(x) + static_cast<usize>(y) * W] != 0; };
         // a rectangle in cell space [cx0,cx1] x [cz0,cz1] (cx unmirrored), UVs continuous with the cells' tiling
+        // strips by the side they go out from (bits: 1 world z low, 2 z high, 4 world x high = cell x low, 8 world
+        // x low): drawn only where no other map lies beside that side (render's edgeBlock)
+        std::vector<std::pair<u8, std::vector<u32>>> groups;
+        auto groupIdx = [&](u8 mask) -> std::vector<u32>& {
+            for (auto& g : groups)
+                if (g.first == mask) return g.second;
+            groups.push_back({mask, {}});
+            return groups.back().second;
+        };
+        u8 cur = 0;
         auto quad = [&](float cx0, float cx1, float cz0, float cz1) {
             const float wx0 = static_cast<float>(W) - cx0, wx1 = static_cast<float>(W) - cx1;
             const u32 b = static_cast<u32>(verts.size());
@@ -159,8 +171,9 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
             verts.push_back({wx1, waterY, cz0, cx1 / 5.0f, cz0 / 5.0f, 0xffffffffu});
             verts.push_back({wx1, waterY, cz1, cx1 / 5.0f, cz1 / 5.0f, 0xffffffffu});
             verts.push_back({wx0, waterY, cz1, cx0 / 5.0f, cz1 / 5.0f, 0xffffffffu});
-            idx.push_back(b + 0); idx.push_back(b + 1); idx.push_back(b + 2);
-            idx.push_back(b + 0); idx.push_back(b + 2); idx.push_back(b + 3);
+            std::vector<u32>& gi = groupIdx(cur);
+            gi.push_back(b + 0); gi.push_back(b + 1); gi.push_back(b + 2);
+            gi.push_back(b + 0); gi.push_back(b + 2); gi.push_back(b + 3);
             ++edgeStrips;
         };
         bool low0 = false, lowW = false, highW = false, high0 = false;  // corner flags: (x side, z side)
@@ -168,6 +181,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         for (int x = 0; x < iW; ++x) {
             for (int y = 0; y < std::min(kEdgeReach, iH); ++y)
                 if (isWet(x, y)) {
+                    cur = 1;
                     quad(static_cast<float>(x), static_cast<float>(x + 1), -kHorizon, static_cast<float>(y));
                     if (x == 0) zLo0 = true;
                     if (x == iW - 1) zLoW = true;
@@ -175,6 +189,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
                 }
             for (int y = iH - 1; y >= std::max(0, iH - kEdgeReach); --y)
                 if (isWet(x, y)) {
+                    cur = 2;
                     quad(static_cast<float>(x), static_cast<float>(x + 1), static_cast<float>(y + 1), iH + kHorizon);
                     if (x == 0) zHi0 = true;
                     if (x == iW - 1) zHiW = true;
@@ -184,6 +199,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         for (int y = 0; y < iH; ++y) {
             for (int x = 0; x < std::min(kEdgeReach, iW); ++x)
                 if (isWet(x, y)) {
+                    cur = 4;
                     quad(-kHorizon, static_cast<float>(x), static_cast<float>(y), static_cast<float>(y + 1));
                     if (y == 0) low0 = true;
                     if (y == iH - 1) high0 = true;
@@ -191,6 +207,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
                 }
             for (int x = iW - 1; x >= std::max(0, iW - kEdgeReach); --x)
                 if (isWet(x, y)) {
+                    cur = 8;
                     quad(static_cast<float>(x + 1), iW + kHorizon, static_cast<float>(y), static_cast<float>(y + 1));
                     if (y == 0) lowW = true;
                     if (y == iH - 1) highW = true;
@@ -198,10 +215,15 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
                 }
         }
         // the corners: open water past both edges there
-        if (zLo0 && low0) quad(-kHorizon, 0.0f, -kHorizon, 0.0f);
-        if (zLoW && lowW) quad(static_cast<float>(iW), iW + kHorizon, -kHorizon, 0.0f);
-        if (zHi0 && high0) quad(-kHorizon, 0.0f, static_cast<float>(iH), iH + kHorizon);
-        if (zHiW && highW) quad(static_cast<float>(iW), iW + kHorizon, static_cast<float>(iH), iH + kHorizon);
+        if (zLo0 && low0) { cur = 1 | 4; quad(-kHorizon, 0.0f, -kHorizon, 0.0f); }
+        if (zLoW && lowW) { cur = 1 | 8; quad(static_cast<float>(iW), iW + kHorizon, -kHorizon, 0.0f); }
+        if (zHi0 && high0) { cur = 2 | 4; quad(-kHorizon, 0.0f, static_cast<float>(iH), iH + kHorizon); }
+        if (zHiW && highW) { cur = 2 | 8; quad(static_cast<float>(iW), iW + kHorizon, static_cast<float>(iH), iH + kHorizon); }
+        cellIdx_ = static_cast<u32>(idx.size());
+        for (auto& [mask, gi] : groups) {
+            strips_.push_back({mask, static_cast<u32>(idx.size()), static_cast<u32>(gi.size())});
+            idx.insert(idx.end(), gi.begin(), gi.end());
+        }
     }
     if (verts.empty()) {
         // underCells>0 but no quads => the underwater cells lack a top tile (channel bottom is an RSM
@@ -305,7 +327,7 @@ void WaterRenderer::destroy() {
     ready_ = false;
 }
 
-void WaterRenderer::render(double time, const ReflectionParams& refl, const float* offset) const {
+void WaterRenderer::render(double time, const ReflectionParams& refl, const float* offset, u8 edgeBlock) const {
     if (!ready_ || frames_.empty()) return;
     // Cycle one texture every ~animSpeed*50ms (animSpeed 3 -> 0.15s/frame, ~5s loop).
     const double framePeriod = 0.05 * static_cast<double>(animSpeed_ > 0 ? animSpeed_ : 3);
@@ -318,9 +340,18 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
     // drawn afterwards stay visible rather than being clipped by the water plane. Drawn
     // after the opaque ground/models.
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA;
+    // the cells, then each side's strips to the horizon unless a map lies beside that side
+    std::vector<std::pair<u32, u32>> ranges{{0u, cellIdx_}};
+    for (const Strip& st : strips_) {
+        if (st.mask & edgeBlock) continue;
+        if (ranges.back().first + ranges.back().second == st.start) ranges.back().second += st.count;
+        else ranges.push_back({st.start, st.count});
+    }
+    for (const auto& [rs, rc] : ranges) {
+    if (rc == 0) continue;
     if (offset) bgfx::setTransform(offset);
     bgfx::setVertexBuffer(0, vbh_);
-    bgfx::setIndexBuffer(ibh_);
+    bgfx::setIndexBuffer(ibh_, rs, rc);
     bgfx::setTexture(0, sampler_, frames_[frame]);
     bgfx::setUniform(fade_, fade);
     if (newShader_) {
@@ -344,6 +375,7 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
     }
     bgfx::setState(state);
     bgfx::submit(0, program_);
+    }
 }
 
 } // namespace uaro

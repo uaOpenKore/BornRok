@@ -32,7 +32,7 @@ float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const 
 // fillGaps, softenBorders): a map's rim -- cells within kRimMax of its edge that are the makers' filler, the open
 // margin, or (with a .gat) unwalkable backdrop more than kWalkKeep cells from any walkable cell (a way's landing
 // kept), joined to the edge through such cells. Computed before heal_gnd_filler (it reads the filler's pictures).
-constexpr int kRimMax = 12, kWalkKeep = 3;
+constexpr int kRimMax = 20, kWalkKeep = 1;  // S. 15.12 (0.0.248): cut more of the edge (was 12, 3)
 std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat);
 
 // The rims of two neighbours rebuilt as one slope across the seam: theirs placed with its cell (x, y) at our cell

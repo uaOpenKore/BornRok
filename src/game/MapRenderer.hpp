@@ -104,6 +104,8 @@ public:
     void applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended,
                      GrassRenderer::Prepared* grass = nullptr);  // grass: regrounded on the worker (null: here)
     std::shared_ptr<GrassRenderer::Prepared> grassSnapshot() const { return grass_.snapshot(); }
+    // Seamless warps: the sides with another map beside them (WaterRenderer::render's edgeBlock bits).
+    void setWaterEdgeBlock(u8 mask) { waterEdgeBlock_ = mask; }
     bool groundBlended() const { return groundBlended_; }
     Vec3 center() const { return center_; }
     float radius() const { return radius_; }
@@ -140,6 +142,7 @@ private:
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it
     bool ready_ = false;
+    u8 waterEdgeBlock_ = 0;       // setWaterEdgeBlock
     bool groundBlended_ = false;  // applyGround(blended=true) in effect
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;

@@ -721,7 +721,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
     models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
     grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr);  // its grass too (S. 15.12), LOD-faded as ours
-    water_.render(time, {}, offset.m);  // and its water (S. 15.12), no mirror pass (that is the current map's)
+    water_.render(time, {}, offset.m, waterEdgeBlock_);  // and its water (S. 15.12), no mirror pass (that is the current map's)
 }
 
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,
@@ -883,12 +883,12 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
     }
 
     if (drawWater)
-        water_.render(time, refl);   // animated water surface, blended over the terrain it covers
+        water_.render(time, refl, nullptr, waterEdgeBlock_);   // animated water surface, blended over the terrain it covers
 }
 
 void MapRenderer::renderWater(double time, const ReflectionParams& refl) const {
     if (!ready_) return;
-    water_.render(time, refl);
+    water_.render(time, refl, nullptr, waterEdgeBlock_);
 }
 
 float MapRenderer::waterLevelY() const {

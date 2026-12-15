@@ -51,7 +51,9 @@ public:
     // Submits the water quad on view 0 with the animation frame chosen from `time`. `refl` selects the
     // reflection mode + supplies the reflection texture (modes 2/3); default = off (classic look).
     // offset: a neighbour map's water (seamless warps), moved into the current map's world.
-    void render(double time, const ReflectionParams& refl = {}, const float* offset = nullptr) const;
+    // edgeBlock: the sides (1 world z low, 2 z high, 4 world x high, 8 world x low) with another map beside them,
+    // whose strips to the horizon are left out (S. 15.12: a neighbour's sea strip flooded the current map).
+    void render(double time, const ReflectionParams& refl = {}, const float* offset = nullptr, u8 edgeBlock = 0) const;
 
 private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_water + fs_water (or sprite3d fallback)
@@ -67,6 +69,9 @@ private:
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;
     std::vector<bgfx::TextureHandle> frames_;  // 32 animated water textures
     std::vector<Image> pending_;               // decoded frames still to upload (pumpFrames)
+    struct Strip { u8 mask; u32 start, count; };
+    std::vector<Strip> strips_;                // the strips to the horizon, by side (index ranges after the cells)
+    u32 cellIdx_ = 0;                          // indices of the water cells themselves (from 0)
     int animSpeed_ = 3;                         // RSW water anim speed (frame pacing)
     bool ready_ = false;
 };

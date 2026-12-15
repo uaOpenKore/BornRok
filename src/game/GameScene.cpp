@@ -14772,6 +14772,34 @@ void GameScene::render(Application& app) {
         // Water is drawn after the units (below), not with the map: depth-tested against the sprites,
         // the surface covers the legs of anyone standing in it (S.: "мобы и чары ходят по воде, а не по
         // земле в воде"). Sprites discard transparent texels, so the water is cut only by the body.
+        {
+            // Water strips to the horizon only on the sides with no other map beside them (S. 15.12: a neighbour's
+            // sea strip ran under the current map and flooded its low ground). Rects in the current map's world.
+            struct Rect { float x0, z0, x1, z1; MapRenderer* r; };
+            std::vector<Rect> rects;
+            const auto rectOf = [](MapRenderer& r, const Mat4& off) {
+                const float W = static_cast<float>(r.data().gnd.width()), H = static_cast<float>(r.data().gnd.height());
+                return Rect{off.m[12], off.m[14], off.m[12] + W, off.m[14] + H, &r};
+            };
+            if (renderer_.ready()) rects.push_back(rectOf(renderer_, Mat4::identity()));
+            for (auto& sm : standby_)
+                if (sm.beside && sm.r && sm.r->ready()) rects.push_back(rectOf(*sm.r, sm.offset));
+            constexpr float kBand = 60.0f;  // how far past a side another map still counts as beside it
+            const auto overlaps = [](const Rect& a, float x0, float z0, float x1, float z1) {
+                return a.x0 < x1 - 0.5f && a.x1 > x0 + 0.5f && a.z0 < z1 - 0.5f && a.z1 > z0 + 0.5f;
+            };
+            for (const Rect& m : rects) {
+                u8 mask = 0;
+                for (const Rect& o : rects) {
+                    if (o.r == m.r) continue;
+                    if (overlaps(o, m.x0, m.z0 - kBand, m.x1, m.z0)) mask |= 1;
+                    if (overlaps(o, m.x0, m.z1, m.x1, m.z1 + kBand)) mask |= 2;
+                    if (overlaps(o, m.x1, m.z0, m.x1 + kBand, m.z1)) mask |= 4;
+                    if (overlaps(o, m.x0 - kBand, m.z0, m.x0, m.z1)) mask |= 8;
+                }
+                m.r->setWaterEdgeBlock(mask);
+            }
+        }
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
         // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).
         for (const auto& sm : standby_)

@@ -130,6 +130,19 @@ bool goesOn(const SeamModel& m, const std::vector<std::pair<float, float>>& ours
 }
 }  // namespace
 
+bool portal_lift_world(const Gat& ours, int px, int py, const Gat& theirs, int tx, int ty, float& lift) {
+    const auto mean = [](const Gat& g, int x, int y, float& out) {
+        if (x < 0 || y < 0 || static_cast<u32>(x) >= g.width() || static_cast<u32>(y) >= g.height()) return false;
+        const GatCell& c = g.cells()[static_cast<usize>(y) * g.width() + static_cast<usize>(x)];
+        out = (c.h[0] + c.h[1] + c.h[2] + c.h[3]) * 0.25f;
+        return true;
+    };
+    float ho = 0.0f, ht = 0.0f;
+    if (!mean(ours, px, py, ho) || !mean(theirs, tx, ty, ht)) return false;
+    lift = (ht - ho) * 0.1f;  // up is -h: theirs at -ht*0.1 + lift == ours at -ho*0.1
+    return true;
+}
+
 bool seam_copy(const std::string& ourMap, const std::string& theirMap, const std::string& file) {
     const auto field = [](const std::string& m) { return m.find("fild") != std::string::npos; };
     if (field(ourMap) && field(theirMap)) return false;  // two fields: no backdrops between them

@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "core/Types.hpp"
+#include "formats/Gat.hpp"
 #include "formats/Gnd.hpp"
 
 namespace uaro {
@@ -26,6 +27,11 @@ usize heal_gnd_filler(Gnd& g, int openEdge = 0);
 // under its water (a sea map): their water levels matched instead.
 float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const Gnd& theirs, bool theirWater,
                           float theirLevel);
+
+// S. 15.12 («высоты свести по одному общему уровню точек телепортации»): the lift (world y) that puts the
+// neighbour's landing cell (tx, ty) level with our portal cell (px, py), by the .gat heights (the ground one walks
+// on; each cell's corners' mean). False (lift untouched) when either cell is off its map.
+bool portal_lift_world(const Gat& ours, int px, int py, const Gat& theirs, int tx, int ty, float& lift);
 
 // Seam copies (uaRO Graphics 3.0.24-beta.71/.72/.85, S. 15.12 «сшивка некорректная»: two walls at prt_fild06's west
 // edge): a field keeps by its edge a painted copy of the town's wall; with the town drawn beside it there stood two.

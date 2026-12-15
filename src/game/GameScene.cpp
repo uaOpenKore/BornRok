@@ -8498,11 +8498,25 @@ void GameScene::placeNeighbors(Application& app) {
             continue;
         }
         const MapData& nd = sm.r->data();
-        // Level with our ground (uaRO Graphics' liftOf): the dry land's medians, or one sea's level.
-        const float lift = neighbor_lift_world(od.gnd, renderer_.hasWater(), od.rsw.water().level, nd.gnd,
-                                               sm.r->hasWater(), nd.rsw.water().level);
-        const Vec3 t{od.gnd.width() * 0.5f - p.dx * osx - nd.gnd.width() * 0.5f, lift,
-                     od.gnd.height() * 0.5f + p.dz * osz - nd.gnd.height() * 0.5f};
+        // Level (S. 15.12): our portal cell and its landing on theirs at one height (the .gat ground); no portal
+        // between the two -- the dry land's medians, or one sea's level (uaRO Graphics' liftOf).
+        float lift = 0.0f;
+        const char* levelBy = "the portal";
+        bool byPortal = false;
+        for (const WarpLink* l : warp_links_from(srv))
+            if (!byPortal && sm.srv == l->to)
+                byPortal = portal_lift_world(*od.gat, l->x, l->y, *nd.gat, l->tx, l->ty, lift);
+        for (const WarpLink* l : warp_links_from(sm.srv))
+            if (!byPortal && srv == l->to)
+                byPortal = portal_lift_world(*od.gat, l->tx, l->ty, *nd.gat, l->x, l->y, lift);
+        if (!byPortal) {
+            lift = neighbor_lift_world(od.gnd, renderer_.hasWater(), od.rsw.water().level, nd.gnd, sm.r->hasWater(),
+                                       nd.rsw.water().level);
+            levelBy = "the ground's medians";
+        }
+        // Whole ground cells, so the two grids line up cell for cell at the seam.
+        const Vec3 t{std::round(od.gnd.width() * 0.5f - p.dx * osx - nd.gnd.width() * 0.5f), lift,
+                     std::round(od.gnd.height() * 0.5f + p.dz * osz - nd.gnd.height() * 0.5f)};
         sm.offset = Mat4::translation(t);
         sm.beside = true;
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
@@ -8511,9 +8525,9 @@ void GameScene::placeNeighbors(Application& app) {
         sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
                                          static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
-        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), raised {:.2f}, "
+        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), raised {:.2f} (level by {}), "
                   "{} of {} models left out as copies of ours",
-                  sm.srv, srv, p.dx, p.dz, how, lift, hiddenN, sm.hidden.size());
+                  sm.srv, srv, p.dx, p.dz, how, lift, levelBy, hiddenN, sm.hidden.size());
     }
 }
 

@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "formats/Gat.hpp"
 #include "formats/Gnd.hpp"
 #include "microtest.hpp"
 #include "world/NeighborGround.hpp"
@@ -147,4 +148,32 @@ TEST_CASE(neighborground_heals_the_open_margin_at_the_edge_only) {
     Gnd h = makeGnd(20, 20, {"grass.bmp"}, holeTop, std::vector<float>(20 * 20, -10.0f));
     CHECK_EQ(heal_gnd_filler(h, 8), static_cast<usize>(0));
     CHECK_EQ(h.cubes()[10 * 20 + 10].tileUp, -1);
+}
+
+namespace {
+// w x h GAT, every corner of cell k at hs[k], all walkable
+Gat makeGat(u32 w, u32 h, const std::vector<float>& hs) {
+    std::vector<u8> b{'G', 'R', 'A', 'T'};
+    pu8(b, 1); pu8(b, 2);
+    pu32(b, w); pu32(b, h);
+    for (usize k = 0; k < static_cast<usize>(w) * h; ++k) {
+        for (int c = 0; c < 4; ++c) pf32(b, hs[k]);
+        pu32(b, 0);
+    }
+    auto g = Gat::parse(b);
+    return g ? *g : Gat{};
+}
+}  // namespace
+
+// S. 15.12: «высоты свести по одному общему уровню точек телепортации» -- the neighbour raised so its landing cell
+// stands level with our portal cell (the .gat heights: the ground one walks on; up is -h, the world's y = -h * 0.1).
+TEST_CASE(neighborground_lift_by_the_portal_and_its_landing) {
+    const Gat ours = makeGat(3, 1, {-10.0f, -20.0f, -30.0f});
+    const Gat theirs = makeGat(2, 1, {-50.0f, 0.0f});
+    float lift = 0.0f;
+    CHECK(portal_lift_world(ours, 2, 0, theirs, 1, 0, lift));  // ours at 3, theirs at 0 -> up 3
+    CHECK(std::fabs(lift - 3.0f) < 1e-4f);
+    CHECK(portal_lift_world(ours, 0, 0, theirs, 0, 0, lift));  // ours at 1, theirs at 5 -> down 4
+    CHECK(std::fabs(lift + 4.0f) < 1e-4f);
+    CHECK(!portal_lift_world(ours, 5, 0, theirs, 0, 0, lift));  // off the map: not known
 }

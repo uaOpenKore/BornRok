@@ -243,16 +243,23 @@ std::vector<std::string> Vfs::list(const std::string& prefix) const {
 
 void Vfs::preload(const std::string& vpath) {
     const std::string norm = GrfArchive::normalize(vpath);
-    if (preloadCache_.count(norm)) return;      // already warm
+    {
+        std::shared_lock<std::shared_mutex> l(preloadMu_);
+        if (preloadCache_.count(norm)) return;      // already warm
+    }
     // Quiet: the bulk warms probe thousands of maybe-absent files (every item's icon/spr, dye .pal),
     // so a miss here is expected, not a fault -> don't log it as a missing resource. (S.)
-    if (auto data = readQuiet(vpath)) preloadCache_.emplace(norm, std::move(*data));
+    if (auto data = readQuiet(vpath)) {
+        std::unique_lock<std::shared_mutex> l(preloadMu_);
+        preloadCache_.emplace(norm, std::move(*data));
+    }
 }
 
 void Vfs::reportMiss(const std::string& norm) const {
     // Log every resource the client tried to load and couldn't find in ANY loose dir / zip / GRF,
     // once per path (S.: "в лог ошибок писать все ресурсы которые не смог загрузить"). Grep the log
     // for "missing resource" to get the full content-gap list.
+    std::lock_guard<std::mutex> l(missMu_);
     if (missReported_.insert(norm).second)
         log::debug("missing resource (not in loose/zip/grf): {}", norm);  // content gap, not an error -> debug (S.: не спамить)
 }
@@ -280,8 +287,11 @@ std::optional<std::vector<u8>> Vfs::readQuietAnySource(const std::string& vpath)
 
 std::optional<std::vector<u8>> Vfs::readImpl(const std::string& norm, bool recordMiss,
                                              bool allSources) const {
-    if (auto it = preloadCache_.find(norm); it != preloadCache_.end())
-        return it->second;  // warmed bytes -> skip the GRF inflate/decrypt
+    {
+        std::shared_lock<std::shared_mutex> l(preloadMu_);
+        if (auto it = preloadCache_.find(norm); it != preloadCache_.end())
+            return it->second;  // warmed bytes -> skip the GRF inflate/decrypt
+    }
 
     // Content-source chain for this path's category (Settings -> Use content). Loose dirs are
     // walked before every archive pass; within the archives each source family is exhausted

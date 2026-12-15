@@ -297,9 +297,15 @@ std::optional<std::vector<u8>> GrfArchive::read(const std::string& vpath) {
     // Legacy v0x1xx raw stored blob (#106): no encryption, no deflate — plain bytes.
     if (e->v1CycleDigits == -2) {
         std::vector<u8> raw(e->uncompressed);
-        stream_.seekg(static_cast<std::streamoff>(kHeaderSize + e->offset), std::ios::beg);
-        stream_.read(reinterpret_cast<char*>(raw.data()), e->uncompressed);
-        if (static_cast<u32>(stream_.gcount()) != e->uncompressed) {
+        std::streamsize got = 0;
+        {
+            std::lock_guard<std::mutex> l(ioMu_);
+            stream_.clear();
+            stream_.seekg(static_cast<std::streamoff>(kHeaderSize + e->offset), std::ios::beg);
+            stream_.read(reinterpret_cast<char*>(raw.data()), e->uncompressed);
+            got = stream_.gcount();
+        }
+        if (static_cast<u32>(got) != e->uncompressed) {
             log::error("GRF: short read for {}", e->name);
             return std::nullopt;
         }
@@ -307,9 +313,15 @@ std::optional<std::vector<u8>> GrfArchive::read(const std::string& vpath) {
     }
 
     std::vector<u8> comp(e->compressedAligned);
-    stream_.seekg(static_cast<std::streamoff>(kHeaderSize + e->offset), std::ios::beg);
-    stream_.read(reinterpret_cast<char*>(comp.data()), e->compressedAligned);
-    if (static_cast<u32>(stream_.gcount()) != e->compressedAligned) {
+    std::streamsize got = 0;
+    {
+        std::lock_guard<std::mutex> l(ioMu_);
+        stream_.clear();
+        stream_.seekg(static_cast<std::streamoff>(kHeaderSize + e->offset), std::ios::beg);
+        stream_.read(reinterpret_cast<char*>(comp.data()), e->compressedAligned);
+        got = stream_.gcount();
+    }
+    if (static_cast<u32>(got) != e->compressedAligned) {
         log::error("GRF: short read for {}", e->name);
         return std::nullopt;
     }

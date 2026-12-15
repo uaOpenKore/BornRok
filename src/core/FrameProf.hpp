@@ -36,7 +36,12 @@ struct Slot {
 
 inline Slot g_slots[kCount];
 
-inline void addBytes(Cat c, uint64_t b) { g_slots[c].bytes.fetch_add(b, std::memory_order_relaxed); }
+// Set on a background thread (the seamless-warp map prepare): its work is not part of any frame, so it is
+// left out of the per-frame counters (the hitch log would blame the frame it overlapped).
+inline thread_local bool g_background = false;
+inline void addBytes(Cat c, uint64_t b) {
+    if (!g_background) g_slots[c].bytes.fetch_add(b, std::memory_order_relaxed);
+}
 
 // RAII: counts one event of `c` and its wall time.
 struct Scope {
@@ -44,6 +49,7 @@ struct Scope {
     std::chrono::steady_clock::time_point t0;
     explicit Scope(Cat cat) : c(cat), t0(std::chrono::steady_clock::now()) {}
     ~Scope() {
+        if (g_background) return;
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0);
         g_slots[c].n.fetch_add(1, std::memory_order_relaxed);
         g_slots[c].us.fetch_add(static_cast<uint64_t>(us.count()), std::memory_order_relaxed);

@@ -4,6 +4,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -54,13 +55,18 @@ public:
 
     // Drop all mounts (loose dirs + ZIP + GRF archives), closing their handles, so the VFS
     // can be rebuilt from scratch — e.g. after the patcher fetches a fresh GRF at runtime.
+    // Not while a background read runs: the owner of such a reader (GameScene's map prefetch) stops it first.
     void clear() {
-        dirs_.clear(); zips_.clear(); grfs_.clear(); preloadCache_.clear();
+        dirs_.clear(); zips_.clear(); grfs_.clear();
+        clearPreloadCache();
         std::lock_guard<std::mutex> l(looseDirsMu_);
         looseDirs_.clear();
     }
     // Drop only the warmed file-byte cache (keep the mounts). Called on map-server disconnect (#cache).
-    void clearPreloadCache() { preloadCache_.clear(); }
+    void clearPreloadCache() {
+        std::unique_lock<std::shared_mutex> l(preloadMu_);
+        preloadCache_.clear();
+    }
 
     // Per-category content source (Settings -> General -> Use content). Default: UaRO for
     // every category (our archives first, GRO.grf fallback) — today's behaviour when no
@@ -132,6 +138,7 @@ private:
                                             bool allSources = false) const;
     void reportMiss(const std::string& norm) const;   // log a not-found path once (deduped)
     mutable std::set<std::string> missReported_;       // paths already logged, so each logs once
+    mutable std::mutex missMu_;                         // reads come from more than one thread (seamless warps)
 
     struct ZipMount {
         std::unique_ptr<ZipArchive> arc;
@@ -153,6 +160,9 @@ private:
     // Preloaded decompressed file bytes (keyed by normalized vpath) — read() serves these first
     // so warmed sprites skip the GRF inflate. Bounded by what preload() puts in (job/hair sprites).
     std::unordered_map<std::string, std::vector<u8>> preloadCache_;
+    // Reads may run on a background thread too (the seamless-warp map prepare): the archives lock their own
+    // stream (Grf/Zip ioMu_), this guards the warmed-bytes cache.
+    mutable std::shared_mutex preloadMu_;
     std::array<ContentSource, kContentCategories> modes_{
         ContentSource::Uaro, ContentSource::Uaro, ContentSource::Uaro,
         ContentSource::Uaro, ContentSource::Uaro, ContentSource::Uaro,

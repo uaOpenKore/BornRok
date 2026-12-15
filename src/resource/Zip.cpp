@@ -289,26 +289,31 @@ std::optional<std::vector<u8>> ZipArchive::read(const std::string& vpath) {
 
     // The local header repeats the name/extra lengths, which may differ from the central
     // directory's, so read them here to find the true data start.
-    u8 lh[30];
-    stream_.seekg(static_cast<std::streamoff>(ent->localHeaderOffset));
-    stream_.read(reinterpret_cast<char*>(lh), 30);
-    if (stream_.gcount() != 30 || rd32(lh) != kSigLocal) {
-        log::error("ZIP: bad local header for {}", ent->name);
-        return std::nullopt;
-    }
-    const u16 nameLen = rd16(lh + 26);
-    const u16 extraLen = rd16(lh + 28);
-    const std::streamoff dataStart =
-        static_cast<std::streamoff>(ent->localHeaderOffset) + 30 + nameLen + extraLen;
-
+    // The local header + the data: one seek/read sequence under the archive's I/O lock (more than one thread
+    // reads, see ioMu_); the inflate below runs outside it.
     std::vector<u8> comp(static_cast<usize>(ent->compressed));
-    stream_.seekg(dataStart);
-    if (ent->compressed > 0) {
-        stream_.read(reinterpret_cast<char*>(comp.data()),
-                     static_cast<std::streamsize>(ent->compressed));
-        if (static_cast<u64>(stream_.gcount()) != ent->compressed) {
-            log::error("ZIP: short data read for {}", ent->name);
+    {
+        std::lock_guard<std::mutex> l(ioMu_);
+        stream_.clear();
+        u8 lh[30];
+        stream_.seekg(static_cast<std::streamoff>(ent->localHeaderOffset));
+        stream_.read(reinterpret_cast<char*>(lh), 30);
+        if (stream_.gcount() != 30 || rd32(lh) != kSigLocal) {
+            log::error("ZIP: bad local header for {}", ent->name);
             return std::nullopt;
+        }
+        const u16 nameLen = rd16(lh + 26);
+        const u16 extraLen = rd16(lh + 28);
+        const std::streamoff dataStart =
+            static_cast<std::streamoff>(ent->localHeaderOffset) + 30 + nameLen + extraLen;
+        stream_.seekg(dataStart);
+        if (ent->compressed > 0) {
+            stream_.read(reinterpret_cast<char*>(comp.data()),
+                         static_cast<std::streamsize>(ent->compressed));
+            if (static_cast<u64>(stream_.gcount()) != ent->compressed) {
+                log::error("ZIP: short data read for {}", ent->name);
+                return std::nullopt;
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -56,6 +57,9 @@ private:
     bool parseCentralDirectory();
 
     std::ifstream stream_;
+    // One stream, one position: a seek + read pair runs under this lock, so files can be read from more than
+    // one thread (the background map load, seamless warps). The inflate stays outside it.
+    std::mutex ioMu_;
     std::string path_;
     std::map<std::string, ZipEntry> entries_;
     std::function<bool(const std::string&)> keep_;  // empty = keep every entry

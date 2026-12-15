@@ -8,6 +8,11 @@
 #include "resource/Vfs.hpp"
 #include "zip_builder.hpp"
 
+#include <atomic>
+#include <thread>
+#include <tuple>
+#include <vector>
+
 using namespace uaro;
 namespace stdfs = std::filesystem;
 
@@ -117,5 +122,43 @@ TEST_CASE(zip_rejects_non_zip) {
     testgrf::write_file(bp, {'n', 'o', 't', 'a', 'z', 'i', 'p'});
     ZipArchive z;
     CHECK(!z.open(bp));  // no EOCD -> open fails, no crash
+    stdfs::remove_all(tmp);
+}
+
+// Seamless warps prepare the next map on a background thread while the game reads sprites: one GRF/ZIP
+// stream read by many threads at once must hand every one of them its own file whole (a seek + read pair of
+// one thread interleaved with another's returned the wrong bytes or a short read).
+TEST_CASE(vfs_archives_read_from_many_threads) {
+    constexpr int kFiles = 24;
+    auto body = [](int i, char tag) { return std::string(4000 + i * 37, static_cast<char>('a' + i % 26)) + tag + std::to_string(i); };
+    std::vector<std::pair<std::string, std::string>> ge;
+    std::vector<std::tuple<std::string, std::string, bool>> ze;
+    for (int i = 0; i < kFiles; ++i) {
+        ge.push_back({"data\\g" + std::to_string(i) + ".bin", body(i, 'G')});
+        ze.push_back({"data/z" + std::to_string(i) + ".bin", body(i, 'Z'), i % 2 == 0});
+    }
+    stdfs::path tmp = stdfs::temp_directory_path() / "uaro_vfs_threads";
+    stdfs::remove_all(tmp);
+    stdfs::create_directories(tmp);
+    testgrf::write_file((tmp / "g.grf").string(), testgrf::build_grf(ge));
+    testgrf::write_file((tmp / "p.zip").string(), testzip::build_zip(ze));
+    Vfs vfs;
+    CHECK(vfs.mountGrf((tmp / "g.grf").string()));
+    CHECK(vfs.mountZip((tmp / "p.zip").string()));
+
+    std::atomic<int> bad{0};
+    std::vector<std::thread> pool;
+    for (int t = 0; t < 8; ++t)
+        pool.emplace_back([&, t] {
+            for (int round = 0; round < 40; ++round)
+                for (int k = 0; k < kFiles; ++k) {
+                    const int i = (k + t * 5 + round) % kFiles;
+                    const bool zip = (i + t + round) % 2 == 0;
+                    auto r = vfs.readQuiet(std::string("data/") + (zip ? "z" : "g") + std::to_string(i) + ".bin");
+                    if (!r || std::string(r->begin(), r->end()) != body(i, zip ? 'Z' : 'G')) ++bad;
+                }
+        });
+    for (auto& th : pool) th.join();
+    CHECK_EQ(bad.load(), 0);
     stdfs::remove_all(tmp);
 }

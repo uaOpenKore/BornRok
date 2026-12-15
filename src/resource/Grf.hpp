@@ -1,6 +1,7 @@
 #pragma once
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -68,6 +69,9 @@ private:
     bool parseTableV1(u64 tableOffset, u32 fileCount);
 
     std::ifstream stream_;
+    // One stream, one position: a seek + read pair runs under this lock, so files can be read from more than
+    // one thread (the background map load, seamless warps). The inflate stays outside it.
+    std::mutex ioMu_;
     std::string path_;
     u32 version_ = 0;
     std::map<std::string, GrfEntry> entries_;

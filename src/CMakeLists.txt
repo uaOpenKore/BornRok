@@ -216,6 +216,7 @@ add_library(client_world STATIC
   world/WarpLinks.cpp
   world/WarpRunIn.cpp
   world/WorldPlace.cpp
+  world/NeighborGround.cpp
 )
 target_include_directories(client_world PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_world PUBLIC uaro::core uaro::formats)

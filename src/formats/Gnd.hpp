@@ -44,6 +44,7 @@ public:
     const std::vector<std::string>& textures() const { return textures_; }
     const std::vector<GndSurface>& surfaces() const { return surfaces_; }
     const std::vector<GndCube>& cubes() const { return cubes_; }
+    std::vector<GndCube>& cubesMutable() { return cubes_; }  // the edge filler healed (world/NeighborGround)
 
 private:
     u32 width_ = 0;

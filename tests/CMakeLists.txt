@@ -29,6 +29,7 @@ add_executable(client_core_tests
   test_pathfind.cpp
   test_warplinks.cpp
   test_worldplace.cpp
+  test_neighborground.cpp
   test_protocol.cpp
   test_bidi.cpp
   test_jobnames.cpp

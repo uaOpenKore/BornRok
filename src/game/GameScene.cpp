@@ -1,5 +1,6 @@
 #include "game/GameScene.hpp"
 #include "core/FrameProf.hpp"
+#include "world/NeighborGround.hpp"
 #include "world/WorldPlace.hpp"
 #include "world/WarpLinks.hpp"
 #include "render/BgfxCompat.hpp"
@@ -8383,7 +8384,7 @@ void GameScene::updatePrefetch(Application& app) {
     Vfs* vfs = &app.vfs();
     prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
-        return MapRenderer::prepare(*vfs, name, threads);
+        return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true);
     });
 }
 
@@ -8454,12 +8455,15 @@ void GameScene::placeNeighbors(Application& app) {
             continue;
         }
         const MapData& nd = sm.r->data();
-        const Vec3 t{od.gnd.width() * 0.5f - p.dx * osx - nd.gnd.width() * 0.5f, 0.0f,
+        // Level with our ground (uaRO Graphics' liftOf): the dry land's medians, or one sea's level.
+        const float lift = neighbor_lift_world(od.gnd, renderer_.hasWater(), od.rsw.water().level, nd.gnd,
+                                               sm.r->hasWater(), nd.rsw.water().level);
+        const Vec3 t{od.gnd.width() * 0.5f - p.dx * osx - nd.gnd.width() * 0.5f, lift,
                      od.gnd.height() * 0.5f + p.dz * osz - nd.gnd.height() * 0.5f};
         sm.offset = Mat4::translation(t);
         sm.beside = true;
-        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({})", sm.srv, srv, p.dx, p.dz,
-                  how);
+        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), raised {:.2f}", sm.srv, srv,
+                  p.dx, p.dz, how, lift);
     }
 }
 

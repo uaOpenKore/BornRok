@@ -90,7 +90,8 @@ std::vector<u8> buildMipChain(const Image& img) {
 
 bool MapRenderer::load(Application& app, const std::string& mapName) {
     prof::Scope ps(prof::Map);
-    auto prep = prepare(app.vfs(), mapName, std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
+    auto prep = prepare(app.vfs(), mapName, std::clamp(std::thread::hardware_concurrency(), 1u, 8u),
+                        app.warpPrefetch());  // seamless warps: neighbours meet this map's edge
     return prep && finish(app, std::move(prep));
 }
 
@@ -109,11 +110,12 @@ void parallelFor(usize n, unsigned threads, F&& work) {
 }
 }  // namespace
 
-std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads) {
+std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
+                                              bool healFiller) {
     using LoadClock = std::chrono::steady_clock;
     const auto t0 = LoadClock::now();
     threads = std::max(1u, threads);
-    auto md = MapLoader::load(vfs, mapName);
+    auto md = MapLoader::load(vfs, mapName, healFiller);
     if (!md) {
         log::error("MapRenderer: failed to load map '{}'", mapName);
         return nullptr;

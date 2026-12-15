@@ -12,7 +12,9 @@ namespace uaro {
 //   models (data/model/...). Ties the whole asset pipeline together.
 class MapLoader {
 public:
-    static std::optional<MapData> load(Vfs& vfs, const std::string& mapName);
+    // healFiller: the makers' black filler at the map's edge healed to the nearest real ground before the mesh is
+    // built (seamless warps draw neighbour maps beyond the edge; world/NeighborGround).
+    static std::optional<MapData> load(Vfs& vfs, const std::string& mapName, bool healFiller = false);
 };
 
 } // namespace uaro

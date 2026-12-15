@@ -50,7 +50,8 @@ public:
     bool load(Application& app, const std::string& mapName);  // = prepare + finish, on this thread
     // The CPU half (see MapPrep): VFS reads and image work only, safe on a background thread. nullptr when the
     // map cannot be read or has no ground. `threads` = worker threads for the image work (1 = this one only).
-    static std::unique_ptr<MapPrep> prepare(Vfs& vfs, const std::string& mapName, unsigned threads);
+    static std::unique_ptr<MapPrep> prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
+                                            bool healFiller = false);
     // The GPU half, on the main thread: buffers, uniforms, placeholders (the real textures follow through
     // pumpUploads), models, water, grass. The renderer must be empty (fresh or destroyed).
     bool finish(Application& app, std::unique_ptr<MapPrep> prep);
@@ -91,6 +92,7 @@ public:
     // World Y of the water plane (RSW water level in world units), or NaN if the map has no water.
     // GameScene uses it to build the mirror camera for planar reflections (#water).
     float waterLevelY() const;
+    bool hasWater() const { return water_.ready(); }
 
     const MapData& data() const { return map_; }
     Vec3 center() const { return center_; }

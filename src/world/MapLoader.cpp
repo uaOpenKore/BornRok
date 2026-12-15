@@ -1,4 +1,5 @@
 #include "world/MapLoader.hpp"
+#include "world/NeighborGround.hpp"
 
 #include <map>
 
@@ -7,7 +8,7 @@
 
 namespace uaro {
 
-std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName) {
+std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, bool healFiller) {
     MapData m;
     m.name = mapName;
 
@@ -53,6 +54,9 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName) {
     else log::error("map '{}': GAT '{}' (named by {}.rsw) not found in GRF -- no collision map",
                     mapName, m.rsw.gatFile(), mapName);
 
+    if (healFiller)
+        if (const usize n = heal_gnd_filler(m.gnd))
+            log::info("map '{}': {} edge filler cells healed to the nearest ground (seamless warps)", mapName, n);
     m.ground = GroundMesh::build(m.gnd);
 
     // Ground textures live under data/texture/.

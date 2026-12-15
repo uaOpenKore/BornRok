@@ -193,6 +193,10 @@ std::vector<u8> rim_on_sides(const std::vector<u8>& rim, u8 sides) {
     return out;
 }
 
+namespace {
+constexpr int kJointSpan = 8;  // the widest gap between the two maps' walkable ground a slope fills (cells)
+}  // namespace
+
 usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const std::vector<u8>& theirRim, int sx,
                  int sy, float lift, int reach) {
     const int wo = static_cast<int>(ours.width()), ho = static_cast<int>(ours.height());
@@ -280,6 +284,9 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
     usize count = 0;
     for (usize m = 0; m < N; ++m) {
         if (who[m] == 0 || !isRim[m] || nO[m].d > reach || nT[m].d > reach) continue;
+        // only the joint between the two walkable edges: where a rim runs deeper (Izlude's cliffs down to the sea)
+        // it keeps its own shape and pictures (S. 15.12: «в излюде, вместо склонов лишние текстуры»)
+        if (nO[m].d + nT[m].d > kJointSpan) continue;
         const float t = static_cast<float>(nO[m].d) / static_cast<float>(nO[m].d + nT[m].d);
         const float s = t * t * (3.0f - 2.0f * t);
         val[m] = nO[m].y + (nT[m].y - nO[m].y) * s;

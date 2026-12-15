@@ -1,5 +1,7 @@
 #include "ui/Widgets.hpp"
 
+#include "core/TextCaret.hpp"
+
 #include <cmath>
 
 #include "core/text/Bidi.hpp"
@@ -313,6 +315,15 @@ bool TextField::update(const InputState& in, bool focused) {
     if (!focused) return false;
     text_input_wanted() = true;  // a field is being edited -> raise the OS keyboard on touch devices
     if (caret > value.size()) caret = value.size();
+    // A left click on the text puts the caret at the nearest letter (S. 15.12), from the last drawn layout.
+    if (in.mousePressed && hitFont && hitW > 0.0f) {
+        const float mx = static_cast<float>(in.mouseX), my = static_cast<float>(in.mouseY);
+        if (mx >= hitX - 6.0f && mx < hitX + hitW && my >= hitY && my < hitY + hitH) {
+            const std::string shown = password ? std::string(value.size(), '*') : value;
+            caret = caretNearestX(shown, mx - hitX,
+                                  [&](usize i) { return caretOffsetX(*hitFont, shown, i, hitScale); });
+        }
+    }
 
     // Insert typed text. SDL hands us UTF-8 (in.text); keep printable ASCII AND any multi-byte
     // sequence (bytes >= 0x80) so Cyrillic and other non-Latin input survives (S.: "кириллица в
@@ -375,6 +386,7 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
     const float ty = y + (h - 8.0f * scale) * 0.5f;
 
     std::string shown = password ? std::string(value.size(), '*') : value;
+    hitFont = &font; hitX = x + pad; hitY = y; hitW = w - pad; hitH = h; hitScale = scale;
     if (value.empty() && !placeholder.empty()) {
         font.draw(sb, x + pad, ty, scale, color::kTextDim, placeholder);
     } else {
@@ -395,6 +407,8 @@ void TextField::drawInField(SpriteBatch& sb, const Font& font, float x, float y,
     const float scale = 1.25f;
     const float ty = y + (h - 8.0f * scale) * 0.5f - 4.0f;
     const std::string shown = password ? std::string(value.size(), '*') : value;
+    // The box is drawn by the caller, its width unknown here: the text plus a margin takes clicks.
+    hitFont = &font; hitX = x; hitY = y; hitW = font.width(shown, scale) + 40.0f; hitH = h; hitScale = scale;
     font.draw(sb, x, ty, scale, color::kFieldText, shown);
     if (focused && std::fmod(time, 1.0) < 0.5) {
         const usize c = caret < shown.size() ? caret : shown.size();

@@ -5,6 +5,7 @@ add_executable(client_core_tests
   test_io.cpp
   test_math.cpp
   test_droptarget.cpp
+  test_textcaret.cpp
   test_sha512.cpp
   test_patcher.cpp
   test_ini.cpp

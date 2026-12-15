@@ -161,6 +161,11 @@ struct TextField {
     // into a skin window. Text is dark to read on the light field graphic.
     void drawInField(SpriteBatch& sb, const Font& font, float x, float y, float h, bool focused,
                      double time) const;
+
+    // Where the text was last drawn (set by draw / drawInField): a left click there moves the caret to the
+    // nearest letter in the next update() (S. 15.12).
+    mutable const Font* hitFont = nullptr;
+    mutable float hitX = 0, hitY = 0, hitW = 0, hitH = 0, hitScale = 1.0f;
 };
 
 // Set true by any focused TextField's update() each frame; Application polls + resets it to raise or

@@ -365,15 +365,31 @@ usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const st
             const float lf = who[m] == 2 ? lift : 0.0f;
             for (int k = 0; k < 4; ++k) c.height[k] = -(newY[m * 4 + static_cast<usize>(k)] - lf) * 10.0f;
             c.tileUp = unlitTop(who[m], who[m] == 1 ? nO[m].top : nT[m].top);
-            c.tileFront = c.tileRight = -1;
-            // the same map's cell west/south of it: no wall towards it
-            if (X - 1 >= x0) {
-                const usize l = mi(X - 1, Y);
-                if (who[l] == who[m] && cube[l]) cube[l]->tileRight = -1;
+        }
+    // Walls round a slope cell towards the same map's cells: where the slope meets a cell kept as it was (a deeper
+    // rim's cliff, the real ground) their edges can differ in height -- a wall there (its own if it had one, else the
+    // slope's top), else a hole (S. 15.12, 0.0.264: «у соседей много пробелов»). Between two slope cells the edges
+    // match and the wall is flat (none drawn).
+    const auto wallOf = [&](usize m, i32 own) { return own >= 0 ? own : cube[m]->tileUp; };
+    for (int Y = y0; Y < y1; ++Y)
+        for (int X = x0; X < x1; ++X) {
+            const usize m = mi(X, Y);
+            if (!blended[m]) continue;
+            GndCube& c = *cube[m];
+            const auto same = [&](int x, int y) {
+                if (x < x0 || y < y0 || x >= x1 || y >= y1) return false;
+                const usize j = mi(x, y);
+                return who[j] == who[m] && cube[j] && cube[j]->tileUp >= 0;
+            };
+            c.tileRight = same(X + 1, Y) && !blended[mi(X + 1, Y)] ? wallOf(m, c.tileRight) : -1;
+            c.tileFront = same(X, Y + 1) && !blended[mi(X, Y + 1)] ? wallOf(m, c.tileFront) : -1;
+            if (same(X - 1, Y) && !blended[mi(X - 1, Y)]) {
+                GndCube& l = *cube[mi(X - 1, Y)];
+                l.tileRight = wallOf(mi(X - 1, Y), l.tileRight);
             }
-            if (Y - 1 >= y0) {
-                const usize d = mi(X, Y - 1);
-                if (who[d] == who[m] && cube[d]) cube[d]->tileFront = -1;
+            if (same(X, Y - 1) && !blended[mi(X, Y - 1)]) {
+                GndCube& d = *cube[mi(X, Y - 1)];
+                d.tileFront = wallOf(mi(X, Y - 1), d.tileFront);
             }
         }
     stitch();

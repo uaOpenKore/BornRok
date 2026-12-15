@@ -120,7 +120,7 @@ constexpr int kPrefetchCells = 64;
 constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12: 3 -> 6; + the diagonal ones -> 10)
 
 // The maps touching this one on the world map with no portal between (the diagonal ones, S. 15.12: «нужно подгружать
-// не просто соседние локации, а диагональные тоже, а то смотрится пусто»): two portals away, their world-map tile
+// не просто соседние локации, а диагональные тоже, а то смотрится пусто»; «нужно догружать по карте мира»): their world-map tile
 // touching ours (corners too).
 std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
     std::size_t nTiles = 0;
@@ -136,17 +136,18 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
     if (!o) return out;
     const std::vector<std::string> direct = warp_neighbors(srv);
     auto touch = [](int a0, int a1, int b0, int b1, int tol) { return a0 <= b1 + tol && b0 <= a1 + tol; };
-    for (const std::string& n1 : direct)
-        for (const std::string& n2 : warp_neighbors(n1)) {
-            if (n2 == srv || std::find(direct.begin(), direct.end(), n2) != direct.end() ||
-                std::find(out.begin(), out.end(), n2) != out.end())
-                continue;
-            const ref::WorldTile* t = tileOf(n2);
-            if (!t) continue;
-            const int tol = std::max(1, std::min<int>(o->w, o->h) / 10);
-            if (touch(o->l, o->l + o->w, t->l, t->l + t->w, tol) && touch(o->t, o->t + o->h, t->t, t->t + t->h, tol))
-                out.push_back(n2);
-        }
+    // every map whose world-map tile touches ours (S. 15.12: north of Prontera stayed empty -- no portal chain to
+    // it), not only the ones two portals away
+    const int tol = std::max(1, std::min<int>(o->w, o->h) / 10);
+    for (std::size_t i = 0; i < nTiles; ++i) {
+        const ref::WorldTile& t = tiles[i];
+        if (t.w <= 0 || t.h <= 0 || srv == t.map) continue;
+        const std::string n = t.map;
+        if (std::find(direct.begin(), direct.end(), n) != direct.end() || std::find(out.begin(), out.end(), n) != out.end())
+            continue;
+        if (touch(o->l, o->l + o->w, t.l, t.l + t.w, tol) && touch(o->t, o->t + o->h, t.t, t.t + t.h, tol))
+            out.push_back(n);
+    }
     return out;
 }
 constexpr u64 kStandbyUploadBudget = 2ull << 20;    // their deferred uploads, bytes per frame (S. 15.12: 6 -> 2 MB)

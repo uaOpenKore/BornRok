@@ -12326,7 +12326,7 @@ void GameScene::update(Application& app, double dt) {
                 chatFocused_ = true;
             }
         } else if (in.keyEnter && bindEditIndex_ < 0 && !roomActive_ && !warpOpen_ &&
-                   !dropDialogOpen_ && !vendAddOpen_ && !vendSetupOpen_) {  // (not while the vending setup is
+                   !dropDialogOpen_ && !vendAddOpen_ && !vendSetupOpen_ && phase_ != Phase::Failed) {  // (not while the vending setup is
             // up either, S. 15.12: Enter in its quantity / price fields went to the chat; not while
             // editing a bind row -> that Enter commits; not while the Warp/Teleport picker is open ->
             // that Enter activates the focused destination, S.: "в окне телепорта ентер пробивается в
@@ -22123,10 +22123,12 @@ void GameScene::render(Application& app) {
             font.draw(sb, dx + (dw - font.width(t, 1.0f)) * 0.5f, dy + 86.0f, 1.0f, ui::color::kWinText, t);
             if (ui::button(sb, font, uin, dx + dw * 0.5f - 160.0f, dy + dh - 42.0f, 150.0f, 32.0f, "Cancel", 1.4f))
                 autoRelogAt_ = 0.0;
-            if (ui::button(sb, font, uin, dx + dw * 0.5f + 10.0f, dy + dh - 42.0f, 150.0f, 32.0f, "Now", 1.4f))
+            // Enter = Now (S. 15.12: Enter did nothing in the relogin window)
+            if (ui::button(sb, font, uin, dx + dw * 0.5f + 10.0f, dy + dh - 42.0f, 150.0f, 32.0f, "Now", 1.4f) ||
+                uin.keyEnter)
                 relogin(true);
         } else if (ui::button(sb, font, uin, dx + (dw - 150.0f) * 0.5f, dy + dh - 42.0f, 150.0f, 32.0f,
-                              "Relogin", 1.4f)) {
+                              "Relogin", 1.4f) || uin.keyEnter) {  // Enter = Relogin (S. 15.12)
             relogin(false);
         }
         uiBlockRects_.push_back({dx - 2.0f, dy - 2.0f, dw + 4.0f, dh + 4.0f});  // block clicks under it

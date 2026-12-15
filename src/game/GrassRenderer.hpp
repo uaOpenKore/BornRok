@@ -8,6 +8,8 @@
 
 namespace uaro {
 
+struct Frustum;
+
 class Application;
 struct MapData;
 
@@ -32,7 +34,9 @@ public:
     // of the player (playerX/playerZ, world XZ) are drawn (#lod).
     // offset: a neighbour map's grass (seamless warps) moved into the current map's world; playerX/Z then in this
     // map's own coordinates (the LOD fade compares them with the local vertex positions).
-    void render(double time, float playerX, float playerZ, const float* offset = nullptr);
+    // fr: the camera frustum in this grass's own space -- chunks outside it are skipped (S. 15.12).
+    void render(double time, float playerX, float playerZ, const float* offset = nullptr,
+                const Frustum* fr = nullptr);
     // The ground's heights changed (seamless warps' rim rebuilt): each tuft set on it again, the mesh rebuilt.
     void reground(const Gnd& gnd);
 
@@ -45,6 +49,7 @@ public:
     // A spatial block of tufts -> one index-buffer range, drawn only when within the LOD radius (#lod).
     struct Chunk {
         float cx, cz, radius;   // bounding circle (world XZ)
+        float cy = 0.0f, halfY = 1e6f;  // vertical middle and half-extent (tips included), for the frustum
         u32 idxStart, idxCount; // range into the shared index buffer
     };
     // The CPU half of load() -- the tufts and their mesh -- made on a worker (seamless warps' background prepare,

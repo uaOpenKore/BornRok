@@ -1,4 +1,5 @@
 #include "game/MapRenderer.hpp"
+#include "core/math/Frustum.hpp"
 
 #include "core/FrameProf.hpp"
 
@@ -691,7 +692,9 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const float noNrm[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // a neighbour without relief (cheaper; it is far)
     const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
+    const Frustum nfr = Frustum::fromViewProj(proj * view * offset);  // in the neighbour's own (mesh) space
     for (const auto& b : map_.ground.batches) {
+        if (!nfr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;  // a block outside the camera
         bgfx::TextureHandle tex = white_;
         if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
             bgfx::isValid(textures_[b.textureId]))
@@ -717,7 +720,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const Vec3 camLocal{camPos.x - t.x, camPos.y - t.y, camPos.z - t.z};
     const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
     models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
-    grass_.render(time, playerLocal.x, playerLocal.z, offset.m);  // its grass too (S. 15.12), LOD-faded as ours
+    grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr);  // its grass too (S. 15.12), LOD-faded as ours
     water_.render(time, {}, offset.m);  // and its water (S. 15.12), no mirror pass (that is the current map's)
 }
 
@@ -755,7 +758,9 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
                            : (BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
                               BGFX_STATE_DEPTH_TEST_LESS);  // no culling for now
     const float fadeVec[4] = {xray ? worldFade : 1.0f, 0.0f, 0.0f, 0.0f};
+    const Frustum fr = Frustum::fromViewProj(proj * view);  // blocks of ground outside the camera are skipped
     for (const auto& b : map_.ground.batches) {
+        if (!fr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;
         bgfx::TextureHandle tex = white_;
         if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
             bgfx::isValid(textures_[b.textureId]))
@@ -796,7 +801,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
     }
 
     models_.render(map_, view, proj, camPos, playerPos, time, worldFade);  // RSM objects (faded too in x-ray; time spins animated nodes)
-    grass_.render(time, playerPos.x, playerPos.z);  // ground-grass (#grass); LOD-radius culled around the player (#lod)
+    grass_.render(time, playerPos.x, playerPos.z, nullptr, &fr);  // ground-grass (#grass); LOD radius + camera culled
 
     // Planar water reflection pass (#water): re-render the terrain from the mirror camera into the
     // reflection view (its FB was bound in RenderDevice::beginFrame). Ground only for now (RSM models
@@ -820,7 +825,9 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
         const float one[4] = {1.0f, 0.0f, 0.0f, 0.0f};
         const float noNrm[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         const float clipOn[4] = {1.0f, waterLevelY(), 0.0f, 0.0f};  // discard ground with world Y < waterY
+        const Frustum rfr = Frustum::fromViewProj(refl.proj * refl.mirror);
         for (const auto& b : map_.ground.batches) {
+            if (!rfr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;
             bgfx::TextureHandle tex = white_;
             if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
                 bgfx::isValid(textures_[b.textureId]))

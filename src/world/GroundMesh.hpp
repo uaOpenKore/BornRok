@@ -19,6 +19,9 @@ struct GroundBatch {
     i16 textureId = -1;
     u32 indexStart = 0;
     u32 indexCount = 0;
+    // Bounding sphere (mesh space) for frustum culling: a batch is one texture within one kChunk x kChunk block
+    // of cells (S. 15.12: don't draw what the camera does not see), so the parts behind the camera are skipped.
+    f32 cx = 0, cy = 0, cz = 0, radius = 1e30f;
 };
 
 // Triangle mesh built from a GND: top tiles plus front/right wall tiles. Vertices

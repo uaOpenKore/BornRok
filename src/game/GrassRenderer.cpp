@@ -1,4 +1,5 @@
 #include "game/GrassRenderer.hpp"
+#include "core/math/Frustum.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -415,7 +416,7 @@ void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, 
     const float tuftReach = hw + h + 0.5f;  // pad the chunk circle by a tuft's size so edge tufts aren't culled
     int curChunk = INT_MIN;
     u32 chunkIdxStart = 0;
-    float cMinX = 0, cMaxX = 0, cMinZ = 0, cMaxZ = 0;
+    float cMinX = 0, cMaxX = 0, cMinZ = 0, cMaxZ = 0, cMinY = 0, cMaxY = 0;
     auto closeChunk = [&](u32 idxEnd) {
         if (curChunk == INT_MIN || idxEnd == chunkIdxStart) return;
         Chunk ch;
@@ -423,6 +424,8 @@ void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, 
         ch.cz = (cMinZ + cMaxZ) * 0.5f;
         const float ex = (cMaxX - cMinX) * 0.5f, ez = (cMaxZ - cMinZ) * 0.5f;
         ch.radius = std::sqrt(ex * ex + ez * ez) + tuftReach;
+        ch.cy = (cMinY + cMaxY) * 0.5f;
+        ch.halfY = (cMaxY - cMinY) * 0.5f + tuftReach;
         ch.idxStart = chunkIdxStart;
         ch.idxCount = idxEnd - chunkIdxStart;
         chunks_.push_back(ch);
@@ -435,8 +438,9 @@ void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, 
             closeChunk(static_cast<u32>(idx.size()));
             curChunk = cid;
             chunkIdxStart = static_cast<u32>(idx.size());
-            cMinX = cMaxX = c.x; cMinZ = cMaxZ = c.z;
+            cMinX = cMaxX = c.x; cMinZ = cMaxZ = c.z; cMinY = cMaxY = c.groundY;
         }
+        cMinY = std::min(cMinY, c.groundY); cMaxY = std::max(cMaxY, c.groundY);
         cMinX = std::min(cMinX, c.x); cMaxX = std::max(cMaxX, c.x);
         cMinZ = std::min(cMinZ, c.z); cMaxZ = std::max(cMaxZ, c.z);
         const float by = c.groundY, ty = c.groundY + h * (c.scale / 255.0f);
@@ -557,7 +561,7 @@ void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd) {
     }
 }
 
-void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset) {
+void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset, const Frustum* fr) {
     if (!ready_ || !g_grassEnabled) return;
     if (g_grassHeightFrac != builtHeight_ || g_grassFlowers != builtFlowers_) buildMesh(g_grassHeightFrac);
     if (quadCount_ == 0 || !bgfx::isValid(vbh_)) return;
@@ -593,14 +597,16 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
         bgfx::submit(0, program_);
     };
 
-    if (lodR <= 0.5f || chunks_.empty()) {
+    if ((lodR <= 0.5f && !fr) || chunks_.empty()) {
         submitRange(0, quadCount_ * 6u);  // LOD off: draw the whole grass mesh in one call (2 quads*6 idx per tuft)
         return;
     }
-    // LOD on: draw only chunks whose bounding circle is within the radius of the player.
+    // Only the chunks within the LOD radius of the player (LOD on) and inside the camera (S. 15.12).
     for (const Chunk& ch : chunks_) {
         const float dx = ch.cx - playerX, dz = ch.cz - playerZ;
-        if (std::sqrt(dx * dx + dz * dz) - ch.radius > lodR) continue;
+        if (lodR > 0.5f && std::sqrt(dx * dx + dz * dz) - ch.radius > lodR) continue;
+        if (fr && !fr->sphereVisible(Vec3{ch.cx, ch.cy, ch.cz}, std::sqrt(ch.radius * ch.radius + ch.halfY * ch.halfY)))
+            continue;
         submitRange(ch.idxStart, ch.idxCount);
     }
 }

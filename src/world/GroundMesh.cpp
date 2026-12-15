@@ -157,28 +157,60 @@ GroundMesh GroundMesh::build(const Gnd& gnd) {
         }
     }
 
-    // Group quads by texture so each texture is one contiguous index batch.
-    std::stable_sort(quads.begin(), quads.end(),
-                     [](const Quad& a, const Quad& b) { return a.tex < b.tex; });
+    // Group quads by block of cells, then by texture: each (block, texture) is one contiguous index batch with its
+    // own bounding sphere, so the renderer can skip the blocks outside the camera.
+    constexpr f32 kChunk = 32.0f;
+    const u32 chunksX = (W + 31) / 32 + 1;
+    auto chunkOf = [&](const Quad& q) {
+        const f32 mx = (q.v[0].x + q.v[1].x + q.v[2].x + q.v[3].x) * 0.25f;
+        const f32 mz = (q.v[0].z + q.v[1].z + q.v[2].z + q.v[3].z) * 0.25f;
+        const u32 ix = static_cast<u32>(std::max(0.0f, mx) / kChunk), iz = static_cast<u32>(std::max(0.0f, mz) / kChunk);
+        return iz * chunksX + ix;
+    };
+    std::vector<std::pair<u32, u32>> order(quads.size());  // (chunk, quad index)
+    for (usize i = 0; i < quads.size(); ++i) order[i] = {chunkOf(quads[i]), static_cast<u32>(i)};
+    std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) {
+        if (a.first != b.first) return a.first < b.first;
+        return quads[a.second].tex < quads[b.second].tex;
+    });
 
     GroundMesh mesh;
     mesh.vertices.reserve(quads.size() * 4);
     mesh.indices.reserve(quads.size() * 6);
 
     if (!quads.empty()) {
-        GroundBatch batch{quads.front().tex, 0, 0};
-        for (const Quad& q : quads) {
-            if (q.tex != batch.textureId) {
-                mesh.batches.push_back(batch);
+        const Quad& first = quads[order.front().second];
+        GroundBatch batch{first.tex, 0, 0};
+        u32 curChunk = order.front().first;
+        f32 lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+        auto close = [&]() {
+            batch.cx = (lo[0] + hi[0]) * 0.5f;
+            batch.cy = (lo[1] + hi[1]) * 0.5f;
+            batch.cz = (lo[2] + hi[2]) * 0.5f;
+            const f32 ex = (hi[0] - lo[0]) * 0.5f, ey = (hi[1] - lo[1]) * 0.5f, ez = (hi[2] - lo[2]) * 0.5f;
+            batch.radius = std::sqrt(ex * ex + ey * ey + ez * ez);
+            mesh.batches.push_back(batch);
+            for (int k = 0; k < 3; ++k) { lo[k] = 1e30f; hi[k] = -1e30f; }
+        };
+        for (const auto& [chunk, qi] : order) {
+            const Quad& q = quads[qi];
+            if (q.tex != batch.textureId || chunk != curChunk) {
+                close();
                 batch = GroundBatch{q.tex, static_cast<u32>(mesh.indices.size()), 0};
+                curChunk = chunk;
             }
             const u32 base = static_cast<u32>(mesh.vertices.size());
-            for (const auto& gv : q.v) mesh.vertices.push_back(gv);
+            for (const auto& gv : q.v) {
+                mesh.vertices.push_back(gv);
+                lo[0] = std::min(lo[0], gv.x); hi[0] = std::max(hi[0], gv.x);
+                lo[1] = std::min(lo[1], gv.y); hi[1] = std::max(hi[1], gv.y);
+                lo[2] = std::min(lo[2], gv.z); hi[2] = std::max(hi[2], gv.z);
+            }
             const u32 idx[6] = {base, base + 1, base + 2, base + 2, base + 1, base + 3};
             for (u32 i : idx) mesh.indices.push_back(i);
             batch.indexCount += 6;
         }
-        mesh.batches.push_back(batch);
+        close();
     }
 
     return mesh;

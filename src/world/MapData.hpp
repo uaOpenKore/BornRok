@@ -22,6 +22,10 @@ struct MapData {
     Gnd gnd;
     std::optional<Gat> gat;
     GroundMesh ground;
+    // Seamless warps (PC): the rim cells by the edge (world/NeighborGround gnd_rim) and the ground's cells as loaded
+    // (healed) -- each new set of neighbours blends the rim from these (blend_seam). Empty when the feature is off.
+    std::vector<u8> rim;
+    std::vector<GndCube> cubesLoaded;
 
     // Decoded GND textures, parallel to gnd.textures() (nullopt if missing/undecodable).
     std::vector<std::optional<Image>> textures;

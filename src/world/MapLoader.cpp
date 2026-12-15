@@ -1,6 +1,8 @@
 #include "world/MapLoader.hpp"
 #include "world/NeighborGround.hpp"
 
+#include <algorithm>
+
 #include <map>
 
 #include "core/Log.hpp"
@@ -54,9 +56,14 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     else log::error("map '{}': GAT '{}' (named by {}.rsw) not found in GRF -- no collision map",
                     mapName, m.rsw.gatFile(), mapName);
 
-    if (healFiller)
+    if (healFiller) {
+        m.rim = gnd_rim(m.gnd, m.gat ? &*m.gat : nullptr);  // before healing: it reads the filler's pictures
         if (const usize n = heal_gnd_filler(m.gnd, kOpenEdge))
             log::info("map '{}': {} edge filler / open margin cells healed to the nearest ground (seamless warps)", mapName, n);
+        m.cubesLoaded = m.gnd.cubes();
+        log::info("map '{}': {} rim cells by the edge (rebuilt across the seam beside a neighbour)", mapName,
+                  static_cast<usize>(std::count(m.rim.begin(), m.rim.end(), u8{1})));
+    }
     m.ground = GroundMesh::build(m.gnd);
 
     // Ground textures live under data/texture/.

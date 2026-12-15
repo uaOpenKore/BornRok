@@ -16,6 +16,7 @@ struct MapData;
 // is a fraction of character height driven by the Normals level (g_grassHeightFrac); the on/off toggle
 // is g_grassEnabled. Reuses the sprite3d shaders (no dedicated program). Owned by MapRenderer, drawn
 // after the ground.
+class Gnd;
 class GrassRenderer {
 public:
     // hasWater: the map actually draws water (WaterRenderer built a surface) -> skip under-water cells.
@@ -30,6 +31,8 @@ public:
     // offset: a neighbour map's grass (seamless warps) moved into the current map's world; playerX/Z then in this
     // map's own coordinates (the LOD fade compares them with the local vertex positions).
     void render(double time, float playerX, float playerZ, const float* offset = nullptr);
+    // The ground's heights changed (seamless warps' rim rebuilt): each tuft set on it again, the mesh rebuilt.
+    void reground(const Gnd& gnd);
 
 private:
     struct Clump {

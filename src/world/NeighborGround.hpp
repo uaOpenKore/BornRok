@@ -28,6 +28,22 @@ usize heal_gnd_filler(Gnd& g, int openEdge = 0);
 float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const Gnd& theirs, bool theirWater,
                           float theirLevel);
 
+// S. 15.12, option 2 («обрезать по периметру у обеих и сводить по шву»; uaRO Graphics' near ring: healFiller,
+// fillGaps, softenBorders): a map's rim -- cells within kRimMax of its edge that are the makers' filler, the open
+// margin, or (with a .gat) unwalkable backdrop more than kWalkKeep cells from any walkable cell (a way's landing
+// kept), joined to the edge through such cells. Computed before heal_gnd_filler (it reads the filler's pictures).
+constexpr int kRimMax = 12, kWalkKeep = 3;
+std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat);
+
+// The rims of two neighbours rebuilt as one slope across the seam: theirs placed with its cell (x, y) at our cell
+// (x + sx, y + sy) (whole cells, the X mirror the same in both), its heights raised `lift` (world y). Each rim cell
+// within `reach` of both maps' real ground (non-rim with a top) takes the height eased (smoothstep) from our nearest
+// real cell's to theirs by its distances to each -- one function of the place, so both sides meet at the seam -- and
+// its own map's nearest real top; a corner by a real cell keeps that cell's height. Walls in and towards the rim
+// dropped. Returns the rim cells rebuilt (both maps).
+usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const std::vector<u8>& theirRim, int sx,
+                 int sy, float lift, int reach = 2 * kRimMax + 4);
+
 // S. 15.12 («высоты свести по одному общему уровню точек телепортации»): the lift (world y) that puts the
 // neighbour's landing cell (tx, ty) level with our portal cell (px, py), by the .gat heights (the ground one walks
 // on; each cell's corners' mean). False (lift untouched) when either cell is off its map.

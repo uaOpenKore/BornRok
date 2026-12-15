@@ -177,3 +177,53 @@ TEST_CASE(neighborground_lift_by_the_portal_and_its_landing) {
     CHECK(std::fabs(lift + 4.0f) < 1e-4f);
     CHECK(!portal_lift_world(ours, 5, 0, theirs, 0, 0, lift));  // off the map: not known
 }
+
+// Option 2 of S. 15.12 («обрезать по периметру у обеих и сводить по шву»): each map's rim -- the makers' filler, the
+// open margin and the unwalkable backdrop within kRimMax of the edge (cells within kWalkKeep of a walkable one kept)
+TEST_CASE(neighborground_rim_is_the_unwalkable_border_reached_from_the_edge) {
+    // 30 x 30 ground, its .gat (60 x 60) walkable only in ground cells [10, 20) both ways
+    std::vector<int> top(30 * 30, 0);
+    Gnd g = makeGnd(30, 30, {"grass.bmp"}, top, std::vector<float>(30 * 30, -10.0f));
+    std::vector<float> gh(60 * 60, -10.0f);
+    std::vector<u8> b{'G', 'R', 'A', 'T'};
+    pu8(b, 1); pu8(b, 2); pu32(b, 60); pu32(b, 60);
+    for (int y = 0; y < 60; ++y)
+        for (int x = 0; x < 60; ++x) {
+            for (int c = 0; c < 4; ++c) pf32(b, -10.0f);
+            const bool walk = x / 2 >= 10 && x / 2 < 20 && y / 2 >= 10 && y / 2 < 20;
+            pu32(b, walk ? 0u : 1u);
+        }
+    const Gat gat = *Gat::parse(b);
+    const std::vector<u8> rim = gnd_rim(g, &gat);
+    CHECK_EQ(rim.size(), static_cast<usize>(30 * 30));
+    CHECK_EQ(rim[15 * 30 + 0], 1);   // the edge, far from the walkable
+    CHECK_EQ(rim[15 * 30 + 6], 1);   // 4 off the walkable: still the backdrop
+    CHECK_EQ(rim[15 * 30 + 7], 0);   // within 3 of the walkable: kept (a way's landing)
+    CHECK_EQ(rim[15 * 30 + 15], 0);  // the walkable middle
+    CHECK_EQ(rim[0], 1);             // a corner
+    const std::vector<u8> none = gnd_rim(g, nullptr);  // no .gat: only filler / open
+    CHECK_EQ(none[15 * 30 + 0], 0);
+}
+
+TEST_CASE(neighborground_seam_blends_both_rims_into_one_slope) {
+    // ours 6 x 1: cells 0-3 real at world y 0, 4-5 rim; theirs 6 x 1 east of ours (cells from x 6): 0-1 rim,
+    // 2-5 real at world y 2 (h -20)
+    Gnd ours = makeGnd(6, 1, {"grass.bmp", "sand.bmp"}, {0, 0, 0, 0, 1, 1}, std::vector<float>(6, 0.0f));
+    Gnd theirs = makeGnd(6, 1, {"grass.bmp", "sand.bmp"}, {1, 1, 0, 0, 0, 0}, std::vector<float>(6, -20.0f));
+    const std::vector<u8> ourRim{0, 0, 0, 0, 1, 1}, theirRim{1, 1, 0, 0, 0, 0};
+    CHECK_EQ(blend_seam(ours, ourRim, theirs, theirRim, 6, 0, 0.0f), static_cast<usize>(4));
+    const auto wy = [](float h, float lift) { return -h * 0.1f + lift; };
+    // our last real cell untouched; our rim's first corner meets it exactly
+    CHECK(std::fabs(ours.cubes()[3].height[1] - 0.0f) < 1e-4f);
+    CHECK(std::fabs(ours.cubes()[4].height[0] - 0.0f) < 1e-4f);
+    // the seam: our cell 5's east corner and their cell 0's west corner at one height, between 0 and 2
+    const float a = wy(ours.cubes()[5].height[1], 0.0f), b = wy(theirs.cubes()[0].height[0], 0.0f);
+    CHECK(std::fabs(a - b) < 1e-4f);
+    CHECK(a > 0.2f && a < 1.8f);
+    // rising all the way (world y), their rim's last corner meets their real ground
+    CHECK(wy(ours.cubes()[4].height[1], 0.0f) <= a + 1e-4f);
+    CHECK(std::fabs(theirs.cubes()[1].height[1] + 20.0f) < 1e-4f);
+    // each rim cell keeps its own map's nearest real top
+    CHECK_EQ(ours.cubes()[5].tileUp, 0);
+    CHECK_EQ(theirs.cubes()[0].tileUp, 0);
+}

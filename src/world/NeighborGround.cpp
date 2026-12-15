@@ -130,6 +130,186 @@ bool goesOn(const SeamModel& m, const std::vector<std::pair<float, float>>& ours
 }
 }  // namespace
 
+std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat) {
+    const int w = static_cast<int>(g.width()), h = static_cast<int>(g.height());
+    const usize n = static_cast<usize>(w) * static_cast<usize>(std::max(h, 0));
+    std::vector<u8> rim(n, 0);
+    if (w <= 0 || h <= 0 || g.cubes().size() < n) return rim;
+    // walkable ground cells (any of its 2 x 2 .gat cells), then each cell's distance to one (Chebyshev, capped)
+    std::vector<int> walkDist;
+    if (gat && gat->width() == g.width() * 2 && gat->height() == g.height() * 2) {
+        std::vector<u8> walk(n, 0);
+        const u32 gw = gat->width();
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                for (int k = 0; k < 4; ++k) {
+                    const u32 ax = static_cast<u32>(x * 2 + (k & 1)), ay = static_cast<u32>(y * 2 + (k >> 1));
+                    if (gat->cells()[static_cast<usize>(ay) * gw + ax].walkable()) walk[static_cast<usize>(y) * w + x] = 1;
+                }
+        walkDist.assign(n, 1 << 20);
+        std::deque<int> q;
+        for (int i = 0; i < w * h; ++i)
+            if (walk[static_cast<usize>(i)]) walkDist[static_cast<usize>(i)] = 0, q.push_back(i);
+        while (!q.empty()) {
+            const int i = q.front();
+            q.pop_front();
+            const int x = i % w, y = i / w, d = walkDist[static_cast<usize>(i)];
+            if (d > kWalkKeep) continue;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                    int& nd = walkDist[static_cast<usize>(ny) * w + nx];
+                    if (nd > d + 1) nd = d + 1, q.push_back(ny * w + nx);
+                }
+        }
+    }
+    const auto candidate = [&](int x, int y) {
+        if (std::min({x, y, w - 1 - x, h - 1 - y}) >= kRimMax) return false;
+        const usize i = static_cast<usize>(y) * w + x;
+        const GndCube& c = g.cubes()[i];
+        if (c.tileUp < 0 || fillerTop(g, c)) return true;
+        return !walkDist.empty() && walkDist[i] > kWalkKeep;
+    };
+    std::deque<int> q;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && candidate(x, y)) {
+                rim[static_cast<usize>(y) * w + x] = 1;
+                q.push_back(y * w + x);
+            }
+    while (!q.empty()) {
+        const int i = q.front();
+        q.pop_front();
+        const int x = i % w, y = i / w;
+        const int nb[4][2] = {{x - 1, y}, {x + 1, y}, {x, y - 1}, {x, y + 1}};
+        for (const auto& p : nb) {
+            if (p[0] < 0 || p[1] < 0 || p[0] >= w || p[1] >= h) continue;
+            const usize j = static_cast<usize>(p[1]) * w + p[0];
+            if (rim[j] || !candidate(p[0], p[1])) continue;
+            rim[j] = 1;
+            q.push_back(p[1] * w + p[0]);
+        }
+    }
+    return rim;
+}
+
+usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const std::vector<u8>& theirRim, int sx,
+                 int sy, float lift, int reach) {
+    const int wo = static_cast<int>(ours.width()), ho = static_cast<int>(ours.height());
+    const int wt = static_cast<int>(theirs.width()), ht = static_cast<int>(theirs.height());
+    if (wo <= 0 || ho <= 0 || wt <= 0 || ht <= 0) return 0;
+    if (ourRim.size() < static_cast<usize>(wo) * ho || theirRim.size() < static_cast<usize>(wt) * ht) return 0;
+    std::vector<GndCube>& oc = ours.cubesMutable();
+    std::vector<GndCube>& tc = theirs.cubesMutable();
+    // The merged grid (our cell indices; theirs moved by sx, sy).
+    const int x0 = std::min(0, sx), y0 = std::min(0, sy);
+    const int x1 = std::max(wo, sx + wt), y1 = std::max(ho, sy + ht);
+    const int W = x1 - x0, H = y1 - y0;
+    const usize N = static_cast<usize>(W) * static_cast<usize>(H);
+    // Each merged cell: whose (0 none, 1 ours, 2 theirs) and whether a rim cell; ours first where both lie.
+    std::vector<u8> who(N, 0), isRim(N, 0);
+    std::vector<GndCube*> cube(N, nullptr);
+    const auto mi = [&](int X, int Y) { return static_cast<usize>(Y - y0) * W + static_cast<usize>(X - x0); };
+    for (int y = 0; y < ht; ++y)
+        for (int x = 0; x < wt; ++x) {
+            const usize m = mi(x + sx, y + sy), i = static_cast<usize>(y) * wt + x;
+            who[m] = 2, cube[m] = &tc[i], isRim[m] = theirRim[i];
+        }
+    for (int y = 0; y < ho; ++y)
+        for (int x = 0; x < wo; ++x) {
+            const usize m = mi(x, y), i = static_cast<usize>(y) * wo + x;
+            who[m] = 1, cube[m] = &oc[i], isRim[m] = ourRim[i];
+        }
+    const auto worldY = [&](usize m, int k) { return -cube[m]->height[k] * 0.1f + (who[m] == 2 ? lift : 0.0f); };
+    const auto kept = [&](usize m) { return who[m] != 0 && !isRim[m] && cube[m]->tileUp >= 0; };
+    // From each map's real ground: the distance (steps), its mean height (world y) and its top.
+    struct Near {
+        int d = 1 << 20;
+        float y = 0.0f;
+        i32 top = -1;
+    };
+    const auto spread = [&](u8 side) {
+        std::vector<Near> out(N);
+        std::deque<usize> q;
+        for (usize m = 0; m < N; ++m)
+            if (who[m] == side && kept(m)) {
+                out[m].d = 0;
+                out[m].y = (worldY(m, 0) + worldY(m, 1) + worldY(m, 2) + worldY(m, 3)) * 0.25f;
+                out[m].top = cube[m]->tileUp;
+                q.push_back(m);
+            }
+        while (!q.empty()) {
+            const usize m = q.front();
+            q.pop_front();
+            const int X = static_cast<int>(m % W), Y = static_cast<int>(m / W);
+            const int nb[4][2] = {{X - 1, Y}, {X + 1, Y}, {X, Y - 1}, {X, Y + 1}};
+            for (const auto& p : nb) {
+                if (p[0] < 0 || p[1] < 0 || p[0] >= W || p[1] >= H) continue;
+                const usize j = static_cast<usize>(p[1]) * W + p[0];
+                if (out[j].d <= out[m].d + 1 || out[m].d + 1 > reach) continue;
+                out[j] = {out[m].d + 1, out[m].y, out[m].top};
+                q.push_back(j);
+            }
+        }
+        return out;
+    };
+    const std::vector<Near> nO = spread(1), nT = spread(2);
+    // The rim cells within reach of both: their height, one function of the place.
+    std::vector<float> val(N, 0.0f);
+    std::vector<u8> blended(N, 0);
+    usize count = 0;
+    for (usize m = 0; m < N; ++m) {
+        if (who[m] == 0 || !isRim[m] || nO[m].d > reach || nT[m].d > reach) continue;
+        const float t = static_cast<float>(nO[m].d) / static_cast<float>(nO[m].d + nT[m].d);
+        const float s = t * t * (3.0f - 2.0f * t);
+        val[m] = nO[m].y + (nT[m].y - nO[m].y) * s;
+        blended[m] = 1;
+        ++count;
+    }
+    if (count == 0) return 0;
+    // Corners: a real cell's own height where one meets it, else the mean of the rim cells round it.
+    const auto cornerY = [&](int cx, int cy) {
+        float keptSum = 0.0f, blendSum = 0.0f;
+        int keptN = 0, blendN = 0;
+        for (int k = 0; k < 4; ++k) {
+            const int X = cx - (k & 1), Y = cy - (k >> 1);
+            if (X < x0 || Y < y0 || X >= x1 || Y >= y1) continue;
+            const usize m = mi(X, Y);
+            if (kept(m)) keptSum += worldY(m, k), ++keptN;
+            else if (blended[m]) blendSum += val[m], ++blendN;
+        }
+        return keptN ? keptSum / static_cast<float>(keptN) : blendSum / static_cast<float>(std::max(blendN, 1));
+    };
+    std::vector<float> newY(N * 4, 0.0f);
+    for (int Y = y0; Y < y1; ++Y)
+        for (int X = x0; X < x1; ++X) {
+            const usize m = mi(X, Y);
+            if (!blended[m]) continue;
+            for (int k = 0; k < 4; ++k) newY[m * 4 + static_cast<usize>(k)] = cornerY(X + (k & 1), Y + (k >> 1));
+        }
+    for (int Y = y0; Y < y1; ++Y)
+        for (int X = x0; X < x1; ++X) {
+            const usize m = mi(X, Y);
+            if (!blended[m]) continue;
+            GndCube& c = *cube[m];
+            const float lf = who[m] == 2 ? lift : 0.0f;
+            for (int k = 0; k < 4; ++k) c.height[k] = -(newY[m * 4 + static_cast<usize>(k)] - lf) * 10.0f;
+            c.tileUp = who[m] == 1 ? nO[m].top : nT[m].top;
+            c.tileFront = c.tileRight = -1;
+            // the same map's cell west/south of it: no wall towards it
+            if (X - 1 >= x0) {
+                const usize l = mi(X - 1, Y);
+                if (who[l] == who[m] && cube[l]) cube[l]->tileRight = -1;
+            }
+            if (Y - 1 >= y0) {
+                const usize d = mi(X, Y - 1);
+                if (who[d] == who[m] && cube[d]) cube[d]->tileFront = -1;
+            }
+        }
+    return count;
+}
+
 bool portal_lift_world(const Gat& ours, int px, int py, const Gat& theirs, int tx, int ty, float& lift) {
     const auto mean = [](const Gat& g, int x, int y, float& out) {
         if (x < 0 || y < 0 || static_cast<u32>(x) >= g.width() || static_cast<u32>(y) >= g.height()) return false;

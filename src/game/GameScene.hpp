@@ -252,6 +252,20 @@ private:
         std::vector<u8> hidden;             // its models left out: seam copies of the current map's (NeighborGround)
     };
     std::string neighborsKey_;              // what placeNeighbors last placed (current + standby maps)
+    // The rims rebuilt across the seams (S. 15.12, option 2): made on a worker for the current map and the ones beside
+    // it, then put in (MapRenderer::applyGround) by name; a newer placing supersedes an older one (seamGen_).
+    struct SeamGround {
+        std::string name;
+        std::vector<GndCube> cubes;
+        GroundMesh mesh;
+        bool blended = false;
+        usize cells = 0;
+    };
+    std::future<std::vector<SeamGround>> seamFut_;
+    std::vector<std::future<std::vector<SeamGround>>> seamOld_;
+    double seamStartT_ = 0.0;
+    void startSeams();
+    void pumpSeams();
     void placeNeighbors(Application& app);  // the standby maps next to the current one, placed by the warps
     std::vector<StandbyMap> standby_;
     std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)

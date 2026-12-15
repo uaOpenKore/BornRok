@@ -8384,6 +8384,7 @@ void GameScene::updatePrefetch(Application& app) {
     }
     for (auto& sm : standby_) sm.r->pumpUploads(kStandbyUploadBudget);
     placeNeighbors(app);
+    pumpSeams();
 
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
@@ -8438,6 +8439,10 @@ void GameScene::placeNeighbors(Application& app) {
     for (const auto& sm : standby_) key += "|" + sm.name;
     if (key == neighborsKey_) return;
     neighborsKey_ = key;
+    struct SeamsAfter {  // however this returns: the rims rebuilt for what is beside now (or put back)
+        GameScene* s;
+        ~SeamsAfter() { s->startSeams(); }
+    } seamsAfter{this};
     for (auto& sm : standby_) sm.beside = false, sm.hidden.clear();
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
     std::vector<SeamModel> oursSeam;  // the current map's models for the seam test (built when first needed)
@@ -8529,6 +8534,91 @@ void GameScene::placeNeighbors(Application& app) {
                   "{} of {} models left out as copies of ours",
                   sm.srv, srv, p.dx, p.dz, how, lift, levelBy, hiddenN, sm.hidden.size());
     }
+}
+
+// The rims rebuilt across the seams (S. 15.12, option 2: «обрезать по периметру у обеих и сводить по шву»): from
+// each map's loaded ground, the current one blended with every neighbour beside it (world/NeighborGround
+// blend_seam), the meshes rebuilt on a worker; a map blended before and beside nothing now goes back to its own.
+void GameScene::startSeams() {
+    if (!renderer_.ready() || renderer_.data().rim.empty()) return;
+    struct Job {
+        std::string name;
+        Gnd gnd;
+        std::vector<u8> rim;
+        int sx = 0, sy = 0;
+        float lift = 0.0f;
+        bool beside = false;
+    };
+    std::vector<Job> jobs;
+    const MapData& od = renderer_.data();
+    jobs.push_back({mapBase_, od.gnd, od.rim, 0, 0, 0.0f, true});
+    jobs.back().gnd.cubesMutable() = od.cubesLoaded;
+    bool any = renderer_.groundBlended();
+    for (const StandbyMap& sm : standby_) {
+        const MapData& nd = sm.r->data();
+        if (nd.rim.empty() || nd.cubesLoaded.empty()) continue;
+        if (!sm.beside && !sm.r->groundBlended()) continue;
+        Job j{sm.name, nd.gnd, nd.rim};
+        j.gnd.cubesMutable() = nd.cubesLoaded;
+        if (sm.beside) {
+            // their cell x lies at our cell x + sx: both grids mirror X (world x = W - x)
+            j.sx = static_cast<int>(od.gnd.width()) - static_cast<int>(nd.gnd.width()) -
+                   static_cast<int>(std::lround(sm.offset.m[12]));
+            j.sy = static_cast<int>(std::lround(sm.offset.m[14]));
+            j.lift = sm.offset.m[13];
+            j.beside = true;
+            any = true;
+        }
+        jobs.push_back(std::move(j));
+    }
+    if (!any) return;  // nothing beside, nothing to put back
+    if (seamFut_.valid()) seamOld_.push_back(std::move(seamFut_));  // superseded: dropped when it is done
+    seamStartT_ = time_;
+    seamFut_ = std::async(std::launch::async, [jobs = std::move(jobs)]() mutable {
+        prof::g_background = true;  // not a frame's work
+        std::vector<SeamGround> out;
+        std::vector<usize> cells(jobs.size(), 0);
+        for (usize i = 1; i < jobs.size(); ++i)
+            if (jobs[i].beside) {
+                const usize n = blend_seam(jobs[0].gnd, jobs[0].rim, jobs[i].gnd, jobs[i].rim, jobs[i].sx, jobs[i].sy,
+                                           jobs[i].lift);
+                cells[i] += n;
+                cells[0] += n;
+            }
+        for (usize i = 0; i < jobs.size(); ++i) {
+            SeamGround g;
+            g.name = jobs[i].name;
+            g.mesh = GroundMesh::build(jobs[i].gnd);
+            g.cubes = std::move(jobs[i].gnd.cubesMutable());
+            g.blended = cells[i] > 0;
+            g.cells = cells[i];
+            out.push_back(std::move(g));
+        }
+        return out;
+    });
+}
+
+void GameScene::pumpSeams() {
+    std::erase_if(seamOld_, [](std::future<std::vector<SeamGround>>& f) {
+        return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
+    if (!seamFut_.valid() || seamFut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    std::vector<SeamGround> res = seamFut_.get();
+    const auto t0 = std::chrono::steady_clock::now();
+    std::string what;
+    for (SeamGround& g : res) {
+        MapRenderer* r = nullptr;
+        if (g.name == mapBase_) r = &renderer_;
+        for (StandbyMap& sm : standby_)
+            if (!r && sm.name == g.name) r = sm.r.get();
+        if (!r || !r->ready()) continue;
+        if (!g.blended && !r->groundBlended()) continue;  // was its own, stays its own
+        r->applyGround(std::move(g.cubes), std::move(g.mesh), g.blended);
+        what += " '" + g.name + "' " + std::to_string(g.cells);
+    }
+    log::info("[seamless] seams: rim cells rebuilt{} (worker {:.0f} ms, then {:.0f} ms on the game thread)",
+              what.empty() ? std::string(" none") : what, (time_ - seamStartT_) * 1000.0,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
 std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::string& name) {

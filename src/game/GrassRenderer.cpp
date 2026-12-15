@@ -422,6 +422,24 @@ void GrassRenderer::destroy() {
     ready_ = false;
 }
 
+void GrassRenderer::reground(const Gnd& gnd) {
+    if (!ready_ || clumps_.empty()) return;
+    const int W = static_cast<int>(gnd.width()), H = static_cast<int>(gnd.height());
+    if (W <= 0 || H <= 0 || gnd.cubes().size() < static_cast<usize>(W) * H) return;
+    for (Clump& c : clumps_) {
+        const float gx = static_cast<float>(W) - c.x;  // un-mirror (world = W - cell)
+        const int ix = std::clamp(static_cast<int>(std::floor(gx)), 0, W - 1);
+        const int iy = std::clamp(static_cast<int>(std::floor(c.z)), 0, H - 1);
+        const float jx = std::clamp(gx - static_cast<float>(ix), 0.0f, 1.0f);
+        const float jz = std::clamp(c.z - static_cast<float>(iy), 0.0f, 1.0f);
+        const GndCube& q = gnd.cubes()[static_cast<usize>(iy) * W + ix];
+        const float top = q.height[0] + (q.height[1] - q.height[0]) * jx;
+        const float bot = q.height[2] + (q.height[3] - q.height[2]) * jx;
+        c.groundY = -(top + (bot - top) * jz) * 0.1f;
+    }
+    if (builtHeight_ >= 0.0f) buildMesh(builtHeight_);
+}
+
 void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset) {
     if (!ready_ || !g_grassEnabled) return;
     if (g_grassHeightFrac != builtHeight_ || g_grassFlowers != builtFlowers_) buildMesh(g_grassHeightFrac);

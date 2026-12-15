@@ -98,6 +98,10 @@ public:
     bool hasWater() const { return water_.ready(); }
 
     const MapData& data() const { return map_; }
+    // Seamless warps: the ground rebuilt with its rim blended towards the neighbours (cubes + their mesh, made on a
+    // worker from data().cubesLoaded); the vertex/index buffers recreated. blended=false: back to the loaded ground.
+    void applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended);
+    bool groundBlended() const { return groundBlended_; }
     Vec3 center() const { return center_; }
     float radius() const { return radius_; }
     // World Y of the ground vertex nearest to (wx,wz); centre height if no mesh.
@@ -132,6 +136,7 @@ private:
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it
     bool ready_ = false;
+    bool groundBlended_ = false;  // applyGround(blended=true) in effect
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;

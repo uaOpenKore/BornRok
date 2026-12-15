@@ -598,6 +598,29 @@ void MapRenderer::destroy() {
     ready_ = false;
 }
 
+void MapRenderer::applyGround(std::vector<GndCube> cubes, GroundMesh mesh, bool blended) {
+    if (!ready_ || cubes.size() != map_.gnd.cubes().size()) return;
+    map_.gnd.cubesMutable() = std::move(cubes);
+    map_.ground = std::move(mesh);
+    if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
+    if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
+    bgfx::VertexLayout layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .end();
+    vbh_ = bgfx::createVertexBuffer(
+        bgfx::copy(map_.ground.vertices.data(), static_cast<u32>(map_.ground.vertices.size() * sizeof(GroundVertex))),
+        layout);
+    ibh_ = bgfx::createIndexBuffer(
+        bgfx::copy(map_.ground.indices.data(), static_cast<u32>(map_.ground.indices.size() * sizeof(u32))),
+        BGFX_BUFFER_INDEX32);
+    groundBlended_ = blended;
+    grass_.reground(map_.gnd);  // its tufts on the new heights
+}
+
 float MapRenderer::heightAt(float wx, float wz) const {
     // O(1) grid lookup (the old brute-force nearest-vertex scan was O(verts) per
     // call, called several times a frame). The ground is baked with X mirrored

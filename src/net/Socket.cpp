@@ -8,6 +8,7 @@
 #if defined(_WIN32)
 #  include <winsock2.h>
 #  include <ws2tcpip.h>
+#  include <mstcpip.h>  // TCP_MAXRT
 #  pragma comment(lib, "ws2_32.lib")
 #else
 #  include <arpa/inet.h>
@@ -113,6 +114,12 @@ bool Socket::connect(const std::string& host, u16 port) {
     set_nonblocking(fd);
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
+#if defined(_WIN32) && defined(TCP_MAXRT)
+    // Windows gives up on a silent peer after ~21 s of retransmissions (TcpMaxDataRetransmissions 5): a short Internet
+    // drop ended the game. Wait up to 45 s instead (uaRO HD 3.0.27-beta.9: «игра ждёт сервер до 45 секунд»).
+    DWORD maxRt = 45;
+    setsockopt(fd, IPPROTO_TCP, TCP_MAXRT, reinterpret_cast<const char*>(&maxRt), sizeof(maxRt));
+#endif
 
     int rc = ::connect(fd, res->ai_addr, static_cast<int>(res->ai_addrlen));
     freeaddrinfo(res);

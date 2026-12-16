@@ -3310,6 +3310,38 @@ static const char* rblWeaponHitSound(u16 type, u32 pick) {
     }
 }
 
+// Whether it is now 03:00-03:04 in Kyiv (EET, EEST from the last Sunday of March to the last Sunday of October,
+// 01:00 UTC): the server's nightly restart (uaRO HD 3.0.27-beta.7).
+static bool kyivNightlyRestart() {
+    // days since 1970-01-01 of a civil date (H. Hinnant's days_from_civil), and its weekday (0 = Sunday)
+    const auto daysFrom = [](long y, unsigned m, unsigned d) {
+        y -= m <= 2;
+        const long era = (y >= 0 ? y : y - 399) / 400;
+        const unsigned yoe = static_cast<unsigned>(y - era * 400);
+        const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+        const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        return era * 146097 + static_cast<long>(doe) - 719468;
+    };
+    const auto weekday = [](long days) { return static_cast<int>(days >= -4 ? (days + 4) % 7 : (days + 5) % 7 + 6); };
+    const long long nowSec = static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(
+                                                        std::chrono::system_clock::now().time_since_epoch()).count());
+    const long today = static_cast<long>(nowSec / 86400);
+    // the civil year of today (H. Hinnant's civil_from_days, the year only)
+    const long z = today + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
+    const unsigned doe = static_cast<unsigned>(z - era * 146097);
+    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+    const long year = static_cast<long>(yoe) + era * 400 + (mp >= 10 ? 1 : 0);
+    const auto lastSunday = [&](unsigned m) {  // 31 March / 31 October back to a Sunday
+        const long last = daysFrom(year, m, 31);
+        return last - weekday(last);
+    };
+    const long long summerFrom = lastSunday(3) * 86400LL + 3600, summerTo = lastSunday(10) * 86400LL + 3600;
+    const long long kyiv = nowSec + (nowSec >= summerFrom && nowSec < summerTo ? 3 : 2) * 3600LL;
+    const long long minute = (kyiv % 86400) / 60;
+    return minute >= 180 && minute < 185;
+}
+
 static const char* weaponAtkWav(u16 w) {
     switch (w) {
         case 1:  return "_attack_dagger.wav";
@@ -16980,7 +17012,10 @@ void GameScene::update(Application& app, double dt) {
             // the server) reconnects by itself after a few seconds, up to 3 times in a row.
             dcReason_ = serverClosed ? "The server closed the connection."
                                      : "Network error (code " + std::to_string(conn_.sockError()) + ").";
-            if (lastBanCode_ < 0 && app.autoRelogTries < 3 && app.session().charId != 0) {
+            // The nightly restart (03:00-03:04 Kyiv): say so, and no reconnect tries while the server is down.
+            const bool nightly = lastBanCode_ < 0 && kyivNightlyRestart();
+            if (nightly) dcReason_ = "Nightly server restart: log in again in a few minutes.";
+            if (!nightly && lastBanCode_ < 0 && app.autoRelogTries < 3 && app.session().charId != 0) {
                 autoRelogAt_ = time_ + 5.0;
                 log::info("net: auto-reconnect in 5 s (try {} of 3)", app.autoRelogTries + 1);
             }

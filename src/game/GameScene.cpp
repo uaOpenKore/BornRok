@@ -8941,23 +8941,9 @@ void GameScene::pumpStream(Application& app) {
                         }
                         break;
                     }
-                    // EF_WIND (224): coded PRIMITIVE effect (cloud ribbons, no .str) ported from
-                    // nostalre -- pilot of the geometric-effect layer for classic effects the exe draws
-                    // with CEffect primitives. Spawn a WindEffect that follows the caster.
-                    if (effectId == 224) {
-                        Vec3 at;
-                        bool have = false;
-                        if (gid == app.session().accountId) { at = playerPos_; have = true; }
-                        else if (auto it = actors_.find(gid); it != actors_.end()) { at = it->second.pos; have = true; }
-                        if (have) {
-                            ensureCloud11(app);
-                            if (cloud11Loaded_) {
-                                windFx_.push_back({WindEffect(at, time_), gid, at});
-                                playWorldSfx(app, "wind.wav", at);
-                            }
-                        }
-                        break;
-                    }
+                    // EF_WIND (224): the client's wind arcs (roBrowserLegacy Rag/StormKick.js 'wind' burst,
+                    // cfx::WindArcs) on the unit, with _heal_effect.wav -- in playClientEffect below (it replaces
+                    // the earlier nostalre WindEffect port).
                     // Effects the client draws in code (rbl Rag/*.js ports): casting circles, Steal, barrier cages, ...
                     {
                         Vec3 at;
@@ -11674,6 +11660,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (kind == K::Exit || kind == K::HealSp) playWorldSfx(app, "_heal_effect.wav", at);
             return true;
         }
+        case 224:  // EF_WIND: four blue arcs of cloud11.tga round the unit (StormKick.js), _heal_effect.wav
+            windArcs_.push_back({cfx::WindArcs(time_), at, gid});
+            playWorldSfx(app, "_heal_effect.wav", at);
+            return true;
         case 17:  // EF_MAGNUMBREAK: rings and sphere where it was put (Blast.js), EF_MagnumBreak.wav
             blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Magnum, time_), at});
             playWorldSfx(app, "effect/ef_magnumbreak.wav", at);

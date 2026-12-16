@@ -810,6 +810,7 @@ const char* skillSfx(u16 id) {
         case 141: return "effect/assasin_venomsplasher"; // AS_SPLASHER
         // Classic EF_ effect sounds (canonical RO skill sfx, all in GRF wav/effect/).
         case 7: return "effect/ef_magnumbreak";          // SM_MAGNUM
+        case 8202: return "effect/ef_magnumbreak";       // MS_MAGNUM
         case 8: return "effect/ef_endure";               // SM_ENDURE
         case 11: return "effect/ef_napalmbeat";          // MG_NAPALMBEAT
         case 13: return "effect/ef_soulstrike";          // MG_SOULSTRIKE
@@ -5755,6 +5756,8 @@ void GameScene::pumpStream(Application& app) {
                         static const char* const kPillarBomb[] = {"firepillarbomb"};
                         static const char* const kHolyHit[] = {"holyhit"};
                         static const HitStr kHitStr[] = {
+                            {7, kFxFireHit, 3},    // SM_MAGNUM (rbl SkillMessage hit EF_FIREHIT)
+                            {8202, kFxFireHit, 3}, // MS_MAGNUM (the mercenary's)
                             {81, kFxFireHit, 3},   // WZ_SIGHTRASHER
                             {83, kFxFireHit, 3},   // WZ_METEOR
                             {85, kFxWindHit, 3},   // WZ_VERMILION
@@ -5944,7 +5947,7 @@ void GameScene::pumpStream(Application& app) {
                     // (0x5c8040) -- a ring of effect\ring_yellow.tga flames expanding + swirling in 3D
                     // + a central 대폭발 blast. Real textures + structure from the disasm; curves tuned
                     // by eye (see emitSkillBurst). One 0x1de per victim -> debounce per cast.
-                    if (sd.skillId == 7 && time_ - lastBurstAt_ > 0.3) {
+                    if ((sd.skillId == 7 || sd.skillId == 8202) && time_ - lastBurstAt_ > 0.3) {  // + MS_MAGNUM
                         lastBurstAt_ = time_;
                         Vec3 cp = playerPos_;
                         if (sd.src != app.session().accountId)

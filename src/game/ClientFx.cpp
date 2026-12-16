@@ -887,6 +887,64 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The wind's arcs (Ganbantein) ---------------------------------------------------------------------------------
+
+WindArcs::WindArcs(double born) : born_(born) {
+    static constexpr float kArcs[4][4] = {{90, 0, 3, 3}, {70, 10, 3.2f, 2.5f}, {50, 20, 3.4f, 2}, {30, 30, 3.6f, 1.5f}};
+    for (int i = 0; i < 4; ++i)
+        arcs_[i].open = static_cast<int>(kArcs[i][0]), arcs_[i].turn = static_cast<int>(kArcs[i][1]),
+        arcs_[i].reach = kArcs[i][2], arcs_[i].length = kArcs[i][3];
+}
+
+void WindArcs::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        for (Arc& a : arcs_) {
+            ++a.process;
+            a.turn += 5;
+            if (a.turn >= 360) a.turn -= 360;
+            a.open = std::min(a.open + 3, 120);
+            if (a.process < 12) a.alpha = std::min(250, a.alpha + 10);
+        }
+        ++ticks_;
+    }
+}
+
+void WindArcs::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Arc& a : arcs_) {
+        if (a.alpha <= 0) continue;
+        const int step = std::max(1, a.open / 21);
+        const float outX = cosDeg(90.0f) * a.length, up = sinDeg(90.0f) * a.length;  // rise 90: straight up
+        Vec3 lastLow{}, lastHigh{};
+        int strip = 0;
+        for (int offset = 0; offset < a.open; offset += step) {
+            const float angle = static_cast<float>((a.turn + offset) % 360);
+            const Vec3 low{cosDeg(angle) * a.reach, -8.0f, sinDeg(angle) * a.reach};
+            const Vec3 high{low.x + cosDeg(angle) * outX, -(up + 8.0f), low.z + sinDeg(angle) * outX};
+            if (strip > 0) {
+                const int part = strip - 1;
+                const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(100, 100, 255, a.alpha);
+                q.src = kSrcAlpha, q.dst = kOne;
+                q.p[0] = place(lastHigh), q.u[0] = l, q.v[0] = 0;
+                q.p[1] = place(high), q.u[1] = r, q.v[1] = 0;
+                q.p[2] = place(lastLow), q.u[2] = l, q.v[2] = 1;
+                q.p[3] = place(low), q.u[3] = r, q.v[3] = 1;
+                out.add(q);
+            }
+            strip = std::min(strip + 1, 20);
+            lastLow = low, lastHigh = high;
+        }
+    }
+}
+
 // ---- Soul Drain's spline particles ----------------------------------------------------------------------------------
 
 SplineDrain::SplineDrain(double born, const Vec3& to) : born_(born) {
@@ -1189,8 +1247,10 @@ void Spray::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
 
 // ---- Sage zones: the cast's spinning cross, the cells' flares and halos -------------------------------------------
 
-SpinCross::SpinCross(double born, int duration) : born_(born), duration_(duration) {
-    for (int i = 0; i < 4; ++i) rings_[i].rotStart = i * 90, rings_[i].distance = static_cast<float>(i + 1);
+SpinCross::SpinCross(double born, int duration, int level) : born_(born), duration_(duration), level_(level) {
+    for (int i = 0; i < 4; ++i)
+        rings_[i].rotStart = i * 90, rings_[i].distance = static_cast<float>(i + 1),
+        rings_[i].riseAngle = level == 2 ? 70 : 80;
 }
 
 bool SpinCross::finished(double now) const {
@@ -1212,11 +1272,11 @@ void SpinCross::advance(double now) {
             if (r.rotStart >= 360) r.rotStart -= 360;
             r.distance += 0.3f;
             r.riseAngle = std::max(40, r.riseAngle - 1);
-            if (r.process > 10) r.alphaB = std::max(0, r.alphaB - 2);
+            if (r.process > 10) r.alphaB = std::max(0, r.alphaB - (level_ == 2 ? 8 : 2));
             else r.alphaB += 20;
             const int phase = (index * 90 + r.process) % 360;
             for (int s = 0; s < 21; ++s) {
-                const float full = sinDeg(static_cast<float>(s * 9)) * 25.0f;
+                const float full = sinDeg(static_cast<float>(s * 9)) * (level_ == 2 ? 15.0f : 25.0f);
                 r.height[s] = full * 0.15f * sinDeg(static_cast<float>(phase)) + full;
             }
         }

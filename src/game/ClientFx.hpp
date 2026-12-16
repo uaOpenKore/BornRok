@@ -1212,9 +1212,10 @@ private:
 // (magic_green), EF_LANDPROTECTOR (ring_white). Four white blended bands 25 tall, a quarter turn apart, 1 to 4 out,
 // spinning 5 degrees a tick as they spread 0.3 a tick and lean over from 80 to 40 degrees; they brighten 20 a tick
 // for 10 ticks and then fade 2 a tick; their heights ripple 15%.
+// `level` 2 (EF_GANBANTEIN, ring_white): 15 tall, leaning from 70, fading 8 a tick.
 class SpinCross {
 public:
-    SpinCross(double born, int duration);
+    SpinCross(double born, int duration, int level = 0);
     void advance(double now);
     bool finished(double now) const;
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -1226,7 +1227,7 @@ private:
         float height[21] = {};
     };
     double born_ = 0.0;
-    int duration_ = 0;
+    int duration_ = 0, level_ = 0;
     long ticks_ = 0;
     Ring rings_[4];
 };
@@ -1388,6 +1389,24 @@ private:
     float speed_ = 0;
     Vec3 dir_{}, axis_{};
     Particle parts_[3];
+};
+
+// The wind's arcs (EF_WIND, roBrowserLegacy Rag/StormKick.js Burst 'wind', CRagEffect HealCloudRings, PP_WIND drawn
+// by RenderRiseArc): four arcs of cloud11.tga 8 up, 3 to 3.6 out and 3 to 1.5 high, 90 to 30 degrees wide (turned 0
+// to 30), turning 5 degrees a tick and opening 3 a tick to 120; blue (100,100,255), added, brightening 10 a tick for 11
+// ticks and staying for its 300.
+class WindArcs {
+public:
+    explicit WindArcs(double born);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Arc { int process = 0, open = 0, turn = 0, alpha = 0; float reach = 0, length = 0; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Arc arcs_[4];
 };
 
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,

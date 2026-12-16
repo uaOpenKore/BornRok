@@ -2430,6 +2430,7 @@ void GameScene::onExit(Application& app) {
     chemRays_.clear();
     fanBeams_.clear();
     splineDrains_.clear();
+    windArcs_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -6147,6 +6148,13 @@ void GameScene::pumpStream(Application& app) {
                         // Volcano / Deluge / Whirlwind / Magnetic Earth (285-288): the client's spinning cross of
                         // rings on the sage (roBrowserLegacy effectIdOnCaster EF_VOLCANO 225 / DELUGE 236 /
                         // VIOLENTGALE 237 / LANDPROTECTOR 238, Rag/CastRing.js cross)
+                        // Ganbantein (483, HW_GANBANTEIN): the client's EF_GANBANTEIN white cross of rings and EF_WIND
+                        // blue arcs at the cell, _heal_effect.wav (roBrowserLegacy effectId 223, groundEffectId 224)
+                        if (gs.skillId == 483) {
+                            spinCrosses_.push_back({cfx::SpinCross(time_, 300, 2), 0, 483, cell});
+                            windArcs_.push_back({cfx::WindArcs(time_), cell});
+                            playWorldSfx(app, "_heal_effect.wav", cell);
+                        }
                         if (gs.skillId >= 285 && gs.skillId <= 288) {
                             Vec3 cp = cell;
                             if (gs.src == app.session().accountId) cp = playerPos_;
@@ -8749,6 +8757,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     chemRays_.clear();
     fanBeams_.clear();
     splineDrains_.clear();
+    windArcs_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15613,6 +15622,15 @@ void GameScene::render(Application& app) {
                 }
             }
             cfxBatch_.flush(pass);
+            // Ganbantein's wind arcs (EF_WIND), at the cell.
+            if (!windArcs_.empty()) {
+                std::erase_if(windArcs_, [&](const WindArcsFx& w) { return w.eff.finished(time_); });
+                for (WindArcsFx& w : windArcs_) {
+                    w.eff.advance(time_);
+                    w.eff.draw(cfxBatch_, fxTexture(app, "cloud11.tga"), w.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
             // Soul Drain's particles (EF_ENERGYDRAIN), from the high wizard.
             if (!splineDrains_.empty()) {
                 std::erase_if(splineDrains_, [&](const SplineDrainFx& d) { return d.eff.finished(time_); });

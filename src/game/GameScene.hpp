@@ -462,6 +462,8 @@ private:
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     struct FacingSheetsFx { cfx::FacingSheets eff; u32 gid = 0; Vec3 pos; };  // gid 0: stays put
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
+    struct WindArcsFx { cfx::WindArcs eff; Vec3 pos; };
+    std::vector<WindArcsFx> windArcs_;  // Ganbantein's wind arcs (EF_WIND)
     struct SplineDrainFx { cfx::SplineDrain eff; u32 gid = 0; Vec3 pos; };
     std::vector<SplineDrainFx> splineDrains_;  // Soul Drain's particles (EF_ENERGYDRAIN)
     struct FanBeamsFx { cfx::FanBeams eff; u32 gid = 0; Vec3 pos; double soundAt = 0; const char* sound = nullptr; };

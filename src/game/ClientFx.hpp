@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -310,7 +311,18 @@ public:
     // `tex` loads a texture under data/texture/effect/ by name
     template <class Tex>
     void draw(QuadBatch& out, Tex&& tex, const Vec3& base) const {
-        for (const Ring& r : rings_) drawRing(out, tex(r.texture), r, base);
+        for (const Ring& r : rings_) {
+            if (r.frames == 0) {
+                drawRing(out, tex(r.texture), r, base);
+                continue;
+            }
+            // the bubble rings and swirls: W_bubble01..27.tga, a frame a tick
+            for (const Band& b : r.bands) {
+                char name[24];
+                std::snprintf(name, sizeof name, "W_bubble%02d.tga", ((b.process % r.frames) + r.frames) % r.frames + 1);
+                drawFramedBand(out, tex(name), r, b, base);
+            }
+        }
     }
 
 private:
@@ -320,10 +332,12 @@ private:
         float maxHeight = 0, distance = 0;
         float height[kSamples] = {};
     };
-    enum Motion : std::uint8_t { kGather, kRise, kWall, kClose };
+    enum Motion : std::uint8_t { kGather, kRise, kWall, kClose, kArc, kSwirl };
     struct Ring {
         Motion motion = kGather;
         int tint = 0;
+        int frames = 0;                // > 0: the W_bubble frames (bubbles, swirl)
+        int glow = 0, glowTimes = 1;   // a swirl's glow tint, and how much brighter than its band
         std::string texture;
         Band bands[4];
     };
@@ -334,6 +348,14 @@ private:
     // Gravitation Field's explosion (CastRing.js closing, TexturedCrossFade): four rings of 315 degrees at random
     // turns, pale blue (tint 4), 20 out to 18.5, closing in 0.2 a tick as they turn 4 a tick
     void closing(const char* texture, std::uint32_t seed);
+    // a bubble ring (CastRing.js bubbles: BubbleSpiral's, arc): a casting circle's bands of the 27 W_bubble frames;
+    // the arc's 3.5 out, starting again whenever they fade, rippling half as much and standing 5 lower
+    void bubbles(int baseAlpha, int kind, bool arc);
+    // a swirling cast (CastRing.js swirl, BeginSpellSwirl): four bands of bubbles leaning 75 to 40, each drawn again
+    // in the kind's glow tint and brighter; turning 3 a tick, swaying in and out, fading in over 30 ticks and out over
+    // the last 46
+    void swirl(int kind);
+    void drawFramedBand(QuadBatch& out, const Texture* tex, const Ring& r, const Band& b, const Vec3& base) const;
     void tick();
     void drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const;
 

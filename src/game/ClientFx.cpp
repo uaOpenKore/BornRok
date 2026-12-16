@@ -711,6 +711,7 @@ bool CastRings::handles(int id) {
     switch (id) {
         case 12: case 54: case 55: case 56: case 57: case 58: case 59:
         case 342: case 367: case 441: case 454: case 564: case 911:
+        case 830: case 831: case 840: case 841: case 842:
             return true;
         default: return false;
     }
@@ -754,6 +755,14 @@ CastRings::CastRings(int id, double born, int castTicks, std::uint32_t seed) : b
         case 178: stacked("ring_white.tga", 3); break;  // EF_CHAINGEHOLY
         case 179: stacked("ring_purple.tga", 3); break; // EF_CHANGEPOISON
         case 911: pair("ring_white.tga", 15); break;    // EF_GREENCASTING
+        case 830:                                       // EF_BEGINSPELL_N1: BubbleSpiral's arc, pale blue
+            bubbles(45, 1, true);
+            bubbles(25, 1, true);
+            break;
+        case 831: case 840: case 841: case 842:         // EF_BEGINSPELL_N2..N5: swirls 0, 3, 4, 5
+            duration_ = std::max(duration_, 120);
+            swirl(id == 831 ? 0 : id - 837);
+            break;
         case 200: triple("ring_blue.tga", false); break; // EF_LEVEL99: lasts for good (99999999 ticks)
         case 514: closing("ring_blue.tga", seed); break; // EF_GI_EXPLOSION (300 ticks)
         default: break;
@@ -826,12 +835,78 @@ void CastRings::closing(const char* texture, std::uint32_t seed) {
     rings_.push_back(r);
 }
 
+void CastRings::bubbles(int baseAlpha, int kind, bool arc) {
+    Ring r;
+    r.motion = arc ? kArc : kGather;
+    r.tint = kind == 1 ? 4 : 0;
+    r.frames = 27;
+    static const int kRot[4] = {180, 270, 0, 90};
+    for (int i = 0; i < 4; ++i) {
+        Band& b = r.bands[i];
+        b.maxHeight = static_cast<float>(30 - i);
+        b.rotStart = kRot[i];
+        b.alphaB = baseAlpha + 45 * (3 - i);
+        b.alphaT = kind;
+        b.distance = arc ? 3.5f : 4.1f;
+        b.riseAngle = 80;
+    }
+    rings_.push_back(r);
+}
+
+void CastRings::swirl(int kind) {
+    Ring r;
+    r.motion = kSwirl;
+    r.frames = 27;
+    // the glow: (tint, times brighter) by kind (SWIRL_GLOWS)
+    switch (kind) {
+        case 0: r.glow = 17, r.glowTimes = 3; break;
+        case 3: r.glow = 18, r.glowTimes = 3; break;
+        case 4: r.glow = 19, r.glowTimes = 2; break;
+        case 5: r.glow = 20, r.glowTimes = 2; break;
+        default: r.glow = 0, r.glowTimes = 1; break;
+    }
+    static const int kB[4][2] = {{180, 75}, {270, 63}, {0, 52}, {90, 40}};
+    for (int i = 0; i < 4; ++i) {
+        Band& b = r.bands[i];
+        b.maxHeight = 23, b.rotStart = kB[i][0], b.distance = 4.3f, b.riseAngle = kB[i][1], b.alphaT = kind;
+    }
+    rings_.push_back(r);
+}
+
 void CastRings::tick() {
     ++ticks_;
     if (ticks_ > duration_) return;
     for (Ring& r : rings_) {
         for (int index = 0; index < 4; ++index) {
             Band& b = r.bands[index];
+            if (r.motion == kArc || r.motion == kSwirl) {
+                ++b.process;
+                int phase;
+                float depth = 0.3f;
+                if (r.motion == kArc) {
+                    if (b.process <= 0) continue;
+                    b.distance += 0.07f;
+                    if (--b.riseAngle < 10) b.riseAngle = 10, b.alphaB = 0;
+                    if (b.distance < 3.5f) {
+                        b.alphaB += 10;
+                    } else {
+                        b.alphaB -= 3;
+                        if (b.alphaB <= 0) b.alphaB = 0, b.distance = 3.5f - 0.63f, b.riseAngle = 74;
+                    }
+                    depth = 0.15f;
+                    phase = (index < 2 ? b.process + index * 90 : (b.process + index * 45) * 2) % 360;
+                } else {
+                    b.rotStart += 3;
+                    if (b.rotStart >= 360) b.rotStart -= 360;
+                    if (b.process < 30) b.alphaB = std::min(100, b.alphaB + 3);
+                    if (b.process > duration_ - 46) b.alphaB = std::max(0, b.alphaB - 2);
+                    phase = ((index < 2 ? b.process : b.process * 2) + index * 90) % 360;
+                }
+                for (int s = 0; s < kSamples; ++s)
+                    b.height[s] = b.maxHeight + sinDeg(static_cast<float>(s * 9)) * b.maxHeight * depth *
+                                                    sinDeg(static_cast<float>(phase));
+                continue;
+            }
             if (r.motion == kClose) {
                 // turning 4 a tick and closing in 0.2, brightening 8 a tick (to 160) for 30 ticks; the heights, a
                 // half sine along it, rise over 90 ticks
@@ -900,17 +975,17 @@ namespace {
 // one band of a ring (Render3DCasting): 20 panels edge to edge round it, from its foot `distance` out leaning out
 // to its heights at riseAngle, the texture laid across it in 21sts
 void drawBand(QuadBatch& out, const Texture* tex, const Tint& t, int fullDisplayAngle, int rotStart, float distance,
-              int riseAngle, const float* height, int alphaB, const Vec3& base, int pieces = 20) {
+              int riseAngle, const float* height, int alphaB, const Vec3& base, int pieces = 20, float lift = 0.0f) {
     const int step = fullDisplayAngle / pieces;
     int order = 0;
     Vec3 pFoot{}, pHead{};
     for (int count = 0; count <= fullDisplayAngle; count += step) {
         const int angle = (count + rotStart) % 360;
         const float cs = cosDeg(static_cast<float>(angle)), sn = sinDeg(static_cast<float>(angle));
-        const Vec3 foot{cs * distance, 0.0f, sn * distance};
+        const Vec3 foot{cs * distance, lift, sn * distance};
         const float outward = cosDeg(static_cast<float>(riseAngle)) * height[order];
         const float up = sinDeg(static_cast<float>(riseAngle)) * height[order];
-        const Vec3 head{foot.x + cs * outward, -up, foot.z + sn * outward};
+        const Vec3 head{foot.x + cs * outward, lift - up, foot.z + sn * outward};
         if (order > 0) {
             const int part = order - 1;
             const float left = part == 0 ? 0.0f : static_cast<float>(part) / 21.0f;
@@ -933,6 +1008,21 @@ void drawBand(QuadBatch& out, const Texture* tex, const Tint& t, int fullDisplay
     }
 }
 }  // namespace
+
+void CastRings::drawFramedBand(QuadBatch& out, const Texture* tex, const Ring& r, const Band& b, const Vec3& base) const {
+    if (!tex) return;
+    if (r.motion != kSwirl) {
+        // a bubble ring: its tint; the arc's stands 5 down
+        drawBand(out, tex, tintOf(r.tint), b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB,
+                 base, 20, r.motion == kArc ? 5.0f : 0.0f);
+        return;
+    }
+    // a swirl's band sways in and out as it turns; each panel drawn plain, then in its glow, brighter
+    const float d = sinDeg(static_cast<float>(b.rotStart)) + b.distance;
+    drawBand(out, tex, tintOf(0), b.fullDisplayAngle, b.rotStart, d, b.riseAngle, b.height, b.alphaB, base);
+    drawBand(out, tex, tintOf(r.glow), b.fullDisplayAngle, b.rotStart, d, b.riseAngle, b.height,
+             std::min(255, b.alphaB * r.glowTimes), base);
+}
 
 void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const {
     if (!tex) return;

@@ -11792,6 +11792,7 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 12: case 54: case 55: case 56: case 57: case 58: case 59: rings(40, "effect/ef_beginspell.wav"); return true;
         case 342: rings(1000, "effect/ef_beginspell.wav"); return true;                  // EF_COUPLECASTING
         case 441: case 454: case 564: case 911: rings(60, "effect/ef_beginspell.wav"); return true;
+        case 830: case 831: case 840: case 841: case 842: rings(100, "effect/ef_beginspell.wav"); return true;  // BEGINSPELL_N1-5
         case 172: case 173: case 174: case 175: case 176: case 177: case 178: case 179: rings(100, nullptr); return true;
         case 18:  // EF_STEAL: sparkles thrown up (Scatter.js), EF_Steal.wav
             scatters_.push_back({cfx::Scatter(cfx::Scatter::Kind::Steal, time_, seed), at});

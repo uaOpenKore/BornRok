@@ -484,6 +484,28 @@ private:
         if (index > 270) return 0.5f;
         return (std::sin(static_cast<float>(index) * 0.017453292f) + 1.0f) * 0.25f + 0.5f;
     }
+    // A spinning body (rbl Body.js: EF_CASTSPIN / EF_CASTSPIN2 standing, EF_SPINMOVE always): the effect turns
+    // render.angle by so many degrees a tick and the unit shows the octant it has turned to (RagEffectRenderer:
+    // direction = 8 - angle / 45). gid -> when it began, kind (0 cast spin, 1 spin move).
+    struct BodySpin { double born; int kind; };
+    std::unordered_map<u32, BodySpin> bodySpins_;
+    u8 spinFacing(u32 gid, u8 f, bool standing) const {
+        auto it = bodySpins_.find(gid);
+        if (it == bodySpins_.end()) return f;
+        const long tick = static_cast<long>((time_ - it->second.born) / cfx::kTickSec);
+        if (tick > 100 || (it->second.kind == 0 && !standing)) return f;
+        float spun = 0.0f;
+        for (long t = 0; t <= tick; ++t) {
+            if (it->second.kind == 0) spun += t <= 15 ? 12.0f : t <= 30 ? 18.0f : t <= 40 ? 24.0f : 48.0f;
+            else {
+                static const int kSteps[7][2] = {{7, 12}, {15, 18}, {20, 24}, {25, 48}, {32, 24}, {37, 18}, {45, 12}};
+                for (const auto& s : kSteps)
+                    if (t <= s[0]) { spun += static_cast<float>(s[1]); break; }
+            }
+        }
+        const int turns = static_cast<int>(std::lround(spun / 45.0f));
+        return static_cast<u8>(((static_cast<int>(f) - turns) % 8 + 8) % 8);
+    }
     float bodyAlpha(u32 gid) const {
         auto it = bodyFlickers_.find(gid);
         if (it == bodyFlickers_.end()) return 1.0f;

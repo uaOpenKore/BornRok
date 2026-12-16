@@ -2583,6 +2583,7 @@ void GameScene::onExit(Application& app) {
     bashFlashes_.clear();
     bodyFlickers_.clear();
     bodyShrinks_.clear();
+    bodySpins_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
@@ -9606,6 +9607,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     bashFlashes_.clear();
     bodyFlickers_.clear();
     bodyShrinks_.clear();
+    bodySpins_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
@@ -12055,6 +12057,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         }
         case 563:  // EF_SCREEN_QUAKE (Body.js): a screen quake every 5 ticks for its first 100
             for (int qt = 0; qt < 100; qt += 5) quake(time_ + qt * cfx::kTickSec);
+            return true;
+        case 501: case 775: case 890:  // EF_CASTSPIN / EF_CASTSPIN2 (EF_BeginSpell.wav) / EF_SPINMOVE: the body spins
+            bodySpins_[gid] = {time_, effectId == 890 ? 1 : 0};
+            if (effectId != 890) playWorldSfx(app, "effect/ef_beginspell.wav", at);
             return true;
         case 420: case 421:  // EF_BABYBODY / EF_BABYBODY2: shrinking to half (over 45 ticks) / half size
             bodyShrinks_[gid] = {time_, effectId == 420};
@@ -17416,7 +17422,8 @@ void GameScene::render(Application& app) {
                                   : a.sitting               ? Anim::Sit
                                   : (a.attackUntil > 0.0 && time_ < a.attackUntil + 5.0) ? Anim::Ready
                                                             : Anim::Idle;
-                const u8 f = a.move.active ? walkOct(a.move.from, a.move.to) : faceDir(a.info.dir);
+                const u8 f = spinFacing(kv.first, a.move.active ? walkOct(a.move.from, a.move.to) : faceDir(a.info.dir),
+                                        anim == Anim::Idle || anim == Anim::Ready);
                 // Start of a once-played pose = its deadline minus the pose's duration,
                 // so renderWorld runs it from frame 0 and clamps on the last frame.
                 const double animStart = (anim == Anim::Dead)   ? a.dyingUntil - kDeathLingerSecs
@@ -17535,6 +17542,7 @@ void GameScene::render(Application& app) {
                     if (auto it = actors_.find(attackTarget_); it != actors_.end())
                         f = walkOct(playerPos_, it->second.pos);
                 }
+                f = spinFacing(app.session().accountId, f, anim == Anim::Idle || anim == Anim::Ready);
                 const double animStart = (anim == Anim::Hurt)     ? playerHurtStart_
                                          : (anim == Anim::Attack) ? (casting ? pCast->second.start : playerAttackStart_)
                                                                   : 0.0;
@@ -18576,6 +18584,7 @@ void GameScene::render(Application& app) {
             // Increase Agility's rising streaks (EF_INCAGILITY), following the unit.
             // body tints / shrinks: drop the spent ones and those of units gone
             std::erase_if(bodyFlickers_, [&](const auto& kv) { return time_ - kv.second.born > (kv.second.to + 10) * cfx::kTickSec; });
+            std::erase_if(bodySpins_, [&](const auto& kv) { return time_ - kv.second.born > 101 * cfx::kTickSec; });
             std::erase_if(bodyShrinks_, [&](const auto& kv) {
                 return kv.first != app.session().accountId && actors_.find(kv.first) == actors_.end(); });
             if (!agiStreaks_.empty()) {

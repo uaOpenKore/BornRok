@@ -7966,6 +7966,7 @@ void GameScene::pumpStream(Application& app) {
                         }
                         if (e.unitId >= 0x9a && e.unitId <= 0x9c)  // Volcano / Deluge / Whirlwind cells' flares
                             gu.flare.emplace(time_, e.gid * 2654435761u + e.unitId);
+                        gu.bomb = e.unitId == 0xb1;  // Bomb (AM_DEMONSTRATION): EF_DEMONSTRATION on each cell
                         if (e.unitId == 0x9d) gu.halo.emplace(time_, e.gid * 2654435761u + 0x9du);  // Magnetic Earth
                         if (e.unitId == 0x87) gu.rings.emplace(time_);  // Fire Pillar's rings (EF_FIREPILLARON)
                         if (e.unitId == 0x92) gu.venom.emplace(time_, e.gid * 2654435761u + 0x92u);  // Venom Dust (EF_VENOMDUST2)
@@ -15525,6 +15526,23 @@ void GameScene::render(Application& app) {
             // ground .str at the cell for the unit's lifetime. unitId -> skillId -> skillFxDef .str;
             // units without a mapped ground effect (traps/songs) draw nothing yet (need sprites).
             // The songs' ground marks (the client's CRagEffect Bottom_Music / Bottom_Out / color planes / glow).
+            // Bomb's burning cells (EF_DEMONSTRATION, roBrowserLegacy Rag/GroundSprite.js): 이펙트\데몬스트레이션
+            // looping, 1.2 times its size, alpha 200, where the unit stands.
+            {
+                bool any = false;
+                for (auto& kv : groundUnits_) any = any || kv.second.bomb;
+                if (any) {
+                    if (!demoSprTried_) {
+                        demoSprTried_ = true;
+                        demoSpr_.loadActor(app.vfs(), "\xb5\xa5\xb8\xf3\xbd\xba\xc6\xae\xb7\xb9\xc0\xcc\xbc\xc7");
+                    }
+                    if (demoSpr_.ready())
+                        for (auto& kv : groundUnits_)
+                            if (kv.second.bomb)
+                                demoSpr_.renderWorld(pass, kv.second.pos, 0, Anim::Effect, time_, kv.second.born, 0.0f,
+                                                     200.0f / 255.0f, 1.2f, true);
+                }
+            }
             // Venom Dust's rising sparks on its cells (EF_VENOMDUST2).
             {
                 bool any = false;

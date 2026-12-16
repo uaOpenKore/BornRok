@@ -92,6 +92,7 @@ struct GroundUnit {
     std::optional<cfx::RingStack> rings;  // Fire Pillar's waiting cell (EF_FIREPILLARON)
     std::optional<cfx::GroundFlare> flare;  // Volcano / Deluge / Whirlwind cells (EF_BOTTOM_VO / _DE / _VI)
     std::optional<cfx::GroundHalo> halo;    // Magnetic Earth's cells (EF_BOTTOM_LA)
+    bool bomb = false;                      // Bomb's (Demonstration) cells: 이펙트\데몬스트레이션 (EF_DEMONSTRATION)
     std::optional<cfx::VenomSparks> venom;  // Venom Dust's cells (EF_VENOMDUST2)  // Sanctuary / Magnus cells' breathing walls (EF_BOTTOM_SANC / _MAG)  // a Bard / Dancer song's ground mark on this cell (the client's EF_BOTTOM_*)
 };
 
@@ -410,6 +411,8 @@ private:
     CharacterActor sightSpr_, shadowSpr_;      // 이펙트\Sight, Shadow
     CharacterActor venomSpr_;                  // 이펙트\particle3 (Venom Dust's sparks)
     bool venomSprTried_ = false;
+    CharacterActor demoSpr_;                   // 이펙트\데몬스트레이션 (Bomb's cells)
+    bool demoSprTried_ = false;
     bool sightSprTried_ = false;
     u16 lastSightSkill_ = 0;
     double lastSightAt_ = -1.0;

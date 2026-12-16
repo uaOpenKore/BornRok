@@ -972,19 +972,22 @@ class HitPlates {
 public:
     // `raid`: Sightless Mind's (EF_TEIHIT3): shorter, wider plates (lens2.tga, light blue 65,184,240, 2 wide and 32
     // long) that wait 20 to 29 ticks and fly out at 2 a tick
-    HitPlates(double born, std::uint32_t seed, bool raid = false);
+    HitPlates(double born, std::uint32_t seed, bool raid = false, bool white = false);
+    // EF_TEIHIT1X: 24 sets, white, of lens1.tga
+    static HitPlates x(double born, std::uint32_t seed) { return HitPlates(born, seed, false, true); }
     bool raid() const { return raid_; }
+    bool white() const { return white_; }
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ > 90; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
 private:
     struct Plate { int process = 0, heading = 0, tilt = 0, alpha = 0; float distance = -10; };
-    bool raid_ = false;
+    bool raid_ = false, white_ = false;
     double born_ = 0.0;
     ClientRand rnd_;
     int ticks_ = 0;
-    Plate plates_[80];
+    std::vector<Plate> plates_;
 };
 
 // Combo Finish's sparks (EF_HITLINE, roBrowserLegacy Rag/HitLine.js, CRagEffect WhiteSparks): where the unit was

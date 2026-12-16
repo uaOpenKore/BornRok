@@ -11964,6 +11964,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 262: case 276:  // EF_TEIHIT1 / EF_TEIHIT3: the plates flying out (HitPlates.js)
             hitPlates_.push_back({cfx::HitPlates(time_, seed, effectId == 276), at});
             return true;
+        case 266:  // EF_TEIHIT1X (HitPlates.js): 24 sets of white lens1.tga plates
+            hitPlates_.push_back({cfx::HitPlates::x(time_, seed), at});
+            return true;
         case 310:  // EF_SPRINKLESAND: Sand Attack's sparks (RisingOrbs.js)
             sandSparks_.push_back({cfx::SandSparks(time_, seed), at});
             return true;
@@ -18249,7 +18252,7 @@ void GameScene::render(Application& app) {
                                  hitPlates_.end());
                 for (HitPlatesFx& h : hitPlates_) {
                     h.eff.advance(time_);
-                    h.eff.draw(cfxBatch_, fxTexture(app, h.eff.raid() ? "lens2.tga" : "alpha_center.tga"), h.pos);
+                    h.eff.draw(cfxBatch_, fxTexture(app, h.eff.raid() ? "lens2.tga" : h.eff.white() ? "lens1.tga" : "alpha_center.tga"), h.pos);
                 }
                 cfxBatch_.flush(pass);
             }

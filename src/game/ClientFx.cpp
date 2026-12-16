@@ -4560,8 +4560,9 @@ void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const 
 
 // ---- Chain Combo's plates ------------------------------------------------------------------------------------------
 
-HitPlates::HitPlates(double born, std::uint32_t seed, bool raid) : raid_(raid), born_(born), rnd_{seed} {
-    for (Plate& p : plates_) {  // 20 sets of 4, the client's order of random numbers
+HitPlates::HitPlates(double born, std::uint32_t seed, bool raid, bool white)
+    : raid_(raid), white_(white), born_(born), rnd_{seed}, plates_(white ? 96 : 80) {
+    for (Plate& p : plates_) {  // 20 (EF_TEIHIT1X 24) sets of 4, the client's order of random numbers
         p.process = raid ? -20 - rnd_.range(10) : -10 - rnd_.range(25);
         p.heading = rnd_.range(360);
         p.tilt = rnd_.range(360);
@@ -4597,7 +4598,9 @@ void HitPlates::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
         const float outer = half + p.distance, inner = p.distance - half;
         Quad q;
         q.tex = tex;
-        q.abgr = raid_ ? packColor(65, 184, 240, std::min(p.alpha, 255)) : packColor(225, 225, 80, std::min(p.alpha, 255));
+        q.abgr = raid_    ? packColor(65, 184, 240, std::min(p.alpha, 255))
+                 : white_ ? packColor(255, 255, 255, std::min(p.alpha, 255))
+                          : packColor(225, 225, 80, std::min(p.alpha, 255));
         q.src = kSrcAlpha, q.dst = kOne;
         // RenderTeiRect: one (0,1), two (1,1), three (1,0), four (0,0)
         q.p[0] = corner(inner, -width), q.u[0] = 0, q.v[0] = 0;   // four

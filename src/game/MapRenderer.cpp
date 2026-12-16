@@ -20,6 +20,7 @@
 #include "render/Shader.hpp"
 #include "render/Xbr.hpp"
 #include "world/MapLoader.hpp"
+#include "resource/EmbeddedReference.hpp"
 
 namespace uaro {
 
@@ -131,6 +132,20 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     using LoadClock = std::chrono::steady_clock;
     const auto t0 = LoadClock::now();
     threads = std::max(1u, threads);
+    // The filler is healed only on a map of the world sheet (one that can have neighbours beside it): a dungeon's
+    // maze walls are topped with that same BLACK / BACKSIDE picture (in_sphinx1, moc_pryd01: S. 17.12 «нету стен у
+    // лабиринта»), and healing them laid the maze flat.
+    if (healFiller) {
+        std::string key = mapName;
+        if (const auto dot = key.rfind('.'); dot != std::string::npos) key.resize(dot);
+        for (char& ch : key) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        std::size_t n = 0;
+        int sw = 0, sh = 0;
+        const ref::WorldTile* tiles = ref::worldSheet(n, sw, sh);
+        bool onSheet = false;
+        for (std::size_t i = 0; i < n && !onSheet; ++i) onSheet = key == tiles[i].map && tiles[i].w > 0 && tiles[i].h > 0;
+        healFiller = onSheet;
+    }
     auto md = MapLoader::load(vfs, mapName, healFiller);
     if (!md) {
         log::error("MapRenderer: failed to load map '{}'", mapName);

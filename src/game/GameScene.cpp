@@ -28,6 +28,7 @@
 #include <iterator>
 #include <regex>
 #include <sstream>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -179,9 +180,19 @@ std::string renderMapName(const Vfs& vfs, const std::string& base) {
         log::info("map: resnametable {} map aliases", t.size());
         return t;
     }();
+    // Answered once per map: it read the whole .rsw on the game thread just to see it is there, every check of the
+    // maps around (0.0.297 log: 269-504 ms hitches, the .rsw read waiting on the archive lock behind a prefetch).
+    static std::mutex m;
+    static std::unordered_map<std::string, std::string> known;
+    {
+        std::lock_guard lk(m);
+        if (auto it = known.find(base); it != known.end()) return it->second;
+    }
     const bool own = vfs.readQuiet("data/" + base + ".rsw").has_value();
     const std::string r = resolveMapFileBase(table, base, own);
     if (r != base) log::info("map: '{}' drawn with the files of '{}' (resnametable)", base, r);
+    std::lock_guard lk(m);
+    known.emplace(base, r);
     return r;
 }
 

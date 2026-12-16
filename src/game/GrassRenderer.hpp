@@ -45,6 +45,7 @@ public:
         u32 abgr;             // per-tuft tint = the cell tile's mean colour
         u8 model;             // which of the 5 tuft variants in the atlas (0..4)
         u8 scale = 255;       // height share (edge of the field: tufts go down to nothing), /255
+        bool gone = false;    // its cell has no top (seamless warps: under the other map's ground) -- not drawn
     };
     // A spatial block of tufts -> one index-buffer range, drawn only when within the LOD radius (#lod).
     struct Chunk {

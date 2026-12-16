@@ -433,6 +433,7 @@ void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, 
 
     const float uStep = 1.0f / static_cast<float>(kNumModels);
     for (const Clump& c : clumps_) {
+        if (c.gone) continue;
         const int cid = grassChunkId(c.x, c.z);
         if (cid != curChunk) {
             closeChunk(static_cast<u32>(idx.size()));
@@ -480,6 +481,13 @@ void GrassRenderer::uploadMesh(const std::vector<u8>& vb, const std::vector<u32>
                                float heightFrac, bool flowers) {
     if (bgfx::isValid(vbh_)) { bgfx::destroy(vbh_); vbh_ = BGFX_INVALID_HANDLE; }
     if (bgfx::isValid(ibh_)) { bgfx::destroy(ibh_); ibh_ = BGFX_INVALID_HANDLE; }
+    if (vb.empty() || idx.empty()) {  // every tuft on a dropped cell
+        chunks_.clear();
+        quadCount_ = 0;
+        builtHeight_ = heightFrac;
+        builtFlowers_ = flowers;
+        return;
+    }
     bgfx::VertexLayout layout;
     layout.begin()
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
@@ -489,7 +497,7 @@ void GrassRenderer::uploadMesh(const std::vector<u8>& vb, const std::vector<u32>
     vbh_ = bgfx::createVertexBuffer(bgfx::copy(vb.data(), static_cast<u32>(vb.size())), layout);
     ibh_ = bgfx::createIndexBuffer(bgfx::copy(idx.data(), static_cast<u32>(idx.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
     chunks_ = std::move(chunks);
-    quadCount_ = static_cast<u32>(clumps_.size()) * 2;
+    quadCount_ = static_cast<u32>(idx.size() / 6);  // tufts on a dropped cell are not in the mesh
     builtHeight_ = heightFrac;
     builtFlowers_ = flowers;
 }
@@ -555,6 +563,8 @@ void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd) {
         const float jx = std::clamp(gx - static_cast<float>(ix), 0.0f, 1.0f);
         const float jz = std::clamp(c.z - static_cast<float>(iy), 0.0f, 1.0f);
         const GndCube& q = gnd.cubes()[static_cast<usize>(iy) * W + ix];
+        // no ground there any more (dropped under the other map's): no grass (S. 15.12)
+        c.gone = q.tileUp < 0;
         const float top = q.height[0] + (q.height[1] - q.height[0]) * jx;
         const float bot = q.height[2] + (q.height[3] - q.height[2]) * jx;
         c.groundY = -(top + (bot - top) * jz) * 0.1f;

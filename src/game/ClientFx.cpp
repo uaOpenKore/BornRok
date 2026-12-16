@@ -1223,15 +1223,18 @@ void StreakTrails::draw(QuadBatch& out, const Texture* tex, const Vec3& base) co
 
 // ---- Estin's spinning square ----------------------------------------------------------------------------------------
 
-SlashSpin::SlashSpin(double born, std::uint32_t seed, const Vec3& to) : born_(born), to_(to) {
+SlashSpin::SlashSpin(double born, std::uint32_t seed, const Vec3& to, bool upright, float offX, float offZ, int delay)
+    : born_(born), process_(-3 - delay), speed_(upright ? 1.5f : 0.8f), upright_(upright), to_(to) {
     ClientRand rnd{seed};
     for (int i = 0; i < 4; ++i) {
-        squares_[i].center = {0.0f, static_cast<float>(rnd.range(5)) - 10.0f, 0.0f};
+        squares_[i].center = {offX, static_cast<float>(rnd.range(5)) - 10.0f, offZ};
+        squares_[i].way = upright ? rnd.range(360) : 0;
         squares_[i].spin = i;
     }
 }
 
 void SlashSpin::advance(double now) {
+    const int brightens = upright_ ? 6 : 25, fades = upright_ ? 3 : 5;
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 200) {
         Square& head = squares_[0];
@@ -1239,17 +1242,17 @@ void SlashSpin::advance(double now) {
             bool gone = false;
             head.spin = (head.spin + 30) % 360;
             if (process_ == 1) {
-                way_ = LineStreaks::heading(to_.x - head.center.x, to_.z - head.center.z);
+                head.way = LineStreaks::heading(to_.x, to_.z);  // (from where the unit stood)
             } else if (process_ < 11) {
-                head.alpha += 25;
+                head.alpha += brightens;
                 speed_ *= 1.02f;
             } else {
-                head.alpha -= 5;
+                head.alpha -= fades;
                 speed_ *= 1.04f;
                 gone = head.alpha < 0;
             }
-            head.center.x += speed_ * cosDeg(static_cast<float>(way_));
-            head.center.z += speed_ * sinDeg(static_cast<float>(way_));
+            head.center.x += speed_ * cosDeg(static_cast<float>(head.way));
+            head.center.z += speed_ * sinDeg(static_cast<float>(head.way));
             if (process_ % 3 == 0)
                 for (int i = 3; i > 0; --i) {
                     squares_[i].center = squares_[i - 1].center;
@@ -1273,11 +1276,18 @@ void SlashSpin::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
         Vec3 c[4];  // teiRect's one, two, three, four
         for (int k = 0; k < 4; ++k) {
             const float angle = static_cast<float>((s.spin + 90 * (k + 1)) % 360);
-            c[k] = {20.0f * cosDeg(angle) + s.center.x, s.center.y, 20.0f * sinDeg(angle) + s.center.z};
+            if (upright_) {
+                const float radial = 20.0f * cosDeg(angle);
+                const float way = static_cast<float>(s.way);
+                c[k] = {cosDeg(way) * radial + s.center.x, 20.0f * sinDeg(angle) + s.center.y,
+                        radial * sinDeg(way) + s.center.z};
+            } else {
+                c[k] = {20.0f * cosDeg(angle) + s.center.x, s.center.y, 20.0f * sinDeg(angle) + s.center.z};
+            }
         }
         Quad q;
         q.tex = tex;
-        q.abgr = packColor(80, 80, 255, std::min(255, s.alpha));
+        q.abgr = upright_ ? packColor(80, 255, 80, std::min(255, s.alpha)) : packColor(80, 80, 255, std::min(255, s.alpha));
         q.src = kSrcAlpha, q.dst = kOne;
         q.p[0] = place(c[3]), q.u[0] = 0, q.v[0] = 0;
         q.p[1] = place(c[2]), q.u[1] = 1, q.v[1] = 0;

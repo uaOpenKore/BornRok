@@ -1624,19 +1624,24 @@ private:
 // degrees a tick, 0.8 a tick growing 2% a tick (4% after its 10th), brightening 25 a tick for 9 ticks and then
 // fading 5 a tick until dark. Every 3rd tick its trail of three takes its place, each at four fifths of the one
 // before; the trail stays when the square is gone. 200 ticks. `to`: the target in client units from the unit.
+// `upright` (EF_STIN5, Kamaitachi's, TexturedSlashCross / RenderRotatedRing): stood on end, green (80,255,80), 1.5 a
+// tick, brightening 6 and fading 3, its trail each turned its own random way; `offset` from the unit ([x, z]) and
+// `delay` ticks (the five go one a tick, at the unit and 5 to each side).
 class SlashSpin {
 public:
-    SlashSpin(double born, std::uint32_t seed, const Vec3& to);
+    SlashSpin(double born, std::uint32_t seed, const Vec3& to, bool upright = false, float offX = 0.0f,
+              float offZ = 0.0f, int delay = 0);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
 private:
-    struct Square { Vec3 center{}; int alpha = 0, spin = 0; bool there = true; };
+    struct Square { Vec3 center{}; int alpha = 0, spin = 0, way = 0; bool there = true; };
     double born_ = 0.0;
     long ticks_ = 0;
-    int process_ = -3, way_ = 0;
+    int process_ = -3;
     float speed_ = 0.8f;
+    bool upright_ = false;
     Vec3 to_{};
     Square squares_[4];
 };

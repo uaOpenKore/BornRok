@@ -2084,6 +2084,39 @@ const AuraKind* auraKind(int k) {
 const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
 }  // namespace
 
+void Footprint::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 340) {
+        if (++process_ % 2 > 0) alpha_ = std::max(0, alpha_ - 1);
+        ++ticks_;
+    }
+}
+
+void Footprint::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0) return;
+    const float size = big_ ? 6.0f : 5.0f, radius = size * 0.9f;
+    Vec3 c[4];
+    int angle = turn_;
+    for (int k = 0; k < 4; ++k) {
+        const Vec3 w = toWorld(Vec3{cosDeg(static_cast<float>(angle)) * radius, -0.2f, sinDeg(static_cast<float>(angle)) * radius});
+        c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+        angle += 90;
+        if (angle >= 360) angle -= 360;
+    }
+    for (int time = 0; time < (big_ ? 2 : 1); ++time) {
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, alpha_);
+        q.src = kSrcAlpha, q.dst = big_ ? kOne : kInvSrcAlpha;
+        // one (0,1), two (1,1), three (1,0), four (0,0)
+        q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 AuraGlow::AuraGlow(int kind, double born, std::uint32_t seed, int life) : kind_(kind), life_(life), born_(born) {
     const AuraKind& k = *auraKind(kind);
     ClientRand rnd{seed};

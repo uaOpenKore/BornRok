@@ -2599,6 +2599,7 @@ void GameScene::onExit(Application& app) {
     songFx_.clear();
     floorMarks_.clear();
     auraGlows_.clear();
+    footprints_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9793,6 +9794,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     songFx_.clear();
     floorMarks_.clear();
     auraGlows_.clear();
+    footprints_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12412,6 +12414,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 case 701: add(15, "glow11.bmp", 99999999); break;
                 default: add(14, "glow12b .bmp", 99999999); break;
             }
+            return true;
+        }
+        case 326: case 327: case 447: case 448: {  // EF_FOOT / 2 / 3 / 4 (Footprints.js)
+            static const char* const kFoot[4] = {"foot_l_b.tga", "foot_r_b.tga", "foot_l2.tga", "foot_r2.tga"};
+            const int k = effectId == 326 ? 0 : effectId == 327 ? 1 : effectId == 447 ? 2 : 3;
+            if (footprints_.size() >= 64) footprints_.erase(footprints_.begin());
+            footprints_.push_back({cfx::Footprint(time_, k >= 2, 0), kFoot[k], gid, at});
             return true;
         }
         case 409:  // EF_SOULBREAKER2 by id (SoulBreaker.js spread): Meteor Assault's slashes where the unit is, its sound
@@ -18964,6 +18973,17 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Footprints (EF_FOOT .. EF_FOOT4) on their unit.
+            if (!footprints_.empty()) {
+                std::erase_if(footprints_, [&](const FootprintFx& f) { return f.eff.finished(time_); });
+                for (FootprintFx& f : footprints_) {
+                    if (f.gid == app.session().accountId) f.pos = playerPos_;
+                    else if (auto a = actors_.find(f.gid); a != actors_.end()) f.pos = a->second.pos;
+                    f.eff.advance(time_);
+                    f.eff.draw(cfxBatch_, fxTexture(app, f.tex), f.pos);
                 }
                 cfxBatch_.flush(pass);
             }

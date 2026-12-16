@@ -2441,6 +2441,24 @@ private:
     bool maximize_ = false;
 };
 
+// A footprint on the ground (roBrowserLegacy Rag/Footprints.js, CRagEffect TexturedRise's PP_FOOT drawn by
+// RenderSizedSquare), following its unit, 340 ticks: a square of foot_l_b / foot_r_b.tga (EF_FOOT / 2: 5 across 0.9 out,
+// blended) or foot_l2 / foot_r2.tga (EF_FOOT3 / 4: 6, added twice over), 0.2 up, turned `turn` (the effect's deltaPos
+// x: 0 by id), white from 150 fading 1 every other tick.
+class Footprint {
+public:
+    Footprint(double born, bool big, int turn) : born_(born), big_(big), turn_(turn) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 340; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    bool big_ = false;
+    int turn_ = 0, process_ = 0, alpha_ = 150;
+    long ticks_ = 0;
+};
+
 // GlowAura.js's other kinds (roBrowserLegacy Rag/GlowAura.js Glow KINDS, CRagEffect TexturedAura, PP_EFFECTTEXTURE):
 // a camera-facing quad (square, or dart for the marks) some way below the unit's origin, turned in its own plane:
 // 2 the frozen hit (EF_HITTEXTURE freeze_a.bmp: 10 across, 10 up, swelling 0.7 a tick from tick 41 while it brightens

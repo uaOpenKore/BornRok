@@ -5151,6 +5151,33 @@ void GameScene::pumpStream(Application& app) {
                             if (h.each & 4) playWorldSfx(app, "effect/ef_hit4.wav", dstPos);
                             break;
                         }
+                        // The client's .str hits on the struck one for these skills, one per hit 0.2 s apart, following it
+                        // (roBrowserLegacy hitEffectId: EF_FIREHIT 49 firehit1-3, EF_WINDHIT 52 windhit1-3,
+                        // EF_EARTHHIT 147 earthhit, EF_FIREPILLARBOMB 97 firepillarbomb).
+                        struct HitStr { u16 skill; const char* const* names; u8 variants; };
+                        static const char* const kEarthHit[] = {"earthhit"};
+                        static const char* const kPillarBomb[] = {"firepillarbomb"};
+                        static const HitStr kHitStr[] = {
+                            {81, kFxFireHit, 3},   // WZ_SIGHTRASHER
+                            {83, kFxFireHit, 3},   // WZ_METEOR
+                            {85, kFxWindHit, 3},   // WZ_VERMILION
+                            {90, kEarthHit, 1},    // WZ_EARTHSPIKE
+                            {91, kEarthHit, 1},    // WZ_HEAVENDRIVE
+                            {56, kEarthHit, 1},    // KN_PIERCE
+                            {80, kPillarBomb, 1},  // WZ_FIREPILLAR (stays where it burst)
+                        };
+                        for (const HitStr& h : kHitStr) {
+                            if (h.skill != sd.skillId) continue;
+                            const double land = time_ + std::clamp(static_cast<double>(sd.sdelay) / 2000.0, 0.05, 0.5);
+                            u32 seed = sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0) + sd.skillId;
+                            for (int i = 0; i < std::clamp<int>(sd.div, 1, 10); ++i) {
+                                seed = seed * 1103515245u + 12345u;
+                                const char* name = h.names[(seed >> 16) % h.variants];
+                                if (skillEffect(app, name))
+                                    skillFx_.push_back({dstPos, land + 0.2 * i, name, sd.skillId == 80 ? 0u : sd.dst});
+                            }
+                            break;
+                        }
                     }
                     // Play the skill's own .str effect at the target (even on a miss), reusing the
                     // level-up StrEffect renderer. Keyed by the packet's numeric skill id. Skip ground

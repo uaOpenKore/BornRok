@@ -958,6 +958,31 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// Circle Power's twinkles round a character (roBrowserLegacy Rag/TwinkleRing.js, CRagEffect TexturedTwinkleRing /
+// EmpShockBurst, PP_COLOR_PANEL), following it: at once and at tick 10 four panels of freeze_a.bmp standing up round
+// it, one coming in every 20 ticks, each facing its own random way, as wide as tall, from 10 up past 20 (2% a tick,
+// wavering 10% as it turns a degree a tick), its foot 10 above the character less half its width; past 20 it fades 3 a
+// tick from 100 and starts again small facing a new way, until its 300th tick. Added in the level's colour (levels 2-8;
+// 8 grey, its last panel white). Level 0 (EF_CIRCLEPOWER, EF_SU_SOUL_ATTACK): emp shock.tga, blue, from 200, starting
+// again for as long as the effect lasts.
+class TwinkleRing {
+public:
+    TwinkleRing(double born, std::uint32_t seed, int level);
+    void advance(double now);
+    bool finished(double now) const { return level_ >= 2 && now >= born_ && ticks_ >= 400; }
+    int level() const { return level_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Panel { int index = 0, process = 0, phase = 0, facing = 0, alpha = 0; float height = 10, size = 0; bool alive = true; };
+    void stand();
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int level_ = 2;
+    long ticks_ = 0;
+    std::vector<Panel> panels_;
+};
+
 // Chimney smoke (EF_SMOKE, roBrowserLegacy Rag/DriftParticle.js chimneyPuff), 50 ticks, following the unit: 1 to 4
 // puffs of the sprite 굴뚝연기, 1.5 big, 9 above it, each rising its own way (75 to 104 degrees from flat, any way
 // round) at 0.3 to 0.5 a tick, rolling 0.75 degrees a tick, fading out over the last third.

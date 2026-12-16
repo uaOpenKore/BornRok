@@ -896,6 +896,78 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Circle Power's twinkles ---------------------------------------------------------------------------------------
+
+TwinkleRing::TwinkleRing(double born, std::uint32_t seed, int level) : born_(born), rnd_{seed}, level_(level) {}
+
+void TwinkleRing::stand() {
+    for (int i = 0; i < 4; ++i) {
+        Panel p;
+        p.index = i, p.process = i * -20;
+        p.phase = rnd_.range(360);
+        p.facing = rnd_.range(360);
+        p.alpha = level_ < 2 ? 200 : 100;
+        panels_.push_back(p);
+    }
+}
+
+void TwinkleRing::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) ticks_ = due - 400;
+    while (ticks_ < due && (level_ < 2 || ticks_ < 400)) {
+        if (ticks_ == 0 || ticks_ == 10) stand();
+        for (Panel& p : panels_) {
+            if (!p.alive || ++p.process <= 0) continue;
+            if (++p.phase > 359) p.phase -= 360;
+            p.height *= 1.02f;
+            if (p.height > 20.0f) {
+                p.alpha -= 3;
+                if (p.alpha < 1) {
+                    if (level_ < 2) p.height = 10, p.facing = rnd_.range(360), p.alpha = 200;
+                    else if (p.process > 300) p.alpha = 0, p.alive = false;
+                    else p.height = 10, p.facing = rnd_.range(360), p.alpha = 100;
+                }
+            }
+            p.size = std::max(0.0f, p.height * sinDeg(static_cast<float>(p.phase)) * 0.1f + p.height * 0.9f);
+        }
+        ++ticks_;
+    }
+}
+
+void TwinkleRing::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    static constexpr int kShades[4] = {105, 5, 55, 155};
+    for (const Panel& p : panels_) {
+        if (!p.alive || p.alpha <= 0 || p.process <= 0 || p.size <= 0.0f) continue;
+        const int s = kShades[p.index];
+        int r = s, g = s, b = 255;
+        switch (level_) {
+            case 2: r = s, g = 255, b = s; break;
+            case 4: r = 255, g = 255, b = s; break;
+            case 5: r = 255, g = s, b = s; break;
+            case 6: r = 255, g = s, b = 255; break;
+            case 7: r = s, g = 255, b = 255; break;
+            case 8: r = g = b = p.index == 3 ? 255 : s; break;
+            default: break;
+        }
+        const float half = p.size * 0.5f, foot = half - 10.0f;
+        const int back = p.facing >= 180 ? p.facing - 180 : p.facing + 180;
+        const auto side = [&](int a, float y) {
+            const Vec3 w = toWorld(Vec3{half * cosDeg(static_cast<float>(a)), y, half * sinDeg(static_cast<float>(a))});
+            return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(r, g, b, std::min(p.alpha, 255));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = side(p.facing, foot - p.size), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = side(back, foot - p.size), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = side(p.facing, foot), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = side(back, foot), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Chimney smoke --------------------------------------------------------------------------------------------------
 
 ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed) : born_(born) {

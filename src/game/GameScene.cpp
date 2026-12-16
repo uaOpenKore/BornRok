@@ -2479,6 +2479,7 @@ void GameScene::onExit(Application& app) {
     groundMarks_.clear();
     frostMotes_.clear();
     chimneyPuffs_.clear();
+    twinkleRings_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9480,6 +9481,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     groundMarks_.clear();
     frostMotes_.clear();
     chimneyPuffs_.clear();
+    twinkleRings_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11797,6 +11799,19 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             castRings_.erase(gid);
             castRings_.emplace(gid, cfx::CastRings(454, time_, 60));
             return true;
+        // Circle Power's twinkles (TwinkleRing.js): EF_CIRCLEPOWER2..8 levels 2..8, EF_CIRCLEPOWER / EF_SU_SOUL_ATTACK
+        // level 0 (for as long as the unit stands)
+        case 757: case 861: case 865: case 867: case 871: case 873: case 875: case 877: case 1122: {
+            int level = 0;
+            switch (effectId) {
+                case 861: level = 2; break; case 865: level = 3; break; case 867: level = 4; break;
+                case 871: level = 5; break; case 873: level = 6; break; case 875: level = 7; break;
+                case 877: level = 8; break; default: break;
+            }
+            if (level < 2) std::erase_if(twinkleRings_, [&](const TwinkleFx& t) { return t.gid == gid && t.eff.level() < 2; });
+            twinkleRings_.push_back({cfx::TwinkleRing(time_, seed, level), gid, at});
+            return true;
+        }
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -17462,6 +17477,19 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f, s.tint);
                     return false;
                 });
+            }
+            // Circle Power's twinkles round units (EF_CIRCLEPOWER*, EF_SU_SOUL_ATTACK).
+            if (!twinkleRings_.empty()) {
+                std::erase_if(twinkleRings_, [&](const TwinkleFx& t) {
+                    return t.eff.finished(time_) || (t.gid != app.session().accountId && !actors_.count(t.gid));
+                });
+                for (TwinkleFx& t : twinkleRings_) {
+                    if (t.gid == app.session().accountId) t.pos = playerPos_;
+                    else if (auto a = actors_.find(t.gid); a != actors_.end()) t.pos = a->second.pos;
+                    t.eff.advance(time_);
+                    t.eff.draw(cfxBatch_, fxTexture(app, t.eff.level() < 2 ? "emp shock.tga" : "freeze_a.bmp"), t.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Chimney smoke puffs over units (EF_SMOKE).
             if (!chimneyPuffs_.empty()) {

@@ -12667,9 +12667,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 514:  // EF_GI_EXPLOSION (CastRing.js closing): Gravitation Field's four blue rings closing in, 300 ticks
             gravityRings_.push_back({cfx::CastRings(514, time_, 300, seed), at});
             return true;
-        case 200:  // EF_LEVEL99 (CastRing.js triple): three blue rings round the unit for good, silent
+        case 200: case 397: case 679:  // EF_LEVEL99 / EF_LEVEL99_5 / EF_GREEN99_5 (CastRing.js triple): three rings
+            // round the unit for good, silent
             levelAuras_.erase(gid);
-            levelAuras_.emplace(gid, cfx::CastRings(200, time_, 99999999));
+            levelAuras_.emplace(gid, cfx::CastRings(static_cast<int>(effectId), time_, 99999999));
             return true;
         case 826:  // EF_DARKCASTING2: EF_DARKCASTING's black rings, silent (CastRing.js)
             castRings_.erase(gid);

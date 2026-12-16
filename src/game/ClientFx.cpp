@@ -765,7 +765,8 @@ CastRings::CastRings(int id, double born, int castTicks, std::uint32_t seed) : b
             swirl(id == 831 ? 0 : id - 837);
             twin_ = id == 831;
             break;
-        case 200: triple("ring_blue.tga", false); break; // EF_LEVEL99: lasts for good (99999999 ticks)
+        case 200: case 397: triple("ring_blue.tga", false); break;  // EF_LEVEL99 / EF_LEVEL99_5: lasts for good
+        case 679: triple("ring_white.tga", true); break;            // EF_GREEN99_5 (tint 7)
         case 514: closing("ring_blue.tga", seed); break; // EF_GI_EXPLOSION (300 ticks)
         default: break;
     }

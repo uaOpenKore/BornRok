@@ -2443,6 +2443,7 @@ void GameScene::onExit(Application& app) {
     soulWaves_.clear();
     streakTrails_.clear();
     stormRings_.clear();
+    flowerCasts_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5152,6 +5153,19 @@ void GameScene::pumpStream(Application& app) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         cartSparks_.push_back({cfx::CartSparks(time_, sd.dst * 2654435761u + 518u), sd.dst, dstPos});
                     }
+                    // Flying Kick (421, TK_JUMPKICK): the client's EF_CHEMICAL3 blue line3 streaks racing along the ground
+                    // past the one kicked, the way the taekwon flies (roBrowserLegacy effectId 439, Rag/LineStreak.js
+                    // layered 0/1)
+                    if (haveDst && sd.skillId == 421 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        Vec3 cp;
+                        const int ang = posOf(sd.src, cp)
+                                            ? cfx::LineStreaks::heading(-(dstPos.x - cp.x) / cfx::kWorldPerUnit,
+                                                                        (dstPos.z - cp.z) / cfx::kWorldPerUnit)
+                                            : 0;
+                        lineStreaks_.push_back({cfx::LineStreaks(time_, sd.dst * 2654435761u + 439u, 0, ang, 300), sd.dst,
+                                                dstPos, 0.0, nullptr, "line3.tga"});
+                    }
                     // Chain Crush (372, CH_CHAINCRUSH): the client's EF_CHEMICAL2DASH pale yellow streaks racing along
                     // the ground past the one struck, the way the champion strikes, 연주붕권.wav at tick 44
                     // (roBrowserLegacy effectId 512, Rag/LineStreak.js layered 10/11)
@@ -5937,6 +5951,22 @@ void GameScene::pumpStream(Application& app) {
                         else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
+                    }
+                    // Warmth of the Sun / Moon / Stars (428-430, SG_*_WARM): the client's EF_FLOWERCAST two rings of
+                    // blooming pale blue bands round the star gladiator, T_안락한마법.wav (roBrowserLegacy effectId 488,
+                    // Rag/FlowerCast.js). Comfort of the Sun / Moon / Stars (431-433): EF_BLUECASTING's gathering
+                    // rings (effectId 441, Rag/CastRing.js)
+                    if ((sn.skillId >= 428 && sn.skillId <= 433) && sn.fail != 0) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have && sn.skillId <= 430) flowerCasts_.push_back({cfx::FlowerCast(time_), sn.src, cp});
+                        if (have && sn.skillId >= 431) {
+                            castRings_.erase(sn.src);
+                            castRings_.emplace(sn.src, cfx::CastRings(441, time_, 60));
+                        }
                     }
                     // Tornado Kick (413, TK_STORMKICK, a self skill): the client's EF_STORMKICK spinning stack of blue
                     // storm2 rings over two bursts of cloud arcs round the taekwon, T_회오리차기.wav at tick 5
@@ -8927,6 +8957,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     soulWaves_.clear();
     streakTrails_.clear();
     stormRings_.clear();
+    flowerCasts_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15811,6 +15842,19 @@ void GameScene::render(Application& app) {
                 }
                 cfxBatch_.flush(pass);
             }
+            // The Warmths' flower cast (EF_FLOWERCAST), following the star gladiator.
+            if (!flowerCasts_.empty()) {
+                std::erase_if(flowerCasts_, [&](const FlowerCastFx& f) { return f.eff.finished(time_); });
+                for (FlowerCastFx& f : flowerCasts_) {
+                    if (f.gid == app.session().accountId) f.pos = playerPos_;
+                    else if (auto a = actors_.find(f.gid); a != actors_.end()) f.pos = a->second.pos;
+                    f.eff.advance(time_);
+                    if (!f.sounded && f.eff.soundDue())
+                        f.sounded = true, playWorldSfx(app, "effect/t_\xbe\xc8\xb6\xf4\xc7\xd1\xb8\xb6\xb9\xfd.wav", f.pos);
+                    f.eff.draw(cfxBatch_, fxTexture(app, "ring_blue.tga"), f.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
             // Tornado Kick's stack of rings (EF_STORMKICK), following the taekwon.
             if (!stormRings_.empty()) {
                 std::erase_if(stormRings_, [&](const StormRingsFx& s) { return s.eff.finished(time_); });
@@ -15819,7 +15863,7 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
                     s.eff.advance(time_);
                     if (!s.sounded && time_ - s.born >= 5 * cfx::kTickSec)
-                        s.sounded = true, playWorldSfx(app, "effect/T_\xc8\xb8\xbf\xc0\xb8\xae\xc2\xf7\xb1\xe2.wav", s.pos);
+                        s.sounded = true, playWorldSfx(app, "effect/t_\xc8\xb8\xbf\xc0\xb8\xae\xc2\xf7\xb1\xe2.wav", s.pos);
                     s.eff.draw(cfxBatch_, fxTexture(app, "storm2.tga"), s.pos);
                 }
                 cfxBatch_.flush(pass);
@@ -15939,7 +15983,7 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(l.gid); a != actors_.end()) l.pos = a->second.pos;
                     l.eff.advance(time_);
                     if (l.sound && time_ >= l.soundAt) playWorldSfx(app, l.sound, l.pos), l.sound = nullptr;
-                    l.eff.draw(cfxBatch_, fxTexture(app, "line3y.tga"), l.pos);
+                    l.eff.draw(cfxBatch_, fxTexture(app, l.tex), l.pos);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -887,6 +887,41 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The flower cast (the Warmths) ----------------------------------------------------------------------------------
+
+FlowerCast::FlowerCast(double born) : born_(born) {
+    static constexpr float kBands[8][4] = {{4.5f, 85, 27, 0},  {5, 80, 28, 90},  {5.5f, 70, 29, 180}, {5, 75, 30, 270},
+                                           {5.5f, 50, 30, 90}, {6, 55, 29, 180}, {6.5f, 65, 28, 270}, {6, 60, 27, 0}};
+    for (int i = 0; i < 8; ++i)
+        rings_[i].distance = kBands[i][0], rings_[i].riseAngle = static_cast<int>(kBands[i][1]),
+        rings_[i].standing = kBands[i][2], rings_[i].rotStart = static_cast<int>(kBands[i][3]);
+}
+
+void FlowerCast::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 400) {
+        for (Ring& r : rings_) {
+            const int process = ++r.process;
+            const float maxHeight = r.standing + sinDeg(static_cast<float>((process % 90) * 4)) * 2.5f;
+            if (process > 110) r.alphaB = std::max(0, r.alphaB - 1);
+            else if (process < 20) r.alphaB = std::min(180, r.alphaB + 5);
+            for (int s = 0; s < 21; ++s) {
+                const float full = maxHeight * sinDeg(static_cast<float>(90 + (s - 10) * 9));
+                const float h = process <= 90 ? full * sinDeg(static_cast<float>(process)) : full;
+                r.height[s] = h < 0.0f ? 0.0f : h;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void FlowerCast::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const Tint t = tintOf(4);
+    for (const Ring& r : rings_)
+        drawBand(out, tex, t, 315, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
+}
+
 // ---- The Storm Kicks' rings -----------------------------------------------------------------------------------------
 
 StormRings::StormRings(double born, std::uint32_t seed) : born_(born), rnd_{seed} { turn_ = rnd_.range(360); }

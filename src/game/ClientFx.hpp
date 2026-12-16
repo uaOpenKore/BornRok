@@ -1634,6 +1634,26 @@ private:
     int process_ = 0, alpha_ = 0, turn_ = 0;
 };
 
+// The flower cast (EF_FLOWERCAST, the Warmths; roBrowserLegacy Rag/FlowerCast.js + CastRing.js flower/bloom, CRagEffect
+// TexturedSlashAir's PP_FLOWERCAST drawn by Render3DCasting): two rings of ring_blue.tga round the unit, each four pale
+// blue (tint 4) bands of 315 degrees a quarter turn apart, 4.5 to 6.5 out, leaning 50 to 85 degrees, 27 to 30 tall,
+// swaying 2.5 every 90 ticks; rising over 90 ticks, brightening 5 a tick to 180 for 20 ticks and from the 111th
+// fading 1 a tick. 400 ticks; its sound (T_안락한마법.wav) at the 6th.
+class FlowerCast {
+public:
+    explicit FlowerCast(double born);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 400; }
+    bool soundDue() const { return ticks_ > 5; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Ring { int process = 0, rotStart = 0, alphaB = 0, riseAngle = 90; float distance = 0, standing = 0; float height[21] = {}; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Ring rings_[8];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

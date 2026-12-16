@@ -465,6 +465,8 @@ private:
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
+    struct FlowerCastFx { cfx::FlowerCast eff; u32 gid = 0; Vec3 pos; bool sounded = false; };
+    std::vector<FlowerCastFx> flowerCasts_;  // the Warmths' flower cast (EF_FLOWERCAST)
     struct StormRingsFx { cfx::StormRings eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<StormRingsFx> stormRings_;  // Tornado Kick's stack of rings (EF_STORMKICK)
     struct StreakTrailsFx { cfx::StreakTrails eff; Vec3 pos; bool sounded = false; };
@@ -479,7 +481,7 @@ private:
     std::vector<CartSparksFx> cartSparks_;  // Cart Termination's sparks (EF_CARTTER)
     struct LineLinkFx { cfx::LineLink eff; u32 from = 0, to = 0; Vec3 a, b; };
     std::vector<LineLinkFx> lineLinks_;  // Soul Change's tube of light (EF_LINELINK2)
-    struct LineStreaksFx { cfx::LineStreaks eff; u32 gid = 0; Vec3 pos; double soundAt = 0.0; const char* sound = nullptr; };
+    struct LineStreaksFx { cfx::LineStreaks eff; u32 gid = 0; Vec3 pos; double soundAt = 0.0; const char* sound = nullptr; const char* tex = "line3y.tga"; };
     std::vector<LineStreaksFx> lineStreaks_;  // Chain Crush's streaks (EF_CHEMICAL2DASH)
     struct WindArcsFx { cfx::WindArcs eff; Vec3 pos; u32 gid = 0; };
     std::vector<WindArcsFx> windArcs_;  // Ganbantein's wind arcs (EF_WIND)

@@ -118,7 +118,8 @@ private:
 
     std::vector<Model> models_;                  // parallel to map.rsmCache
     std::vector<Placed> placed_;                 // drawable placements in RSW order
-    std::vector<bgfx::TextureHandle> textures_;  // owned; deduplicated per name
+    std::vector<bgfx::TextureHandle> textures_;  // owned; deduplicated per name (placeholders, the odd unshared one)
+    std::vector<bgfx::TextureHandle> sharedRefs_;  // held in shared_tex (one hold each), released on destroy
     std::vector<bgfx::TextureHandle> normals_;   // owned relief maps (only while Normals is on)
     bool normalsBuilt_ = false;
     // Relief maps are built in the background (S. 2026-11-30: 1.2 s of Prontera's 2.9 s load): buildNormals reads

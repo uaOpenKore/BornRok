@@ -1,6 +1,7 @@
 #include "game/GameScene.hpp"
 #include "core/FrameProf.hpp"
 #include "core/SysMem.hpp"
+#include "render/SharedTextures.hpp"
 #include "core/thread/ThreadRole.hpp"
 #include "world/NeighborGround.hpp"
 #include "world/WorldPlace.hpp"
@@ -9091,6 +9092,9 @@ void GameScene::logStandbyMem(const std::string& name, const char* when) {
     log::info("[mem] {} standby map(s) hold {} MB, the current '{}' {} MB ({} MB); private {} MB, rss {} MB",
               standby_.size(), total / 1048576, mapBase_, cur / 1048576, curParts, readProcessPrivateBytes() / 1048576,
               readProcessRssBytes() / 1048576);
+    const shared_tex::Stats st = shared_tex::stats();
+    log::info("[mem] shared map textures: {} resident ({} MB), {} reused by another map so far ({} MB not uploaded again)",
+              st.textures, st.bytes / 1048576, st.hits, st.hitBytes / 1048576);
 }
 
 void GameScene::noteDrawnTouching() {

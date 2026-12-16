@@ -2,6 +2,7 @@
 #include "core/math/Frustum.hpp"
 
 #include "core/FrameProf.hpp"
+#include "render/SharedTextures.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -157,6 +158,11 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     parallelFor(map.textures.size(), threads, [&](usize i) {
         const auto& img = map.textures[i];
         if (!img || !img->valid()) return;
+        // resident for another map already (S. 16.12: one copy of a tile the maps share)
+        if (i < map.gnd.textures().size() && shared_tex::has(shared_tex::key('g', map.gnd.textures()[i]))) {
+            p->ground[i].shared = true;
+            return;
+        }
         // Punch out the magenta colour-key (#ff00ff) to alpha 0 so fs_ground can discard it --
         // RO's floating walkways/platforms use it for their transparent border (S.: "розовый
         // должен быть прозрачным") -- and despill the anti-aliased rim so a PNG override with
@@ -267,15 +273,43 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
                                    bgfx::copy(whitePx, 4));
     constexpr u64 kTexFlags = kGroundTexFlags;
     textures_.reserve(prep->ground.size());
+    texShared_.clear();
+    usize groundShared = 0;
+    const auto tileKey = [this](usize ti) {
+        return shared_tex::key('g', ti < map_.gnd.textures().size() ? map_.gnd.textures()[ti] : std::string());
+    };
     for (usize ti = 0; ti < prep->ground.size(); ++ti) {
         MapPrep::Tile& t = prep->ground[ti];
+        if (t.shared) {
+            const bgfx::TextureHandle h = shared_tex::acquire(tileKey(ti));
+            if (bgfx::isValid(h)) {
+                textures_.push_back(h);
+                texShared_.push_back(1);
+                ++groundShared;
+                continue;
+            }
+            // freed since the prepare skipped it: keyed + mipped here after all
+            if (ti < map_.textures.size() && map_.textures[ti] && map_.textures[ti]->valid()) {
+                Image keyed = *map_.textures[ti];
+                keyAndDespillMagenta(keyed);
+                xbrUpscaleImage(keyed);
+                t.chain = buildMipChain(keyed);
+                t.w = static_cast<u16>(keyed.width);
+                t.h = static_cast<u16>(keyed.height);
+            }
+        }
+        texShared_.push_back(0);
         if (t.chain.size() >= 4) {  // deferred: the 1x1 average now (the last mip), the real one from pumpUploads
             textures_.push_back(bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
                                                       bgfx::copy(t.chain.data() + t.chain.size() - 4, 4)));
             pendingGround_.push_back({ti, t.w, t.h, std::move(t.chain)});
         } else if (!t.chain.empty()) {
-            textures_.push_back(bgfx::createTexture2D(t.w, t.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
-                                                      bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size()))));
+            textures_.push_back(shared_tex::publish(
+                tileKey(ti),
+                bgfx::createTexture2D(t.w, t.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
+                                      bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size()))),
+                t.chain.size()));
+            texShared_.back() = bgfx::isValid(textures_.back()) ? 1 : 0;
         } else {
             textures_.push_back(white_);
         }
@@ -359,10 +393,11 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     // Where a slow map load goes (S. 2026-11-30: Prontera took 25 s). files + cpu ran on the preparing thread
     // (the background one for a seamless-warp prefetch); the rest on this one.
     log::info("MapRenderer: '{}' loaded: files {:.0f} ms, cpu {:.0f} ms (prepare) + gpu {:.0f} ms (ground {:.0f}, "
-              "lightmap/normals {:.0f}, models {:.0f}, water {:.0f}, grass {:.0f})",
+              "lightmap/normals {:.0f}, models {:.0f}, water {:.0f}, grass {:.0f}); {} of {} ground tiles shared with the "
+              "maps loaded",
               mapName, prep->msRead, prep->msCpu,
               std::chrono::duration<double, std::milli>(LoadClock::now() - tLoad0).count(), msGround, msOther,
-              msModels, msWater, msGrass);
+              msModels, msWater, msGrass, groundShared, textures_.size());
     return true;
 }
 
@@ -510,7 +545,11 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
         if (!bgfx::isValid(real) || p.ti >= textures_.size()) continue;
         if (bgfx::isValid(textures_[p.ti]) && textures_[p.ti].idx != white_.idx) bgfx::destroy(textures_[p.ti]);
-        textures_[p.ti] = real;
+        // shared with the other maps from now on (or theirs, uploaded meanwhile)
+        textures_[p.ti] = shared_tex::publish(
+            shared_tex::key('g', p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string()), real,
+            p.chain.size());
+        if (p.ti < texShared_.size()) texShared_[p.ti] = 1;
     }
     models_.pumpUploads(budgetBytes);
     return budgetBytes < budget0;
@@ -579,9 +618,13 @@ void MapRenderer::destroy() {
     sandW_ = sandH_ = 0;
     pendingGround_.clear();  // their placeholders are in textures_, freed below
     pendingRelief_.clear();
-    for (auto t : textures_)
-        if (bgfx::isValid(t) && t.idx != white_.idx) bgfx::destroy(t);
+    for (usize i = 0; i < textures_.size(); ++i) {
+        const bgfx::TextureHandle t = textures_[i];
+        if (i < texShared_.size() && texShared_[i]) shared_tex::release(t);  // the last map holding it frees it
+        else if (bgfx::isValid(t) && t.idx != white_.idx) bgfx::destroy(t);
+    }
     textures_.clear();
+    texShared_.clear();
     for (auto t : normalTextures_)
         if (bgfx::isValid(t) && t.idx != flatNrm_.idx) bgfx::destroy(t);
     normalTextures_.clear();

@@ -347,6 +347,7 @@ add_library(client_render STATIC
   render/RenderDevice.cpp
   render/SpriteBatch.cpp
   render/EmbeddedShaders.cpp
+  render/SharedTextures.cpp
   render/Xbr.cpp
 )
 target_include_directories(client_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

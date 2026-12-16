@@ -8,11 +8,13 @@
 #include <optional>
 #include <future>
 #include <thread>
+#include <unordered_set>
 #include <unordered_map>
 #include <vector>
 
 #include "app/Application.hpp"
 #include "core/FrameProf.hpp"
+#include "render/SharedTextures.hpp"
 #include "core/Log.hpp"
 #include "core/math/Frustum.hpp"
 #include "formats/ImageIO.hpp"
@@ -188,6 +190,7 @@ bgfx::TextureHandle uploadBmp(const std::vector<u8>& bytes, const char* dbgName 
 
 struct ModelTexPrep {
     std::unordered_map<std::string, PreparedTex> prepared;
+    usize sharedSkipped = 0;  // resident for another map: not read nor decoded
 };
 
 std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const MapData& map, unsigned threads) {
@@ -195,13 +198,21 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const Map
     auto& prepared = out->prepared;
     std::vector<std::string> names;
     std::vector<std::vector<u8>> blobs;
+    std::unordered_set<std::string> seen;
     for (const Rsm& rsm : map.rsmCache)
-        for (const std::string& n : rsm.textures())
-            if (!n.empty() && prepared.emplace(n, PreparedTex{}).second)
-                if (auto bytes = vfs.readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
-                    names.push_back(n);
-                    blobs.push_back(std::move(*bytes));
-                }
+        for (const std::string& n : rsm.textures()) {
+            if (n.empty() || !seen.insert(n).second) continue;
+            // resident for another map already (S. 16.12): not read nor decoded, load() takes the shared one
+            if (shared_tex::has(shared_tex::key('m', n))) {
+                ++out->sharedSkipped;
+                continue;
+            }
+            prepared.emplace(n, PreparedTex{});
+            if (auto bytes = vfs.readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
+                names.push_back(n);
+                blobs.push_back(std::move(*bytes));
+            }
+        }
     std::vector<PreparedTex> results(names.size());
     std::atomic<usize> next{0};
     auto work = [&] {
@@ -281,10 +292,18 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     std::unordered_map<std::string, PreparedTex>& prepared = prep->prepared;
     const double msTex = lapMs();  // read + decode + key + mips (the uploads land in 'meshes', on first use)
     std::unordered_map<std::string, bgfx::TextureHandle> texCache;
+    usize sharedHits = 0;
+    const usize sharedSkipped = prep->sharedSkipped;
     auto getTexture = [&](const std::string& name) -> bgfx::TextureHandle {
         auto it = texCache.find(name);
         if (it != texCache.end()) return it->second;
-        bgfx::TextureHandle h = BGFX_INVALID_HANDLE;
+        bgfx::TextureHandle h = shared_tex::acquire(shared_tex::key('m', name));  // another map's copy (S. 16.12)
+        if (bgfx::isValid(h)) {
+            sharedRefs_.push_back(h);
+            ++sharedHits;
+            texCache.emplace(name, h);
+            return h;
+        }
         if (auto pi = prepared.find(name); pi != prepared.end()) {
             // Deferred: a 1x1 placeholder now (the texture's average colour; a cutout one is clear), the real
             // upload from pumpUploads over the first frames.
@@ -307,7 +326,14 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             }
             prepared.erase(pi);
         } else if (auto bytes = app.vfs().readPreferPng("data/texture/" + name)) {
-            h = uploadBmp(*bytes, name.c_str());  // a name no model listed up front (not expected)
+            // a name no model listed up front, or a shared one freed since the prepare skipped it
+            h = uploadBmp(*bytes, name.c_str());
+            if (bgfx::isValid(h)) {
+                h = shared_tex::publish(shared_tex::key('m', name), h, 0);
+                sharedRefs_.push_back(h);
+                texCache.emplace(name, h);
+                return h;
+            }
         }
         if (bgfx::isValid(h)) textures_.push_back(h);
         texCache.emplace(name, h);
@@ -536,9 +562,10 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     const double msNormals = lapMs();
 
     ready_ = true;
-    log::info("ModelRenderer: {} model(s), {} placement(s), {} texture(s) ready ({:.0f} ms: textures {:.0f}, meshes {:.0f}, "
-              "relief maps {:.0f})",
-              models_.size(), placed_.size(), textures_.size(), msTex + msMeshes + msNormals, msTex, msMeshes, msNormals);
+    log::info("ModelRenderer: {} model(s), {} placement(s), {} texture(s) ready, {} of them shared with the maps loaded "
+              "({} not decoded) ({:.0f} ms: textures {:.0f}, meshes {:.0f}, relief maps {:.0f})",
+              models_.size(), placed_.size(), textures_.size() + sharedRefs_.size(), sharedHits, sharedSkipped,
+              msTex + msMeshes + msNormals, msTex, msMeshes, msNormals);
     return true;
 }
 
@@ -682,16 +709,18 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
                                                                bgfx::copy(p.data.data(), static_cast<u32>(p.data.size())));
         budgetBytes = budgetBytes > p.data.size() ? budgetBytes - p.data.size() : 0;
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays
+        // shared with the other maps from now on (another map may have uploaded it meanwhile: that one is used)
+        const bgfx::TextureHandle shared = shared_tex::publish(shared_tex::key('m', p.name), real, p.data.size());
         auto swap = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
-                if (b.tex.idx == p.placeholder.idx) b.tex = real;
+                if (b.tex.idx == p.placeholder.idx) b.tex = shared;
         };
         for (Model& m : models_) {
             swap(m.batches);
             for (AnimNode& an : m.animNodes) swap(an.batches);
         }
-        for (auto& t : textures_)
-            if (t.idx == p.placeholder.idx) t = real;
+        std::erase_if(textures_, [&](bgfx::TextureHandle t) { return t.idx == p.placeholder.idx; });
+        sharedRefs_.push_back(shared);
         bgfx::destroy(p.placeholder);
     }
     pumpNormals(budgetBytes);  // the relief maps once the diffuse textures are in
@@ -713,6 +742,8 @@ void ModelRenderer::destroy() {
     for (auto t : textures_)
         if (bgfx::isValid(t)) bgfx::destroy(t);
     textures_.clear();
+    for (auto t : sharedRefs_) shared_tex::release(t);  // the last map holding one frees it
+    sharedRefs_.clear();
     if (bgfx::isValid(white_)) bgfx::destroy(white_);
     if (bgfx::isValid(flatNrm_)) bgfx::destroy(flatNrm_);  // was left behind on every map change
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);

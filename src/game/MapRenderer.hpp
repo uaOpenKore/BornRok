@@ -27,6 +27,7 @@ struct MapPrep {
     struct Tile {
         u16 w = 0, h = 0;
         std::vector<u8> chain;  // empty = no valid image (white)
+        bool shared = false;    // resident for another map (shared_tex): not keyed nor mipped, finish takes that one
     };
     std::vector<Tile> ground;   // parallel to map.textures
     std::vector<Tile> relief;   // parallel to gnd.textures(), or empty when Normals was off
@@ -170,6 +171,7 @@ private:
     // Optional per-tile normal maps (<tex>_n.png), parallel to textures_; flatNrm_ (a
     // 128,128,255 = tangent-space "up" texel) stands in where a tile ships no _n.png so the
     // ground shader always has a valid slot-2 binding and renders relief-free. (#107)
+    std::vector<u8> texShared_;  // parallel to textures_: 1 = held in shared_tex (released, not destroyed)
     std::vector<bgfx::TextureHandle> normalTextures_;
     bgfx::TextureHandle flatNrm_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle nrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm (slot 2)

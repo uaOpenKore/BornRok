@@ -400,6 +400,10 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    struct SightFx { double born = 0.0, end = 0.0; };
+    std::unordered_map<u32, SightFx> sightFx_;  // caster gid -> its Sight flames (EF_SIGHT)
+    CharacterActor sightSprite_, sightShadow_;
+    bool sightSpriteTried_ = false;
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

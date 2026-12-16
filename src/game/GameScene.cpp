@@ -2391,6 +2391,7 @@ void GameScene::onExit(Application& app) {
     groundScopes_.clear();
     lockOns_.clear();
     iceFx_.clear();
+    sightFx_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5748,12 +5749,12 @@ void GameScene::pumpStream(Application& app) {
                                     ruwachFx_.push_back({tp, time_, 24, sn.dst});
                                 }
                                 break;
-                            case 10:  // MG_SIGHT: like Ruwach but FIRE (S.: "как рувач, только огнём"). The
-                                // exe animates 이펙트\Sight.spr -> two fireballs orbiting the SELF-caster for
-                                // the buff. Anchor on the caster (self-cast, src==dst) and follow it.
+                            case 10:  // MG_SIGHT: the client's EF_SIGHT (roBrowserLegacy Rag/Sight.js) on the
+                                // caster for the buff's 10 s: flames of 이펙트\Sight.spr going round it.
                                 if (sn.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3) {
                                     lastFxSkill_ = sn.skillId; lastBurstAt_ = time_;
-                                    ruwachFx_.push_back({tp, time_, 10, sn.src});
+                                    sightFx_.erase(sn.src);
+                                    sightFx_[sn.src] = {time_, time_ + 10.0};
                                 }
                                 break;
                             case 34:  // AL_BLESSING: nostalre-style cyan holy disc + rising 축복 angels +
@@ -8336,6 +8337,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     groundScopes_.clear();
     lockOns_.clear();
     iceFx_.clear();
+    sightFx_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -12572,7 +12574,7 @@ void GameScene::update(Application& app, double dt) {
                             [&](const RuwachFx& r) {
                                 const double dur = r.skill == 34 ? 3.0
                                                  : (r.skill == 29 || r.skill == 30) ? 1.0
-                                                 : r.skill == 10 ? 10.0 : 12.0;  // Sight burns ~10s
+                                                 : 12.0;
                                 return time_ - r.born >= dur;
                             }),
                         ruwachFx_.end());
@@ -12601,31 +12603,6 @@ void GameScene::update(Application& app, double dt) {
                     p.da = -3.0f; p.size = 0.25f; p.growth = 0.0f; p.life = 0.12f;  // S.: ×0.5 smaller
                     p.fxTex = tex;
                     skillParticles_.emit(p);
-                }
-                continue;
-            }
-            if (r.skill == 10) {  // MG_SIGHT: two FIRE balls orbiting the caster on opposite sides (classic
-                // Sight; "как рувач, только огнём"). Orange/red additive glow with a short trailing tail.
-                const float ang0 = static_cast<float>(el) * 3.2f;
-                const float rad = 1.25f;
-                const float hy = center.y + 0.9f + std::sin(static_cast<float>(el) * 2.5f) * 0.15f;
-                for (int s = 0; s < 2; ++s) {
-                    const float base = ang0 + static_cast<float>(s) * 3.14159265f;  // opposite sides
-                    skillParticles_.setEmitter(Vec3{center.x + std::cos(base) * rad, hy,
-                                                    center.z + std::sin(base) * rad});
-                    Particle head;  // bright fire head
-                    head.r = 1.0f; head.g = 0.55f; head.b = 0.15f; head.a = 0.95f;
-                    head.da = -3.0f; head.size = 0.4f; head.growth = -0.4f; head.life = 0.3f;
-                    skillParticles_.emit(head);
-                    for (int t = 1; t <= 3; ++t) {  // fiery tail
-                        const float ta = base - static_cast<float>(t) * 0.13f;
-                        skillParticles_.setEmitter(Vec3{center.x + std::cos(ta) * rad, hy,
-                                                        center.z + std::sin(ta) * rad});
-                        Particle p;
-                        p.r = 1.0f; p.g = 0.35f; p.b = 0.08f; p.a = 0.5f - static_cast<float>(t) * 0.12f;
-                        p.da = -2.5f; p.size = 0.3f - static_cast<float>(t) * 0.04f; p.growth = -0.4f; p.life = 0.28f;
-                        skillParticles_.emit(p);
-                    }
                 }
                 continue;
             }
@@ -15777,6 +15754,47 @@ void GameScene::render(Application& app) {
                     ++it;
                 }
                 cfxBatch_.flush(pass);
+            }
+            // Sight (EF_SIGHT): every other tick a flame 15 out and 20 up, going round the character 10 degrees
+            // backwards each time, and its shadow under it; each for 20 ticks, following the character, the
+            // flame shrinking from 2.5 by 0.1 a tick and fading from 150 by 3, the shadow from 1.5 by 0.06
+            // and from 120 by 1.
+            if (!sightFx_.empty()) {
+                if (!sightSpriteTried_) {
+                    sightSpriteTried_ = true;
+                    sightSprite_.loadActor(app.vfs(), "Sight");
+                    sightShadow_.loadActor(app.vfs(), "shadow");
+                    log::info("sight: flame ready={} shadow ready={}", sightSprite_.ready(), sightShadow_.ready());
+                }
+                for (auto it = sightFx_.begin(); it != sightFx_.end();) {
+                    const SightFx& sf = it->second;
+                    if (time_ >= sf.end + 20 * cfx::kTickSec) { it = sightFx_.erase(it); continue; }
+                    Vec3 c;
+                    if (it->first == app.session().accountId) c = playerPos_;
+                    else if (auto a = actors_.find(it->first); a != actors_.end()) c = a->second.pos;
+                    else { it = sightFx_.erase(it); continue; }
+                    const int tick = static_cast<int>(std::floor((time_ - sf.born) / cfx::kTickSec));
+                    const int lastLaunch = static_cast<int>((sf.end - sf.born) / cfx::kTickSec);
+                    for (int n = 20; n >= 1; --n) {  // the oldest first
+                        const int launched = tick - n;
+                        if (launched < 0 || (launched & 1) || launched > lastLaunch) continue;
+                        const float ang = static_cast<float>(launched) * -5.0f;
+                        const Vec3 off{15.0f * cfx::sinDeg(ang), 0.0f, -15.0f * cfx::cosDeg(ang)};
+                        const Vec3 w = cfx::toWorld(off);
+                        const float fn = static_cast<float>(n);
+                        if (sightShadow_.ready())
+                            sightShadow_.renderWorld(pass, Vec3{c.x + w.x, c.y + 0.02f, c.z + w.z}, 0, Anim::Effect,
+                                                     time_, sf.born, 0.0f, (120.0f - fn) / 255.0f, 1.5f - 0.06f * fn,
+                                                     true, false, false, true);
+                        if (sightSprite_.ready()) {
+                            sightSprite_.setFrameInterp(app.fxInterp());
+                            sightSprite_.renderWorld(pass, Vec3{c.x + w.x, c.y + 20.0f * cfx::kWorldPerUnit, c.z + w.z},
+                                                     0, Anim::Effect, time_, sf.born, 0.0f, (150.0f - 3.0f * fn) / 255.0f,
+                                                     2.5f - 0.1f * fn, true, true, true);
+                        }
+                    }
+                    ++it;
+                }
             }
             // Ice spikes (Frost Diver's trail and burst): the burst follows its target, the trail stays put.
             if (!iceFx_.empty()) {

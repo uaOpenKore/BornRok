@@ -156,11 +156,15 @@ private:
 // client's TexturedPulseKind / PP_RECT_UP): EF_BOTTOM_SANC (Sanctuary: alpha_down.tga, 5 wide, top 16, pale green
 // 235,255,235 at 120, blended) and EF_BOTTOM_MAG (Magnus Exorcismus: ring_red.tga, 10 wide, top 50, white at 30,
 // added). Four walls rise over 90 ticks to a height that breathes between 30% and 100% of the top, a degree a tick
-// from a random phase; after so many ticks (Magnus 864, Sanctuary 1880) they fade 2 a tick.
+// from a random phase; after so many ticks (Magnus 864, Sanctuary 1880) they fade 2 a tick. EF_BOTTOM_FOGWALL (Blinding
+// Mist: ring_white.tga, 5 wide, top 32, dark grey 80,80,80 at 30, blended, with two more walls across at twice the
+// alpha; never fading while it stands).
 class PulseWall {
 public:
-    enum class Kind { Sanctuary, Magnus };
-    static const char* texture(Kind k) { return k == Kind::Magnus ? "ring_red.tga" : "alpha_down.tga"; }
+    enum class Kind { Sanctuary, Magnus, Fog };
+    static const char* texture(Kind k) {
+        return k == Kind::Magnus ? "ring_red.tga" : k == Kind::Fog ? "ring_white.tga" : "alpha_down.tga";
+    }
     PulseWall(Kind kind, double born, std::uint32_t seed);
     Kind kind() const { return kind_; }
     void advance(double now);
@@ -1256,9 +1260,10 @@ private:
 // Magnetic Earth's cells (EF_BOTTOM_LA, roBrowserLegacy Rag/GroundHalo.js HaloSheet look 1, CRagEffect TexturedHalo):
 // "aaa copy.bmp" lying 2 above the ground, its corners 0.8 of 7 out plus up to a tenth more and back as it breathes
 // (3 degrees of its beat a tick), white, added, alpha 100. For as long as the unit stands.
+// `web` (EF_BOTTOM_SPIDER, Fiber Lock, look 2): spiderweb.tga 12 out, its beat 1 degree a tick.
 class GroundHalo {
 public:
-    GroundHalo(double born, std::uint32_t seed);
+    GroundHalo(double born, std::uint32_t seed, bool web = false);
     void advance(double now);
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
@@ -1266,6 +1271,7 @@ private:
     double born_ = 0.0;
     long ticks_ = 0;
     int beat_ = 0;
+    bool web_ = false;
 };
 
 // Back Stab's sparks (EF_BACKSTAP, roBrowserLegacy Rag/TeiHit.js, CRagEffect TEIHIT2): 20 sets of four

@@ -8070,8 +8070,14 @@ void GameScene::pumpStream(Application& app) {
                             gu.flare.emplace(time_, e.gid * 2654435761u + e.unitId);
                         gu.bomb = e.unitId == 0xb1;  // Bomb (AM_DEMONSTRATION): EF_DEMONSTRATION on each cell
                         if (e.unitId == 0x9d) gu.halo.emplace(time_, e.gid * 2654435761u + 0x9du);  // Magnetic Earth
+                        // Fiber Lock (PF_SPIDERWEB): the client's EF_BOTTOM_SPIDER web on the ground (roBrowserLegacy
+                        // groundEffectId 404, Rag/GroundHalo.js look 2)
+                        if (e.unitId == 0xb7) gu.halo.emplace(time_, e.gid * 2654435761u + 0xb7u, true);
                         if (e.unitId == 0x87) gu.rings.emplace(time_);  // Fire Pillar's rings (EF_FIREPILLARON)
                         if (e.unitId == 0x92) gu.venom.emplace(time_, e.gid * 2654435761u + 0x92u);  // Venom Dust (EF_VENOMDUST2)
+                        // Blinding Mist (PF_FOGWALL): the client's EF_BOTTOM_FOGWALL grey walls on each cell
+                        // (Rag/PulseWall.js)
+                        if (e.unitId == 0xb6) gu.wall.emplace(cfx::PulseWall::Kind::Fog, time_, e.gid * 2654435761u + 0xb6u);
                         if (e.unitId == 0x83 || e.unitId == 0x84)  // Sanctuary / Magnus Exorcismus cells
                             gu.wall.emplace(e.unitId == 0x84 ? cfx::PulseWall::Kind::Magnus : cfx::PulseWall::Kind::Sanctuary,
                                             time_, e.gid * 2654435761u + 0x83u);
@@ -15683,7 +15689,7 @@ void GameScene::render(Application& app) {
                 }
                 if (g.halo) {
                     g.halo->advance(time_);
-                    g.halo->draw(cfxBatch_, fxTexture(app, "aaa copy.bmp"), g.pos);
+                    g.halo->draw(cfxBatch_, fxTexture(app, g.unitId == 0xb7 ? "spiderweb.tga" : "aaa copy.bmp"), g.pos);
                 }
             }
             cfxBatch_.flush(pass);

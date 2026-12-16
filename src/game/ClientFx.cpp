@@ -1560,7 +1560,7 @@ void GroundFlare::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
     drawBand(out, tex, tintOf(0), 360, turn_, radius_, lean_, height_, std::min(alpha_, 255), base, 10);
 }
 
-GroundHalo::GroundHalo(double born, std::uint32_t seed) : born_(born) {
+GroundHalo::GroundHalo(double born, std::uint32_t seed, bool web) : born_(born), web_(web) {
     ClientRand rnd{seed};
     beat_ = rnd.range(360);
 }
@@ -1569,7 +1569,7 @@ void GroundHalo::advance(double now) {
     long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     if (due - ticks_ > 400) ticks_ = due - 400;
     while (ticks_ < due) {
-        beat_ += 3;
+        beat_ += web_ ? 1 : 3;
         if (beat_ >= 360) beat_ -= 360;
         ++ticks_;
     }
@@ -1577,7 +1577,7 @@ void GroundHalo::advance(double now) {
 
 void GroundHalo::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
     if (!tex || ticks_ < 1) return;
-    const float reach = 7.0f;
+    const float reach = web_ ? 12.0f : 7.0f;
     const float radius = reach * 0.8f + reach * 0.1f * (sinDeg(static_cast<float>(beat_)) + 1.0f);
     Vec3 c[4];
     for (int k = 0; k < 4; ++k) {
@@ -2836,13 +2836,13 @@ void VenomSparks::advance(double now) {
 PulseWall::PulseWall(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
     ClientRand rnd{seed};
     phase_ = rnd.range(360);
-    alpha_ = kind == Kind::Magnus ? 30 : 120;
+    alpha_ = kind == Kind::Sanctuary ? 120 : 30;
 }
 
 void PulseWall::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    const float top = kind_ == Kind::Magnus ? 50.0f : 16.0f;
-    const int fades = kind_ == Kind::Magnus ? 864 : 1880;
+    const float top = kind_ == Kind::Magnus ? 50.0f : kind_ == Kind::Fog ? 32.0f : 16.0f;
+    const int fades = kind_ == Kind::Magnus ? 864 : kind_ == Kind::Fog ? 29999 : 1880;
     // (a cell can stand for minutes: catch up at most a few seconds' ticks at once)
     if (due - ticks_ > 400) ticks_ = due - 400;
     while (ticks_ < due) {
@@ -2859,7 +2859,8 @@ void PulseWall::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
     if (!tex || alpha_ <= 0 || process_ < 1) return;
     const bool mag = kind_ == Kind::Magnus;
     const float half = mag ? 5.0f : 2.5f;
-    const int r = mag ? 255 : 235, g = 255, b = mag ? 255 : 235;
+    const bool fog = kind_ == Kind::Fog;
+    const int r = fog ? 80 : mag ? 255 : 235, g = fog ? 80 : 255, b = fog ? 80 : mag ? 255 : 235;
     const auto at = [&](float x, float z, float y) {
         const Vec3 w = toWorld(Vec3{x, y, z});
         return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
@@ -2880,6 +2881,20 @@ void PulseWall::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
         quad.p[3] = at(q[0], q[1], lo), quad.u[3] = 1, quad.v[3] = 1;
         out.add(quad);
     }
+    if (fog)  // the two walls across: c to b and a to d, twice as bright
+        for (int i = 0; i < 2; ++i) {
+            const float* p = c[i];
+            const float* q = c[i + 2];
+            Quad quad;
+            quad.tex = tex;
+            quad.abgr = packColor(r, g, b, std::min(255, alpha_ * 2));
+            quad.src = kSrcAlpha, quad.dst = kInvSrcAlpha;
+            quad.p[0] = at(p[0], p[1], hi), quad.u[0] = 0, quad.v[0] = 0;
+            quad.p[1] = at(q[0], q[1], hi), quad.u[1] = 1, quad.v[1] = 0;
+            quad.p[2] = at(p[0], p[1], lo), quad.u[2] = 0, quad.v[2] = 1;
+            quad.p[3] = at(q[0], q[1], lo), quad.u[3] = 1, quad.v[3] = 1;
+            out.add(quad);
+        }
 }
 
 // ---- The spreading ground flash -------------------------------------------------------------------------------------

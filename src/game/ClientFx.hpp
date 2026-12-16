@@ -2446,6 +2446,29 @@ private:
     bool maximize_ = false;
 };
 
+// Square walls round a unit's cell with lights running round them (EF_BOTTOM_BASILICA, EF_BOTTOM_BASILICA2, EF_BOTTOM_BLUE
+// and 2; roBrowserLegacy Rag/FloorColumns.js, CRagEffect TexturedFourRing / RenderRectUp2): an inner and an outer set,
+// each two low square walls rising over 90 ticks and two lights (lengths of wall) running round half a unit a tick,
+// half a lap apart; pale green (Basilica) or blue (the blue cells), added. They sink back after ~2400 ticks (the blue
+// cells 90 before they end; Basilica 2's once its unit has moved, after 200).
+class FloorColumns {
+public:
+    // kind 0 BASILICA, 1 BLUE / BLUE2, 2 BASILICA2; life in ticks
+    FloorColumns(int kind, double born, int life);
+    void advance(double now, bool moved);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    bool blue() const { return kind_ == 1; }
+
+private:
+    struct Part { int process = 0, alpha = 0, sinks = 0, set = 0; float top = 0, half = 0, height = 0, distance = 0, length = 0; bool light = false; };
+    void rise(Part& p, bool moved) const;
+    int kind_ = 0, life_ = 0;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Part> parts_;
+};
+
 // The Asura Strike casts' moons (EF_BEGINASURA1..7, roBrowserLegacy Rag/SkillIcon.js, CRagEffect TexturedSkillIcon /
 // RenderHaloLayers): ten camera-facing layers of the moon, each turned 45 degrees in its own plane, 3 apart round
 // a size of 18 (shrinking a tenth a tick for 50 ticks), 30 up, blended. For 20 ticks they brighten 13 a tick to 70

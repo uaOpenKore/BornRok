@@ -2608,6 +2608,7 @@ void GameScene::onExit(Application& app) {
     groundSamples_.clear();
     twilights_.clear();
     moonHalos_.clear();
+    floorColumns_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9814,6 +9815,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     groundSamples_.clear();
     twilights_.clear();
     moonHalos_.clear();
+    floorColumns_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -11981,6 +11983,7 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         // casting circles (CastRing.js): the begin-spell ones sound EF_BeginSpell.wav; the element changes none
         case 12: case 54: case 55: case 56: case 57: case 58: case 59: rings(40, "effect/ef_beginspell.wav"); return true;
         case 342: rings(1000, "effect/ef_beginspell.wav"); return true;                  // EF_COUPLECASTING
+        case 367: rings(60, nullptr); return true;  // EF_AURABLADE: white and yellow gathering rings, silent
         case 441: case 454: case 564: case 911: rings(60, "effect/ef_beginspell.wav"); return true;
         case 830: case 831: case 840: case 841: case 842: case 843: case 844: case 845:  // BEGINSPELL_N1-8
             rings(100, "effect/ef_beginspell.wav");
@@ -12433,6 +12436,14 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 case 701: add(15, "glow11.bmp", 99999999); break;
                 default: add(14, "glow12b .bmp", 99999999); break;
             }
+            return true;
+        }
+        case 374: case 715: case 716: case 802: {  // EF_BOTTOM_BASILICA / _BLUE / _BLUE2 / _BASILICA2 (FloorColumns.js)
+            const int kind = effectId == 374 ? 0 : effectId == 802 ? 2 : 1;
+            const int life = effectId == 374 ? 29999 : effectId == 715 ? 99999999 : effectId == 716 ? 360 : 2999;
+            std::erase_if(floorColumns_, [&](const FloorColumnsFx& f) { return f.gid == gid; });
+            floorColumns_.push_back({cfx::FloorColumns(kind, time_, life), gid, at, at});
+            if (effectId == 802) timedSfx_.push_back({time_ + 6 * cfx::kTickSec, "effect/wl_whiteimprison.wav", gid, at});
             return true;
         }
         case 467: case 468: case 469: case 470: case 471: case 472: case 473: {  // EF_BEGINASURA1..7 (SkillIcon.js)
@@ -19049,6 +19060,20 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Basilica's walls and the blue cells (FloorColumns.js) on their unit.
+            if (!floorColumns_.empty()) {
+                std::erase_if(floorColumns_, [&](const FloorColumnsFx& f) {
+                    return f.eff.finished(time_) || (f.gid != app.session().accountId && !actors_.count(f.gid));
+                });
+                for (FloorColumnsFx& f : floorColumns_) {
+                    if (f.gid == app.session().accountId) f.pos = playerPos_;
+                    else if (auto a = actors_.find(f.gid); a != actors_.end()) f.pos = a->second.pos;
+                    const bool moved = std::abs(f.pos.x - f.startPos.x) > 0.01f || std::abs(f.pos.z - f.startPos.z) > 0.01f;
+                    f.eff.advance(time_, moved);
+                    f.eff.draw(cfxBatch_, fxTexture(app, f.eff.blue() ? "ring_blue.tga" : "alpha_down.tga"), f.pos);
                 }
                 cfxBatch_.flush(pass);
             }

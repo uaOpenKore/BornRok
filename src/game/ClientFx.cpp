@@ -2085,6 +2085,124 @@ const AuraKind* auraKind(int k) {
 const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
 }  // namespace
 
+FloorColumns::FloorColumns(int kind, double born, int life) : kind_(kind), life_(life), born_(born) {
+    for (int s = 0; s < 2; ++s) {
+        const int set = kind * 10 + s;  // the client's kinds: 0/1, 10/11, 20/21
+        const bool inner = s == 0, blue = kind == 1, small = kind >= 1;
+        const auto top = [&](int index) { return index + (inner ? 30.0f : 20.0f); };
+        const auto sinking = [&](int fades) { return blue ? (life > 30000 ? 30000 : life - 90) : fades; };
+        for (int i = 0; i < 2; ++i) {
+            Part w;
+            w.set = set, w.top = top(i);
+            w.alpha = set == 0 || set == 10 || set == 20 ? 65 : 32;
+            w.sinks = sinking(set == 0 || set == 10 ? 2415 : set == 20 ? 2170 : set == 21 ? 2140 : 2385);
+            w.half = i * 0.4f + (small ? (inner ? 7.0f : 8.5f) : inner ? 12.5f : 14.0f);
+            parts_.push_back(w);
+        }
+        const float side = small ? 30.2f : 53.2f;
+        for (int i = 2; i < 4; ++i) {
+            Part l;
+            l.light = true, l.set = set, l.top = top(i), l.alpha = 15;
+            l.sinks = sinking(set >= 20 ? 2170 : 2415);
+            l.distance = inner ? (i - 2) * side : (i - 2) * side + side / 2;
+            l.half = small ? (inner ? 7.8f : 9.3f) : inner ? 13.3f : 14.8f;
+            l.length = small ? 18.6f : 26.6f;
+            parts_.push_back(l);
+        }
+    }
+}
+
+void FloorColumns::rise(Part& p, bool moved) const {
+    if (p.set >= 20 && p.process > 200 && moved && p.sinks > 2000) p.sinks = p.process;
+    if (p.process > p.sinks) {
+        int angle;
+        if (p.set >= 20) angle = (p.sinks - p.process + 18) * 5;
+        else if (p.set >= 10) angle = p.sinks - p.process + 90;
+        else angle = (p.set == 0 ? 2505 : 2475) - p.process;
+        p.height = sinDeg(static_cast<float>(std::clamp(angle, 0, 90))) * p.top;
+    } else if (p.process < 90) {
+        p.height = sinDeg(static_cast<float>(p.process)) * p.top;
+    } else {
+        p.height = p.top;
+    }
+}
+
+void FloorColumns::advance(double now, bool moved) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life_) {
+        for (Part& p : parts_) {
+            p.process = std::min(29000, p.process + 1);
+            if (p.light) {
+                p.distance += 0.5f;
+                const float lap = p.half * 8;
+                if (p.distance > lap) p.distance -= lap;
+            }
+            rise(p, moved);
+        }
+        ++ticks_;
+    }
+}
+
+void FloorColumns::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    struct P { float x, y, z; };
+    const auto quad = [&](const P& one, const P& two, const P& three, const P& four, int alpha, int r, int g, int b) {
+        const auto w = [&](const P& c) {
+            const Vec3 v = toWorld(Vec3{c.x, c.y, c.z});
+            return Vec3{base.x + v.x, base.y + v.y, base.z + v.z};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(r, g, b, alpha);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = w(four), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = w(three), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = w(one), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = w(two), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    };
+    for (const Part& p : parts_) {
+        if (p.alpha <= 0) continue;
+        const bool blueWalls = p.set >= 10 && p.set < 20;
+        const float h = p.half;
+        P a{h, -1, -h}, b{-h, -1, -h}, c{h, -1, h}, d{-h, -1, h};
+        int side = -1;
+        float bent = 0;
+        if (p.light) {
+            const float dist = p.distance, len = p.length;
+            if (dist < h * 2) {
+                side = 0, c.z = h - dist, a.z = c.z - len;
+                if (a.z < -h) bent = -h - a.z, a.z = -h, b.x = a.x - bent;
+            } else if (dist < h * 4) {
+                side = 1, a.x = h - (dist - h * 2), b.x = a.x - len;
+                if (b.x < -h) bent = -h - b.x, b.x = -h, d.z = b.z + bent;
+            } else if (dist < h * 6) {
+                side = 2, b.z = (dist - h * 4) - h, d.z = b.z + len;
+                if (d.z > h) bent = d.z - h, d.z = h, c.x = d.x + bent;
+            } else {
+                side = 3, d.x = (dist - h * 6) - h, c.x = d.x + len;
+                if (c.x > h) bent = c.x - h, c.x = h, a.z = c.z - bent;
+            }
+        }
+        const float y = -1 - p.height;
+        const P aU{a.x, y, a.z}, bU{b.x, y, b.z}, cU{c.x, y, c.z}, dU{d.x, y, d.z};
+        const P sides[4][4] = {{c, a, aU, cU}, {a, b, bU, aU}, {b, d, dU, bU}, {d, c, cU, dU}};
+        int r, g, bl;
+        if (p.light) r = blueWalls ? 50 : 150, g = blueWalls ? 50 : 250, bl = 250;
+        else r = blueWalls ? 100 : 200, g = blueWalls ? 100 : 250, bl = blueWalls ? 250 : 200;
+        if (!p.light) {
+            for (const auto& s : sides) quad(s[0], s[1], s[2], s[3], p.alpha, r, g, bl);
+        } else {
+            const auto& s = sides[side];
+            quad(s[0], s[1], s[2], s[3], p.alpha, r, g, bl);
+            if (bent > 0) {
+                const auto& n = sides[(side + 1) % 4];
+                quad(n[0], n[1], n[2], n[3], p.alpha, r, g, bl);
+            }
+        }
+    }
+}
+
 void MoonHalo::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 300) {

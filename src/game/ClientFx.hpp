@@ -343,6 +343,47 @@ private:
     int cycleCount_ = 0;
 };
 
+// Spikes of ice (roBrowserLegacy Rag/Spike.js, CRagEffect FrostDiver / FrostDiver2, PP_3DQUADHORN drawn by
+// RenderPyramid): four-sided pyramids of ice.tga, tilted at random, shooting out along their axis from 30 below the
+// ground, slowing (speed 3, -0.15 a tick), stopping at their 20th tick, fading over their last 10 of 40.
+// Frost Diver's trail (EF_FROSTDIVER 27) lays one a tick, 2 apart, from 5 toward the target on until within 2.5 of
+// it; the frozen one's burst (EF_FROSTDIVER2 28) raises eight at once about it. Alpha blended. Client units from the
+// effect's place; `ground(x, z)` gives the world ground height under a world point.
+class IceSpikes {
+public:
+    // the trail from the caster toward a target so far off (client units: x, z)
+    static IceSpikes trail(double born, std::uint32_t seed, float targetX, float targetZ);
+    static IceSpikes burst(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    template <class Ground>
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, Ground&& ground) const {
+        if (!tex) return;
+        for (const Spike& s : spikes_)
+            if (s.tick > 0) drawSpike(out, tex, s, base, ground(base.x - s.lift[0] * kWorldPerUnit,
+                                                                 base.z + s.lift[2] * kWorldPerUnit));
+    }
+
+private:
+    struct Spike {
+        float lift[3] = {}, moved[3] = {}, row[3][3] = {};
+        float size = 0, height = 0, speed = 3, accel = 0, alpha = 254, alphaSpeed = 0;
+        int tick = 0;
+    };
+    IceSpikes(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void launch(float liftX, float liftZ, float off, int angle, float size, float height, int lat, int lon,
+                float alpha);
+    void tick();
+    void drawSpike(QuadBatch& out, const Texture* tex, const Spike& s, const Vec3& base, float groundY) const;
+
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    bool trail_ = false, done_ = false;
+    float dirX_ = 0, dirZ_ = 0, targetX_ = 0, targetZ_ = 0, atX_ = 0, atZ_ = 0;
+    std::vector<Spike> spikes_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

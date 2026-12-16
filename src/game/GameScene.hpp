@@ -398,6 +398,8 @@ private:
     std::unordered_map<u32, GroundScopeFx> groundScopes_;  // caster gid -> its ground cast's target square
     struct LockOnFx { u32 dst = 0; double end = 0.0; cfx::LockOn ring; };
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
+    struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
+    std::vector<IceFx> iceFx_;
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

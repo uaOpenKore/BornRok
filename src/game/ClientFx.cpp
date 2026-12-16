@@ -873,6 +873,120 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
     }
 }
 
+// ---- Ice spikes ---------------------------------------------------------------------------------------------------
+
+IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {
+    IceSpikes e(born, seed);
+    e.trail_ = true;
+    e.targetX_ = targetX, e.targetZ_ = targetZ;
+    const float d = std::hypot(targetX, targetZ);
+    if (d > 0.0f) e.dirX_ = targetX / d, e.dirZ_ = targetZ / d;
+    e.atX_ = e.dirX_ * 5.0f, e.atZ_ = e.dirZ_ * 5.0f;  // from 5 toward the target
+    return e;
+}
+
+IceSpikes IceSpikes::burst(double born, std::uint32_t seed) {
+    IceSpikes e(born, seed);
+    for (int i = 0; i < 8; ++i) {  // the order the client draws its random numbers in
+        const int angle = e.rnd_.range(360);
+        const float off = static_cast<float>(e.rnd_.range(4) + 1) / 10.0f;
+        const float size = static_cast<float>(e.rnd_.range(250) + 100) / 100.0f;
+        const float height = static_cast<float>(e.rnd_.range(100) + 200) / 10.0f;
+        const int lon = e.rnd_.range(360);
+        const int lat = e.rnd_.range(20) + 80;
+        e.launch(0.0f, 0.0f, off, angle, size, height, lat, lon, 200.0f);
+    }
+    e.done_ = true;
+    return e;
+}
+
+void IceSpikes::launch(float liftX, float liftZ, float off, int angle, float size, float height, int lat, int lon,
+                       float alpha) {
+    Spike s;
+    s.lift[0] = sinDeg(static_cast<float>(angle)) * off + liftX;
+    s.lift[1] = 30.0f;  // 30 below the ground
+    s.lift[2] = -off * cosDeg(static_cast<float>(angle)) + liftZ;
+    s.size = size, s.height = height, s.alpha = alpha;
+    s.accel = -(3.0f / 40.0f) * 2.0f;  // slows to nothing over its life, twice over
+    // tilted lat degrees from up (an X turn), then turned lon about up (a Y turn): rows of X * Y
+    const float cx = cosDeg(static_cast<float>(lat)), sx = sinDeg(static_cast<float>(lat));
+    const float cy = cosDeg(static_cast<float>(lon)), sy = sinDeg(static_cast<float>(lon));
+    const float r[3][3] = {{cy, 0, -sy}, {sx * sy, cx, sx * cy}, {cx * sy, -sx, cx * cy}};
+    std::copy(&r[0][0], &r[0][0] + 9, &s.row[0][0]);
+    spikes_.push_back(s);
+}
+
+void IceSpikes::tick() {
+    const long t = ticks_++;
+    for (Spike& s : spikes_) {
+        if (s.tick > 40) continue;
+        s.speed += s.accel;
+        for (int k = 0; k < 3; ++k) s.moved[k] += s.speed * s.row[2][k];  // along its own axis
+        if (s.tick == 20) s.speed = s.accel = 0.0f;
+        if (s.tick == 30) s.alphaSpeed = -s.alpha / 10.0f;  // fades over its last 10
+        s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, 254.0f);
+        ++s.tick;
+    }
+    if (trail_ && !done_) {
+        // a spike a tick; the last within 2.5 of the target
+        if (std::hypot(atX_ - targetX_, atZ_ - targetZ_) <= 2.5f || t > 400) done_ = true;
+        const int angle = rnd_.range(360);
+        const float off = static_cast<float>(rnd_.range(10) + 5) / 10.0f;
+        const float size = static_cast<float>(rnd_.range(40) + 60) / 100.0f;
+        const float height = static_cast<float>(rnd_.range(30) + 150) / 10.0f;
+        const int lon = rnd_.range(360);
+        const int lat = rnd_.range(30) + 75;
+        launch(atX_, atZ_, off, angle, size, height, lat, lon, 254.0f);
+        atX_ += dirX_ * 2.0f, atZ_ += dirZ_ * 2.0f;
+    }
+}
+
+void IceSpikes::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 600) tick();
+}
+
+bool IceSpikes::finished(double now) const {
+    if (now < born_) return false;
+    if (!done_) return false;
+    for (const Spike& s : spikes_)
+        if (s.tick <= 40) return false;
+    return true;
+}
+
+void IceSpikes::drawSpike(QuadBatch& out, const Texture* tex, const Spike& s, const Vec3& base, float groundY) const {
+    if (s.tick > 40 || s.alpha <= 0.0f) return;
+    const float sz = s.size;
+    const float apex[3] = {0, 0, s.height};
+    const float faces[4][2][3] = {{{-sz, -sz, 0}, {sz, -sz, 0}},
+                                  {{-sz, -sz, 0}, {-sz, sz, 0}},
+                                  {{-sz, sz, 0}, {sz, sz, 0}},
+                                  {{sz, sz, 0}, {sz, -sz, 0}}};
+    // a point of the pyramid, turned, at its place: client units -> world
+    const auto place = [&](const float* p) {
+        Vec3 c{};
+        float* cc[3] = {&c.x, &c.y, &c.z};
+        for (int k = 0; k < 3; ++k)
+            *cc[k] = p[0] * s.row[0][k] + p[1] * s.row[1][k] + p[2] * s.row[2][k] + s.lift[k] + s.moved[k];
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, groundY + w.y, base.z + w.z};
+    };
+    const Vec3 top = place(apex);
+    float u = 0.0f;
+    for (const auto& f : faces) {
+        const float left = u;
+        u += 0.2f;
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(s.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        // one triangle: from (left, 1), apex (left, 0), to (u, 1); the fourth corner repeats the third
+        q.p[0] = place(f[0]), q.p[1] = top, q.p[2] = place(f[1]), q.p[3] = q.p[2];
+        q.u[0] = left, q.v[0] = 1, q.u[1] = left, q.v[1] = 0, q.u[2] = u, q.v[2] = 1, q.u[3] = u, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Lock-on ring ------------------------------------------------------------------------------------------------
 
 void LockOn::tick() {

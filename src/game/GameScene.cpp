@@ -2390,6 +2390,7 @@ void GameScene::onExit(Application& app) {
     castRings_.clear();
     groundScopes_.clear();
     lockOns_.clear();
+    iceFx_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5274,29 +5275,20 @@ void GameScene::pumpStream(Application& app) {
                             soulFx_.push_back(sf);
                         }
                     }
-                    // Frost Diver impact (15, MG_FROSTDIVER): doc16/FUN_005cb720 -> a one-shot 8-crystal
-                    // ice SHATTER on the frozen target (radial cosθ/-sinθ velocity, strong upward, big
-                    // ice-blue crystals, spin). Coded as 8 ice-blue shards bursting up + outward.
-                    // Frost Diver (15, MG_FROSTDIVER): coded 8-crystal ice shatter on the frozen target
-                    // (ice.tga). [nostalre QuadHorn ice-blade port reverted 2026-11-13 — it rendered as
-                    // thin strips: QuadHorn needs a spike-shaped texture, our ice.tga is a solid tile.]
+                    // Frost Diver (15, MG_FROSTDIVER), as the client draws it (roBrowserLegacy Rag/Spike.js): on the
+                    // damage packet the ice trail from the caster toward the target (EF_FROSTDIVER), and as the
+                    // damage lands the eight spikes bursting about the target (EF_FROSTDIVER2).
                     if (haveDst && sd.skillId == 15 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
-                        const Vec3 c{dstPos.x, dstPos.y + 0.5f, dstPos.z};
-                        const int iceTex = codedFxTexId(app, "ice.tga");  // the REAL ice crystal art (doc16: ice.tga)
-                        constexpr int kCrystals = 8;  // doc16: 8-crystal shatter
-                        for (int i = 0; i < kCrystals; ++i) {
-                            const float a = static_cast<float>(i) / kCrystals * 6.2831853f;
-                            const float f = 1.1f;
-                            skillParticles_.setEmitter(c);
-                            Particle p;
-                            p.vel = Vec3{std::cos(a) * f, 2.6f, std::sin(a) * f};  // burst out + strong up
-                            p.accel = Vec3{0.0f, -3.0f, 0.0f};
-                            p.r = 1.0f; p.g = 1.0f; p.b = 1.0f; p.a = 1.0f; p.da = -1.6f;  // real sprite art
-                            p.size = 0.4f; p.growth = 0.0f; p.life = 0.6f; p.fxTex = iceTex; p.alphaBlend = true;
-                            skillParticles_.emit(p);
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            const float cdx = -(dstPos.x - cp.x) / cfx::kWorldPerUnit;  // world -> client (x mirrored)
+                            const float cdz = (dstPos.z - cp.z) / cfx::kWorldPerUnit;
+                            iceFx_.push_back({cfx::IceSpikes::trail(time_, sd.src * 2654435761u + 11u, cdx, cdz), 0, cp});
                         }
+                        iceFx_.push_back({cfx::IceSpikes::burst(time_ + sd.sdelay / 1000.0, sd.dst * 2654435761u + 13u),
+                                          sd.dst, dstPos});
                     }
                     // Heaven's Drive (91, WZ_HEAVENDRIVE): doc16 -> a 5x5 grid of stone spikes erupting
                     // from the ground over the AoE (stone.bmp x25, shake). Coded as 25 brown earth spikes
@@ -8343,6 +8335,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     castRings_.clear();
     groundScopes_.clear();
     lockOns_.clear();
+    iceFx_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15782,6 +15775,24 @@ void GameScene::render(Application& app) {
                     it->second.ring.advance(time_);
                     it->second.ring.draw(cfxBatch_, tex, p);
                     ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Ice spikes (Frost Diver's trail and burst): the burst follows its target, the trail stays put.
+            if (!iceFx_.empty()) {
+                iceFx_.erase(std::remove_if(iceFx_.begin(), iceFx_.end(),
+                                            [&](const IceFx& f) { return f.eff.finished(time_); }),
+                             iceFx_.end());
+                const Texture* ice = fxTexture(app, "ice.tga");
+                for (IceFx& f : iceFx_) {
+                    f.eff.advance(time_);
+                    Vec3 p = f.pos;
+                    if (f.gid != 0) {
+                        if (f.gid == app.session().accountId) p = playerPos_;
+                        else if (auto a = actors_.find(f.gid); a != actors_.end()) p = a->second.pos;
+                        f.pos = p;
+                    }
+                    f.eff.draw(cfxBatch_, ice, p, [&](float x, float z) { return surfaceHeight(x, z); });
                 }
                 cfxBatch_.flush(pass);
             }

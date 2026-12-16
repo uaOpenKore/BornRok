@@ -6548,6 +6548,34 @@ void GameScene::pumpStream(Application& app) {
                             playWorldSfx(app, "effect/\xb8\xde\xc5\xd7\xbf\xc0 \xbe\xee\xbd\xe4\xc6\xae.wav", cp);
                         }
                     }
+                    // The body blinks of SkillUseEffect.js: Full Protection / Tarot (EF_CHEMICALBODY on the target, Tarot with
+                    // priest_slowpoison.wav), Double Casting (EF_DOUBLECASTBODY on the target, 마법력 증폭.wav), Memorize /
+                    // Change (EF_MEMORIZE on the caster), Shrink (EF_SHRINK on the caster), Close Confine (EF_QUAKEBODY4
+                    // on the target)
+                    if (sn.fail != 0) {
+                        int ef = 0;
+                        bool onSrc = false;
+                        const char* wav = nullptr;
+                        switch (sn.skillId) {
+                            case 479: ef = 500; break;
+                            case 489: ef = 500, wav = "effect/priest_slowpoison.wav"; break;
+                            case 482: ef = 521, wav = "effect/\xb8\xb6\xb9\xfd\xb7\xc2 \xc1\xf5\xc6\xf8.wav"; break;
+                            case 403: case 8004: ef = 505, onSrc = true; break;
+                            case 1002: ef = 599, onSrc = true; break;
+                            case 1005: ef = 602; break;
+                            default: break;
+                        }
+                        const u32 who = onSrc ? sn.src : sn.dst;
+                        Vec3 wp;
+                        bool have = ef != 0;
+                        if (have && who == app.session().accountId) wp = playerPos_;
+                        else if (auto a = actors_.find(who); have && a != actors_.end()) wp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            playClientEffect(app, static_cast<u32>(ef), who, wp);
+                            if (wav) playWorldSfx(app, wav, wp);
+                        }
+                    }
                     // Baby (408, WE_BABY; server sends 0x11a since 13dc9f0c): EF_BABY on the target (SkillUseEffect.js)
                     if (sn.skillId == 408 && sn.fail != 0) {
                         if (sn.dst == app.session().accountId) playClientEffect(app, 408, sn.dst, playerPos_);
@@ -12054,6 +12082,25 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
             curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
+            return true;
+        // the body blinks (Body.js blink): a colour on even ticks between two ticks of the effect
+        case 500:  // EF_CHEMICALBODY: blue, to tick 30
+            bodyFlickers_[gid] = {time_, Vec3{0.0f, 0.0f, 1.0f}, 0, 30, false};
+            return true;
+        case 521:  // EF_DOUBLECASTBODY: red, ticks 10-50
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 0.0f, 0.0f}, 10, 50, false};
+            return true;
+        case 505:  // EF_MEMORIZE: pale yellow, ticks 10-35, priest_suffragium.wav
+            bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 250.0f / 255.0f, 100.0f / 255.0f}, 10, 35, false};
+            playWorldSfx(app, "effect/priest_suffragium.wav", at);
+            return true;
+        case 599:  // EF_SHRINK: pale yellow, ticks 5-25, EF_BeginSpell.wav at tick 5
+            bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 250.0f / 255.0f, 100.0f / 255.0f}, 5, 25, false};
+            timedSfx_.push_back({time_ + 5 * cfx::kTickSec, "effect/ef_beginspell.wav", gid, at});
+            return true;
+        case 602:  // EF_QUAKEBODY4: ef_hit6.wav at tick 20, then red on even ticks to its end (60); (its quake: no rule)
+            bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 50.0f / 255.0f, 50.0f / 255.0f}, 21, 60, false};
+            timedSfx_.push_back({time_ + 20 * cfx::kTickSec, "effect/ef_hit6.wav", gid, at});
             return true;
         case 429: case 431: case 434:  // EF_HITLINE4 / 6 / 7 (HitLine.js Streaks)
             hitStreaks_.push_back({cfx::HitStreaks(effectId == 429 ? 4 : effectId == 431 ? 6 : 7, time_, seed), gid, at});

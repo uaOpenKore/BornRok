@@ -2398,6 +2398,7 @@ void GameScene::onExit(Application& app) {
     meleeHits_.clear();
     critBursts_.clear();
     blasts_.clear();
+    endures_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5766,6 +5767,10 @@ void GameScene::pumpStream(Application& app) {
                                         // банер, только меньше"; emitSkillBurst emits only the banner for 29).
                                         agiStreaks_.push_back({cfx::AgiStreaks(time_, sn.dst * 2654435761u + 37u), sn.dst, tp});
                                         emitSkillBurst(app, 29, tp);
+                                    } else if (sn.skillId == 8) {
+                                        // SM_ENDURE: the client's EF_ENDURE (the shrinking endure.tga and the
+                                        // alpha_down streaks racing in), on the screen over the unit
+                                        endures_.push_back({cfx::EndureSign(time_, sn.dst * 2654435761u + 8u), sn.dst, tp});
                                     } else if (sn.skillId == 30) {
                                         // AL_DECAGI: keep the coded grey flower (no nostalre source for the
                                         // debuff). Follows the unit via ruwachFx_ re-emit for ~1s.
@@ -8405,6 +8410,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     meleeHits_.clear();
     critBursts_.clear();
     blasts_.clear();
+    endures_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15882,6 +15888,21 @@ void GameScene::render(Application& app) {
                     b.eff.advance(time_);
                     const Vec3 at{b.pos.x, surfaceHeight(b.pos.x, b.pos.z), b.pos.z};
                     b.eff.draw(cfxBatch_, ring, sphere, at);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Endure (EF_ENDURE): the picture and the streaks on the screen, following the unit.
+            if (!endures_.empty()) {
+                endures_.erase(std::remove_if(endures_.begin(), endures_.end(),
+                                              [&](const EndureFx& e) { return e.eff.finished(time_); }),
+                               endures_.end());
+                const Texture* sign = fxTexture(app, "endure.tga");
+                const Texture* streak = fxTexture(app, "alpha_down.tga");
+                for (EndureFx& e : endures_) {
+                    if (e.gid == app.session().accountId) e.pos = playerPos_;
+                    else if (auto a = actors_.find(e.gid); a != actors_.end()) e.pos = a->second.pos;
+                    e.eff.advance(time_);
+                    e.eff.draw(cfxBatch_, sign, streak, e.pos, pass.right, pass.up, CharacterActor::worldPerPx());
                 }
                 cfxBatch_.flush(pass);
             }

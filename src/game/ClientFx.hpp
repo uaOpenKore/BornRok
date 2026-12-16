@@ -552,6 +552,35 @@ private:
     Part rings_[2], sphere_;
 };
 
+// Endure (EF_ENDURE, roBrowserLegacy Rag/Endure.js, CRagEffect Endure), drawn flat on the screen 20 px over the
+// character (following it), alpha blended, 80 ticks: the picture endure.tga, 150 px each way out from its middle,
+// shrinking by 5 a tick ever slower until tick 45, fading in over 20 and out over the last third; and for its first
+// 50 ticks a streak of alpha_down.tga every tick, 100 to 139 px out in a random direction and turned along it,
+// 0.6 to 1.59 wide and 30 to 49 long each way, racing in at 4 px a tick slowing to a stop over its 40 ticks, fading in
+// over 20 and out over its last 13 (those that would outlive the effect, from tick 41, stay dark).
+class EndureSign {
+public:
+    EndureSign(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 80; }
+    void draw(QuadBatch& out, const Texture* sign, const Texture* streak, const Vec3& base, const Vec3& camRight,
+              const Vec3& camUp, float worldPerPx) const;
+
+private:
+    struct Pic {
+        float x = 0, y = -20, movedX = 0, movedY = 0, heading = 0, speed = 0, accel = 0;
+        float width = 0, height = 0, widthSpeed = 0, widthAccel = 0, heightSpeed = 0, heightAccel = 0;
+        float alpha = 0, alphaSpeed = 254.0f / 20.0f;
+        int duration = 0, fadeOut = 0, tick = 0, settles = -1;
+        bool step();
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    Pic sign_;
+    std::vector<Pic> streaks_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

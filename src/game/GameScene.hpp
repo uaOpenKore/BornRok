@@ -415,6 +415,8 @@ private:
     std::vector<CritBurstFx> critBursts_;  // critical hits' screen bursts (EF_HIT2)
     struct BlastFx { cfx::Blast eff; Vec3 pos; };
     std::vector<BlastFx> blasts_;  // Magnum Break's blast (EF_MAGNUMBREAK)
+    struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
+    std::vector<EndureFx> endures_;  // Endure (EF_ENDURE)
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

@@ -1308,6 +1308,84 @@ void Blast::draw(QuadBatch& out, const Texture* ring, const Texture* sphere, con
     }
 }
 
+// ---- Endure -------------------------------------------------------------------------------------------------------
+
+EndureSign::EndureSign(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    sign_.duration = 80;
+    sign_.width = sign_.height = 150;
+    sign_.widthSpeed = sign_.heightSpeed = -5;
+    sign_.settles = 80 - 35;
+    sign_.widthAccel = sign_.heightAccel = 5.0f / sign_.settles;
+    sign_.fadeOut = 80 - 80 / 3;
+}
+
+bool EndureSign::Pic::step() {
+    if (tick > duration) return false;
+    speed += accel;
+    widthSpeed += widthAccel, heightSpeed += heightAccel;
+    if (settles >= 0 && tick >= settles) widthAccel = widthSpeed = heightAccel = heightSpeed = 0;
+    width += widthSpeed, height += heightSpeed;
+    movedX += sinDeg(static_cast<float>(static_cast<int>(heading))) * speed;
+    movedY -= cosDeg(static_cast<float>(static_cast<int>(heading))) * speed;
+    if (tick == fadeOut) alphaSpeed = -alpha / static_cast<float>(duration - tick);
+    alpha = std::clamp(alpha + alphaSpeed, 0.0f, 254.0f);
+    ++tick;
+    return true;
+}
+
+void EndureSign::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 80) {
+        const int t = ticks_++;
+        if (t < 50) {
+            Pic s;
+            s.duration = 40;
+            const int heading = rnd_.range(360);
+            s.heading = static_cast<float>(heading);
+            s.speed = -4.0f;
+            s.accel = 4.0f / 40.0f;
+            s.width = static_cast<float>(rnd_.range(100) + 60) / 100.0f;
+            s.height = static_cast<float>(rnd_.range(20) + 30);
+            s.fadeOut = 40 - 40 / 3;
+            const float radius = static_cast<float>(rnd_.range(40) + 100);
+            s.x = sinDeg(s.heading) * radius;
+            s.y = cosDeg(s.heading) * -radius - 20.0f;
+            if (t > 40) s.alphaSpeed = 0;  // would outlive the effect: the client's stays dark
+            streaks_.push_back(s);
+        }
+        sign_.step();
+        for (Pic& s : streaks_) s.step();
+    }
+}
+
+void EndureSign::draw(QuadBatch& out, const Texture* sign, const Texture* streak, const Vec3& base,
+                      const Vec3& camRight, const Vec3& camUp, float k) const {
+    const auto put = [&](const Pic& p, const Texture* tex, bool rolled) {
+        if (!tex || p.tick < 1 || p.alpha <= 0 || p.width <= 0 || p.height <= 0) return;
+        // standing on its middle, turned by its roll (the streaks': their heading); the picture's height runs
+        // from `height` below to `height` above
+        const float sn = rolled ? sinDeg(static_cast<float>(static_cast<int>(p.heading))) : 0.0f;
+        const float cs = rolled ? cosDeg(static_cast<float>(static_cast<int>(p.heading))) : 1.0f;
+        const float cx = p.x + p.movedX, cy = p.y + p.movedY, w = p.width, foot = p.height, head = -p.height;
+        const auto at = [&](float px, float py) {
+            const float sx = (cx + px) * k, sy = -(cy + py) * k;
+            return Vec3{base.x + camRight.x * sx + camUp.x * sy, base.y + camRight.y * sx + camUp.y * sy,
+                        base.z + camRight.z * sx + camUp.z * sy};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(p.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = at(-w * cs - foot * sn, -w * sn + foot * cs), q.u[0] = 0, q.v[0] = 1;
+        q.p[1] = at(w * cs - foot * sn, w * sn + foot * cs), q.u[1] = 1, q.v[1] = 1;
+        q.p[2] = at(-w * cs - head * sn, -w * sn + head * cs), q.u[2] = 0, q.v[2] = 0;
+        q.p[3] = at(w * cs - head * sn, w * sn + head * cs), q.u[3] = 1, q.v[3] = 0;
+        out.add(q);
+    };
+    put(sign_, sign, false);
+    for (const Pic& s : streaks_) put(s, streak, true);
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

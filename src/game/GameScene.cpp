@@ -11657,6 +11657,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             spriteFxs_.push_back(s);
             return true;
         }
+        case 53: {  // EF_POISONHIT: 이팩트/PoisonHit, 1.5 times its size, a frame every 2 ticks, once, where it began
+            SpriteFx s;
+            s.gid = 0, s.born = time_, s.pos = at, s.life = 50, s.animSpeed = 2, s.size = 1.5f;
+            s.sprite = "PoisonHit";
+            spriteFxs_.push_back(s);
+            return true;
+        }
         case 22:  // EF_SIGHT: Sight's flames for the effect's 270 ticks
             sightFx_.erase(gid);
             sightFx_[gid] = {time_, time_ + 270 * cfx::kTickSec};

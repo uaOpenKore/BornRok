@@ -22971,12 +22971,13 @@ void GameScene::drawMvpTimers(Application& app) {
     if (shown.size() > 8) shown.resize(8);
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
-    const float rowH = 16.0f, w = 230.0f, h = 22.0f + rowH * static_cast<float>(shown.size());
+    constexpr float kMvpFont = 0.775f;  // 12.4 px (S. 16.12: 2 pt smaller than 0.9 = 14.4 px)
+    const float rowH = 14.0f, w = 230.0f, h = 22.0f + rowH * static_cast<float>(shown.size());
     const float x = (mmSize_ > 0.0f ? mmX_ + mmSize_ : static_cast<float>(lastViewW_) / app.uiScale()) - w;
     const float y = (mmSize_ > 0.0f ? std::max(mmY_ + mmSize_, statusBottom_) + 6.0f : 200.0f);
     ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 200));
     const u32 yellow = ui::rgba(255, 225, 60, 255);  // S. 2026-11-24: the timers in yellow
-    font.draw(sb, x + 6.0f, y + 3.0f, 0.95f, yellow, "MVP timers");
+    font.draw(sb, x + 6.0f, y + 3.0f, 0.825f, yellow, "MVP timers");
     const InputState& in = app.input();
     if (ui::button(sb, font, in, x + w - 20.0f, y + 2.0f, 16.0f, 16.0f, "x", 0.9f)) mvpHidden_ = true;
     float ry = y + 20.0f;
@@ -22987,14 +22988,14 @@ void GameScene::drawMvpTimers(Application& app) {
         if (a >= 3600) std::snprintf(tb, sizeof(tb), "%s%lld:%02lld:%02lld", left < 0 ? "+" : "", a / 3600, a / 60 % 60, a % 60);
         else std::snprintf(tb, sizeof(tb), "%s%lld:%02lld", left < 0 ? "+" : "", a / 60, a % 60);
         const u32 col = left < 0 ? ui::rgba(170, 170, 140, 255) : left < 300 ? ui::rgba(255, 150, 60, 255) : yellow;
-        font.draw(sb, x + 6.0f, ry, 0.9f, col, t->name + "  " + t->map);
+        font.draw(sb, x + 6.0f, ry, kMvpFont, col, t->name + "  " + t->map);
         if (!t->killer.empty() && in.hit(x, ry, w, rowH)) {  // who killed it: under the mouse
             const std::string k = "by " + t->killer;
-            const float kw = font.width(k, 0.9f) + 10.0f;
+            const float kw = font.width(k, kMvpFont) + 10.0f;
             ui::panel(sb, x - kw - 4.0f, ry - 2.0f, kw, rowH + 2.0f, ui::rgba(0, 0, 0, 200));
-            font.draw(sb, x - kw + 1.0f, ry, 0.9f, ui::rgba(255, 205, 80, 255), k);
+            font.draw(sb, x - kw + 1.0f, ry, kMvpFont, ui::rgba(255, 205, 80, 255), k);
         }
-        font.draw(sb, x + w - 8.0f - font.width(tb, 0.9f), ry, 0.9f, col, tb);
+        font.draw(sb, x + w - 8.0f - font.width(tb, kMvpFont), ry, kMvpFont, col, tb);
         ry += rowH;
     }
     uiBlockRects_.push_back({x, y, w, h});

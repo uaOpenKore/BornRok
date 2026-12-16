@@ -5092,7 +5092,7 @@ void GameScene::pumpStream(Application& app) {
                     // sparks) and EF_HIT2 (the screen burst), on each of the packet's hits 0.2 s apart (the
                     // first hit only for firstHit), as the blow lands.
                     if (haveDst && sd.damage > 0 && sd.src != sd.dst) {
-                        struct HitFx { u16 skill; u8 each, first; };  // bit 0 EF_HIT1, bit 1 EF_HIT2
+                        struct HitFx { u16 skill; u8 each, first; };  // bit 0 EF_HIT1, bit 1 EF_HIT2, bit 2 EF_HIT4
                         static constexpr HitFx kHitFx[] = {
                             {5, 3, 0},    // SM_BASH
                             {11, 3, 0},   // MG_NAPALMBEAT
@@ -5104,6 +5104,7 @@ void GameScene::pumpStream(Application& app) {
                             {62, 2, 0},   // KN_BOWLINGBASH
                             {148, 1, 0},  // AC_CHARGEARROW
                             {267, 2, 0},  // MO_FINGEROFFENSIVE
+                            {151, 4, 0},  // KN_SPEARBOOMERANG: EF_HIT4 (with its spears, EF_SPEARBMR)
                         };
                         for (const HitFx& h : kHitFx) {
                             if (h.skill != sd.skillId) continue;
@@ -5120,7 +5121,11 @@ void GameScene::pumpStream(Application& app) {
                                 const double at = land + 0.2 * i;
                                 if (fx & 1) meleeHits_.push_back({cfx::MeleeHit(at, ++seed, facing), sd.dst, dstPos});
                                 if (fx & 2) critBursts_.push_back({cfx::ScreenBurst(at, ++seed), sd.dst, dstPos});
+                                if (fx & 4)
+                                    meleeHits_.push_back(
+                                        {cfx::MeleeHit(at, ++seed, facing, cfx::MeleeHit::Kind::Hit4), sd.dst, dstPos});
                             }
+                            if (h.each & 4) playWorldSfx(app, "effect/ef_hit4.wav", dstPos);
                             break;
                         }
                     }
@@ -15904,10 +15909,11 @@ void GameScene::render(Application& app) {
                     log::info("melee hit: sprite particle1 ready={}", soulSprite_.ready());
                 }
                 const Texture* ring = fxTexture(app, "ring_blue.tga");
+                const Texture* cone = fxTexture(app, "lens2.tga");  // EF_HIT4's
                 for (MeleeHitFx& m : meleeHits_) {
                     if (time_ < m.eff.born()) continue;
                     m.eff.advance(time_);
-                    m.eff.drawBand(cfxBatch_, ring, m.pos);  // where the hit was: it does not follow
+                    m.eff.drawBand(cfxBatch_, m.eff.kind() == cfx::MeleeHit::Kind::Hit4 ? cone : ring, m.pos);  // where the hit was: it does not follow
                 }
                 cfxBatch_.flush(pass);
                 if (soulSprite_.ready())

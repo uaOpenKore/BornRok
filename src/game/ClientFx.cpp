@@ -1060,16 +1060,21 @@ void AgiStreaks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- Melee hit ----------------------------------------------------------------------------------------------------
 
-MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing) : born_(born), rnd_{seed}, facing_(facing) {
+MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing, Kind kind)
+    : kind_(kind), born_(born), rnd_{seed}, facing_(facing) {
+    if (kind == Kind::Hit4) {
+        bandDur_ = 15, inner_ = 0.5f, outer_ = 4.0f, height_ = 0.0f, growth_ = 0.25f, faster_ = 0.15f;
+        sparkCount_ = 5;
+    }
     // the band: turned -90 about x (lying along the way), then `facing` about up; 10 up
-    riseAccel_ = -(0.7f / 10.0f) * 0.5f;
+    riseAccel_ = -(0.7f / static_cast<float>(bandDur_)) * 0.5f;
     const float cy = cosDeg(static_cast<float>(facing)), sy = sinDeg(static_cast<float>(facing));
     const float t[3][3] = {{cy, 0, -sy}, {-sy, 0, -cy}, {0, 1, 0}};
     std::copy(&t[0][0], &t[0][0] + 9, &turn_[0][0]);
     bandAt_ = {0, -10, 0};
-    for (int k = 0; k < 4; ++k) {
+    for (int k = 0; k < sparkCount_; ++k) {
         Spark& s = sparks_[k];
-        s.falls = k >= 2;
+        s.falls = kind == Kind::Hit1 && k >= 2;
         // aim: a heading up to 40 either side of the way (the falling ones: of behind), a pitch up to 50 up or down,
         // 4 to 7 out (the client's order of random numbers)
         const int heading = rnd_.range(80) + (s.falls ? facing + 140 : facing - 40);
@@ -1092,6 +1097,7 @@ MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing) : born_(born), r
             std::copy(r2, r2 + 3, s.row);
         }
         s.size = static_cast<float>(rnd_.range(100) + 60) / 100.0f;
+        if (kind == Kind::Hit4) s.shrinking = -s.size / s.duration;  // Hit4's shrink to nothing
         s.slowing = -(s.speed / s.duration) / 2.0f;
         s.fading = -s.alpha / s.duration;  // fades out all its time
         for (Vec3& p : s.trail) p = s.offset;
@@ -1101,14 +1107,17 @@ MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing) : born_(born), r
 void MeleeHit::tick() {
     const int t = ticks_++;
     // the band
-    if (t < 10) {
+    if (t < bandDur_) {
         rise_ += riseAccel_;
+        growth_ += faster_;
         // (0, -rise, 0) turned: along the way
         bandAt_ = {bandAt_.x - rise_ * turn_[1][0], bandAt_.y - rise_ * turn_[1][1], bandAt_.z - rise_ * turn_[1][2]};
-        if (t == 5) bandFade_ = -bandAlpha_ / 5.0f;
+        height_ += growth_;
+        if (t == bandDur_ - 5) bandFade_ = -bandAlpha_ / 5.0f;
         bandAlpha_ = std::clamp(bandAlpha_ + bandFade_, 0.0f, 254.0f);
     }
-    for (Spark& s : sparks_) {
+    for (int k = 0; k < sparkCount_; ++k) {
+        Spark& s = sparks_[k];
         if (s.tick > s.duration) {
             ++s.tick;
             continue;
@@ -1121,6 +1130,7 @@ void MeleeHit::tick() {
         Vec3 p{s.offset.x + s.flown.x, s.offset.y + s.flown.y, s.offset.z + s.flown.z};
         // a falling one bounces off the ground (down is +y), a third as fast again
         if (s.falls && s.lift > 0 && p.y > 0.0f) s.lift /= -1.5f;
+        s.size = std::max(0.0f, s.size + s.shrinking);
         s.alpha = std::max(0.0f, s.alpha + s.fading);
         s.trail[2] = s.trail[1], s.trail[1] = s.trail[0], s.trail[0] = p;
         ++s.tick;
@@ -1133,8 +1143,8 @@ void MeleeHit::advance(double now) {
 }
 
 void MeleeHit::drawBand(QuadBatch& out, const Texture* ring, const Vec3& base) const {
-    if (!ring || ticks_ < 1 || ticks_ > 10 || bandAlpha_ <= 0) return;
-    constexpr float inner = 5.0f, outer = 10.0f, height = 3.5f;
+    if (!ring || ticks_ < 1 || ticks_ > bandDur_ || bandAlpha_ <= 0) return;
+    const float inner = inner_, outer = outer_, height = height_;
     const auto point = [&](float x, float y, float z) {
         const Vec3 c{x * turn_[0][0] + y * turn_[1][0] + z * turn_[2][0] + bandAt_.x,
                      x * turn_[0][1] + y * turn_[1][1] + z * turn_[2][1] + bandAt_.y,

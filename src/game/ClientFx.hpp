@@ -455,9 +455,14 @@ private:
 // faster and bouncing off the ground; for 6 to 29 ticks each, fading all their time, each drawn three times (where it
 // is and the two ticks before, fainter and smaller). Client units from the hit one's feet; `facing` in degrees
 // (the client's heading: forward is (sin, cos) in its x, z).
+// Kind::Hit4 (EF_HIT4, Spear Boomerang's hit): instead a cone of lens2.tga, 4 across where it starts and 0.5 where
+// it ends, growing 0.25 longer a tick and that 0.15 more each tick, thrown that way for 15 ticks fading over its last
+// 5; and five sparks flying that way, shrinking to nothing.
 class MeleeHit {
 public:
-    MeleeHit(double born, std::uint32_t seed, int facing);
+    enum class Kind { Hit1, Hit4 };
+    MeleeHit(double born, std::uint32_t seed, int facing, Kind kind = Kind::Hit1);
+    Kind kind() const { return kind_; }
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ > 31; }
     double born() const { return born_; }
@@ -465,7 +470,8 @@ public:
     // each spark drawn: its world place, size and alpha (0..1), the oldest first
     template <class Fn>
     void eachSpark(const Vec3& base, Fn&& fn) const {
-        for (const Spark& s : sparks_) {
+        for (int k = 0; k < sparkCount_; ++k) {
+            const Spark& s = sparks_[k];
             if (s.tick < 1 || s.tick > s.duration + 1) continue;
             for (int i = 2; i >= 0; --i) {
                 if (s.tick - i < 1) continue;
@@ -481,19 +487,23 @@ private:
         bool falls = false;
         float row[3] = {};  // the way it flies (its turn's z row)
         Vec3 offset{}, flown{};
-        float speed = 0, slowing = 0, lift = 0, pull = 0, size = 0, alpha = 254, fading = 0;
+        float speed = 0, slowing = 0, lift = 0, pull = 0, size = 0, shrinking = 0, alpha = 254, fading = 0;
         int duration = 0, tick = 0;
         Vec3 trail[3] = {};
     };
     void tick();
+    Kind kind_ = Kind::Hit1;
     double born_ = 0.0;
     ClientRand rnd_;
     int ticks_ = 0, facing_ = 0;
-    // the band
+    // the band (a cone for Hit4)
     float rise_ = 0.7f, riseAccel_ = 0.0f, bandAlpha_ = 254, bandFade_ = 0;
+    int bandDur_ = 10;
+    float inner_ = 5.0f, outer_ = 10.0f, height_ = 3.5f, growth_ = 0.0f, faster_ = 0.0f;
     Vec3 bandAt_{};
     float turn_[3][3] = {};
-    Spark sparks_[4];
+    Spark sparks_[5];
+    int sparkCount_ = 4;
 };
 
 // The critical hit's burst (EF_HIT2, roBrowserLegacy Rag/ScreenHit.js Hit2 + Endure.js ScreenPicture), drawn flat on

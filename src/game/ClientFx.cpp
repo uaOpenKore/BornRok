@@ -972,7 +972,18 @@ void Pressure::drawRing(QuadBatch& out, const Texture* tex, const Vec3& base) co
 
 // ---- The wind's arcs (Ganbantein) ---------------------------------------------------------------------------------
 
-WindArcs::WindArcs(double born) : born_(born) {
+WindArcs::WindArcs(double born, bool portal5, std::uint32_t seed) : born_(born), portal5_(portal5) {
+    if (portal5) {
+        duration_ = 200;
+        ClientRand rnd{seed};
+        for (int i = 0; i < 4; ++i) {
+            Arc& a = arcs_[i];
+            a.open = 30, a.turn = i * 90, a.height = static_cast<float>(i * 2 + 3), a.length = 1.0f;
+            a.reach = rnd.range(101) * 0.01f + 2.5f;
+            a.rise = rnd.range(21) + 80;
+        }
+        return;
+    }
     static constexpr float kArcs[4][4] = {{90, 0, 3, 3}, {70, 10, 3.2f, 2.5f}, {50, 20, 3.4f, 2}, {30, 30, 3.6f, 1.5f}};
     for (int i = 0; i < 4; ++i)
         arcs_[i].open = static_cast<int>(kArcs[i][0]), arcs_[i].turn = static_cast<int>(kArcs[i][1]),
@@ -981,12 +992,13 @@ WindArcs::WindArcs(double born) : born_(born) {
 
 void WindArcs::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 300) {
+    while (ticks_ < due && ticks_ < duration_) {
         for (Arc& a : arcs_) {
             ++a.process;
             a.turn += 5;
             if (a.turn >= 360) a.turn -= 360;
             a.open = std::min(a.open + 3, 120);
+            if (portal5_ && a.process > 20) a.alpha = std::max(0, a.alpha - 2), a.reach += 0.1f;
             if (a.process < 12) a.alpha = std::min(250, a.alpha + 10);
         }
         ++ticks_;
@@ -1002,19 +1014,19 @@ void WindArcs::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const 
     for (const Arc& a : arcs_) {
         if (a.alpha <= 0) continue;
         const int step = std::max(1, a.open / 21);
-        const float outX = cosDeg(90.0f) * a.length, up = sinDeg(90.0f) * a.length;  // rise 90: straight up
+        const float outX = cosDeg(static_cast<float>(a.rise)) * a.length, up = sinDeg(static_cast<float>(a.rise)) * a.length;
         Vec3 lastLow{}, lastHigh{};
         int strip = 0;
         for (int offset = 0; offset < a.open; offset += step) {
             const float angle = static_cast<float>((a.turn + offset) % 360);
-            const Vec3 low{cosDeg(angle) * a.reach, -8.0f, sinDeg(angle) * a.reach};
-            const Vec3 high{low.x + cosDeg(angle) * outX, -(up + 8.0f), low.z + sinDeg(angle) * outX};
+            const Vec3 low{cosDeg(angle) * a.reach, -a.height, sinDeg(angle) * a.reach};
+            const Vec3 high{low.x + cosDeg(angle) * outX, -(up + a.height), low.z + sinDeg(angle) * outX};
             if (strip > 0) {
                 const int part = strip - 1;
                 const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
                 Quad q;
                 q.tex = tex;
-                q.abgr = packColor(100, 100, 255, a.alpha);
+                q.abgr = portal5_ ? packColor(255, 255, 170, a.alpha) : packColor(100, 100, 255, a.alpha);
                 q.src = kSrcAlpha, q.dst = kOne;
                 q.p[0] = place(lastHigh), q.u[0] = l, q.v[0] = 0;
                 q.p[1] = place(high), q.u[1] = r, q.v[1] = 0;
@@ -2565,7 +2577,7 @@ void HitPlates::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
 
 // ---- Combo Finish's sparks ----------------------------------------------------------------------------------------
 
-HitLineSparks::HitLineSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+HitLineSparks::HitLineSparks(double born, std::uint32_t seed, int kind) : born_(born), kind_(kind), rnd_{seed} {}
 
 void HitLineSparks::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
@@ -2632,7 +2644,8 @@ void HitLineSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) c
                 if (side > 0) {
                     Quad q;
                     q.tex = tex;
-                    q.abgr = packColor(255, 200, std::max(0, 150 - tail), alpha);
+                    q.abgr = kind_ == 2 ? packColor(255, std::max(0, 200 - tail), std::max(0, 200 - tail), alpha)
+                                        : packColor(255, 200, std::max(0, 150 - tail), alpha);
                     q.src = kSrcAlpha, q.dst = kOne;
                     q.p[0] = lastB, q.u[0] = 0, q.v[0] = 0;
                     q.p[1] = nb, q.u[1] = 1, q.v[1] = 0;

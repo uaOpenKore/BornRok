@@ -5515,6 +5515,10 @@ void GameScene::pumpStream(Application& app) {
                                                    sd.src, hp});
                         }
                     }
+                    // Raging Palm Strike (370, CH_PALMSTRIKE, the hit a second after the cast): the client's EF_HITLINE2 red
+                    // sparks bouncing off the struck one (roBrowserLegacy hitEffectId 376, Rag/HitLine.js)
+                    if (haveDst && sd.skillId == 370)
+                        hitLines_.push_back({cfx::HitLineSparks(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0), 2), dstPos});
                     // Combo Finish (273, MO_COMBOFINISH): the client's EF_HITLINE sparks bouncing off the struck one
                     if (haveDst && sd.skillId == 273)
                         hitLines_.push_back({cfx::HitLineSparks(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
@@ -6589,6 +6593,14 @@ void GameScene::pumpStream(Application& app) {
                     castRings_.erase(src);
                     if (cfx::CastRings::handles(aura))
                         castRings_.emplace(src, cfx::CastRings(aura, time_, static_cast<int>(ms / 16)));
+                    // Zen (401, CH_SOULCOLLECT): the client's EF_PORTAL5 pale yellow cloud arcs round the champion
+                    // as the cast begins (roBrowserLegacy beginCastEffectId [402, 12], Rag/StormKick.js Burst 1)
+                    if (sid == 401) {
+                        Vec3 zp = playerPos_;
+                        if (src != app.session().accountId)
+                            if (auto ci = actors_.find(src); ci != actors_.end()) zp = ci->second.pos;
+                        windArcs_.push_back({cfx::WindArcs(time_, true, src * 2654435761u + 402u), zp, src});
+                    }
                     noteSkillShout(src, sid);  // overhead skill-name yell at cast start (S.)
                     // S.: "на всех кастах кастующий должен останавливаться" -> the caster stands still while
                     // casting. Stop its glide the moment the cast begins (self: also drop the walk target /
@@ -15650,6 +15662,9 @@ void GameScene::render(Application& app) {
             if (!windArcs_.empty()) {
                 std::erase_if(windArcs_, [&](const WindArcsFx& w) { return w.eff.finished(time_); });
                 for (WindArcsFx& w : windArcs_) {
+                    if (w.gid == app.session().accountId) w.pos = playerPos_;  // Zen's follow the champion
+                    else if (w.gid != 0)
+                        if (auto a = actors_.find(w.gid); a != actors_.end()) w.pos = a->second.pos;
                     w.eff.advance(time_);
                     w.eff.draw(cfxBatch_, fxTexture(app, "cloud11.tga"), w.pos);
                 }

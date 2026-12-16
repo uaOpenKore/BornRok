@@ -464,7 +464,7 @@ private:
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
-    struct WindArcsFx { cfx::WindArcs eff; Vec3 pos; };
+    struct WindArcsFx { cfx::WindArcs eff; Vec3 pos; u32 gid = 0; };
     std::vector<WindArcsFx> windArcs_;  // Ganbantein's wind arcs (EF_WIND)
     struct SplineDrainFx { cfx::SplineDrain eff; u32 gid = 0; Vec3 pos; };
     std::vector<SplineDrainFx> splineDrains_;  // Soul Drain's particles (EF_ENERGYDRAIN)

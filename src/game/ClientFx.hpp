@@ -877,7 +877,8 @@ private:
 // 20 places fading toward the tail; from its 36th tick it fades by 5 a tick.
 class HitLineSparks {
 public:
-    HitLineSparks(double born, std::uint32_t seed);
+    // `kind` 2: EF_HITLINE2's red sparks (Raging Palm Strike); 0: warm white
+    HitLineSparks(double born, std::uint32_t seed, int kind = 0);
     void advance(double now);
     bool finished(double now) const;
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -891,6 +892,7 @@ private:
     };
     Vec3 place(const Line& l, int back) const;
     double born_ = 0.0;
+    int kind_ = 0;
     ClientRand rnd_;
     int ticks_ = 0;
     std::vector<Line> lines_;
@@ -1395,17 +1397,21 @@ private:
 // by RenderRiseArc): four arcs of cloud11.tga 8 up, 3 to 3.6 out and 3 to 1.5 high, 90 to 30 degrees wide (turned 0
 // to 30), turning 5 degrees a tick and opening 3 a tick to 120; blue (100,100,255), added, brightening 10 a tick for 11
 // ticks and staying for its 300.
+// `portal5` (EF_PORTAL5, Zen's cast, Burst kind 1): four arcs 30 wide a quarter turn apart, 3 to 9 up, 2.5 to 3.5 out
+// and 1 high, rising at 80 to 100 degrees, pale yellow (255,255,170); from their 21st tick they fade 2 a tick and
+// spread 0.1 a tick; 200 ticks.
 class WindArcs {
 public:
-    explicit WindArcs(double born);
+    explicit WindArcs(double born, bool portal5 = false, std::uint32_t seed = 1);
     void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
 private:
-    struct Arc { int process = 0, open = 0, turn = 0, alpha = 0; float reach = 0, length = 0; };
+    struct Arc { int process = 0, open = 0, turn = 0, alpha = 0, rise = 90; float reach = 0, length = 0, height = 8; };
     double born_ = 0.0;
-    long ticks_ = 0;
+    long ticks_ = 0, duration_ = 300;
+    bool portal5_ = false;
     Arc arcs_[4];
 };
 

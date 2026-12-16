@@ -1625,6 +1625,88 @@ void HasteUp::drawSparks(QuadBatch& out, const Texture* tex, const Vec3& base, c
     }
 }
 
+// ---- Triple Attack's clouds --------------------------------------------------------------------------------------
+
+namespace {
+// the client's Get_Angle: the heading of (x, y) in whole degrees (180 for none)
+int clientHeading(float x, float y) {
+    const float length = std::sqrt(x * x + y * y);
+    if (length <= 0.0f) return 180;
+    const float nx = x / length, ny = y / length;
+    for (int angle = 0; angle <= 180; ++angle)
+        if (nx >= cosDeg(static_cast<float>(angle))) return ny >= 0 ? angle : 360 - angle;
+    return 180;
+}
+}  // namespace
+
+CloudTrail::CloudTrail(double born, std::uint32_t seed, const Vec3& to) : born_(born), rnd_{seed}, to_(to) {}
+
+void CloudTrail::launch() {
+    for (int i = 0; i < 4; ++i) {
+        Trail t;
+        t.process = -rnd_.range(20);
+        t.way = clientHeading(to_.x, to_.z);
+        const float x = static_cast<float>(rnd_.range(100)) * 0.06f - 3.0f;
+        const float z = static_cast<float>(rnd_.range(100)) * 0.06f - 3.0f;
+        const float behind = static_cast<float>(rnd_.range(100)) * 0.15f;
+        t.fromX = x - cosDeg(static_cast<float>(t.way)) * behind;
+        t.fromZ = z - sinDeg(static_cast<float>(t.way)) * behind;
+        t.up = static_cast<float>(rnd_.range(100)) * 0.04f + 8.0f;
+        t.length = static_cast<float>(rnd_.range(100)) * 0.2f + 20.0f;
+        t.toX = t.fromX, t.toZ = t.fromZ;
+        trails_.push_back(t);
+    }
+}
+
+void CloudTrail::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 100) {
+        if (ticks_ <= 1) launch();  // at its first two ticks (the new ones move from the next)
+        for (std::size_t i = 0; i + (ticks_ <= 1 ? 4 : 0) < trails_.size(); ++i) {
+            Trail& t = trails_[i];
+            if (++t.process <= 0) continue;
+            t.alpha = t.process < 6 ? t.alpha + 8 : std::max(0, t.alpha - 4);
+            t.toX = t.length * cosDeg(static_cast<float>(t.way)) + t.fromX;
+            t.toZ = t.length * sinDeg(static_cast<float>(t.way)) + t.fromZ;
+        }
+        ++ticks_;
+    }
+}
+
+void CloudTrail::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const auto world = [&](float x, float y, float z) {
+        const Vec3 w = toWorld(Vec3{x, y, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Trail& t : trails_) {
+        if (t.alpha <= 0) continue;
+        const float across = static_cast<float>((t.way + 90) % 360);
+        for (int pass = 0; pass < 2; ++pass) {
+            const float radius = pass == 0 ? 0.25f : 0.5f;
+            Vec3 prevBase{}, prevTip{};
+            for (int angle = 0; angle <= 360; angle += 72) {
+                const float side = radius * cosDeg(static_cast<float>(angle));
+                const float x = side * cosDeg(across), z = side * sinDeg(across);
+                const float y = radius * sinDeg(static_cast<float>(angle)) - t.up;
+                const Vec3 b = world(x + t.fromX, y, z + t.fromZ), tip = world(x + t.toX, y, z + t.toZ);
+                if (angle > 0) {
+                    Quad q;
+                    q.tex = tex;
+                    q.abgr = pass == 0 ? packColor(255, 255, 55, t.alpha) : packColor(255, 255, 200, t.alpha);
+                    q.src = kSrcAlpha, q.dst = pass == 0 ? kInvSrcAlpha : kOne;
+                    q.p[0] = prevTip, q.u[0] = 0, q.v[0] = 0;
+                    q.p[1] = tip, q.u[1] = 1, q.v[1] = 0;
+                    q.p[2] = prevBase, q.u[2] = 0, q.v[2] = 1;
+                    q.p[3] = b, q.u[3] = 1, q.v[3] = 1;
+                    out.add(q);
+                }
+                prevBase = b, prevTip = tip;
+            }
+        }
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

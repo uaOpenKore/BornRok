@@ -747,6 +747,32 @@ private:
     Orbit orbits_[4];
 };
 
+// Triple Attack's clouds (EF_TRIPLEATTACK, roBrowserLegacy Rag/CloudTrail.js, CRagEffect CloudDrift), 100 ticks: at
+// its first two ticks four trails each from a spot near the attacker (3 to either side, up to 15 behind, 8 to 12 up),
+// running 20 to 40 the way to the target: a thin pentagon of cloud11.tga (0.25 round, blended, yellow 255,255,55)
+// and one 0.25 wider (added, 255,255,200) swept along it. Each waits up to 19 ticks, brightens 8 a tick for 5 ticks
+// and fades 4 a tick. Where the attacker stood (they do not follow); `to` the target from there, client units.
+class CloudTrail {
+public:
+    CloudTrail(double born, std::uint32_t seed, const Vec3& to);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 100; }
+    int ticks() const { return ticks_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Trail {
+        int process = 0, alpha = 0, way = 0;
+        float fromX = 0, fromZ = 0, up = 0, length = 0, toX = 0, toZ = 0;
+    };
+    void launch();
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    Vec3 to_{};
+    std::vector<Trail> trails_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

@@ -2405,6 +2405,7 @@ void GameScene::onExit(Application& app) {
     thrown_.clear();
     screenRings_.clear();
     hasteUps_.clear();
+    cloudTrails_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5411,6 +5412,14 @@ void GameScene::pumpStream(Application& app) {
                         }
                         iceFx_.push_back({cfx::IceSpikes::burst(time_ + sd.sdelay / 1000.0, sd.dst * 2654435761u + 13u),
                                           sd.dst, dstPos});
+                    }
+                    // Triple Attack (263, MO_TRIPLEATTACK): the client's EF_TRIPLEATTACK clouds from the attacker
+                    if (haveDst && sd.skillId == 263) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            const Vec3 to{-(dstPos.x - cp.x) / cfx::kWorldPerUnit, 0.0f, (dstPos.z - cp.z) / cfx::kWorldPerUnit};
+                            cloudTrails_.push_back({cfx::CloudTrail(time_, sd.src * 2654435761u + static_cast<u32>(time_ * 1000.0), to), cp});
+                        }
                     }
                     // Sonic Blow (136): the client's EF_SONICBLOW ring on the screen over the caster, once a cast
                     if (sd.skillId == 136 && (lastRingSkill_ != 136 || time_ - lastRingAt_ > 0.5)) {
@@ -8525,6 +8534,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     thrown_.clear();
     screenRings_.clear();
     hasteUps_.clear();
+    cloudTrails_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15981,6 +15991,21 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Triple Attack's clouds (EF_TRIPLEATTACK), where the attacker stood, with its three hit sounds.
+            if (!cloudTrails_.empty()) {
+                cloudTrails_.erase(std::remove_if(cloudTrails_.begin(), cloudTrails_.end(),
+                                                  [&](const CloudTrailFx& c) { return c.eff.finished(time_); }),
+                                   cloudTrails_.end());
+                const Texture* tex = fxTexture(app, "cloud11.tga");
+                for (CloudTrailFx& c : cloudTrails_) {
+                    c.eff.advance(time_);
+                    static const int kAt[3] = {10, 20, 30};
+                    static const char* const kWave[3] = {"effect/ef_hit2.wav", "effect/ef_hit4.wav", "effect/ef_hit2.wav"};
+                    while (c.sounds < 3 && c.eff.ticks() > kAt[c.sounds]) playWorldSfx(app, kWave[c.sounds++], c.pos);
+                    c.eff.draw(cfxBatch_, tex, c.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Adrenaline Rush (EF_HASTEUP): the sparks on the screen and the circling sparkles, following the unit.
             if (!hasteUps_.empty()) {

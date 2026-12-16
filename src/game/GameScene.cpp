@@ -5395,6 +5395,11 @@ void GameScene::pumpStream(Application& app) {
                                                     "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                         }
                     }
+                    // Napalm Vulcan (400): EF_NAPALMVALCAN on the target (PlaySkillEffect on TARGET: its sounds only)
+                    if (haveDst && sd.skillId == 400 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        playClientEffect(app, 401, sd.dst, dstPos);
+                    }
                     // Spiral Pierce (397): EF_MAGNUM2 on the target (PlaySkillEffect on TARGET)
                     if (haveDst && sd.skillId == 397 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
@@ -12023,6 +12028,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
             curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
+            return true;
+        case 401:  // EF_NAPALMVALCAN (ScreenHit.js): no pictures, the Napalm Beat sound on ticks 20, 30, 40, 50, 60
+            for (int t = 20; t <= 60; t += 10)
+                timedSfx_.push_back({time_ + t * cfx::kTickSec, "effect/ef_napalmbeat.wav", gid, at});
             return true;
         case 339:  // EF_MAGNUM2 (MagnumBreak.js): fire rings round the unit; sounds at ticks 20 and 30
             magnumRings_.push_back({cfx::MagnumRings(time_), gid, at});

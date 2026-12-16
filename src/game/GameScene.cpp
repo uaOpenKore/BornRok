@@ -2595,6 +2595,7 @@ void GameScene::onExit(Application& app) {
     hitPlates_.clear();
     hitLines_.clear();
     revives_.clear();
+    bandSets_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9785,6 +9786,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     hitPlates_.clear();
     hitLines_.clear();
     revives_.clear();
+    bandSets_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12217,6 +12219,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (effectId == 332 || effectId == 753) playWorldSfx(app, "effect/\xc8\xed\xb1\xe2.wav", at);
             if (effectId == 753)
                 timedSfx_.push_back({time_ + cfx::kTickSec, "effect/\xbb\xfe\xc7\xc1\xbd\xb4\xc6\xc3.wav", gid, at});
+            return true;
+        }
+        case 34: case 6: case 221: case 138: {  // EF_TELEPORTATION / ENTRY / POTIONPILLAR / FIREPILLARON (Cylinder.js)
+            const int kind = effectId == 34 ? 0 : effectId == 6 ? 1 : effectId == 221 ? 2 : 3;
+            if (bandSets_.size() >= 16) bandSets_.erase(bandSets_.begin());
+            bandSets_.push_back({cfx::BandSet(kind, time_), kind, at});
+            if (effectId == 34) playWorldSfx(app, "effect/ef_teleportation.wav", at);
             return true;
         }
         case 345:  // EF_SAINTWING (SaintWing.js): wings on the unit's back for good
@@ -18691,6 +18700,16 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Bands of light by id (EF_TELEPORTATION, EF_ENTRY, EF_POTIONPILLAR, EF_FIREPILLARON), where made.
+            if (!bandSets_.empty()) {
+                std::erase_if(bandSets_, [&](const BandSetFx& b) { return b.eff.finished(time_); });
+                static const char* const kTex[4] = {"ring_blue.tga", "ring_blue.tga", "alpha_down.tga", "magic_red.tga"};
+                for (BandSetFx& b : bandSets_) {
+                    b.eff.advance(time_);
+                    b.eff.draw(cfxBatch_, fxTexture(app, kTex[b.kind]), b.pos);
                 }
                 cfxBatch_.flush(pass);
             }

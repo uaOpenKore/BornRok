@@ -433,6 +433,8 @@ private:
     std::vector<AuraSheetFx> auraSheets_;  // Detecting's ground flash (EF_DETECTING)
     struct ReviveFx { cfx::Revive eff; Vec3 pos; };
     std::vector<ReviveFx> revives_;  // Resurrection's rings (EF_REVIVE)
+    struct BandSetFx { cfx::BandSet eff; int kind = 0; Vec3 pos; };
+    std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };
     std::vector<HitLineFx> hitLines_;  // Combo Finish's sparks (EF_HITLINE)
     struct HitPlatesFx { cfx::HitPlates eff; Vec3 pos; };

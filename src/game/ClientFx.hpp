@@ -1564,6 +1564,33 @@ private:
     std::vector<Band> bands_;
 };
 
+// Bands of light where they were made (roBrowserLegacy Rag/Cylinder.js, CRagEffect's cases of PP_3DCYLINDER):
+// 0 the teleport (EF_TELEPORTATION, 100 ticks): a ring_blue.tga band 4 across growing 5 a tick taller and that 0.25
+//   more each tick (to 100), turning 2 a tick, fading and narrowing to nothing over its 60 ticks;
+// 1 arriving (EF_ENTRY, 100): a ring_blue.tga band 6 to 5 across, 6.5 high and lower by 0.1 a tick, widening 0.08 a
+//   tick, turning -10 a tick, brightening 10 a tick to 245, fading over its last 11 of 55; inside it a pillar of it
+//   (a piece every 45) 4.5 across turning 10 a tick, growing 2.5 a tick taller slowing to none, at 160, fading over
+//   its last 18 of 55;
+// 2 a potion's pillar (EF_POTIONPILLAR, 150): every tick a band of alpha_down.tga 4.5 across and 10 high, growing 1 a
+//   tick taller and that 0.01 more each tick, brightening to 90 over 20 ticks, fading over its last 10 of 50;
+// 3 the Fire Pillar's rings (EF_FIREPILLARON, 8000): as RingStack.
+class BandSet {
+public:
+    BandSet(int kind, double born) : kind_(kind), born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life() && bands_.empty(); }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+        for (const Band& b : bands_) b.draw(out, tex, base);
+    }
+
+private:
+    long life() const { return kind_ == 3 ? 8000 : kind_ == 2 ? 150 : 100; }
+    int kind_;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Band> bands_;
+};
+
 // The flash spreading on the ground (roBrowserLegacy Rag/SkillAura.js AuraSheet, CRagEffect TexturedSkillAura):
 // Detecting (EF_DETECTING) a white square of effect\fashasha.tga lying flat 5 above the spot, its half-width growing
 // 1.5 a tick (faster each tick) for 17 ticks, then 0.1 a tick; opaque, fading from its 40th tick to its 57th.

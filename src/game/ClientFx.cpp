@@ -5991,6 +5991,55 @@ void Revive::advance(double now) {
     }
 }
 
+void BandSet::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (kind_ == 3 && due - ticks_ > 400) ticks_ = std::max(ticks_, due - 400);  // (only the turn depends on it)
+    while (ticks_ < due && ticks_ < life()) {
+        if (ticks_ == 0 && kind_ == 0) {
+            Band b;
+            b.duration = 60, b.shrinks = true, b.longitude[1] = 2.0f;
+            b.outer[0] = b.inner[0] = 4.0f;
+            b.height[1] = 5.0f, b.height[2] = 0.25f;
+            b.fadeOutCnt = 0;
+            bands_.push_back(b);
+        } else if (ticks_ == 0 && kind_ == 1) {
+            Band ring;
+            ring.duration = 55, ring.rise[1] = -0.00007f, ring.longitude[1] = -10.0f;
+            ring.outer[0] = 6.0f, ring.outer[1] = 0.08f, ring.inner[0] = 5.0f;
+            ring.height[0] = 6.5f, ring.height[1] = -0.1f;
+            ring.alpha = 5.0f, ring.maxAlpha = 245.0f, ring.alphaSpeed = 10.0f, ring.fadeOutCnt = 55 - 11;
+            bands_.push_back(ring);
+            Band pillar;  // (its pieces every 45: drawn every 36 here, as all bands)
+            const float slowing = -2.5f / 55.0f;
+            pillar.duration = 55, pillar.longitude[1] = 10.0f;
+            pillar.outer[0] = pillar.inner[0] = 4.5f;
+            pillar.height[1] = 2.5f, pillar.height[2] = slowing + slowing;
+            pillar.alpha = 160.0f, pillar.fadeOutCnt = 55 - 18;
+            bands_.push_back(pillar);
+        } else if (kind_ == 2) {
+            Band b;
+            b.duration = 50;
+            b.inner[0] = b.outer[0] = 4.5f;
+            b.height[0] = 10.0f, b.height[1] = 1.0f, b.height[2] = 0.01f;
+            b.alpha = 0.0f, b.maxAlpha = 90.0f, b.alphaSpeed = 90.0f / 20.0f, b.fadeOutCnt = 50 - 10;
+            bands_.push_back(b);
+        } else if (ticks_ == 0 && kind_ == 3) {
+            for (int i = 0; i < 3; ++i) {
+                Band b;
+                b.duration = 8000, b.longitude[1] = -3.0f;
+                b.outer[0] = static_cast<float>(i + 4), b.inner[0] = static_cast<float>(i) + 2.5f;
+                b.height[0] = static_cast<float>((6 - 2 * i) * (4 - i) + 1) + 2.5f;
+                b.alpha = 240.0f;
+                bands_.push_back(b);
+            }
+        }
+        const long left = life() - ticks_;
+        bands_.erase(std::remove_if(bands_.begin(), bands_.end(), [&](Band& b) { return !b.tick(left); }), bands_.end());
+        ++ticks_;
+    }
+    if (ticks_ >= life()) bands_.clear();
+}
+
 // ---- Blitz Beat -----------------------------------------------------------------------------------------------------
 
 BlitzBeat::BlitzBeat(double born, std::uint32_t seed, float facing, int hits)

@@ -887,6 +887,79 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The Soul Link (the Spirit skills) -------------------------------------------------------------------------------
+
+SoulLink::SoulLink(double born) : born_(born) {}
+
+void SoulLink::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        if (ticks_ == 1 || ticks_ == 21) {
+            const bool second = ticks_ == 21;
+            static constexpr int kWords[2][4] = {{3, 2, 1, 0}, {6, 5, 4, 3}};  // l u o s, k n i l
+            for (int i = 0; i < 4; ++i) {
+                Letter l;
+                l.texture = kWords[second ? 1 : 0][i];
+                l.process = i * 20 - (second ? 120 : 60);
+                l.offset = static_cast<float>((second ? 22 : -4) - i * 6);
+                letters_.push_back(l);
+            }
+        }
+        const int process = ++process_;
+        if (process <= 10) alpha_ += 20.0f;
+        else if (process > 170) alpha_ = std::max(0.0f, alpha_ - 5.0f);
+        angle_ = std::min(359.0f, process / 10.0f / 3.0f + angle_);
+        const int angle = static_cast<int>(angle_);
+        along_ = angle / 6.0f - 30.0f;
+        up_ = -sinDeg(static_cast<float>(angle)) * 20.0f - 40.0f;
+        for (Letter& l : letters_) {
+            if (++l.process <= 0) continue;
+            if (l.process < 20) {
+                for (int layer = 1; layer <= 10; ++layer) l.alphas[layer] = std::min(l.alphas[layer] + 13.0f, 10.0f + layer * 23.0f);
+                continue;
+            }
+            for (int layer = 1; layer < 9; ++layer) l.alphas[layer] = std::max(0.0f, l.alphas[layer] - 2.0f);
+            if (l.process > 100)
+                for (int layer : {9, 10}) {
+                    const float left = l.alphas[layer] - 5.0f;
+                    if (left > 0.0f) l.distance *= 1.005f;
+                    l.alphas[layer] = std::max(0.0f, left);
+                }
+        }
+        ++ticks_;
+    }
+}
+
+void SoulLink::draw(QuadBatch& out, const Texture* const letters[7], const Texture* light, const Vec3& base,
+                    const Vec3& camRight, const Vec3& camUp) const {
+    // a square facing the camera: `right` along the screen, `up` above the ground (client units), its corners at
+    // (cos, -sin) of 225, 315, 135 and 45 degrees times `radius` (teiRect's four, three, one, two)
+    const auto square = [&](const Texture* t, float right, float lift, float radius, int r, int g, int b, int alpha,
+                            bool added) {
+        if (!t || alpha <= 0) return;
+        const Vec3 c{base.x + camRight.x * right * kWorldPerUnit, base.y + lift * kWorldPerUnit + camRight.y * right * kWorldPerUnit,
+                     base.z + camRight.z * right * kWorldPerUnit};
+        static constexpr int kAngles[4] = {225, 315, 135, 45};
+        static constexpr float kU[4] = {0, 1, 0, 1}, kV[4] = {0, 0, 1, 1};
+        Quad q;
+        q.tex = t;
+        q.abgr = packColor(r, g, b, std::min(255, alpha));
+        q.src = kSrcAlpha, q.dst = added ? kOne : kInvSrcAlpha;
+        for (int k = 0; k < 4; ++k) {
+            const float rx = cosDeg(static_cast<float>(kAngles[k])) * radius * kWorldPerUnit;
+            const float uy = -sinDeg(static_cast<float>(kAngles[k])) * radius * kWorldPerUnit;
+            q.p[k] = {c.x + camRight.x * rx + camUp.x * uy, c.y + camRight.y * rx + camUp.y * uy, c.z + camRight.z * rx + camUp.z * uy};
+            q.u[k] = kU[k], q.v[k] = kV[k];
+        }
+        out.add(q);
+    };
+    for (const Letter& l : letters_)
+        for (int layer = 10; layer >= 1; --layer)  // the outermost first
+            square(letters[l.texture], l.offset, 40.0f, (10 - layer) + l.distance, 255, 255, 255,
+                   static_cast<int>(l.alphas[layer]), false);
+    if (process_ > 0) square(light, along_, -up_, 2.5f, 125, 125, 255, static_cast<int>(alpha_), true);
+}
+
 // ---- Puffs of smoke (Taekwon Jump) ----------------------------------------------------------------------------------
 
 void Peong::drift(float* angles, int at) {

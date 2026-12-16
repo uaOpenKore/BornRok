@@ -610,6 +610,20 @@ void drawCountBW(SpriteBatch& sb, const Font& font, float x, float y, float scal
     font.draw(sb, x, y, scale, ui::rgba(0, 0, 0, 255), s);   // black fill
 }
 
+// The further .str files some skills play with their skillFxDef one, on the same unit (roBrowserLegacy EffectTable
+// entries of more than one STR), null-terminated.
+const char* const* skillFxExtras(u16 id) {
+    static const char* const kCounter[] = {"new_counter_slash/new_counter_slash_bottom/new_counter_slash_bottom", nullptr};
+    static const char* const kAssassin[] = {"assasin_poisonreact_1st", nullptr};
+    static const char* const kHunter[] = {"hunter_poison", "hunter_shockwave_blue", nullptr};
+    switch (id) {
+        case 419: return kCounter;   // TK_COUNTER
+        case 457: return kAssassin;  // SL_ASSASIN
+        case 460: return kHunter;    // SL_HUNTER
+        default: return nullptr;
+    }
+}
+
 SkillFxDef skillFxDef(u16 id) {
     switch (id) {
         // Swordman / Knight
@@ -664,6 +678,7 @@ SkillFxDef skillFxDef(u16 id) {
         case 108: return {"repairweapon", false};     // BS_REPAIRWEAPON (repairweapon.str in GRF)
         case 110: return {"crashearth", false};       // BS_HAMMERFALL
         case 111: return {"adrenaline", false};       // BS_ADRENALINE
+        case 459: return {"adrenaline", false};       // BS_ADRENALINE2 (rbl ef_bs_adrenaline2)
         case 112: return {"weaponperfection", false}; // BS_WEAPONPERFECT
         case 114: return {"maximizepower", false};    // BS_MAXIMIZE
         case 153: return {"cartrevolution", false};   // MC_CARTREVOLUTION
@@ -703,6 +718,9 @@ SkillFxDef skillFxDef(u16 id) {
         case 281: return {"enc_ice", false};          // SA_FROSTWEAPON
         case 282: return {"enc_wind", false};         // SA_LIGHTNINGLOADER
         case 283: return {"enc_earth", false};        // SA_SEISMICWEAPON
+        case 419: return {"new_counter_slash/new_counter_slash/new_counter_slash", false};  // TK_COUNTER (rbl ef_tk_counter)
+        case 457: return {"assasin_poisonreact", false};  // SL_ASSASIN (rbl ef_sl_assasin)
+        case 460: return {"hunter_loud", false};          // SL_HUNTER (rbl ef_sl_hunter)
         case 375: return {"\xbc\xd2\xbf\xef\xb9\xf8", false};  // PF_SOULBURN: 소울번.str (EF_SOULBURN 406)
         case 276: return {"\xb8\xc5\xc1\xf7\xb7\xce\xb5\xe5", false};  // SA_MAGICROD: 매직로드.str (EF_MAGICROD 244)
         case 277: return {"spell", false};            // SA_SPELLBREAKER: spell.str (EF_SPELLBREAKER 234)
@@ -2448,6 +2466,7 @@ void GameScene::onExit(Application& app) {
     electricBolts_.clear();
     blackDevils_.clear();
     peongs_.clear();
+    soulLinks_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5319,8 +5338,11 @@ void GameScene::pumpStream(Application& app) {
                     }
                     if (haveDst) {
                         const SkillFxDef fx = skillFxDef(sd.skillId);
-                        if (fx.str && !fx.ground)
+                        if (fx.str && !fx.ground) {
                             skillFx_.push_back({dstPos, time_, fx.str, sd.dst});  // follow the target
+                            if (const char* const* extra = skillFxExtras(sd.skillId))
+                                for (; *extra; ++extra) skillFx_.push_back({dstPos, time_, *extra, sd.dst});
+                        }
                         else if (!fx.str && !isCodedBurstSkill(sd.skillId) && !isBasicMeleeSkill(sd.skillId) &&
                                  sd.skillId != 47 &&  // Arrow Shower: dedicated arrowshot.str below, no generic glow
                                  sd.skillId != 251 &&  // Shield Boomerang: dedicated flying-shield branch below (don't draw a glow NOR steal the fx debounce)
@@ -5956,6 +5978,20 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // The Spirits (445-461, 494, SL_*: Alchemist to Soul Linker, and Rebirth; not the Assassin's and
+                    // Hunter's, which play their own .str): the client's EF_SOULLINK on the soul linker, a blue light
+                    // sweeping past and the letters SOUL and LINK (roBrowserLegacy effectId [424, 503],
+                    // Rag/SoulLink.js; EF_ASURABODY's body glow is left for the status pass)
+                    if (sn.fail != 0 && ((sn.skillId >= 445 && sn.skillId <= 461 && sn.skillId != 446 &&
+                                          sn.skillId != 457 && sn.skillId != 459 && sn.skillId != 460) ||
+                                         sn.skillId == 494)) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) soulLinks_.push_back({cfx::SoulLink(time_), sn.src, cp});
+                    }
                     // Taekwon Jump (426, TK_HIGHJUMP, a self skill sliding the taekwon on, 0x1ff): the client's EF_PEONG
                     // puffs of smoke and white specks where they land, at its 35th tick (roBrowserLegacy groundEffectId
                     // 411, Rag/Peong.js); it keeps to the taekwon until then
@@ -6141,8 +6177,11 @@ void GameScene::pumpStream(Application& app) {
                     if (haveT) {
                         {
                             const SkillFxDef fx = skillFxDef(sn.skillId);
-                            if (fx.str && !fx.ground)
+                            if (fx.str && !fx.ground) {
                                 skillFx_.push_back({tp, time_, fx.str, sn.dst});  // follow the target
+                                if (const char* const* extra = skillFxExtras(sn.skillId))
+                                    for (; *extra; ++extra) skillFx_.push_back({tp, time_, *extra, sn.dst});
+                            }
                         }
                         logSkillCastFx(sn.skillId, "0x11a");  // #144 report wiring gaps
                         playSkillCastSfx(app, sn.skillId, tp);  // #144 native cast sound
@@ -9008,6 +9047,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     electricBolts_.clear();
     blackDevils_.clear();
     peongs_.clear();
+    soulLinks_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15889,6 +15929,25 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // The Spirits' Soul Link (EF_SOULLINK), following the soul linker.
+            if (!soulLinks_.empty()) {
+                std::erase_if(soulLinks_, [&](const SoulLinkFx& s) { return s.eff.finished(time_); });
+                const Texture* letters[7] = {fxTexture(app, "soul_s.tga"), fxTexture(app, "soul_o.tga"),
+                                             fxTexture(app, "soul_u.tga"), fxTexture(app, "soul_l.tga"),
+                                             fxTexture(app, "soul_i.tga"), fxTexture(app, "soul_n.tga"),
+                                             fxTexture(app, "soul_k.tga")};
+                for (SoulLinkFx& s : soulLinks_) {
+                    if (s.gid == app.session().accountId) s.pos = playerPos_;
+                    else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
+                    s.eff.advance(time_);
+                    if (s.sounds == 0)
+                        s.sounds = 1, playWorldSfx(app, "effect/t_\xc4\xb3\xbd\xba\xc6\xc3.wav", s.pos);
+                    if (s.sounds == 1 && s.eff.ticks() > 145)
+                        s.sounds = 2, playWorldSfx(app, "effect/t_\xbf\xb5\xc8\xa5.wav", s.pos);
+                    s.eff.draw(cfxBatch_, letters, fxTexture(app, "whitelight.tga"), s.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

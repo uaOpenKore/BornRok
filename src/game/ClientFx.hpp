@@ -1745,6 +1745,32 @@ private:
     std::vector<Speck> specks_;
 };
 
+// The Soul Link (EF_SOULLINK, the Spirit skills; roBrowserLegacy Rag/SoulLink.js SoulOrbit + Asura.js AsuraLayers
+// spell, CRagEffect TexturedOrbit / BeginAsura2): round the caster a blue (125,125,255) whitelight.tga light 2.5
+// across, added, 30 to the screen's left and 40 up, coming in over 10 ticks, sweeping to the screen's right and
+// dipping, from its 171st tick fading 5 a tick; at its 2nd tick the letters S O U L, at its 22nd L I N K
+// (soul_?.tga), white, blended, each ten layers 1 apart 40 up, 5 out, 20 ticks apart, darkening 13 a tick for 20 ticks
+// then fading (the outer two from their 101st tick 5 a tick, spreading). T_캐스팅.wav at once, T_영혼.wav at 146.
+// 300 ticks.
+class SoulLink {
+public:
+    explicit SoulLink(double born);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    int ticks() const { return static_cast<int>(ticks_); }
+    // letters: soul_s, soul_o, soul_u, soul_l, soul_i, soul_n, soul_k; light: whitelight
+    void draw(QuadBatch& out, const Texture* const letters[7], const Texture* light, const Vec3& base,
+              const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Letter { int texture = 0, process = 0; float distance = 5, offset = 0; float alphas[11] = {}; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int process_ = 0;
+    float alpha_ = 0, angle_ = 0, along_ = -30, up_ = -40;
+    std::vector<Letter> letters_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

@@ -3275,6 +3275,39 @@ static const char* rblWeaponSound(u16 type, u32 pick) {
     }
 }
 
+// The hit sound at a blow's number (rbl Renderer/Effects/Damage.js): a player hit sounds its job's armour
+// (DB/Jobs/JobHitSoundTable.js), anything else the attacker's weapon (DB/Items/WeaponHitSoundTable.js; a monster's
+// is "none" = a fist).
+static const char* rblJobHitSound(u32 job) {
+    static const u16 kMetal[] = {1, 7, 13, 14, 15, 21, 4008, 4014, 4015, 4016, 4022, 4047, 4048, 4054, 4066, 4070, 4080,
+                                 4082, 4116, 4123, 4125, 4127, 4139, 4199, 4200, 4201, 4202, 4203, 4204, 4252, 4258,
+                                 4262, 4280, 4281};
+    static const u16 kWooden[] = {3, 6, 11, 12, 17, 19, 20, 24, 25, 4012, 4013, 4018, 4020, 4021, 4046, 4056, 4059,
+                                  4068, 4069, 4072, 4084, 4114, 4115, 4122, 4140, 4141, 4142, 4143, 4144, 4145, 4146,
+                                  4147, 4148, 4149, 4150, 4151, 4152, 4153, 4154, 4155, 4198, 4211, 4212, 4213, 4214,
+                                  4254, 4257, 4260, 4263, 4264, 4278};
+    for (u16 j : kMetal)
+        if (j == job) return "player_metal.wav";
+    for (u16 j : kWooden)
+        if (j == job) return "player_wooden_male.wav";
+    return "player_clothes.wav";
+}
+static const char* rblWeaponHitSound(u16 type, u32 pick) {
+    static const char* kFist[4] = {"_hit_fist1.wav", "_hit_fist2.wav", "_hit_fist3.wav", "_hit_fist4.wav"};
+    switch (type) {
+        case 0: return kFist[pick & 3];
+        case 1: case 2: case 3: return "_hit_sword.wav";
+        case 4: case 5: return "_hit_spear.wav";
+        case 6: case 7: return "_hit_axe.wav";
+        case 10: case 23: return "_hit_rod.wav";
+        case 11: return "_hit_arrow.wav";
+        case 12: return "_hit_fist2.wav";
+        case 17: case 18: case 19: case 20: case 21: return nullptr;  // the guns' Korean-named files
+        case 22: return kFist[3];
+        default: return type >= 25 && type <= 30 ? (type == 27 ? "_hit_axe.wav" : "_hit_sword.wav") : "_hit_mace.wav";
+    }
+}
+
 static const char* weaponAtkWav(u16 w) {
     switch (w) {
         case 1:  return "_attack_dagger.wav";
@@ -5114,17 +5147,34 @@ void GameScene::pumpStream(Application& app) {
                             // (wolf_attack.wav / spore_attack.wav). Silent no-op if the wav is absent. (S. #103)
                             // (its attack sound now comes from its ACT's frame sounds, as the client)
                         }
-                        // Impact thwack at the victim, played at the START of the strike (S.: "звук
-                        // должен идти от начала удара") -- not delayed like the damage number. One of
-                        // the four stock hit sounds; only on a connecting hit (damage > 0).
+                        // The hit sound with each blow's number, at the victim (rbl Damage.js; S. 17.12 «да»):
+                        // a player victim sounds its job's armour, else the attacker's weapon; an endured
+                        // blow adds player_metal.
                         if (ad.damage > 0 && ad.dst != 0) {
-                            static const char* kHit[4] = {"_enemy_hit_normal1.wav", "_enemy_hit_normal2.wav",
-                                                          "_enemy_hit_normal3.wav", "_enemy_hit_normal4.wav"};
                             Vec3 hp;
-                            bool haveHp = false;
-                            if (ad.dst == app.session().accountId) { hp = playerPos_; haveHp = true; }
-                            else if (auto it = actors_.find(ad.dst); it != actors_.end()) { hp = it->second.pos; haveHp = true; }
-                            if (haveHp) playWorldSfx(app, kHit[dmgSeq_ & 3], hp);
+                            bool haveHp = false, dstPc = false;
+                            u32 dstJob = 0;
+                            if (ad.dst == app.session().accountId) {
+                                hp = playerPos_, haveHp = true, dstPc = true, dstJob = app.session().charClass;
+                            } else if (auto it = actors_.find(ad.dst); it != actors_.end()) {
+                                hp = it->second.pos, haveHp = true, dstPc = it->second.info.pc, dstJob = it->second.info.class_;
+                            }
+                            u16 srcWeapon = 0;
+                            if (ad.src == app.session().accountId) srcWeapon = app.session().charWeapon;
+                            else if (auto it = actors_.find(ad.src); it != actors_.end() && it->second.info.pc)
+                                srcWeapon = it->second.info.weapon;
+                            const double at = hitDelay > 0.0 ? hitDelay : std::clamp(ad.amotion / 2000.0, 0.05, 0.5);
+                            const bool multi = (ad.type == 8 || ad.type == 9 || ad.type == 13) && ad.damage > 1 && ad.damage2 <= 0;
+                            const int n = multi ? std::clamp<int>(ad.div, 2, 36) : 1;
+                            const bool endure = ad.type == 4 || ad.type == 9;
+                            for (int h = 0; haveHp && h < n; ++h) {
+                                const char* snd = dstPc ? rblJobHitSound(dstJob) : rblWeaponHitSound(srcWeapon, ++dmgSeq_);
+                                if (endure) timedSfx_.push_back({time_ + at + 0.2 * h, "player_metal.wav", ad.dst, hp});
+                                if (snd) timedSfx_.push_back({time_ + at + 0.2 * h, snd, ad.dst, hp});
+                            }
+                            if (haveHp && ad.damage2 > 0)  // the left hand's blow
+                                if (const char* snd = dstPc ? rblJobHitSound(dstJob) : rblWeaponHitSound(srcWeapon, ++dmgSeq_))
+                                    timedSfx_.push_back({time_ + at + leftDelay, snd, ad.dst, hp});
                         }
                     }
                     // Flying arrow for the PLAYER's own BOW basic attack. Gate on the actual weapon

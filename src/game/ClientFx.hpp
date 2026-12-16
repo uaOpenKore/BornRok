@@ -1203,6 +1203,64 @@ private:
     Ring rings_[4];
 };
 
+// A spinning cross of rings on a caster (roBrowserLegacy Rag/CastRing.js cross(texture, 0), CRagEffect
+// TexturedCrossKind): the Sage zones' casts, EF_VOLCANO (ring_red), EF_DELUGE (ring_blue), EF_VIOLENTGALE
+// (magic_green), EF_LANDPROTECTOR (ring_white). Four white blended bands 25 tall, a quarter turn apart, 1 to 4 out,
+// spinning 5 degrees a tick as they spread 0.3 a tick and lean over from 80 to 40 degrees; they brighten 20 a tick
+// for 10 ticks and then fade 2 a tick; their heights ripple 15%.
+class SpinCross {
+public:
+    SpinCross(double born, int duration);
+    void advance(double now);
+    bool finished(double now) const;
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Ring {
+        int process = 0, rotStart = 0, alphaB = 0, riseAngle = 80;
+        float distance = 0;
+        float height[21] = {};
+    };
+    double born_ = 0.0;
+    int duration_ = 0;
+    long ticks_ = 0;
+    Ring rings_[4];
+};
+
+// A flaring ring on a ground cell (roBrowserLegacy Rag/GroundGlow.js Flare, CRagEffect TexturedFlare): the Sage zones'
+// cells, EF_BOTTOM_VO (ring_red), EF_BOTTOM_DE (ring_blue), EF_BOTTOM_VI (magic_green). A full ring of 10 white blended
+// panels 15 tall that spreads 0.04 a tick from 2.6 out, leaning over a degree a tick from 80; it brightens 20 a tick
+// while within 2.5 and then fades 2 a tick; faded (or leant right over) it starts again 2.14 out, leaning 74; its
+// heights ripple 30%. For as long as the unit stands.
+class GroundFlare {
+public:
+    GroundFlare(double born, std::uint32_t seed);
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int process_ = 0, alpha_ = 0, turn_ = 0, lean_ = 80;
+    float radius_ = 2.6f;
+    float height_[21] = {};
+};
+
+// Magnetic Earth's cells (EF_BOTTOM_LA, roBrowserLegacy Rag/GroundHalo.js HaloSheet look 1, CRagEffect TexturedHalo):
+// "aaa copy.bmp" lying 2 above the ground, its corners 0.8 of 7 out plus up to a tenth more and back as it breathes
+// (3 degrees of its beat a tick), white, added, alpha 100. For as long as the unit stands.
+class GroundHalo {
+public:
+    GroundHalo(double born, std::uint32_t seed);
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int beat_ = 0;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

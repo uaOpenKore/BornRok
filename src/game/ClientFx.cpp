@@ -841,8 +841,8 @@ namespace {
 // one band of a ring (Render3DCasting): 20 panels edge to edge round it, from its foot `distance` out leaning out
 // to its heights at riseAngle, the texture laid across it in 21sts
 void drawBand(QuadBatch& out, const Texture* tex, const Tint& t, int fullDisplayAngle, int rotStart, float distance,
-              int riseAngle, const float* height, int alphaB, const Vec3& base) {
-    const int step = fullDisplayAngle / 20;
+              int riseAngle, const float* height, int alphaB, const Vec3& base, int pieces = 20) {
+    const int step = fullDisplayAngle / pieces;
     int order = 0;
     Vec3 pFoot{}, pHead{};
     for (int count = 0; count <= fullDisplayAngle; count += step) {
@@ -869,7 +869,7 @@ void drawBand(QuadBatch& out, const Texture* tex, const Tint& t, int fullDisplay
             }
             out.add(q);
         }
-        order = std::min(order + 1, 20);
+        order = std::min(order + 1, pieces);
         pFoot = foot, pHead = head;
     }
 }
@@ -880,6 +880,117 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
     const Tint t = tintOf(r.tint);
     for (const Band& b : r.bands)
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
+}
+
+// ---- Sage zones: the cast's spinning cross, the cells' flares and halos -------------------------------------------
+
+SpinCross::SpinCross(double born, int duration) : born_(born), duration_(duration) {
+    for (int i = 0; i < 4; ++i) rings_[i].rotStart = i * 90, rings_[i].distance = static_cast<float>(i + 1);
+}
+
+bool SpinCross::finished(double now) const {
+    if (now < born_) return false;
+    if (ticks_ >= duration_) return true;
+    if (ticks_ <= 10) return false;
+    for (const Ring& r : rings_)
+        if (r.alphaB > 0) return false;
+    return true;
+}
+
+void SpinCross::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < duration_) {
+        for (int index = 0; index < 4; ++index) {
+            Ring& r = rings_[index];
+            ++r.process;
+            r.rotStart += 5;
+            if (r.rotStart >= 360) r.rotStart -= 360;
+            r.distance += 0.3f;
+            r.riseAngle = std::max(40, r.riseAngle - 1);
+            if (r.process > 10) r.alphaB = std::max(0, r.alphaB - 2);
+            else r.alphaB += 20;
+            const int phase = (index * 90 + r.process) % 360;
+            for (int s = 0; s < 21; ++s) {
+                const float full = sinDeg(static_cast<float>(s * 9)) * 25.0f;
+                r.height[s] = full * 0.15f * sinDeg(static_cast<float>(phase)) + full;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void SpinCross::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const Tint t = tintOf(0);
+    for (const Ring& r : rings_)
+        drawBand(out, tex, t, 360, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
+}
+
+GroundFlare::GroundFlare(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    turn_ = rnd.range(360);
+    alpha_ = rnd.range(100);
+}
+
+void GroundFlare::advance(double now) {
+    long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) ticks_ = due - 400;
+    while (ticks_ < due) {
+        ++process_;
+        radius_ += 0.04f;
+        if (--lean_ < 10) lean_ = 10, alpha_ = 0;
+        if (radius_ < 2.5f) {
+            alpha_ += 20;
+        } else {
+            alpha_ -= 2;
+            if (alpha_ < 1) alpha_ = 0, radius_ = 2.1399999f, lean_ = 74;  // faded: it starts again further in
+        }
+        const float ripple = sinDeg(static_cast<float>(process_ % 360));
+        for (int e = 0; e < 21; ++e) height_[e] = sinDeg(static_cast<float>(e * 9)) * 15.0f * 0.3f * ripple + 15.0f;
+        ++ticks_;
+    }
+}
+
+void GroundFlare::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0) return;
+    drawBand(out, tex, tintOf(0), 360, turn_, radius_, lean_, height_, std::min(alpha_, 255), base, 10);
+}
+
+GroundHalo::GroundHalo(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    beat_ = rnd.range(360);
+}
+
+void GroundHalo::advance(double now) {
+    long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) ticks_ = due - 400;
+    while (ticks_ < due) {
+        beat_ += 3;
+        if (beat_ >= 360) beat_ -= 360;
+        ++ticks_;
+    }
+}
+
+void GroundHalo::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const float reach = 7.0f;
+    const float radius = reach * 0.8f + reach * 0.1f * (sinDeg(static_cast<float>(beat_)) + 1.0f);
+    Vec3 c[4];
+    for (int k = 0; k < 4; ++k) {
+        const float a = static_cast<float>(k * 90);
+        const Vec3 w = toWorld(Vec3{cosDeg(a) * radius, -2.0f, sinDeg(a) * radius});
+        c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+    }
+    // RenderSizedSquare: one (0,1), two (1,1), three (1,0), four (0,0)
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(255, 255, 255, 100);
+    q.src = kSrcAlpha, q.dst = kOne;
+    q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
 }
 
 // ---- Absorb Spirits' rings ------------------------------------------------------------------------------------------

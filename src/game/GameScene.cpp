@@ -2425,6 +2425,7 @@ void GameScene::onExit(Application& app) {
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
+    spinCrosses_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -6090,6 +6091,16 @@ void GameScene::pumpStream(Application& app) {
                         // HT_DETECTING: the client's EF_DETECTING flash spreading on the ground (its sound comes with
                         // the cast sound below)
                         if (gs.skillId == 130) auraSheets_.push_back({cfx::AuraSheet(time_), cell});
+                        // Volcano / Deluge / Whirlwind / Magnetic Earth (285-288): the client's spinning cross of
+                        // rings on the sage (roBrowserLegacy effectIdOnCaster EF_VOLCANO 225 / DELUGE 236 /
+                        // VIOLENTGALE 237 / LANDPROTECTOR 238, Rag/CastRing.js cross)
+                        if (gs.skillId >= 285 && gs.skillId <= 288) {
+                            Vec3 cp = cell;
+                            if (gs.src == app.session().accountId) cp = playerPos_;
+                            else if (auto it = actors_.find(gs.src); it != actors_.end()) cp = it->second.pos;
+                            spinCrosses_.push_back({cfx::SpinCross(time_, gs.skillId == 285 ? 300 : 999), gs.src,
+                                                    gs.skillId, cp});
+                        }
                         if (gs.skillId == 137 && (lastGrimSkill_ != 137 || time_ - lastGrimAt_ > 0.3)) {
                             Vec3 cp;
                             bool have = true;
@@ -7932,6 +7943,9 @@ void GameScene::pumpStream(Application& app) {
                             cfx::SongMark::Spec spec;
                             if (cfx::SongMark::specFor(e.unitId, rnd, spec)) gu.song.emplace(spec, time_, rnd.next() + 1u);
                         }
+                        if (e.unitId >= 0x9a && e.unitId <= 0x9c)  // Volcano / Deluge / Whirlwind cells' flares
+                            gu.flare.emplace(time_, e.gid * 2654435761u + e.unitId);
+                        if (e.unitId == 0x9d) gu.halo.emplace(time_, e.gid * 2654435761u + 0x9du);  // Magnetic Earth
                         if (e.unitId == 0x87) gu.rings.emplace(time_);  // Fire Pillar's rings (EF_FIREPILLARON)
                         if (e.unitId == 0x92) gu.venom.emplace(time_, e.gid * 2654435761u + 0x92u);  // Venom Dust (EF_VENOMDUST2)
                         if (e.unitId == 0x83 || e.unitId == 0x84)  // Sanctuary / Magnus Exorcismus cells
@@ -8676,6 +8690,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
+    spinCrosses_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15506,6 +15521,34 @@ void GameScene::render(Application& app) {
                             });
                     }
                 }
+            }
+            // The Sage zones' cells: Volcano / Deluge / Whirlwind flares (EF_BOTTOM_VO / DE / VI), Magnetic Earth's
+            // halos (EF_BOTTOM_LA).
+            for (auto& kv : groundUnits_) {
+                GroundUnit& g = kv.second;
+                if (g.flare) {
+                    g.flare->advance(time_);
+                    const char* t = g.unitId == 0x9a ? "ring_red.tga" : g.unitId == 0x9b ? "ring_blue.tga" : "magic_green.tga";
+                    g.flare->draw(cfxBatch_, fxTexture(app, t), g.pos);
+                }
+                if (g.halo) {
+                    g.halo->advance(time_);
+                    g.halo->draw(cfxBatch_, fxTexture(app, "aaa copy.bmp"), g.pos);
+                }
+            }
+            cfxBatch_.flush(pass);
+            // The Sage zones' casts: the spinning cross of rings on the sage (EF_VOLCANO / ...).
+            if (!spinCrosses_.empty()) {
+                std::erase_if(spinCrosses_, [&](const SpinCrossFx& s) { return s.eff.finished(time_); });
+                for (SpinCrossFx& s : spinCrosses_) {
+                    if (s.gid == app.session().accountId) s.pos = playerPos_;
+                    else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
+                    s.eff.advance(time_);
+                    const char* t = s.skill == 285 ? "ring_red.tga" : s.skill == 286 ? "ring_blue.tga"
+                                  : s.skill == 287 ? "magic_green.tga" : "ring_white.tga";
+                    s.eff.draw(cfxBatch_, fxTexture(app, t), s.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Fire Pillar's turning red rings on its waiting cell (EF_FIREPILLARON).
             for (auto& kv : groundUnits_) {

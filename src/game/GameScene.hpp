@@ -90,6 +90,8 @@ struct GroundUnit {
     std::optional<cfx::SongMark> song;
     std::optional<cfx::PulseWall> wall;
     std::optional<cfx::RingStack> rings;  // Fire Pillar's waiting cell (EF_FIREPILLARON)
+    std::optional<cfx::GroundFlare> flare;  // Volcano / Deluge / Whirlwind cells (EF_BOTTOM_VO / _DE / _VI)
+    std::optional<cfx::GroundHalo> halo;    // Magnetic Earth's cells (EF_BOTTOM_LA)
     std::optional<cfx::VenomSparks> venom;  // Venom Dust's cells (EF_VENOMDUST2)  // Sanctuary / Magnus cells' breathing walls (EF_BOTTOM_SANC / _MAG)  // a Bard / Dancer song's ground mark on this cell (the client's EF_BOTTOM_*)
 };
 
@@ -457,6 +459,8 @@ private:
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     struct FacingSheetsFx { cfx::FacingSheets eff; u32 gid = 0; Vec3 pos; };  // gid 0: stays put
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
+    struct SpinCrossFx { cfx::SpinCross eff; u32 gid = 0; u16 skill = 0; Vec3 pos; };
+    std::vector<SpinCrossFx> spinCrosses_;  // the Sage zones' cast rings (EF_VOLCANO / DELUGE / VIOLENTGALE / LANDPROTECTOR)
     struct AbsorbRingsFx { cfx::AbsorbRings eff; u32 gid = 0; Vec3 pos; };
     std::vector<AbsorbRingsFx> absorbRings_;  // Absorb Spirits' rings (EF_ABSORBSPIRITS)
     struct GrandCrossFx { cfx::GrandCross eff; u32 gid = 0; Vec3 wallsAt, crossAt; };

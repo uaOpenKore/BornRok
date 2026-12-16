@@ -896,6 +896,115 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Motes rising round a character ---------------------------------------------------------------------------------
+
+namespace {
+struct MoteKind { float size, rise; int sets; bool aside; int again0, again, fades; int r, g, b, drawn, times; };
+const MoteKind& moteKind(FrostMotes::Kind k) {
+    static const MoteKind kKinds[4] = {
+        {0.8f, 0.15f, 4, false, -30, -30, -20, 255, 255, 255, 4, 2},
+        {2.4f, 0.15f, 4, false, -30, -30, -20, 80, 80, 255, 4, 2},
+        {0.8f, 0.15f, 4, false, -30, -30, -20, 255, 255, 255, 4, 2},
+        {3.2f, 0.6f, 1, true, -50, -30, -40, 155, 155, 155, 1, 1},
+    };
+    return kKinds[static_cast<int>(k)];
+}
+}  // namespace
+
+const char* FrostMotes::texture(Kind k) {
+    return k == Kind::Frost ? "freezing_circle.bmp" : k == Kind::Ghost ? "ghost.bmp" : "whitelight.tga";
+}
+
+FrostMotes::FrostMotes(Kind kind, std::uint32_t seed) : kind_(kind), rnd_{seed} {
+    const MoteKind& k = moteKind(kind);
+    for (int s = 0; s < 4; ++s) {
+        Set& set = sets_[s];
+        for (int m = 0; m < 4; ++m) {
+            const float x = k.aside ? static_cast<float>(rnd_.range(15) - 8) : 0.0f;
+            const float z = k.aside ? static_cast<float>(rnd_.range(15) - 8) : 0.0f;
+            set.motes[m] = Vec3{x, static_cast<float>(rnd_.range(100)), z};
+            for (int a = 0; a < 4; ++a) set.angles[m * 4 + a] = static_cast<float>(rnd_.range(360));
+        }
+        set.alive = s < k.sets;
+    }
+}
+
+void FrostMotes::drift(float* angles, int at) {
+    const auto randomOrNone = [&](int range) { return range == 0 ? 0 : rnd_.range(range); };
+    if (angles[at + 1] > angles[at]) {
+        angles[at] = std::min(359.0f, angles[at] + 3.0f);
+        if (angles[at] > angles[at + 1]) angles[at + 1] = static_cast<float>(randomOrNone(static_cast<int>(angles[at])));
+    } else {
+        angles[at] = std::max(0.0f, angles[at] - 2.0f);
+        if (angles[at] <= angles[at + 1]) angles[at + 1] = static_cast<float>(359 - randomOrNone(static_cast<int>(angles[at])));
+    }
+}
+
+void FrostMotes::advance(double now) {
+    if (last_ < 0.0) last_ = now;
+    long steps = static_cast<long>(std::floor((now - last_) / kTickSec));
+    if (steps <= 0) return;
+    last_ += steps * kTickSec;
+    steps = std::min(steps, 400L);
+    static constexpr bool kWays[4][2] = {{false, false}, {true, true}, {false, true}, {true, false}};
+    const MoteKind& k = moteKind(kind_);
+    while (steps-- > 0)
+        for (Set& set : sets_) {
+            if (!set.alive) continue;
+            for (int pair = 0; pair < 16; pair += 2) drift(set.angles, pair);
+            for (int i = 0; i < 4; ++i) {
+                Vec3& mote = set.motes[i];
+                float height = mote.y;
+                if (height < 0.0f) {
+                    const float across = sinDeg(static_cast<float>(static_cast<int>(set.angles[i * 4]))) * 0.15f;
+                    const float along = sinDeg(static_cast<float>(static_cast<int>(set.angles[i * 4 + 2]))) * 0.15f;
+                    mote.x = kWays[i][0] ? mote.x - across : mote.x + across;
+                    mote.z = kWays[i][1] ? mote.z - along : mote.z + along;
+                    if (height < static_cast<float>(i == 0 ? k.again0 : k.again)) {
+                        mote.x = k.aside ? static_cast<float>(rnd_.range(15) - 8) : 0.0f;
+                        mote.z = k.aside ? static_cast<float>(rnd_.range(15) - 8) : 0.0f;
+                        height = static_cast<float>(rnd_.range(100));
+                    }
+                }
+                mote.y = height - k.rise;
+            }
+        }
+}
+
+void FrostMotes::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                      const Vec3& camUp) const {
+    if (!tex || last_ < 0.0) return;
+    const MoteKind& k = moteKind(kind_);
+    const float r = k.size * kWorldPerUnit;
+    static constexpr int kCorners[4] = {45, 135, 225, 315};
+    for (const Set& set : sets_) {
+        if (!set.alive) continue;
+        for (int m = 0; m < k.drawn; ++m) {
+            const Vec3& mote = set.motes[m];
+            if (mote.y > 0.0f) continue;  // under the ground
+            int alpha = 250;
+            if (mote.y < static_cast<float>(k.fades))
+                alpha = std::max(0, static_cast<int>((mote.y - static_cast<float>(k.fades)) * 25.0f + 250.0f));
+            if (alpha <= 0) continue;
+            const Vec3 c = toWorld(mote);
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(k.r, k.g, k.b, alpha);
+            q.src = kSrcAlpha, q.dst = kOne;
+            const float us[4] = {1, 0, 0, 1}, vs[4] = {0, 0, 1, 1};
+            const int order[4] = {1, 0, 2, 3};  // p[0] top-left .. p[3] bottom-right
+            for (int i = 0; i < 4; ++i) {
+                const float a = static_cast<float>(kCorners[order[i]]);
+                const float cx = cosDeg(a) * r, cy = -sinDeg(a) * r;
+                q.p[i] = {base.x + c.x + camRight.x * cx + camUp.x * cy, base.y + c.y + camRight.y * cx + camUp.y * cy,
+                          base.z + c.z + camRight.z * cx + camUp.z * cy};
+                q.u[i] = us[order[i]], q.v[i] = vs[order[i]];
+            }
+            for (int t = 0; t < k.times; ++t) out.add(q);
+        }
+    }
+}
+
 // ---- The marks under an actor ---------------------------------------------------------------------------------------
 
 GroundMark::GroundMark(double born, bool party, int rank) : born_(born), party_(party) {

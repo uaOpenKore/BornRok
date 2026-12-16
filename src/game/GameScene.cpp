@@ -2477,6 +2477,7 @@ void GameScene::onExit(Application& app) {
     portalFx_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
+    frostMotes_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9476,6 +9477,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     portalFx_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
+    frostMotes_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11767,6 +11769,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             healBursts_.push_back({cfx::HealBurst(false, time_, seed + 1u, true), gid, at});
             playWorldSfx(app, "_heal_effect.wav", at);
             return true;
+        case 202: case 362: case 678: case 692: {  // EF_LEVEL99_3 / LEVEL99_4 / GREEN99_3 / MAP_GHOST (FrostMotes.js)
+            using K = cfx::FrostMotes::Kind;
+            const K kind = effectId == 202 ? K::Frost : effectId == 362 ? K::Blue : effectId == 678 ? K::Green : K::Ghost;
+            std::erase_if(frostMotes_, [&](const FrostMotesFx& m) { return m.gid == gid && m.eff.kind() == kind; });
+            frostMotes_.push_back({cfx::FrostMotes(kind, seed), gid, at});
+            return true;
+        }
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -17432,6 +17441,19 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f, s.tint);
                     return false;
                 });
+            }
+            // Motes rising round units for as long as they stand (EF_LEVEL99_3/4, EF_GREEN99_3, EF_MAP_GHOST).
+            if (!frostMotes_.empty()) {
+                std::erase_if(frostMotes_, [&](const FrostMotesFx& m) {
+                    return m.gid != app.session().accountId && !actors_.count(m.gid);
+                });
+                for (FrostMotesFx& m : frostMotes_) {
+                    if (m.gid == app.session().accountId) m.pos = playerPos_;
+                    else if (auto a = actors_.find(m.gid); a != actors_.end()) m.pos = a->second.pos;
+                    m.eff.advance(time_);
+                    m.eff.draw(cfxBatch_, fxTexture(app, cfx::FrostMotes::texture(m.eff.kind())), m.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
             }
             // Rank / party rings under actors (EF_TOPRANK, EF_PARTY), following them.
             if (!groundMarks_.empty()) {

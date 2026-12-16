@@ -958,6 +958,35 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// Motes rising round a character (roBrowserLegacy Rag/FrostMotes.js, CRagEffect FreezingCircle, PP_3DAURA_2), for as
+// long as it stands: four sets of four motes facing the camera, added, each drawn twice, starting up to 100 under the
+// character and rising 0.15 a tick, wandering (eight angles drifting toward random goals); at 250 alpha, fading from
+// 20 up to gone at 30 up, where they start again from below. EF_LEVEL99_3: freezing_circle.bmp 1.6 across, white;
+// EF_LEVEL99_4: whitelight.tga 4.8 across, blue (80,80,255); EF_GREEN99_3: whitelight.tga 1.6, white. EF_MAP_GHOST: one
+// ghost.bmp mote 6.4 across, grey (155), up to 8 to either side, rising 0.6 a tick, fading from 40 up and starting
+// again past 50 up. A mote under the ground is not drawn.
+class FrostMotes {
+public:
+    enum class Kind : std::uint8_t { Frost, Blue, Green, Ghost };
+    FrostMotes(Kind kind, std::uint32_t seed);
+    Kind kind() const { return kind_; }
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+    static const char* texture(Kind k);
+
+private:
+    struct Set {
+        bool alive = false;
+        Vec3 motes[4];
+        float angles[16] = {};
+    };
+    void drift(float* angles, int at);
+    Kind kind_;
+    ClientRand rnd_;
+    double last_ = -1.0;
+    Set sets_[4];
+};
+
 // The marks under an actor (roBrowserLegacy Rag/ActorMark.js, PP_3DTEXTURE): EF_TOPRANK, the rank ring
 // (LockOn128.tga turning 4.5 degrees a tick, red 250 with green and blue (10 - rank) x 25; rank 11 plain green) and
 // EF_PARTY, the party ring (party.tga, blue 50,50,253, still). One square 8 across lying flat 2 above the ground under

@@ -988,6 +988,8 @@ private:
     struct KyrieCageFx { cfx::KyrieCage eff; u32 gid = 0; Vec3 pos; };
     std::vector<KyrieCageFx> kyrieCages_;  // barrier cages (EF_GUARD family)
     struct GlowAuraFx { cfx::GlowAura eff; u32 gid = 0; Vec3 pos; };
+    struct FrostMotesFx { cfx::FrostMotes eff; u32 gid = 0; Vec3 pos; };
+    std::vector<FrostMotesFx> frostMotes_;  // motes rising round units (EF_LEVEL99_3/4, EF_GREEN99_3, EF_MAP_GHOST)
     struct GroundMarkFx { cfx::GroundMark eff; u32 gid = 0; Vec3 pos; };
     std::vector<GroundMarkFx> groundMarks_;  // rank / party rings under actors (EF_TOPRANK, EF_PARTY)
     struct PortalFx { cfx::PortalRings eff; Vec3 pos; int sounded = 0; };

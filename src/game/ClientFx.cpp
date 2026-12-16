@@ -896,6 +896,91 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The ball of light ----------------------------------------------------------------------------------------------
+
+LightSphere::LightSphere(double born, std::uint32_t seed, int life) : born_(born), life_(life) {
+    ClientRand rnd{seed};
+    rnd.next();  // the one random number the glow draws and does not use (its turn is fixed at 135)
+    beams_.reserve(320);
+    for (int i = 0; i < 320; ++i) {
+        Beam b;
+        b.rise = rnd.range(360), b.turn = rnd.range(360), b.pulse = rnd.range(360);
+        b.speed = rnd.range(2) + 1;
+        b.pale = rnd.range(2) != 0;
+        beams_.push_back(b);
+    }
+}
+
+void LightSphere::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 600) ticks_ = due - 600;
+    while (ticks_ < due && ticks_ < life_) {
+        const int p = ++glowProcess_;
+        if (p < 300) ++glowAlpha_;
+        else if (p > 300 && glowAlpha_ > 0) --glowAlpha_;
+        breath_ = (breath_ + 2) % 360;
+        for (Beam& b : beams_) {
+            ++b.age;
+            if (b.reach < 10.0f) b.reach *= 1.02f;
+            if (b.age > 500 && b.alpha > 0) --b.alpha;
+            b.pulse += b.speed;
+            if (b.pulse >= 360) b.pulse -= 360;
+        }
+        ++ticks_;
+    }
+}
+
+void LightSphere::draw(QuadBatch& out, const Texture* glow, const Texture* beam, const Vec3& base,
+                       const Vec3& camRight, const Vec3& camUp) const {
+    if (ticks_ < 1) return;
+    if (glow && glowAlpha_ > 0) {
+        static constexpr int kPasses[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125},
+                                              {150, 150, 150}, {50, 50, 50},    {51, 153, 153}};
+        const float size = (5.0f * sinDeg(static_cast<float>(breath_)) * 0.05f + 5.0f) * kWorldPerUnit;
+        const Vec3 c = toWorld(Vec3{0, -10.0f, 0});
+        const auto corner = [&](int a) {
+            const float cx = cosDeg(static_cast<float>(a)) * size, cy = -sinDeg(static_cast<float>(a)) * size;
+            return Vec3{base.x + c.x + camRight.x * cx + camUp.x * cy, base.y + c.y + camRight.y * cx + camUp.y * cy,
+                        base.z + c.z + camRight.z * cx + camUp.z * cy};
+        };
+        Quad q;
+        q.tex = glow;
+        q.src = kSrcAlpha, q.dst = kOne;
+        // its corners 135, 45, 315, 225 degrees round
+        q.p[0] = corner(135), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = corner(45), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = corner(225), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = corner(315), q.u[3] = 1, q.v[3] = 1;
+        for (const auto& col : kPasses) {
+            q.abgr = packColor(col[0], col[1], col[2], std::min(glowAlpha_, 255));
+            out.add(q);
+        }
+    }
+    if (!beam) return;
+    const auto place = [&](float x, float y, float z) {
+        const Vec3 w = toWorld(Vec3{x, y, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Beam& b : beams_) {
+        if (b.alpha <= 0) continue;
+        const float length = b.reach * sinDeg(static_cast<float>(b.pulse)) + b.reach;
+        const float reach = length * cosDeg(static_cast<float>(b.rise));
+        const Vec3 tip = place(reach * cosDeg(static_cast<float>(b.turn)), length * sinDeg(static_cast<float>(b.rise)) - 10.0f,
+                               reach * sinDeg(static_cast<float>(b.turn)));
+        Quad q;
+        q.tex = beam;
+        q.abgr = b.pale ? packColor(55, 55, 225, b.alpha) : packColor(105, 105, 255, b.alpha);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = place(0.5f, -10.0f, 0), q.u[0] = 0, q.v[0] = 1;
+        q.p[1] = place(-0.5f, -10.0f, 0), q.u[1] = 1, q.v[1] = 1;
+        q.p[2] = tip, q.u[2] = 0, q.v[2] = 0;
+        q.p[3] = tip, q.u[3] = 1, q.v[3] = 0;
+        out.add(q);
+        q.p[0] = place(0, -10.0f, 0.5f), q.p[1] = place(0, -10.0f, -0.5f);
+        out.add(q);
+    }
+}
+
 // ---- Circle Power's twinkles ---------------------------------------------------------------------------------------
 
 TwinkleRing::TwinkleRing(double born, std::uint32_t seed, int level) : born_(born), rnd_{seed}, level_(level) {}

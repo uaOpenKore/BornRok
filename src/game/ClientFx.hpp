@@ -958,6 +958,29 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// The ball of light round a character (EF_LIGHTSPHERE 1000 ticks / EF_LIGHTSPHERE2 for good; roBrowserLegacy
+// Rag/LightSphere.js, CRagEffect TexturedAura + TexturedSparkle), following it: a glow of thunder_center.bmp facing the
+// camera 10 up, 5 across (breathing 5%), its corners from 135 degrees, drawn added six times over in the client's
+// fall-through colours, 1 a tick brighter to tick 300 then fainter; and 320 thin beams of white02.bmp from 10 above
+// the feet, each two crossed quads tapering to a point in its own direction, blue (105,105,255) or paler (55,55,225),
+// added at 40: each reaches from 1 to 10 (2% further a tick) and pulses in and out (1 or 2 degrees a tick); from tick
+// 500 they fade 1 a tick.
+class LightSphere {
+public:
+    LightSphere(double born, std::uint32_t seed, int life);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    void draw(QuadBatch& out, const Texture* glow, const Texture* beam, const Vec3& base, const Vec3& camRight,
+              const Vec3& camUp) const;
+
+private:
+    struct Beam { int rise = 0, turn = 0, pulse = 0, speed = 1, alpha = 40, age = 0; bool pale = false; float reach = 1; };
+    double born_ = 0.0;
+    int life_ = 1000, glowAlpha_ = 0, glowProcess_ = 0, breath_ = 0;
+    long ticks_ = 0;
+    std::vector<Beam> beams_;
+};
+
 // Circle Power's twinkles round a character (roBrowserLegacy Rag/TwinkleRing.js, CRagEffect TexturedTwinkleRing /
 // EmpShockBurst, PP_COLOR_PANEL), following it: at once and at tick 10 four panels of freeze_a.bmp standing up round
 // it, one coming in every 20 ticks, each facing its own random way, as wide as tall, from 10 up past 20 (2% a tick,

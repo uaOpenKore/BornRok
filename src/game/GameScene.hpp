@@ -988,6 +988,8 @@ private:
     struct KyrieCageFx { cfx::KyrieCage eff; u32 gid = 0; Vec3 pos; };
     std::vector<KyrieCageFx> kyrieCages_;  // barrier cages (EF_GUARD family)
     struct GlowAuraFx { cfx::GlowAura eff; u32 gid = 0; Vec3 pos; };
+    struct LightSphereFx { cfx::LightSphere eff; u32 gid = 0; Vec3 pos; };
+    std::vector<LightSphereFx> lightSpheres_;  // the ball of light round units (EF_LIGHTSPHERE, EF_LIGHTSPHERE2)
     struct TwinkleFx { cfx::TwinkleRing eff; u32 gid = 0; Vec3 pos; };
     std::vector<TwinkleFx> twinkleRings_;  // Circle Power's twinkles (EF_CIRCLEPOWER*, EF_SU_SOUL_ATTACK)
     struct ChimneyFx { cfx::ChimneyPuffs eff; u32 gid = 0; Vec3 pos; };

@@ -2480,6 +2480,7 @@ void GameScene::onExit(Application& app) {
     frostMotes_.clear();
     chimneyPuffs_.clear();
     twinkleRings_.clear();
+    lightSpheres_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9482,6 +9483,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     frostMotes_.clear();
     chimneyPuffs_.clear();
     twinkleRings_.clear();
+    lightSpheres_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11812,6 +11814,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             twinkleRings_.push_back({cfx::TwinkleRing(time_, seed, level), gid, at});
             return true;
         }
+        case 348: case 381:  // EF_LIGHTSPHERE (1000 ticks) / EF_LIGHTSPHERE2 (for good): LightSphere.js
+            std::erase_if(lightSpheres_, [&](const LightSphereFx& l) { return l.gid == gid; });
+            lightSpheres_.push_back({cfx::LightSphere(time_, seed, effectId == 348 ? 1000 : 99999999), gid, at});
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -17477,6 +17483,21 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f, s.tint);
                     return false;
                 });
+            }
+            // The ball of light round units (EF_LIGHTSPHERE, EF_LIGHTSPHERE2).
+            if (!lightSpheres_.empty()) {
+                std::erase_if(lightSpheres_, [&](const LightSphereFx& l) {
+                    return l.eff.finished(time_) || (l.gid != app.session().accountId && !actors_.count(l.gid));
+                });
+                const Texture* glow = fxTexture(app, "thunder_center.bmp");
+                const Texture* beam = fxTexture(app, "white02.bmp");
+                for (LightSphereFx& l : lightSpheres_) {
+                    if (l.gid == app.session().accountId) l.pos = playerPos_;
+                    else if (auto a = actors_.find(l.gid); a != actors_.end()) l.pos = a->second.pos;
+                    l.eff.advance(time_);
+                    l.eff.draw(cfxBatch_, glow, beam, l.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
             }
             // Circle Power's twinkles round units (EF_CIRCLEPOWER*, EF_SU_SOUL_ATTACK).
             if (!twinkleRings_.empty()) {

@@ -2454,6 +2454,7 @@ void GameScene::onExit(Application& app) {
     teiSparks_.clear();
     chemRays_.clear();
     fanBeams_.clear();
+    timedSfx_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -6109,6 +6110,18 @@ void GameScene::pumpStream(Application& app) {
                             playWorldSfx(app, "apocalips_attack.wav", vp);
                         }
                     }
+                    // Soul Burn (375, PF_SOULBURN): the client's switch also launches EF_MAGICCRASHER on the target,
+                    // whose sound (매직 크래쉬.wav) comes at its tick 25 (Rag/Body.js; the body flash is still to port)
+                    if (sn.skillId == 375) {
+                        Vec3 tp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) tp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
+                        else have = false;
+                        if (have)
+                            timedSfx_.push_back({time_ + 25 * cfx::kTickSec,
+                                                 "effect/\xb8\xc5\xc1\xf7 \xc5\xa9\xb7\xa1\xbd\xac.wav", sn.dst, tp});
+                    }
                     // Sightless Mind (214, RG_RAID): the client's EF_TEIHIT3 light-blue plates bursting from the rogue
                     // (roBrowserLegacy effectIdOnCaster 276, Rag/HitPlates.js)
                     if (sn.skillId == 214) {
@@ -8984,6 +8997,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     teiSparks_.clear();
     chemRays_.clear();
     fanBeams_.clear();
+    timedSfx_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -16070,6 +16084,16 @@ void GameScene::render(Application& app) {
                     l.eff.draw(cfxBatch_, fxTexture(app, "alpha_center.tga"), l.a, l.b);
                 }
                 cfxBatch_.flush(pass);
+            }
+            // Sounds due some ticks into an effect, where their unit stands by then
+            if (!timedSfx_.empty()) {
+                std::erase_if(timedSfx_, [&](TimedSfx& s) {
+                    if (time_ < s.at) return false;
+                    if (s.gid == app.session().accountId) s.pos = playerPos_;
+                    else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
+                    playWorldSfx(app, s.path, s.pos);
+                    return true;
+                });
             }
             // Chain Crush's streaks (EF_CHEMICAL2DASH), following the one struck.
             if (!lineStreaks_.empty()) {

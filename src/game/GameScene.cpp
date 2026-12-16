@@ -5153,10 +5153,11 @@ void GameScene::pumpStream(Application& app) {
                         }
                         // The client's .str hits on the struck one for these skills, one per hit 0.2 s apart, following it
                         // (roBrowserLegacy hitEffectId: EF_FIREHIT 49 firehit1-3, EF_WINDHIT 52 windhit1-3,
-                        // EF_EARTHHIT 147 earthhit, EF_FIREPILLARBOMB 97 firepillarbomb).
+                        // EF_EARTHHIT 147 earthhit, EF_FIREPILLARBOMB 97 firepillarbomb, EF_HOLYHIT 152 holyhit).
                         struct HitStr { u16 skill; const char* const* names; u8 variants; };
                         static const char* const kEarthHit[] = {"earthhit"};
                         static const char* const kPillarBomb[] = {"firepillarbomb"};
+                        static const char* const kHolyHit[] = {"holyhit"};
                         static const HitStr kHitStr[] = {
                             {81, kFxFireHit, 3},   // WZ_SIGHTRASHER
                             {83, kFxFireHit, 3},   // WZ_METEOR
@@ -5165,6 +5166,8 @@ void GameScene::pumpStream(Application& app) {
                             {91, kEarthHit, 1},    // WZ_HEAVENDRIVE
                             {56, kEarthHit, 1},    // KN_PIERCE
                             {80, kPillarBomb, 1},  // WZ_FIREPILLAR (stays where it burst)
+                            {77, kHolyHit, 1},     // PR_TURNUNDEAD (EF_HOLYHIT 152)
+                            {79, kHolyHit, 1},     // PR_MAGNUS
                         };
                         for (const HitStr& h : kHitStr) {
                             if (h.skill != sd.skillId) continue;

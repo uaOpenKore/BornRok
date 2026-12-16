@@ -1153,15 +1153,19 @@ private:
 // The flash spreading on the ground (roBrowserLegacy Rag/SkillAura.js AuraSheet, CRagEffect TexturedSkillAura):
 // Detecting (EF_DETECTING) a white square of effect\fashasha.tga lying flat 5 above the spot, its half-width growing
 // 1.5 a tick (faster each tick) for 17 ticks, then 0.1 a tick; opaque, fading from its 40th tick to its 57th.
+// `type` (SkillAura.js TYPES): 0 Detecting, 2 EF_DETECT2, 3 EF_DETECT3 (quick: slowing at 10, fading from 30), 4
+// EF_DETECT4 (red 255,140,140), 8 EF_WINDCUTTER (green 140,255,140); wave() its sound (or null).
 class AuraSheet {
 public:
-    explicit AuraSheet(double born) : born_(born) {}
+    explicit AuraSheet(double born, int type = 0);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 57; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    static const char* wave(int type);
 
 private:
     double born_ = 0.0;
+    int slowAt_ = 17, fadeAt_ = 40, r_ = 255, g_ = 255, b_ = 255;
     long ticks_ = 0;
     float width_ = 0.0f, speed_ = 1.5f, growth_ = 1.5f / 14.0f, alpha_ = 254.0f, fade_ = 0.0f;
 };

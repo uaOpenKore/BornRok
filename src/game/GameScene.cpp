@@ -11781,6 +11781,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 44:  // EF_SMOKE: 1 to 4 chimney smoke puffs over the unit (DriftParticle.js chimneyPuff)
             chimneyPuffs_.push_back({cfx::ChimneyPuffs(time_, seed), gid, at});
             return true;
+        case 119: case 724: case 725: case 778: case 780: {  // EF_DETECTING / WINDCUTTER / DETECT2 / DETECT3 / DETECT4:
+            // the spreading fashasha.tga sheet where it was put (SkillAura.js), with its type's sound
+            const int type = effectId == 119 ? 0 : effectId == 724 ? 8 : effectId == 725 ? 2 : effectId == 778 ? 3 : 4;
+            auraSheets_.push_back({cfx::AuraSheet(time_, type), at});
+            if (const char* w = cfx::AuraSheet::wave(type)) playWorldSfx(app, w, at);
+            return true;
+        }
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);

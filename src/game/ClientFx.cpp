@@ -4384,13 +4384,35 @@ void PulseWall::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
 
 // ---- The spreading ground flash -------------------------------------------------------------------------------------
 
+AuraSheet::AuraSheet(double born, int type) : born_(born) {
+    if (type == 3 || type == 6) slowAt_ = 10, fadeAt_ = 30;
+    switch (type) {
+        case 4: r_ = 0xff, g_ = 0x8c, b_ = 0x8c; break;
+        case 5: r_ = 0xd2, g_ = 0xfa, b_ = 0xd2; break;
+        case 6: r_ = g_ = b_ = 10; break;
+        case 7: r_ = 0xfa, g_ = 0xd2, b_ = 0x8c; break;
+        case 8: r_ = 0x8c, g_ = 0xff, b_ = 0x8c; break;
+        default: break;
+    }
+}
+
+const char* AuraSheet::wave(int type) {
+    switch (type) {
+        case 0: return "effect/hunter_detecting.wav";
+        case 2: return "effect/priest_benedictio.wav";
+        case 4: return "effect/cru_grand cross.wav";
+        case 5: return "effect/analyze.wav";
+        default: return nullptr;
+    }
+}
+
 void AuraSheet::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 57) {
-        if (ticks_ == 17) speed_ = 0.1f, growth_ = 0.1f / 30.0f;
+        if (ticks_ == slowAt_) speed_ = 0.1f, growth_ = 0.1f / 30.0f;
         speed_ += growth_;
         width_ += speed_;
-        if (ticks_ == 40) fade_ = -alpha_ / static_cast<float>(57 - 40);
+        if (ticks_ == fadeAt_) fade_ = -alpha_ / static_cast<float>(57 - fadeAt_);
         alpha_ = std::clamp(alpha_ + fade_, 0.0f, 254.0f);
         ++ticks_;
     }
@@ -4405,7 +4427,7 @@ void AuraSheet::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
     const float s = width_;
     Quad q;
     q.tex = tex;
-    q.abgr = packColor(255, 255, 255, static_cast<int>(alpha_));
+    q.abgr = packColor(r_, g_, b_, static_cast<int>(alpha_));
     q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
     q.p[0] = at(-s, -s), q.u[0] = 0, q.v[0] = 0;
     q.p[1] = at(s, -s), q.u[1] = 1, q.v[1] = 0;

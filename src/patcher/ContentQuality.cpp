@@ -41,7 +41,16 @@ bool isMobileStorePlatform(const std::string& platform) {
 }
 
 std::string resolveQuality(const std::string& configValue, const std::string& platform, bool isSprite) {
-    if (configValue == "1k" || configValue == "2k" || configValue == "4k") return configValue;  // explicit choice wins
+    // The tiers (S. 2026-12-16): 1k = the original content (bmp/spr/tga) for both; above it sprites come
+    // only as 2k WebP and textures only as 4k WebP. A stale choice of a tier that no longer exists falls
+    // back: 2k textures -> 1k (no surprise multi-GB download), 4k sprites -> 2k.
+    if (isSprite) {
+        if (configValue == "1k" || configValue == "2k") return configValue;  // explicit choice wins
+        if (configValue == "4k") return "2k";
+    } else {
+        if (configValue == "1k" || configValue == "4k") return configValue;  // explicit choice wins
+        if (configValue == "2k") return "1k";
+    }
     // Both sprites AND textures default to 1k for EVERYONE now (S. 2026-07-28); 2k/4k are an explicit
     // opt-in in Settings. isSprite is kept so the two can diverge again later without touching callers.
     // (Bundled consoles don't download quality packs at all -- they use their baked content -- so this

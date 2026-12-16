@@ -45,7 +45,8 @@ bool isBakedTokenPlatform(const std::string& platform);
 bool isMobileStorePlatform(const std::string& platform);
 
 // Final quality: an explicit config value ("1k"/"4k") wins; otherwise the platform default; else "1k".
-// An unrecognised configValue (anything but "1k"/"4k", incl. the old "2k") is ignored -> default.
+// Textures are "1k" or "4k", sprites "1k" or "2k" (S. 2026-12-16); a stale 2k texture choice resolves to
+// 1k, a 4k sprite one to 2k; anything else unrecognised is ignored -> default.
 // isSprite: sprites default to 1k for every platform (2k/4k are an explicit opt-in); textures keep the
 // per-platform default. An explicit config value ("1k"/"2k"/"4k") always wins regardless.
 std::string resolveQuality(const std::string& configValue, const std::string& platform, bool isSprite = false);

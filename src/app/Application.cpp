@@ -754,6 +754,7 @@ void Application::loadConfig() {
                     // "меняю качество - выхожу - захожу и всё равно 1k").
                     if (val != "1k" && val != "2k" && val != "4k") val.clear();  // legacy/garbage -> platform default
                     if (key == "sprquality" && val == "4k") val = "2k";  // no 4k sprite pack (S. 2026-11-23)
+                    if (key == "texquality" && val == "2k") val = "1k";  // no 2k texture pack (S. 2026-12-16)
                     (key == "texquality" ? textureQuality_ : spriteQuality_) = val;
                 }
                 continue;

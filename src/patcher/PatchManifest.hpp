@@ -53,7 +53,7 @@ struct ContentSelection {
                                 // packaged MSIX install) -> skip platforms/, but STILL download root/ +
                                 // quality (4k/2k/1k) + events into the writable data dir (S.)
     std::string textureQuality; // "1k" | "4k"
-    std::string spriteQuality;  // "1k" | "4k"
+    std::string spriteQuality;  // "1k" | "2k"
 };
 
 class PatchManifest {

@@ -140,7 +140,9 @@ TEST_CASE(content_quality_resolve) {
     CHECK(resolveQuality("4k", "linux-arm") == "4k");  // explicit config wins over the 1k default
     CHECK(resolveQuality("1k", "windows-x64") == "1k");
     CHECK(resolveQuality("", "windows-x64") == "4k");  // empty -> platform default
-    CHECK(resolveQuality("2k", "windows-x64") == "4k");  // legacy 2k ignored -> default
+    CHECK(resolveQuality("2k", "windows-x64") == "1k");  // no 2k textures any more -> 1k
+    CHECK(resolveQuality("2k", "windows-x64", true) == "2k");  // sprites: 1k or 2k
+    CHECK(resolveQuality("4k", "windows-x64", true) == "2k");  // no 4k sprites -> 2k
     CHECK(resolveQuality("garbage", "switch") == "1k");
 }
 
@@ -249,10 +251,14 @@ TEST_CASE(platform_osrelease_parse) {
 
 // ---- the pack of original textures (orig/ -> texture.orig): alpha for the packs' opaque effect .webp ----
 
-TEST_CASE(manifest_orig_textures_every_quality) {
+TEST_CASE(manifest_orig_textures_above_1k) {
     const std::string txt = "orig/texture_orig.zip ee mo\n4k/texture.zip aa m\n1k/texture.zip cc m\n";
     auto all = PatchManifest::parse(txt);
-    for (const char* q : {"1k", "2k", "4k"}) {
+    {  // 1k textures are the originals: no second copy
+        ContentSelection s1{"win-x64", false, false, "1k", "1k"};
+        for (auto& e : PatchManifest::selectForContent(all, s1)) CHECK(e.dest != kOrigTexturesDest);
+    }
+    for (const char* q : {"4k"}) {
         ContentSelection sel{"win-x64", false, false, q, "1k"};
         int orig = 0;
         for (auto& e : PatchManifest::selectForContent(all, sel))

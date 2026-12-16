@@ -140,7 +140,8 @@ std::vector<PatchEntry> PatchManifest::selectForContent(const std::vector<PatchE
                 if (sel.bundled) break;
                 if (e.kind == "texture" && e.quality == sel.textureQuality) out.push_back(e);
                 else if (e.kind == "sprite" && e.quality == sel.spriteQuality) out.push_back(e);
-                else if (e.kind == "texture-orig") out.push_back(e);
+                // the originals give the WebP textures their alpha; 1k textures ARE the originals
+                else if (e.kind == "texture-orig" && sel.textureQuality != "1k") out.push_back(e);
                 break;
         }
     }

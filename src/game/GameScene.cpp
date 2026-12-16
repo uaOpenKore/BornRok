@@ -5414,6 +5414,16 @@ void GameScene::pumpStream(Application& app) {
                         iceFx_.push_back({cfx::IceSpikes::burst(time_ + sd.sdelay / 1000.0, sd.dst * 2654435761u + 13u),
                                           sd.dst, dstPos});
                     }
+                    // Investigate (266, MO_INVESTIGATE): the client's EF_CHIMTO, 이팩트\침투경_.spr left on the
+                    // target, 2.5 big at alpha 200, facing the monk, for its 16 ticks, with mon_침투경.wav
+                    if (haveDst && sd.skillId == 266) {
+                        const Vec3 at{dstPos.x, dstPos.y, dstPos.z};
+                        Fireball fb{at, at, time_, 16 * cfx::kTickSec, "\xc4\xa7\xc5\xf5\xb0\xe6_", 0.0f, 2.5f, false,
+                                    200.0f / 255.0f, false};
+                        fb.towardGid = sd.src;
+                        fireballs_.push_back(fb);
+                        playWorldSfx(app, "effect/mon_\xc4\xa7\xc5\xf5\xb0\xe6.wav", dstPos);
+                    }
                     // Triple Attack (263, MO_TRIPLEATTACK): the client's EF_TRIPLEATTACK clouds from the attacker
                     if (haveDst && sd.skillId == 263) {
                         Vec3 cp;
@@ -15819,7 +15829,21 @@ void GameScene::render(Application& app) {
                         roll = std::atan2(sx, -sy) + 3.14159265f;
                     }
                     fireball_.setFrameInterp(app.fxInterp());
-                    fireball_.renderWorld(pass, p, 0, Anim::Effect, time_, 0.0, 0.0f, fb.alpha, fb.scale,
+                    u8 action = 0;
+                    if (fb.towardGid != 0) {
+                        // the client's facingAction: one of four by the heading from here to the unit as the
+                        // camera sees it (FacingSprite.js FACING 2, 1, 0, 3 for each quarter from screen right)
+                        Vec3 u = p;
+                        if (fb.towardGid == app.session().accountId) u = playerPos_;
+                        else if (auto a = actors_.find(fb.towardGid); a != actors_.end()) u = a->second.pos;
+                        const Vec3 d{u.x - p.x, u.y - p.y, u.z - p.z};
+                        const float sx = d.x * pass.right.x + d.y * pass.right.y + d.z * pass.right.z;
+                        const float sy = d.x * pass.up.x + d.y * pass.up.y + d.z * pass.up.z;
+                        const float deg = std::fmod(std::atan2(sy, sx) * 57.29578f + 360.0f, 360.0f);
+                        static const u8 kFacing[4] = {2, 1, 0, 3};
+                        action = kFacing[std::clamp(static_cast<int>(deg / 90.0f), 0, 3)];
+                    }
+                    fireball_.renderWorld(pass, p, action, Anim::Effect, time_, fb.towardGid ? fb.born : 0.0, 0.0f, fb.alpha, fb.scale,
                                           true, fb.additive, true, false, roll);  // Effect loops on time_; additive fire glow. roll: fixed (Cold Bolt's falling waterball = 180 deg) or along the flight (faceFlight); fb.scale shrinks Cold Bolt's waterball
                 }
             }

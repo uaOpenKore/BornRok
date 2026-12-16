@@ -867,7 +867,9 @@ private:
     // faceFlight: ignore `roll` and turn the ball along its on-screen flight every frame (the ball leads, the
     // tail trails back toward where it came from). fireball.spr is drawn ball-UP / tail-down.
     struct Fireball { Vec3 from, to; double born, dur; const char* sprite; float roll = 0.0f; float scale = 1.0f;
-                      bool faceFlight = false; float alpha = 1.0f; bool additive = true; };
+                      bool faceFlight = false; float alpha = 1.0f; bool additive = true;
+                      u32 towardGid = 0;  // set: a still sprite whose action faces this unit as the camera sees it
+                    };
     std::vector<Fireball> fireballs_;
     CharacterActor fireball_;
     std::string fireballSprite_;  // sprite currently loaded into fireball_ ("" = none)

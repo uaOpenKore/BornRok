@@ -92,6 +92,7 @@ struct GroundUnit {
     std::optional<cfx::RingStack> rings;  // Fire Pillar's waiting cell (EF_FIREPILLARON)
     std::optional<cfx::GroundFlare> flare;  // Volcano / Deluge / Whirlwind cells (EF_BOTTOM_VO / _DE / _VI)
     std::optional<cfx::GroundHalo> halo;    // Magnetic Earth's cells (EF_BOTTOM_LA)
+    std::optional<cfx::HermodeBox> box;     // Wand of Hermode's cells (EF_BOTTOM_HERMODE)
     bool bomb = false;                      // Bomb's (Demonstration) cells: 이펙트\데몬스트레이션 (EF_DEMONSTRATION)
     std::optional<cfx::VenomSparks> venom;  // Venom Dust's cells (EF_VENOMDUST2)  // Sanctuary / Magnus cells' breathing walls (EF_BOTTOM_SANC / _MAG)  // a Bard / Dancer song's ground mark on this cell (the client's EF_BOTTOM_*)
 };

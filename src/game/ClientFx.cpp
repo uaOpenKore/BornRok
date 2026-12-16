@@ -887,6 +887,56 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Wand of Hermode's boxes ----------------------------------------------------------------------------------------
+
+HermodeBox::HermodeBox(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    phase_ = rnd.range(360);
+    turn_ = rnd.range(360);
+    grey_ = rnd.range(31);
+}
+
+void HermodeBox::advance(double now) {
+    long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) ticks_ = due - 400, alpha_ = 140;
+    while (ticks_ < due) {
+        if (alpha_ < 140) alpha_ += 2;
+        phase_ = phase_ == 359 ? 0 : phase_ + 1;
+        turn_ = turn_ == 359 ? 0 : turn_ + 1;
+        ++ticks_;
+    }
+}
+
+void HermodeBox::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0) return;
+    const float size = 1.6f;
+    const float radius = size * 0.8f + size * 0.1f * (sinDeg(static_cast<float>(phase_)) + 1.0f);
+    const float top = -12.0f + sinDeg(static_cast<float>(turn_)) * 2.0f;
+    Vec3 hi[4], lo[4];
+    for (int k = 0; k < 4; ++k) {
+        const float a = static_cast<float>((turn_ + k * 90) % 360);
+        const float x = cosDeg(a) * radius, z = sinDeg(a) * radius;
+        const Vec3 wh = toWorld(Vec3{x, top, z}), wl = toWorld(Vec3{x, top - size, z});
+        hi[k] = {base.x + wh.x, base.y + wh.y, base.z + wh.z};
+        lo[k] = {base.x + wl.x, base.y + wl.y, base.z + wl.z};
+    }
+    static constexpr int kBlues[6] = {250, 220, 190, 130, 160, 250};
+    const Vec3 faces[6][4] = {{hi[0], hi[1], hi[2], hi[3]}, {hi[0], hi[1], lo[1], lo[0]}, {hi[1], hi[2], lo[2], lo[1]},
+                              {hi[2], hi[3], lo[3], lo[2]}, {hi[3], hi[0], lo[0], lo[3]}, {lo[0], lo[1], lo[2], lo[3]}};
+    for (int i = 0; i < 6; ++i) {
+        // RenderTeiRect(one, two, three, four): one (0,1), two (1,1), three (1,0), four (0,0)
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(grey_, grey_, kBlues[i], alpha_);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = faces[i][3], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = faces[i][2], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = faces[i][0], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = faces[i][1], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- The rings of ivy (Sheltering Bliss) ----------------------------------------------------------------------------
 
 FeatherRings::FeatherRings(double born, std::uint32_t seed) : born_(born) {

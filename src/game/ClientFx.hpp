@@ -1257,6 +1257,22 @@ private:
     float height_[21] = {};
 };
 
+// Wand of Hermode's cells (EF_BOTTOM_HERMODE, roBrowserLegacy Rag/HermodeCube.js, CRagEffect TexturedSpin's PP_HERMODE
+// drawn by RenderHermode): a box of white02.bmp 1.6 high, its corners 1.28 to 1.44 out as it breathes (a degree a tick
+// from a random phase), about a point 12 up, turning a degree a tick and bobbing by 2 as it turns; its six faces
+// added, blue (250, 220, 190, 130, 160, 250 by face) with a random grey (0..30), brightening 2 a tick to 140.
+class HermodeBox {
+public:
+    HermodeBox(double born, std::uint32_t seed);
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int alpha_ = 0, phase_ = 0, turn_ = 0, grey_ = 0;
+};
+
 // Magnetic Earth's cells (EF_BOTTOM_LA, roBrowserLegacy Rag/GroundHalo.js HaloSheet look 1, CRagEffect TexturedHalo):
 // "aaa copy.bmp" lying 2 above the ground, its corners 0.8 of 7 out plus up to a tenth more and back as it breathes
 // (3 degrees of its beat a tick), white, added, alpha 100. For as long as the unit stands.

@@ -725,6 +725,7 @@ const char* skillSfx(u16 id) {
         case 6: return "effect/swordman_provoke";        // SM_PROVOKE
         case 276: return "effect/sage_magic rod";        // SA_MAGICROD (EF_MAGICROD wav)
         case 277: return "effect/sage_spell breake";     // SA_SPELLBREAKER (EF_SPELLBREAKER wav)
+        case 488: return "effect/\xc7\xec\xb8\xa3\xb8\xf0\xb5\xe5\xc0\xc7 \xc1\xf6\xc6\xce\xc0\xcc";  // CG_HERMODE: 헤르모드의 지팡이 (roBrowserLegacy 517_music)
         case 27: return "effect/warp";                   // AL_WARP
         case 35: return "effect/acolyte_cure";           // AL_CURE
         case 45: return "effect/ac_concentration";       // AC_CONCENTRATION
@@ -8115,6 +8116,9 @@ void GameScene::pumpStream(Application& app) {
                         // Fiber Lock (PF_SPIDERWEB): the client's EF_BOTTOM_SPIDER web on the ground (roBrowserLegacy
                         // groundEffectId 404, Rag/GroundHalo.js look 2)
                         if (e.unitId == 0xb7) gu.halo.emplace(time_, e.gid * 2654435761u + 0xb7u, true);
+                        // Wand of Hermode (CG_HERMODE): the client's EF_BOTTOM_HERMODE spinning box on each cell
+                        // (roBrowserLegacy groundEffectId 517, Rag/HermodeCube.js)
+                        if (e.unitId == 0xb9) gu.box.emplace(time_, e.gid * 2654435761u + 0xb9u);
                         if (e.unitId == 0x87) gu.rings.emplace(time_);  // Fire Pillar's rings (EF_FIREPILLARON)
                         if (e.unitId == 0x92) gu.venom.emplace(time_, e.gid * 2654435761u + 0x92u);  // Venom Dust (EF_VENOMDUST2)
                         // Blinding Mist (PF_FOGWALL): the client's EF_BOTTOM_FOGWALL grey walls on each cell
@@ -15732,6 +15736,10 @@ void GameScene::render(Application& app) {
                     g.flare->advance(time_);
                     const char* t = g.unitId == 0x9a ? "ring_red.tga" : g.unitId == 0x9b ? "ring_blue.tga" : "magic_green.tga";
                     g.flare->draw(cfxBatch_, fxTexture(app, t), g.pos);
+                }
+                if (g.box) {
+                    g.box->advance(time_);
+                    g.box->draw(cfxBatch_, fxTexture(app, "white02.bmp"), g.pos);
                 }
                 if (g.halo) {
                     g.halo->advance(time_);

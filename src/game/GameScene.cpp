@@ -5820,6 +5820,12 @@ void GameScene::pumpStream(Application& app) {
                             grandCrosses_.push_back({cfx::GrandCross(time_), sn.src, cp, cp});
                         }
                     }
+                    // Aura Blade (355, LK_AURABLADE): the client's EF_AURABLADE gathering rings on the lord knight
+                    // (roBrowserLegacy effectId 367, Rag/CastRing.js gather, 60 ticks)
+                    if (sn.skillId == 355) {
+                        castRings_.erase(sn.src);
+                        castRings_.emplace(sn.src, cfx::CastRings(367, time_, 60));
+                    }
                     // Chemical Protection (234-237, AM_CP_*): the client's EF_CHEMICALPROTECTION rays on the target with
                     // apocalips_attack.wav (roBrowserLegacy effectId 300, Rag/ShockwaveRing.js)
                     if (sn.skillId >= 234 && sn.skillId <= 237) {

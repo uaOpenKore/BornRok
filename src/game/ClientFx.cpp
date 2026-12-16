@@ -710,7 +710,7 @@ int gatherTint(int kind) {
 bool CastRings::handles(int id) {
     switch (id) {
         case 12: case 54: case 55: case 56: case 57: case 58: case 59:
-        case 342: case 441: case 454: case 564: case 911:
+        case 342: case 367: case 441: case 454: case 564: case 911:
             return true;
         default: return false;
     }
@@ -736,6 +736,11 @@ CastRings::CastRings(int id, double born, int castTicks) : born_(born), duration
         case 58: pair("ring_white.tga", 0); break;      // EF_BEGINSPELL6 (holy)
         case 59: stacked("Magic_Violet.tga", 33); break; // EF_BEGINSPELL7 (poison)
         case 342: pair("ring_red.tga", 3); break;       // EF_COUPLECASTING
+        case 367:                                       // EF_AURABLADE: white and yellow, kind 22
+            duration_ = std::max(duration_, 60);
+            gather(45, "ring_white.tga", 22);
+            gather(25, "ring_yellow.tga", 22);
+            break;
         case 441: pair("ring_blue.tga", 5); break;      // EF_BLUECASTING
         case 454: pair("ring_black.tga", 6); break;     // EF_DARKCASTING
         case 564: pair("ring_red.tga", 3); break;       // EF_HOMUNCASTING

@@ -2415,6 +2415,7 @@ void GameScene::onExit(Application& app) {
     removeTraps_.clear();
     coldHits_.clear();
     sightRashers_.clear();
+    waterBalls_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5509,31 +5510,19 @@ void GameScene::pumpStream(Application& app) {
                         if (jupitelTexReady_ && posOf(sd.src, cp))
                             jupitelFx_.push_back({JupitelEffect(Vec3{cp.x, cp.y + 0.9f, cp.z}, dstPos, time_)});
                     }
-                    // Water Ball (86, WZ_WATERBALL): doc16 -> a water bolt flies caster->target + a splash
-                    // ring on the target (water_out_a/b/c). Coded as a blue water stream caster->target and
-                    // a flat splash ring on the ground at the target.
-                    if (haveDst && sd.skillId == 86 &&
-                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
-                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
-                        const int glow = codedFxTexId(app, "water_out_a.tga");
-                        const Vec3 tgt{dstPos.x, dstPos.y + 0.9f, dstPos.z};
+                    // Water Ball (86, WZ_WATERBALL): the client's EF_WATERBALL2 on each hit, from the caster: one
+                    // 이펙트\Waterball sprite (0.75 big, a 12-place trail) flying to the target in 40 ticks on Soul
+                    // Strike's path, not curled aside (roBrowserLegacy Rag/SoulStrike.js, hitEffectIdOnCaster 117).
+                    if (haveDst && sd.skillId == 86) {
                         Vec3 cp;
-                        if (posOf(sd.src, cp)) {  // per exe/doc16: a waterball.spr bolt flies from the caster
-                            // to the target (a few staggered orbs), then the splash below.
-                            const Vec3 a{cp.x, cp.y + 0.9f, cp.z};
-                            for (int i = 0; i < 5; ++i)
-                                fireballs_.push_back({a, tgt, time_ + i * 0.09, 0.38, "waterball", 0.0f, 1.0f});
-                        }
-                        const int kSplash = 18;  // flat splash ring on the ground at the target
-                        for (int i = 0; i < kSplash; ++i) {
-                            const float ang = static_cast<float>(i) / kSplash * 6.2831853f;
-                            skillParticles_.setEmitter(Vec3{dstPos.x, dstPos.y + 0.06f, dstPos.z});
-                            Particle p;
-                            p.vel = Vec3{std::cos(ang) * 1.5f, 0.5f, std::sin(ang) * 1.5f};  // splash outward + up
-                            p.accel = Vec3{0.0f, -2.5f, 0.0f};
-                            p.r = 1.0f; p.g = 1.0f; p.b = 1.0f; p.a = 0.9f; p.da = -1.7f;  // real water splash art
-                            p.size = 0.18f; p.growth = -0.02f; p.life = 0.5f; p.fxTex = glow; p.alphaBlend = true;
-                            skillParticles_.emit(p);
+                        if (posOf(sd.src, cp)) {
+                            SoulFx sf;
+                            sf.src = sd.src, sf.srcPos = cp, sf.hits = 1, sf.born = time_;
+                            const float cdx = -(dstPos.x - cp.x) / cfx::kWorldPerUnit;
+                            const float cdy = (dstPos.z - cp.z) / cfx::kWorldPerUnit;
+                            sf.distance = std::hypot(cdx, cdy);
+                            if (sf.distance > 0.0f) sf.dirX = cdx / sf.distance, sf.dirY = cdy / sf.distance;
+                            waterBalls_.push_back(sf);  // (its sound is the 0x1de cast sound)
                         }
                     }
                     // Earth Spike (90, WZ_EARTHSPIKE): the nostalre stone-blade eruption is now spawned
@@ -8593,6 +8582,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     removeTraps_.clear();
     coldHits_.clear();
     sightRashers_.clear();
+    waterBalls_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16517,6 +16507,34 @@ void GameScene::render(Application& app) {
                                                         0, Anim::Effect, time_, s.born, 0.0f, alpha, scale, true, true,
                                                         true);
                             }
+                        }
+                    }
+            }
+            // Water Ball: each ball and its trail (EF_WATERBALL2), the Waterball sprite facing the camera.
+            if (!waterBalls_.empty()) {
+                waterBalls_.erase(std::remove_if(waterBalls_.begin(), waterBalls_.end(),
+                                                 [&](const SoulFx& s) {
+                                                     return (time_ - s.born) / cfx::kTickSec > cfx::SoulStrike::kLife + 1;
+                                                 }),
+                                  waterBalls_.end());
+                if (!waterSprTried_) {
+                    waterSprTried_ = true;
+                    waterSpr_.loadActor(app.vfs(), "Waterball");
+                }
+                if (waterSpr_.ready())
+                    for (SoulFx& s : waterBalls_) {
+                        if (s.src == app.session().accountId) s.srcPos = playerPos_;
+                        else if (auto it = actors_.find(s.src); it != actors_.end()) s.srcPos = it->second.pos;
+                        const int n = static_cast<int>(std::floor((time_ - s.born) / cfx::kTickSec)) + 1;
+                        if (n < 1 || n > cfx::SoulStrike::kLife) continue;
+                        for (int i = cfx::SoulStrike::kTrail - 1; i >= 0; --i) {  // the tail first, the ball on top
+                            const Vec3 c = cfx::SoulStrike::at(0.0f, s.dirX, s.dirY, s.distance, std::max(n - i, 0));
+                            const Vec3 w = cfx::toWorld({c.x, -c.z, c.y});
+                            const float alpha = (254.0f - 254.0f / cfx::SoulStrike::kTrail * i) / 255.0f;
+                            const float scale = 0.75f - 0.75f / cfx::SoulStrike::kTrail * i * 0.5f;
+                            waterSpr_.setFrameInterp(app.fxInterp());
+                            waterSpr_.renderWorld(pass, Vec3{s.srcPos.x + w.x, s.srcPos.y + w.y, s.srcPos.z + w.z}, 0,
+                                                  Anim::Effect, time_, s.born, 0.0f, alpha, scale, true, true, true);
                         }
                     }
             }

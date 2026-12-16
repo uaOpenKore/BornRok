@@ -486,6 +486,9 @@ private:
         double born = 0.0;
     };
     std::vector<SoulFx> soulFx_;  // Soul Strike as the client flies it (16.12)
+    std::vector<SoulFx> waterBalls_;  // Water Ball's balls on Soul Strike's path (EF_WATERBALL2), hits = 1
+    CharacterActor waterSpr_;         // 이펙트\Waterball
+    bool waterSprTried_ = false;
     CharacterActor soulSprite_;   // 이펙트\particle1
     bool soulSpriteTried_ = false;
     const Texture* fxTexture(Application& app, const std::string& name);

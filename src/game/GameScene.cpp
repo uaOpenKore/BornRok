@@ -6267,6 +6267,23 @@ void GameScene::pumpStream(Application& app) {
                             playWorldSfx(app, "apocalips_attack.wav", vp);
                         }
                     }
+                    // Raigekisai (541, NJ_RAIGEKISAI): the client's EF_THUNDERSTORM2, 이팩트/썬더스톰.spr 4.5 over the ninja,
+                    // 2.5 times its size, a frame every 2 ticks over and over for its 100 ticks, EF_ThunderStorm.wav at
+                    // once (SkillUseEffect onSource, Rag/DriftParticle.js)
+                    if (sn.skillId == 541) {
+                        SpriteFx s;
+                        s.gid = sn.src, s.born = time_, s.animSpeed = 2, s.life = 100, s.lift = 4.5f, s.size = 2.5f;
+                        s.loop = true;
+                        s.sprite = "\xbd\xe3\xb4\xf5\xbd\xba\xc5\xe8";
+                        bool have = true;
+                        if (sn.src == app.session().accountId) s.pos = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) s.pos = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            spriteFxs_.push_back(s);
+                            playWorldSfx(app, "effect/ef_thunderstorm.wav", s.pos);
+                        }
+                    }
                     // Desperado (516, GS_DESPERADO): the client's EF_DESPERADO, 이팩트/데스페라도.spr over the gunslinger
                     // (a frame every 4 ticks), 데스페라도.wav at its tick 10 (SkillUseEffect onSource, Rag/SpriteEffect.js)
                     if (sn.skillId == 516) {
@@ -16920,12 +16937,14 @@ void GameScene::render(Application& app) {
                         const float deg = std::fmod(std::atan2(sy, sx) * 57.29578f + 360.0f, 360.0f);
                         action = s.facing[std::clamp(static_cast<int>(deg / 90.0f), 0, 3)];
                     }
-                    const int frame = static_cast<int>((ticks - s.start) / std::max(1, s.animSpeed));
-                    if (frame >= actor->actionFrames(action)) return true;
+                    int frame = static_cast<int>((ticks - s.start) / std::max(1, s.animSpeed));
+                    const int nf = actor->actionFrames(action);
+                    if (s.loop && nf > 0) frame %= nf;
+                    if (frame >= nf) return true;
                     const Vec3 at{s.pos.x, s.pos.y + s.lift * cfx::kWorldPerUnit, s.pos.z};
                     actor->setFrameInterp(false);
                     actor->renderWorld(pass, at, static_cast<u8>(action), Anim::Effect,
-                                       actor->effectFrameTime(action, frame), 0.0, 0.0f, 1.0f, 1.0f, true, false,
+                                       actor->effectFrameTime(action, frame), 0.0, 0.0f, 1.0f, s.size, true, false,
                                        true, false, 0.0f);
                     return false;
                 });

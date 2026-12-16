@@ -973,7 +973,8 @@ private:
     // once through (or until `life` ticks from born), `lift` client units up, following `gid`. `facing`: the action
     // by the screen quarter of the way to `toward` (as the Fireball's towardGid; -1 = use `action`).
     struct SpriteFx { const char* sprite = nullptr; u32 gid = 0; Vec3 pos; double born = 0.0; int action = 0;
-                      int animSpeed = 2, start = 0, life = 100; float lift = 0.0f;
+                      int animSpeed = 2, start = 0, life = 100; float lift = 0.0f, size = 1.0f;
+                      bool loop = false;  // plays its frames over and over for its life
                       std::array<int, 4> facing{-1, -1, -1, -1}; u32 toward = 0; };
     std::vector<SpriteFx> spriteFxs_;
     struct KouenkaFx { cfx::Kouenka eff; Vec3 pos; };

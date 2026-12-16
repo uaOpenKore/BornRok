@@ -1905,6 +1905,89 @@ void HitLineSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) c
     }
 }
 
+// ---- Bands --------------------------------------------------------------------------------------------------------
+
+namespace {
+// X(lat) then Y(lon), the rows a point (x, y, z) is taken by: x*r0 + y*r1 + z*r2
+void bandTurn(float lat, float lon, float r[3][3]) {
+    const float cx = cosDeg(lat), sx = sinDeg(lat), cy = cosDeg(lon), sy = sinDeg(lon);
+    const float t[3][3] = {{cy, 0, -sy}, {sx * sy, cx, sx * cy}, {cx * sy, -sx, cx * cy}};
+    std::copy(&t[0][0], &t[0][0] + 9, &r[0][0]);
+}
+}  // namespace
+
+bool Band::tick(long left) {
+    rise[0] += rise[1];
+    for (float* s : {height, outer, inner}) s[1] += s[2];
+    longitude[1] += longitude[2];
+    longitude[0] += longitude[1];
+    float r[3][3];
+    bandTurn(static_cast<float>(static_cast<int>(latitude)), static_cast<float>(static_cast<int>(longitude[0])), r);
+    for (int k = 0; k < 3; ++k) moved[k] += -rise[0] * r[1][k];  // (0, -rise, 0) turned
+    longitude[0] += longitude[1];  // (the client turns it twice a tick)
+    for (float* s : {outer, inner, height}) s[0] += s[1];
+    height[0] = std::min(height[0], maxHeight);
+    if (shrinks && cnt == fadeOutCnt) outer[1] = -outer[0] / static_cast<float>(duration - cnt + 1);
+    if (!cutShort && duration - cnt > left + 1 && left > 0) {
+        cutShort = true;
+        alphaSpeed = -alpha / static_cast<float>(left);
+    }
+    if (cnt == fadeOutCnt) alphaSpeed = -alpha / static_cast<float>(std::max(1, duration - cnt));
+    alpha = std::clamp(alpha + alphaSpeed, 0.0f, maxAlpha);
+    ++cnt;
+    return cnt <= duration;
+}
+
+void Band::draw(QuadBatch& out, const Texture* tex, const Vec3& base, int red, int green, int blue) const {
+    if (!tex || cnt < 1 || alpha <= 0.0f) return;
+    float r[3][3];
+    bandTurn(static_cast<float>(static_cast<int>(latitude)), static_cast<float>(static_cast<int>(longitude[0])), r);
+    const auto point = [&](float size, float deg, float y) {
+        const float p[3] = {size * cosDeg(deg), y, size * sinDeg(deg)};
+        Vec3 c{};
+        float* cc[3] = {&c.x, &c.y, &c.z};
+        for (int k = 0; k < 3; ++k) *cc[k] = p[0] * r[0][k] + p[1] * r[1][k] + p[2] * r[2][k] + lift[k] + moved[k];
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    float u = 0.0f;
+    for (int a = 0; a <= 360 - 36; a += 36) {
+        const float a0 = static_cast<float>(a), a1 = static_cast<float>(a + 36), across = u + 0.25f;
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(red, green, blue, static_cast<int>(alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = point(outer[0], a0, -height[0]), q.u[0] = u, q.v[0] = 0;
+        q.p[1] = point(outer[0], a1, -height[0]), q.u[1] = across, q.v[1] = 0;
+        q.p[2] = point(inner[0], a0, 0), q.u[2] = u, q.v[2] = 1;
+        q.p[3] = point(inner[0], a1, 0), q.u[3] = across, q.v[3] = 1;
+        out.add(q);
+        u = across >= 1.0f ? 0.0f : across;
+    }
+}
+
+void Revive::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 400) {
+        if (ticks_ < 250 && ticks_ % 25 == 0) {
+            const bool first = ticks_ == 0;
+            Band b;
+            b.duration = first ? 250 : 60;
+            b.longitude[1] = 1.5f, b.longitude[2] = 0.03f;
+            b.outer[0] = first ? 11.0f : 10.5f;
+            b.inner[0] = 7.5f;
+            if (!first) b.outer[1] = b.inner[1] = -0.12f, b.outer[2] = b.inner[2] = 0.003f;
+            b.height[0] = 7.5f;
+            b.alpha = 240.0f;
+            b.fadeOutCnt = b.duration - b.duration / (first ? 10 : 2);
+            bands_.push_back(b);
+        }
+        const long left = 250 - ticks_;
+        bands_.erase(std::remove_if(bands_.begin(), bands_.end(), [&](Band& b) { return !b.tick(left); }), bands_.end());
+        ++ticks_;
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

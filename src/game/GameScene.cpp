@@ -2409,6 +2409,7 @@ void GameScene::onExit(Application& app) {
     steelBubbles_.clear();
     hitPlates_.clear();
     hitLines_.clear();
+    revives_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5863,6 +5864,7 @@ void GameScene::pumpStream(Application& app) {
                             case 53:  // TF_DETOXIFY: green cure motes on the target (doc16)
                             case 26: case 50:  // Teleport blue flash / Steal gold sparkles at the caster (doc16)
                             case 135: case 130:  // Cloaking white fade / Detecting ground ripple (doc16)
+                            case 111: case 268: case 54:  // Adrenaline Rush / Steel Body / Resurrection: client effects
                                 if (sn.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3) {
                                     lastFxSkill_ = sn.skillId; lastBurstAt_ = time_;
                                     if (sn.skillId == 28) {  // AL_HEAL: the client's EF_HEAL and EF_HEAL3 on the
@@ -5882,6 +5884,10 @@ void GameScene::pumpStream(Application& app) {
                                         // client's puffs rising where the unit is
                                         poisonPuffs_.push_back({cfx::PoisonPuffs(time_, sn.dst * 2654435761u + sn.skillId),
                                                                 sn.skillId == 53, tp});
+                                    } else if (sn.skillId == 54) {
+                                        // ALL_RESURRECTION: the client's EF_REVIVE yellow rings where the revived
+                                        // one is (with its resurrection.str)
+                                        revives_.push_back({cfx::Revive(time_), tp});
                                     } else if (sn.skillId == 268) {
                                         // MO_STEELBODY: the client's EF_STEELBODY bubbles. The server keeps the
                                         // status off the wire (SI_BLANK, opt3 only on spawn), so they last the
@@ -8565,6 +8571,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     steelBubbles_.clear();
     hitPlates_.clear();
     hitLines_.clear();
+    revives_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16035,6 +16042,18 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Resurrection's rings (EF_REVIVE), where the revived one was.
+            if (!revives_.empty()) {
+                revives_.erase(std::remove_if(revives_.begin(), revives_.end(),
+                                              [&](const ReviveFx& r) { return r.eff.finished(time_); }),
+                               revives_.end());
+                const Texture* tex = fxTexture(app, "ring_yellow.tga");
+                for (ReviveFx& r : revives_) {
+                    r.eff.advance(time_);
+                    r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Combo Finish's sparks (EF_HITLINE), where the unit was struck.
             if (!hitLines_.empty()) {

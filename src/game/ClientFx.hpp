@@ -841,6 +841,43 @@ private:
     std::vector<Line> lines_;
 };
 
+// A band of light about a point (roBrowserLegacy Rag/Cylinder.js Band, the client's PP_3DCYLINDER drawn by
+// RenderArcBand): a ring of pieces every 36 degrees, its foot a circle of its inner size, its head one of its outer
+// size `height` above (each piece a quarter of the texture across, going round once every four pieces), turned
+// about x by its latitude then about y by its longitude, moving up its own axis; its sizes, height and speeds each
+// change by their own amounts a tick. It fades in at its speed up to its most, and from its fade-out tick out by its
+// end; one that would outlast its effect fades to end with it. Alpha blended. Client units from `base`.
+struct Band {
+    int duration = 0, cnt = 0, fadeOutCnt = -1;
+    float inner[3] = {}, outer[3] = {}, height[3] = {}, maxHeight = 100;
+    float rise[2] = {}, lift[3] = {}, moved[3] = {};
+    float longitude[3] = {}, latitude = 0;
+    float alpha = 254, maxAlpha = 254, alphaSpeed = 0;
+    bool shrinks = false, cutShort = false;
+    // one tick; `left`: the effect's ticks left. False once past its end.
+    bool tick(long left);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
+};
+
+// Resurrection's rings (EF_REVIVE, Cylinder.js), 250 ticks where the revived one was: every 25 ticks a yellow band
+// (ring_yellow.tga) 7.5 high, turning 1.5 degrees a tick and that 0.03 faster each tick, at 240: the first 11 across
+// at the foot and 7.5 at the head for as long as the effect, fading over its last tenth; the others 10.5 and 7.5,
+// narrowing 0.12 a tick (less 0.003 each tick), for 60 ticks, fading over the last 30.
+class Revive {
+public:
+    explicit Revive(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 250 && bands_.empty(); }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+        for (const Band& b : bands_) b.draw(out, tex, base);
+    }
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Band> bands_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

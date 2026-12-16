@@ -400,6 +400,8 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    struct ReviveFx { cfx::Revive eff; Vec3 pos; };
+    std::vector<ReviveFx> revives_;  // Resurrection's rings (EF_REVIVE)
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };
     std::vector<HitLineFx> hitLines_;  // Combo Finish's sparks (EF_HITLINE)
     struct HitPlatesFx { cfx::HitPlates eff; Vec3 pos; };

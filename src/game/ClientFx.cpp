@@ -1372,6 +1372,41 @@ void KyrieCage::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& ba
     }
 }
 
+// ---- A picture facing the camera over a unit ------------------------------------------------------------------------
+
+void GlowAura::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life_) {
+        ++process_;
+        alpha_ = process_ < 200 ? std::min(220, alpha_ + 10) : std::max(0, alpha_ - 5);
+        breath_ = (breath_ + 2) % 360;
+        ++ticks_;
+    }
+}
+
+void GlowAura::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                    const Vec3& camUp) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0) return;
+    const float size = (6.0f * sinDeg(static_cast<float>(breath_)) * 0.05f + 6.0f) * kWorldPerUnit;
+    const Vec3 c{base.x, base.y + 30.0f * kWorldPerUnit, base.z};
+    const auto corner = [&](int angle) {
+        const float a = static_cast<float>(((angle % 360) + 360) % 360);
+        const float cx = cosDeg(a) * size, cy = -sinDeg(a) * size;
+        return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy,
+                    c.z + camRight.z * cx + camUp.z * cy};
+    };
+    // one (135) 0,1; two (45) 1,1; three (315) 1,0; four (225) 0,0
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(255, 255, 255, alpha_);
+    q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+    q.p[0] = corner(135 - 270), q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = corner(135 - 180), q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = corner(135), q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = corner(135 - 90), q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
+}
+
 // ---- Kouenka's burning petals -----------------------------------------------------------------------------------------
 
 void Kouenka::drift(float* angles, int at) {

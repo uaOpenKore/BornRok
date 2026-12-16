@@ -2471,6 +2471,7 @@ void GameScene::onExit(Application& app) {
     spriteFxs_.clear();
     kouenkas_.clear();
     kyrieCages_.clear();
+    glowAuras_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -5309,7 +5310,7 @@ void GameScene::pumpStream(Application& app) {
                     // EF_FireWall.wav; Wide Confusion (667) amon_ra_die01.wav and EF_WIDECONFUSE (dfear.str) on it
                     if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 653 || sd.skillId == 338 ||
                                     sd.skillId == 339 || sd.skillId == 675 || sd.skillId == 659 || sd.skillId == 665 ||
-                                    sd.skillId == 673 || sd.skillId == 674 || sd.skillId == 669 || sd.skillId == 676 || sd.skillId == 667 || sd.skillId == 668 ||
+                                    sd.skillId == 673 || sd.skillId == 674 || sd.skillId == 669 || sd.skillId == 676 || sd.skillId == 672 || sd.skillId == 667 || sd.skillId == 668 ||
                                     sd.skillId == 654) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
@@ -5320,6 +5321,10 @@ void GameScene::pumpStream(Application& app) {
                                 if (haveSrc) soulWaves_.push_back({cfx::SoulWaves(time_, sd.src * 2654435761u + 661u), cp});
                                 break;
                             case 666: playWorldSfx(app, "_stonecurse.wav", cp); break;
+                            case 672:  // Slow Cast: EF_NPC_SLOWCAST, a clock over the target, EF_DecAgility.wav at tick 10
+                                glowAuras_.push_back({cfx::GlowAura(time_, 300), sd.dst, dstPos});
+                                timedSfx_.push_back({time_ + 10 * cfx::kTickSec, "effect/ef_decagility.wav", sd.dst, dstPos});
+                                break;
                             case 676:  // Anti Magic: EF_GUARD3, the orange barrier cage on the monster, kyrie_guard.wav
                                 if (haveSrc) kyrieCages_.push_back({cfx::KyrieCage(time_, 2, 200), sd.src, cp});
                                 playWorldSfx(app, "effect/kyrie_guard.wav", cp);
@@ -5617,7 +5622,7 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 673 && sd.skillId != 674 &&
                                  sd.skillId != 341 &&  // Dark Thunder: Jupitel's ball
                                  sd.skillId != 669 && sd.skillId != 160 &&  // Wide Sight / Range Attack: below
-                                 sd.skillId != 676 &&  // Anti Magic: EF_GUARD3 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 676 && sd.skillId != 672 &&  // Anti Magic / Slow Cast: below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -9457,6 +9462,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     spriteFxs_.clear();
     kouenkas_.clear();
     kyrieCages_.clear();
+    glowAuras_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -17172,6 +17178,18 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f);
                     return false;
                 });
+            }
+            // Pictures facing the camera over units (EF_NPC_SLOWCAST's clock).
+            if (!glowAuras_.empty()) {
+                std::erase_if(glowAuras_, [&](const GlowAuraFx& g) { return g.eff.finished(time_); });
+                const Texture* clock = fxTexture(app, "blast_mine##clock.bmp");
+                for (GlowAuraFx& g : glowAuras_) {
+                    if (g.gid == app.session().accountId) g.pos = playerPos_;
+                    else if (auto a = actors_.find(g.gid); a != actors_.end()) g.pos = a->second.pos;
+                    g.eff.advance(time_);
+                    g.eff.draw(cfxBatch_, clock, g.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
             }
             // Barrier cages (EF_GUARD family) on their units, facing the way each faces.
             if (!kyrieCages_.empty()) {

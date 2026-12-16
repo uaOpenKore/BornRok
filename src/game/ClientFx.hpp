@@ -1750,6 +1750,23 @@ private:
     float drift_ = 0.0f;
 };
 
+// A picture facing the camera over a unit (roBrowserLegacy Rag/GlowAura.js, CRagEffect TexturedAura's
+// PP_EFFECTTEXTURE drawn by RenderTeiFacingSlots), its kind 4 (EF_NPC_SLOWCAST's clock, blast_mine##clock.bmp): a
+// square 6 across the middle, 30 up, its corners from 135 degrees, white, blended; fading in 10 a tick to 220 and,
+// from its 200th tick, out 5 a tick; breathing 5% in and out (2 degrees a tick). 300 ticks.
+class GlowAura {
+public:
+    GlowAura(double born, int life) : born_(born), life_(life) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    double born_ = 0.0;
+    int life_ = 300, process_ = 0, alpha_ = 0, breath_ = 0;
+    long ticks_ = 0;
+};
+
 // Kouenka's burning petals (EF_KOUENKA, roBrowserLegacy Rag/Kouenka.js, CRagEffect SakuraFireArrow's PP_KOUENKA
 // moved by PrimKouenka): for its first 20 ticks a petal a tick, 8 out from where the unit stood at a random way, the
 // cherry blossom sprite (이팩트/sakura01, one of its three actions, a frame every 4 ticks, looping) 0.31 to 0.39 its

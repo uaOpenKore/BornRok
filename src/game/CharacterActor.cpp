@@ -1957,9 +1957,21 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     const bool monLoopAnim = !isPlayer_ && (anim == Anim::Walk || anim == Anim::Idle || anim == Anim::Effect);
     const float refDelay = monLoopAnim ? act_[0]->actions()[(action / 8) * 8].delay : aa.delay;
     float delayMs = (refDelay > 0.0f) ? refDelay * 25.0f : 150.0f;
-    // The peco mount's walk plays a touch slow at the stored delay. 2x was too fast (S.); run it at
-    // 1.5x instead.
-    if (riding_ && anim == Anim::Walk) delayMs /= 1.5f;
+    // Walk frames follow the ground walked, as the client's CGameActor::ProcessMotionWithDist (rbl EntityRender
+    // calcAnimation): frame = floor(cells * 5 * 0.37 * 4 / speed) % frames, speed = the action's ACT factor (>= 1),
+    // the count restarting with each walk. The feet's XZ moves 0.5 world per GAT cell. Not for the shared cart
+    // sprite (holdIdle_), which keeps the clock. A jump of more than 3 cells (a snap / warp) is not walked.
+    const bool walkByDist = anim == Anim::Walk && !holdIdle_;
+    if (walkByDist) {
+        if (!walking_) walkDist_ = 0.0;
+        else {
+            const float dx = feetWorld.x - lastFeetX_, dz = feetWorld.z - lastFeetZ_;
+            const double cells = std::sqrt(static_cast<double>(dx) * dx + static_cast<double>(dz) * dz) * 2.0;
+            if (cells < 3.0) walkDist_ += cells;
+        }
+        lastFeetX_ = feetWorld.x, lastFeetZ_ = feetWorld.z;
+    }
+    walking_ = walkByDist;
     const int nf = static_cast<int>(aa.frames.size());
     int frame = 0;
     // A PC body and any Sit hold frame 0 (the RO idle body is static bar the head's
@@ -1979,7 +1991,11 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     float frac = 0.0f;
     int frameNext = -1;
     if (nf > 0 && !holds) {
-        if (loops && monLoopAnim) {
+        if (walkByDist) {
+            const double phase = walkDist_ * 7.4 / std::max(1.0, static_cast<double>(aa.delay > 0.0f ? aa.delay : 6.0f));
+            frame = static_cast<int>(phase) % nf;
+            if (doInterp && nf > 1) { frac = static_cast<float>(phase - std::floor(phase)); frameNext = (frame + 1) % nf; }
+        } else if (loops && monLoopAnim) {
             // Uniform loop for a monster: every facing completes its whole cycle in the SAME wall-clock
             // time -- the loop PERIOD is fixed from direction 0 (nf0 frames * dir-0 delay) and the current
             // facing's `nf` frames are spread evenly across it. Fixes facings that have MORE frames looking

@@ -293,6 +293,11 @@ private:
     bool holdIdle_ = false;     // non-player companion (cart) holds idle frame 0 instead of looping (S.)
     bool isPlayer_ = false;  // composed PC body vs single mob/NPC (attack motion 2)
     bool effectFolderSprite_ = false;  // loaded from 이펙트/: key out magenta bg even on indexed frames
+    // Walk frames by distance (rbl EntityRender calcAnimation, the client's CGameActor::ProcessMotionWithDist):
+    // the ground walked since this walk began, in GAT cells, and where the feet were last drawn.
+    double walkDist_ = 0.0;
+    float lastFeetX_ = 0.0f, lastFeetZ_ = 0.0f;
+    bool walking_ = false;
     bool riding_ = false;    // body is a peco mount -> its walk plays 2x faster (S.)
     // An armed PC stands in the READYFIGHT pose and attacks with a weapon-specific
     // variant (ATTACK1/2/3 = motion 5/10/11), where the equipped-weapon sprite actually

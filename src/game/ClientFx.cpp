@@ -1223,6 +1223,91 @@ void ScreenBurst::draw(QuadBatch& out, const Texture* const lens[2], const Vec3&
     }
 }
 
+// ---- Magnum Break's blast ------------------------------------------------------------------------------------------
+
+Blast::Blast(Kind kind, double born) : born_(born) {
+    const bool magnum = kind == Kind::Magnum;
+    const int durations[3] = {30, 30, magnum ? 30 : 20};
+    const int fades[3] = {magnum ? 15 : 10, magnum ? 15 : 10, magnum ? 15 : 10};
+    Part* parts[3] = {&rings_[0], &sphere_, &rings_[1]};
+    for (int i = 0; i < 3; ++i) {
+        Part& p = *parts[i];
+        p.duration = durations[i], p.fadeOut = fades[i];
+        p.speed = i == 1 ? 1.15f : 1.75f;
+        p.accel = -(p.speed / p.duration) * 0.5f;
+    }
+}
+
+void Blast::Part::step(float turnSpeed) {
+    if (tick > duration) return;
+    speed += accel;
+    radius += speed;
+    turn += turnSpeed;
+    if (tick == fadeOut) alphaSpeed = -alpha / static_cast<float>(duration - tick);
+    alpha = std::clamp(alpha + alphaSpeed, 0.0f, 254.0f);
+    ++tick;
+}
+
+void Blast::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 31) {
+        ++ticks_;
+        rings_[0].step(0), rings_[1].step(0), sphere_.step(3.0f);
+    }
+}
+
+void Blast::draw(QuadBatch& out, const Texture* ring, const Texture* sphere, const Vec3& base) const {
+    const auto at = [&](float x, float y, float z) {
+        const Vec3 w = toWorld(Vec3{x, y, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    // the rings, flat on the ground: 12 wide (or the whole radius, while it is less)
+    for (const Part& r : rings_) {
+        if (!ring || !r.live() || r.alpha <= 0) continue;
+        const float size = std::min(r.radius, 12.0f), inner = r.radius - size;
+        float u = 0.0f;
+        for (int a = 0; a <= 360 - 36; a += 36) {
+            const float a0 = static_cast<float>(a), a1 = static_cast<float>(a + 36), across = u + 0.25f;
+            Quad q;
+            q.tex = ring;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(r.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = at(inner * cosDeg(a0), -0.3f, inner * sinDeg(a0)), q.u[0] = u, q.v[0] = 1;
+            q.p[1] = at(inner * cosDeg(a1), -0.3f, inner * sinDeg(a1)), q.u[1] = across, q.v[1] = 1;
+            q.p[2] = at(r.radius * cosDeg(a0), -0.3f, r.radius * sinDeg(a0)), q.u[2] = u, q.v[2] = 0;
+            q.p[3] = at(r.radius * cosDeg(a1), -0.3f, r.radius * sinDeg(a1)), q.u[3] = across, q.v[3] = 0;
+            out.add(q);
+            u = across >= 1.0f ? 0.0f : across;
+        }
+    }
+    // the sphere: latitude -90 (the bottom, +y in the client) up to 90, longitude turning
+    const Part& s = sphere_;
+    if (!sphere || !s.live() || s.alpha <= 0) return;
+    const float r = s.radius;
+    const auto point = [&](float lat, float lon) {
+        return at(r * cosDeg(lat) * sinDeg(lon), -r * sinDeg(lat), r * cosDeg(lat) * cosDeg(lon));
+    };
+    float v = 0.0f;
+    for (int lat = -90; lat <= 90 - 36; lat += 36) {
+        float u = 0.0f;
+        const float l0 = static_cast<float>(lat), l1 = static_cast<float>(lat + 36);
+        for (int lon = 0; lon <= 360 - 36; lon += 36) {
+            const float left = static_cast<float>(lon) + s.turn, right = left + 36.0f;
+            Quad q;
+            q.tex = sphere;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(s.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = point(l0, left), q.u[0] = u, q.v[0] = v;
+            q.p[1] = point(l0, right), q.u[1] = u + 0.1f, q.v[1] = v;
+            q.p[2] = point(l1, left), q.u[2] = u, q.v[2] = v + 0.2f;
+            q.p[3] = point(l1, right), q.u[3] = u + 0.1f, q.v[3] = v + 0.2f;
+            out.add(q);
+            u += 0.1f;
+        }
+        v += 0.2f;
+    }
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

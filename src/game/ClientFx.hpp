@@ -523,6 +523,35 @@ private:
     Spark sparks_[8];
 };
 
+// Magnum Break's blast (EF_MAGNUMBREAK, roBrowserLegacy Rag/Blast.js + Ripple.js, CRagEffect MagnumBreak), and
+// Water Ball's burst (EF_WATERBALL3) of the same make, where the effect was put: two flat rings (ring_yellow.tga /
+// ring_blue.tga) on the ground, 12 wide, spreading at 1.75 a tick slowing by half over their life; and a sphere
+// (대폭발.tga / ice.tga, ten slices round by five up, the texture wrapped once round it) with its middle on the
+// ground, growing at 1.15 a tick slowing so, turning 3 degrees a tick. All fade in by 254/15 a tick and out from
+// their fade-out tick; alpha blended. Magnum Break: 30 ticks, fading from 15 (the second ring the same); the Water
+// Ball burst: 30 ticks fading from 10, its second ring 20.
+class Blast {
+public:
+    enum class Kind { Magnum, WaterBall };
+    Blast(Kind kind, double born);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 31; }
+    double born() const { return born_; }
+    // `ring` and `sphere` the kind's textures; `base` the place on the ground
+    void draw(QuadBatch& out, const Texture* ring, const Texture* sphere, const Vec3& base) const;
+
+private:
+    struct Part {
+        int duration = 30, fadeOut = 15, tick = 0;
+        float radius = 0, speed = 0, accel = 0, alpha = 0, alphaSpeed = 254.0f / 15.0f, turn = 0;
+        bool live() const { return tick >= 1 && tick <= duration; }
+        void step(float turnSpeed);
+    };
+    double born_ = 0.0;
+    int ticks_ = 0;
+    Part rings_[2], sphere_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

@@ -1419,6 +1419,74 @@ void PoisonPuffs::advance(double now) {
     }
 }
 
+// ---- Scatter (Steal, Mammonite's coins) ----------------------------------------------------------------------------
+
+Scatter::Scatter(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born), rnd_{seed} {}
+
+void Scatter::launch(int heading, int pitch, int out, Spark s) {
+    const float hy = static_cast<float>(heading), pp = static_cast<float>(pitch);
+    s.offset = {cosDeg(pp) * sinDeg(hy) * out, -sinDeg(pp) * out - 10.0f, cosDeg(pp) * cosDeg(hy) * out};
+    s.row[0] = sinDeg(hy), s.row[1] = 0, s.row[2] = cosDeg(hy);  // it flies level, and is thrown up
+    s.trail[0] = s.trail[1] = s.offset;
+    s.started = born_ + ticks_ * kTickSec;
+    sparks_.push_back(s);
+}
+
+void Scatter::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && (!launched_ || !sparks_.empty())) {
+        const int t = ticks_;
+        if (!launched_ && kind_ == Kind::Steal && t == 0) {
+            launched_ = true;
+            for (int i = 0; i < 10; ++i) {
+                const int heading = rnd_.range(360), pitch = rnd_.range(100) - 50, out = rnd_.range(4) + 4;
+                Spark s;
+                s.duration = 50;
+                s.speed = static_cast<float>(rnd_.range(50) + 50) / 100.0f;
+                s.lift = -static_cast<float>(rnd_.range(90) + 60) / 100.0f;
+                s.size = static_cast<float>(rnd_.range(100) + 100) / 100.0f;
+                s.slowing = -(s.speed / s.duration) / 2.0f;
+                s.pull = -(s.lift / s.duration) * 2.0f;
+                s.shrinking = -s.size / s.duration;
+                s.fadeOut = s.duration - s.duration / 3;
+                launch(heading, pitch, out, s);
+            }
+        } else if (!launched_ && kind_ == Kind::Coins && t == 20) {
+            launched_ = true;
+            for (int i = 0; i < 5; ++i) {
+                Spark s;
+                s.duration = rnd_.range(30) + 40;
+                const int heading = rnd_.range(12) * 30, out = rnd_.range(2) + 2;
+                s.speed = static_cast<float>(rnd_.range(50) + 50) / 100.0f;
+                s.lift = -static_cast<float>(rnd_.range(100) + 50) / 25.0f;
+                s.size = 2.0f;
+                s.slowing = -(s.speed / s.duration) / 3.5f;
+                s.pull = -(s.lift / s.duration) * 4.0f;
+                s.fadeOut = s.duration - s.duration / 3;
+                s.segments = 2;
+                launch(heading, 0, out, s);
+            }
+        }
+        ++ticks_;
+        for (Spark& s : sparks_) {
+            s.speed += s.slowing;
+            s.lift += s.pull;
+            s.flown.x += s.speed * s.row[0];
+            s.flown.y += s.lift;
+            s.flown.z += s.speed * s.row[2];
+            const Vec3 p{s.offset.x + s.flown.x, s.offset.y + s.flown.y, s.offset.z + s.flown.z};
+            if (s.lift > 0 && p.y > 0.0f) s.lift /= -1.5f;  // bounces off the ground (down is +y)
+            s.size += s.shrinking;
+            if (s.tick == s.fadeOut) s.fading = -s.alpha / static_cast<float>(s.duration - s.tick);
+            s.alpha = std::max(0.0f, s.alpha + s.fading);
+            s.trail[1] = s.trail[0], s.trail[0] = p;
+            ++s.tick;
+        }
+        sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [](const Spark& s) { return s.tick > s.duration; }),
+                      sparks_.end());
+    }
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

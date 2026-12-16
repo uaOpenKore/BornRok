@@ -616,6 +616,53 @@ private:
     std::vector<Puff> puffs_;
 };
 
+// Things thrown up to fall and bounce (roBrowserLegacy Rag/Scatter.js, MeleeHit.js Spark; CRagEffect Steal, Coin),
+// from 10 above where the effect was made: Steal (EF_STEAL, 50 ticks): ten particle7 sparkles set off every way,
+// up to 50 degrees up or down, 4 to 7 out, flying level at 0.5 to 0.99 a tick slowing to half, thrown up at 0.6 to
+// 1.49, falling back ever faster and bouncing off the ground (a third as fast again), 1 to 1.99 big shrinking to
+// nothing, fading over the last third. Mammonite's coins (EF_COIN, with its Maemor.str): at tick 20 five 동전
+// sprites (a frame a tick) at a twelfth of the turn, 2 or 3 out, flying level at 0.5 to 0.99 (losing a 3.5th),
+// thrown up at 2 to 5.96, 2 big, for 40 to 69 ticks fading over their last third, drawn where they are and were.
+class Scatter {
+public:
+    enum class Kind { Steal, Coins };
+    Scatter(Kind kind, double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 20 && sparks_.empty() && launched_; }
+    Kind kind() const { return kind_; }
+    // each drawn: world place, size, alpha (0..1), when its sprite's action started
+    template <class Fn>
+    void eachSpark(const Vec3& base, Fn&& fn) const {
+        for (const Spark& s : sparks_) {
+            if (s.tick < 1) continue;
+            for (int i = s.segments - 1; i >= 0; --i) {
+                if (s.tick - i < 1) continue;
+                const Vec3 w = toWorld(s.trail[i]);
+                const float a = s.alpha - i * (s.alpha / s.segments), z = s.size - i * (s.size / s.segments) / 2.0f;
+                if (a <= 0 || z <= 0) continue;
+                fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, z, a / 255.0f, s.started);
+            }
+        }
+    }
+
+private:
+    struct Spark {
+        float row[3] = {};
+        Vec3 offset{}, flown{};
+        float speed = 0, slowing = 0, lift = 0, pull = 0, size = 0, shrinking = 0, alpha = 254, fading = 0;
+        int duration = 0, fadeOut = 0, tick = 0, segments = 1;
+        double started = 0;
+        Vec3 trail[2] = {};
+    };
+    void launch(int heading, int pitch, int out, Spark s);
+    Kind kind_;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    bool launched_ = false;
+    std::vector<Spark> sparks_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

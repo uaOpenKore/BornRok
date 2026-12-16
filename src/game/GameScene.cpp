@@ -2400,6 +2400,7 @@ void GameScene::onExit(Application& app) {
     blasts_.clear();
     endures_.clear();
     poisonPuffs_.clear();
+    scatters_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5043,6 +5044,9 @@ void GameScene::pumpStream(Application& app) {
                             //  generic impact ring; each skill shows only its own effect.)
                         }
                     }
+                    // Mammonite (EF_COIN): the client's coins thrown up at the target, with its Maemor.str
+                    if (haveDst && sd.skillId == 42)
+                        scatters_.push_back({cfx::Scatter(cfx::Scatter::Kind::Coins, time_, sd.dst * 2654435761u + 42u), dstPos});
                     // Envenom's hit (EF_PATTACK): the client's green puffs where the target is
                     if (haveDst && sd.damage > 0 && sd.skillId == 52)
                         poisonPuffs_.push_back({cfx::PoisonPuffs(time_ + std::clamp(static_cast<double>(sd.sdelay) / 2000.0, 0.05, 0.5),
@@ -5773,6 +5777,9 @@ void GameScene::pumpStream(Application& app) {
                                         // банер, только меньше"; emitSkillBurst emits only the banner for 29).
                                         agiStreaks_.push_back({cfx::AgiStreaks(time_, sn.dst * 2654435761u + 37u), sn.dst, tp});
                                         emitSkillBurst(app, 29, tp);
+                                    } else if (sn.skillId == 50) {
+                                        // TF_STEAL: the client's EF_STEAL sparkles thrown up where the target is
+                                        scatters_.push_back({cfx::Scatter(cfx::Scatter::Kind::Steal, time_, sn.dst * 2654435761u + 50u), tp});
                                     } else if (sn.skillId == 138 || sn.skillId == 53) {
                                         // AS_ENCHANTPOISON (EF_PATTACK) / TF_DETOXIFY (EF_DETOXICATION): the
                                         // client's puffs rising where the unit is
@@ -8423,6 +8430,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     blasts_.clear();
     endures_.clear();
     poisonPuffs_.clear();
+    scatters_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15938,6 +15946,27 @@ void GameScene::render(Application& app) {
                         spr.setFrameInterp(app.fxInterp());
                         spr.renderWorld(pass, at, 0, Anim::Effect, time_, animStart, 0.0f, alpha, size, true, false,
                                         false, false, roll * 0.017453293f);
+                    });
+                }
+            }
+            // Steal's sparkles (EF_STEAL) and Mammonite's coins (EF_COIN): sprites thrown up, falling and bouncing.
+            if (!scatters_.empty()) {
+                scatters_.erase(std::remove_if(scatters_.begin(), scatters_.end(),
+                                               [&](const ScatterFx& s) { return s.eff.finished(time_); }),
+                                scatters_.end());
+                if (!scatterSpritesTried_) {
+                    scatterSpritesTried_ = true;
+                    scatterSprite_[0].loadActor(app.vfs(), "particle7");
+                    scatterSprite_[1].loadActor(app.vfs(), "\xb5\xbf\xc0\xfc");  // 동전
+                    log::info("scatter: sprites particle7={} coin={}", scatterSprite_[0].ready(), scatterSprite_[1].ready());
+                }
+                for (ScatterFx& s : scatters_) {
+                    s.eff.advance(time_);
+                    CharacterActor& spr = scatterSprite_[s.eff.kind() == cfx::Scatter::Kind::Coins ? 1 : 0];
+                    if (!spr.ready()) continue;
+                    s.eff.eachSpark(s.pos, [&](const Vec3& at, float size, float alpha, double started) {
+                        spr.setFrameInterp(app.fxInterp());
+                        spr.renderWorld(pass, at, 0, Anim::Effect, time_, started, 0.0f, alpha, size, true, false, false);
                     });
                 }
             }

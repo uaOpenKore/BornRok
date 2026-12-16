@@ -421,6 +421,10 @@ private:
     std::vector<PoisonFx> poisonPuffs_;  // poison puffs (EF_PATTACK, EF_DETOXICATION)
     CharacterActor puffSprite_[2];       // 이펙트\particle3 (poison), particle2 (Detoxify)
     bool puffSpritesTried_ = false;
+    struct ScatterFx { cfx::Scatter eff; Vec3 pos; };
+    std::vector<ScatterFx> scatters_;  // Steal's sparkles (EF_STEAL), Mammonite's coins (EF_COIN)
+    CharacterActor scatterSprite_[2];  // 이펙트\particle7, 이펙트\동전
+    bool scatterSpritesTried_ = false;
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

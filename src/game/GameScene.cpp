@@ -11788,6 +11788,15 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (const char* w = cfx::AuraSheet::wave(type)) playWorldSfx(app, w, at);
             return true;
         }
+        case 60:  // EF_LOCKON: the lock-on ring under the unit for its 200 ticks (TextureSheet.js lockOn); keyed apart
+            // from the casts' rings (those are keyed by caster)
+            lockOns_.erase(~gid);
+            lockOns_.emplace(~gid, LockOnFx{gid, time_ + 200 * cfx::kTickSec, cfx::LockOn(time_)});
+            return true;
+        case 826:  // EF_DARKCASTING2: EF_DARKCASTING's black rings, silent (CastRing.js)
+            castRings_.erase(gid);
+            castRings_.emplace(gid, cfx::CastRings(454, time_, 60));
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);

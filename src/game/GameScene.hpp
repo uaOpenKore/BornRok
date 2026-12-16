@@ -440,7 +440,7 @@ private:
     // (EF_BOTTOM_MAG/SANC/FOGWALL)
     struct FloorMarkFx {
         std::optional<cfx::GroundFlare> flare; std::optional<cfx::GroundHalo> halo; std::optional<cfx::PulseWall> wall;
-        const char* tex = nullptr; u32 gid = 0; Vec3 pos; double end = 0.0;
+        const char* tex = nullptr; u32 gid = 0; Vec3 pos; double end = 0.0; int tint = 0;
     };
     std::vector<FloorMarkFx> floorMarks_;
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id

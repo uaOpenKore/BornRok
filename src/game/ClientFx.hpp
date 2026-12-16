@@ -1927,7 +1927,8 @@ class GroundFlare {
 public:
     GroundFlare(double born, std::uint32_t seed);
     void advance(double now);
-    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    // tint: the client's tint number (0 white; EF_BOTTOM_SUITON 14, blue 120,120,255)
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int tint = 0) const;
 
 private:
     double born_ = 0.0;

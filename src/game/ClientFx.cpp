@@ -3397,9 +3397,9 @@ void GroundFlare::advance(double now) {
     }
 }
 
-void GroundFlare::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+void GroundFlare::draw(QuadBatch& out, const Texture* tex, const Vec3& base, int tint) const {
     if (!tex || ticks_ < 1 || alpha_ <= 0) return;
-    drawBand(out, tex, tintOf(0), 360, turn_, radius_, lean_, height_, std::min(alpha_, 255), base, 10);
+    drawBand(out, tex, tintOf(tint), 360, turn_, radius_, lean_, height_, std::min(alpha_, 255), base, 10);
 }
 
 GroundHalo::GroundHalo(double born, std::uint32_t seed, bool web) : born_(born), web_(web) {

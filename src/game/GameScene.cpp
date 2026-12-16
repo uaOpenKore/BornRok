@@ -12322,6 +12322,17 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 timedSfx_.push_back({time_ + cfx::kTickSec, "effect/\xbb\xfe\xc7\xc1\xbd\xb4\xc6\xc3.wav", gid, at});
             return true;
         }
+        case 783: case 784: {  // EF_BOTTOM_BARRIER / EF_BOTTOM_STEALTH (rbl GroundGlow.js TexturedGlow, tint 8):
+            // Eternal Chaos's glow (cfx::SongMark kGlow) of slash01.tga / 썬더스톰파티클.tga, on the unit, 29999 ticks
+            cfx::ClientRand rnd{seed};
+            cfx::SongMark::Spec spec;
+            cfx::SongMark::specFor(0xa0, rnd, spec);
+            spec.texture = effectId == 783 ? "slash01.tga" : "\xbd\xe3\xb4\xf5\xbd\xba\xc5\xe8\xc6\xc4\xc6\xbc\xc5\xac.tga";
+            std::erase_if(songFx_, [&](const SongFx& s) { return s.gid == gid && gid != 0; });
+            if (songFx_.size() >= 32) songFx_.erase(songFx_.begin());
+            songFx_.push_back({cfx::SongMark(spec, time_, rnd.next() + 1u), gid, at, time_ + 29999 * cfx::kTickSec});
+            return true;
+        }
         case 277: case 278: case 279: case 280: case 281: case 282: case 283: case 284: case 285: case 286: case 287:
         case 288: case 289: case 290: case 291: case 292: case 293: case 294: {
             // The songs' marks by id (rbl GroundSong.js / BottomOut.js / GroundGlow.js; cfx::SongMark as the song units
@@ -12336,7 +12347,7 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             songFx_.push_back({cfx::SongMark(spec, time_, rnd.next() + 1u), gid, at, time_ + 29999 * cfx::kTickSec});
             return true;
         }
-        case 239: case 240: case 241: case 242: case 404: case 318: case 319: case 405: {
+        case 239: case 240: case 241: case 242: case 404: case 318: case 319: case 405: case 620: {
             // Ground marks by id on the unit (rbl GroundGlow.js Flare, GroundHalo.js, PulseWall.js; the classes the
             // ground units draw): EF_BOTTOM_VO / DE / VI flares, EF_BOTTOM_LA / SPIDER halos, EF_BOTTOM_MAG / SANC
             // (9999 ticks) / FOGWALL walls; the rest 29999 ticks. One of an id a unit.
@@ -12347,6 +12358,7 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 case 239: m.flare.emplace(time_, seed), m.tex = "ring_red.tga"; break;
                 case 240: m.flare.emplace(time_, seed), m.tex = "ring_blue.tga"; break;
                 case 241: m.flare.emplace(time_, seed), m.tex = "magic_green.tga"; break;
+                case 620: m.flare.emplace(time_, seed), m.tex = "ring_blue.tga", m.tint = 14; break;  // EF_BOTTOM_SUITON
                 case 242: m.halo.emplace(time_, seed, false), m.tex = "aaa copy.bmp"; break;
                 case 404: m.halo.emplace(time_, seed, true), m.tex = "spiderweb.tga"; break;
                 case 318: m.wall.emplace(PK::Magnus, time_, seed), m.tex = cfx::PulseWall::texture(PK::Magnus); break;
@@ -17495,7 +17507,7 @@ void GameScene::render(Application& app) {
                 if (m.gid == app.session().accountId) m.pos = playerPos_;
                 else if (auto a = actors_.find(m.gid); a != actors_.end()) m.pos = a->second.pos;
                 const Texture* t = fxTexture(app, m.tex);
-                if (m.flare) m.flare->advance(time_), m.flare->draw(cfxBatch_, t, m.pos);
+                if (m.flare) m.flare->advance(time_), m.flare->draw(cfxBatch_, t, m.pos, m.tint);
                 if (m.halo) m.halo->advance(time_), m.halo->draw(cfxBatch_, t, m.pos);
                 if (m.wall) m.wall->advance(time_), m.wall->draw(cfxBatch_, t, m.pos);
             }

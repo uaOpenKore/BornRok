@@ -400,6 +400,8 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    u16 lastGrimSkill_ = 0;
+    double lastGrimAt_ = -1.0;  // one Grimtooth trail per cast (one 0x1de per victim)
     struct SightFx { double born = 0.0, end = 0.0; };
     std::unordered_map<u32, SightFx> sightFx_;  // caster gid -> its Sight flames (EF_SIGHT)
     CharacterActor sightSprite_, sightShadow_;

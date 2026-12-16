@@ -1668,26 +1668,79 @@ void IceSpikes::launch(float liftX, float liftZ, float off, int angle, float siz
     s.lift[2] = -off * cosDeg(static_cast<float>(angle)) + liftZ;
     s.size = size, s.height = height, s.alpha = alpha;
     s.accel = -(3.0f / 40.0f) * 2.0f;  // slows to nothing over its life, twice over
+    tilt(s, lat, lon);
+    spikes_.push_back(s);
+}
+
+void IceSpikes::tilt(Spike& s, int lat, int lon) {
     // tilted lat degrees from up (an X turn), then turned lon about up (a Y turn): rows of X * Y
     const float cx = cosDeg(static_cast<float>(lat)), sx = sinDeg(static_cast<float>(lat));
     const float cy = cosDeg(static_cast<float>(lon)), sy = sinDeg(static_cast<float>(lon));
     const float r[3][3] = {{cy, 0, -sy}, {sx * sy, cx, sx * cy}, {cx * sy, -sx, cx * cy}};
     std::copy(&r[0][0], &r[0][0] + 9, &s.row[0][0]);
-    spikes_.push_back(s);
+}
+
+IceSpikes IceSpikes::grimTrail(double born, std::uint32_t seed, float targetX, float targetZ) {
+    IceSpikes e(born, seed);
+    e.stone_ = e.grim_ = e.trail_ = true;
+    e.masterDur_ = 250;
+    e.targetX_ = targetX, e.targetZ_ = targetZ;
+    const float d = std::hypot(targetX, targetZ);
+    if (d > 0.0f) e.dirX_ = targetX / d, e.dirZ_ = targetZ / d;
+    e.atX_ = e.dirX_ * 2.0f, e.atZ_ = e.dirZ_ * 2.0f;
+    return e;
+}
+
+IceSpikes IceSpikes::grimClaws(double born) {
+    IceSpikes e(born, 0);
+    e.stone_ = e.done_ = true;
+    static const float kCorners[3][2] = {{0, -12}, {12, 6}, {-12, 6}};
+    for (int i = 0; i < 3; ++i) {
+        Spike s;
+        s.lift[0] = kCorners[i][0], s.lift[1] = 40.0f, s.lift[2] = kCorners[i][1];
+        s.size = 0.9f, s.height = 25.0f, s.speed = 3.5f, s.accel = 0.001f;
+        s.duration = 1000, s.stopAt = 10, s.fadeAt = 990;
+        tilt(s, 75, ((6 - i) * 120) % 360);
+        e.spikes_.push_back(s);
+    }
+    return e;
 }
 
 void IceSpikes::tick() {
     const long t = ticks_++;
     for (Spike& s : spikes_) {
-        if (s.tick > 40) continue;
+        if (s.tick > s.duration) continue;
         s.speed += s.accel;
         for (int k = 0; k < 3; ++k) s.moved[k] += s.speed * s.row[2][k];  // along its own axis
-        if (s.tick == 20) s.speed = s.accel = 0.0f;
-        if (s.tick == 30) s.alphaSpeed = -s.alpha / 10.0f;  // fades over its last 10
+        if (s.tick == s.stopAt) s.speed = s.accel = 0.0f;
+        // one that would outlive the effect fades out with it
+        const long left = masterDur_ - t;
+        if (masterDur_ > 0 && !s.vanishing && left > 0 && s.duration - s.tick > left + 1) {
+            s.vanishing = true;
+            s.alphaSpeed = -s.alpha / static_cast<float>(left);
+        }
+        if (s.tick == s.fadeAt) s.alphaSpeed = -s.alpha / static_cast<float>(s.duration - s.tick);  // its last ticks
         s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, 254.0f);
         ++s.tick;
     }
-    if (trail_ && !done_) {
+    if (grim_ && !done_) {
+        // a stone spike every third tick, stepping 2 a tick (the caster never nears the target: all 250 ticks)
+        if (t >= masterDur_ - 1) done_ = true;
+        if (t % 3 == 0) {
+            rnd_.range(360);  // a heading the client draws and does not use
+            rnd_.range(1);
+            Spike s;
+            s.lift[0] = atX_, s.lift[1] = 20.0f, s.lift[2] = atZ_;
+            s.size = static_cast<float>(rnd_.range(40) + 60) / 100.0f;
+            s.height = 10.0f;
+            const int lon = rnd_.range(360);
+            tilt(s, rnd_.range(30) + 75, lon);
+            s.speed = 3.0f, s.accel = -(3.0f / 40.0f) * 2.0f;
+            s.stopAt = 6, s.fadeAt = 30;
+            spikes_.push_back(s);
+        }
+        atX_ += dirX_ * 2.0f, atZ_ += dirZ_ * 2.0f;
+    } else if (trail_ && !done_) {
         // a spike a tick; the last within 2.5 of the target
         if (std::hypot(atX_ - targetX_, atZ_ - targetZ_) <= 2.5f || t > 400) done_ = true;
         const int angle = rnd_.range(360);
@@ -1703,19 +1756,19 @@ void IceSpikes::tick() {
 
 void IceSpikes::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 600) tick();
+    while (ticks_ < due && ticks_ < 1100) tick();
 }
 
 bool IceSpikes::finished(double now) const {
     if (now < born_) return false;
     if (!done_) return false;
     for (const Spike& s : spikes_)
-        if (s.tick <= 40) return false;
+        if (s.tick <= s.duration) return false;
     return true;
 }
 
 void IceSpikes::drawSpike(QuadBatch& out, const Texture* tex, const Spike& s, const Vec3& base, float groundY) const {
-    if (s.tick > 40 || s.alpha <= 0.0f) return;
+    if (s.tick > s.duration || s.alpha <= 0.0f) return;
     const float sz = s.size;
     const float apex[3] = {0, 0, s.height};
     const float faces[4][2][3] = {{{-sz, -sz, 0}, {sz, -sz, 0}},

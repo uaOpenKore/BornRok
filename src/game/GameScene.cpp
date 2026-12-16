@@ -5406,6 +5406,20 @@ void GameScene::pumpStream(Application& app) {
                         iceFx_.push_back({cfx::IceSpikes::burst(time_ + sd.sdelay / 1000.0, sd.dst * 2654435761u + 13u),
                                           sd.dst, dstPos});
                     }
+                    // Grimtooth (137, AS_GRIMTOOTH): the client's stone-spike trail from the caster toward the
+                    // target (EF_GRIMTOOTH, once a cast) and its three stone claws round each one hit
+                    // (EF_GRIMTOOTHATK), roBrowserLegacy Rag/Spike.js.
+                    if (haveDst && sd.skillId == 137) {
+                        Vec3 cp;
+                        if ((sd.skillId != lastGrimSkill_ || time_ - lastGrimAt_ > 0.3) && posOf(sd.src, cp)) {
+                            lastGrimSkill_ = sd.skillId, lastGrimAt_ = time_;
+                            const float cdx = -(dstPos.x - cp.x) / cfx::kWorldPerUnit;
+                            const float cdz = (dstPos.z - cp.z) / cfx::kWorldPerUnit;
+                            iceFx_.push_back(
+                                {cfx::IceSpikes::grimTrail(time_, sd.src * 2654435761u + 137u, cdx, cdz), 0, cp});
+                        }
+                        if (sd.damage > 0) iceFx_.push_back({cfx::IceSpikes::grimClaws(time_), 0, dstPos});
+                    }
                     // Heaven's Drive (91, WZ_HEAVENDRIVE): doc16 -> a 5x5 grid of stone spikes erupting
                     // from the ground over the AoE (stone.bmp x25, shake). Coded as 25 brown earth spikes
                     // shooting up from each cell around the target, slightly staggered. Earth element.
@@ -5921,8 +5935,22 @@ void GameScene::pumpStream(Application& app) {
                         const SkillFxDef fx = skillFxDef(gs.skillId);
                         if (fx.str)
                             skillFx_.push_back({cell, time_, fx.str});
-                        if (gs.skillId == 137)  // AS_GRIMTOOTH: coded earth-spike burst at the cell
-                            emitSkillBurst(app, 137, cell);
+                        // AS_GRIMTOOTH on the ground channel: the client's stone-spike trail (EF_GRIMTOOTH) from
+                        // the caster toward the cell, once a cast (its claws come with each 0x1de hit)
+                        if (gs.skillId == 137 && (lastGrimSkill_ != 137 || time_ - lastGrimAt_ > 0.3)) {
+                            Vec3 cp;
+                            bool have = true;
+                            if (gs.src == app.session().accountId) cp = playerPos_;
+                            else if (auto it = actors_.find(gs.src); it != actors_.end()) cp = it->second.pos;
+                            else have = false;
+                            if (have) {
+                                lastGrimSkill_ = 137, lastGrimAt_ = time_;
+                                iceFx_.push_back({cfx::IceSpikes::grimTrail(time_, gs.src * 2654435761u + 137u,
+                                                                            -(cell.x - cp.x) / cfx::kWorldPerUnit,
+                                                                            (cell.z - cp.z) / cfx::kWorldPerUnit),
+                                                  0, cp});
+                            }
+                        }
                         // Earth Spike (90) / Heaven's Drive (91): ground-targeted AoE, no .str. Coded
                         // rising stone spikes at the cell (stone.tga). [nostalre QuadHorn blade port
                         // reverted 2026-11-13 — blades rendered as solid rectangles ("брёвна"): QuadHorn
@@ -16115,6 +16143,7 @@ void GameScene::render(Application& app) {
                                             [&](const IceFx& f) { return f.eff.finished(time_); }),
                              iceFx_.end());
                 const Texture* ice = fxTexture(app, "ice.tga");
+                const Texture* stone = fxTexture(app, "stone.bmp");  // Grimtooth's
                 for (IceFx& f : iceFx_) {
                     f.eff.advance(time_);
                     Vec3 p = f.pos;
@@ -16123,7 +16152,8 @@ void GameScene::render(Application& app) {
                         else if (auto a = actors_.find(f.gid); a != actors_.end()) p = a->second.pos;
                         f.pos = p;
                     }
-                    f.eff.draw(cfxBatch_, ice, p, [&](float x, float z) { return surfaceHeight(x, z); });
+                    f.eff.draw(cfxBatch_, f.eff.stone() ? stone : ice, p,
+                               [&](float x, float z) { return surfaceHeight(x, z); });
                 }
                 cfxBatch_.flush(pass);
             }

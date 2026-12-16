@@ -358,6 +358,14 @@ public:
     // the trail from the caster toward a target so far off (client units: x, z)
     static IceSpikes trail(double born, std::uint32_t seed, float targetX, float targetZ);
     static IceSpikes burst(double born, std::uint32_t seed);
+    // Grimtooth (stone.bmp; EF_GRIMTOOTH 123): a small stone spike every third tick from the caster stepping 2 a tick
+    // toward the target, 20 down, lasting 40 ticks, stopping at their 6th, fading from their 30th; the client stops
+    // laying them only once the caster itself is within 2.5 of the target, so the trail runs the effect's 250 ticks
+    // (the late ones fading out with it). Its hit (EF_GRIMTOOTHATK 132): three stone claws 25 long rising from 40
+    // down round the hit one, 12 out, leaning in, 3.5 a tick for 10 ticks, standing for the effect's 1000 ticks.
+    static IceSpikes grimTrail(double born, std::uint32_t seed, float targetX, float targetZ);
+    static IceSpikes grimClaws(double born);
+    bool stone() const { return stone_; }
     void advance(double now);
     bool finished(double now) const;
     template <class Ground>
@@ -372,8 +380,10 @@ private:
     struct Spike {
         float lift[3] = {}, moved[3] = {}, row[3][3] = {};
         float size = 0, height = 0, speed = 3, accel = 0, alpha = 254, alphaSpeed = 0;
-        int tick = 0;
+        int tick = 0, duration = 40, stopAt = 20, fadeAt = 30;
+        bool vanishing = false;
     };
+    static void tilt(Spike& s, int lat, int lon);
     IceSpikes(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
     void launch(float liftX, float liftZ, float off, int angle, float size, float height, int lat, int lon,
                 float alpha);
@@ -383,7 +393,8 @@ private:
     double born_ = 0.0;
     ClientRand rnd_;
     long ticks_ = 0;
-    bool trail_ = false, done_ = false;
+    bool trail_ = false, done_ = false, stone_ = false, grim_ = false;
+    long masterDur_ = 0;  // the effect's ticks, which its spikes fade out with (0: none)
     float dirX_ = 0, dirZ_ = 0, targetX_ = 0, targetZ_ = 0, atX_ = 0, atZ_ = 0;
     std::vector<Spike> spikes_;
 };

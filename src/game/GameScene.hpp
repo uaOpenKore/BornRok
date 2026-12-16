@@ -417,6 +417,9 @@ private:
     bool venomSprTried_ = false;
     CharacterActor demoSpr_;                   // 이펙트\데몬스트레이션 (Bomb's cells)
     bool demoSprTried_ = false;
+    CharacterActor stopSpr_;                   // 이펙트\스톱 (EF_NPC_STOP)
+    bool stopSprTried_ = false;
+    std::unordered_map<u32, double> npcStops_;  // gid -> when NPC Stop held it (until SI_STOP goes off)
     bool sightSprTried_ = false;
     u16 lastSightSkill_ = 0;
     double lastSightAt_ = -1.0;

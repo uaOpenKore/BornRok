@@ -2604,6 +2604,7 @@ void GameScene::onExit(Application& app) {
     magnumRings_.clear();
     flungShields_.clear();
     hitStreaks_.clear();
+    npcStops_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -6578,6 +6579,8 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) playWorldSfx(app, wav, wp);
                         }
                     }
+                    // Stop (342, NPC_STOP): EF_NPC_STOP, 이펙트\스톱 under the one held, until its SI_STOP goes off
+                    if (sn.skillId == 342 && sn.fail != 0) npcStops_[sn.dst] = time_;
                     // Baby (408, WE_BABY; server sends 0x11a since 13dc9f0c): EF_BABY on the target (SkillUseEffect.js)
                     if (sn.skillId == 408 && sn.fail != 0) {
                         if (sn.dst == app.session().accountId) playClientEffect(app, 408, sn.dst, playerPos_);
@@ -9141,6 +9144,7 @@ void GameScene::pumpStream(Application& app) {
                             }
                         }
                     }
+                    if (type == 95 && !flag) npcStops_.erase(gid);  // SI_STOP off: NPC Stop's sprite goes
                     // Some statuses have their OWN cast visual the original exe plays when the
                     // buff lands (not a skill-cast .str). Energy Coat = the blue energy-shield
                     // flash (EFFECTID 169). Play it once on the status turning ON, at the target.
@@ -9725,6 +9729,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     magnumRings_.clear();
     flungShields_.clear();
     hitStreaks_.clear();
+    npcStops_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -17084,6 +17089,23 @@ void GameScene::render(Application& app) {
                                 demoSpr_.renderWorld(pass, kv.second.pos, 0, Anim::Effect, time_, kv.second.born, 0.0f,
                                                      200.0f / 255.0f, 1.2f, true);
                 }
+            }
+            // NPC Stop's sprite under the one held (EF_NPC_STOP, rbl Rag/GroundSprite.js): 이펙트\스톱 looping, alpha
+            // 200, following the unit (gone with SI_STOP; at most a minute if that never comes).
+            if (!npcStops_.empty()) {
+                std::erase_if(npcStops_, [&](const auto& kv) { return time_ - kv.second > 60.0; });
+                if (!stopSprTried_) {
+                    stopSprTried_ = true;
+                    stopSpr_.loadActor(app.vfs(), "\xbd\xba\xc5\xe9");
+                }
+                if (stopSpr_.ready())
+                    for (const auto& [gid, born] : npcStops_) {
+                        Vec3 p;
+                        if (gid == app.session().accountId) p = playerPos_;
+                        else if (auto a = actors_.find(gid); a != actors_.end()) p = a->second.pos;
+                        else continue;
+                        stopSpr_.renderWorld(pass, p, 0, Anim::Effect, time_, born, 0.0f, 200.0f / 255.0f, 1.0f, true);
+                    }
             }
             // Venom Dust's rising sparks on its cells (EF_VENOMDUST2).
             {

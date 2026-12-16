@@ -1677,6 +1677,29 @@ private:
     std::vector<Arc> arcs_;
 };
 
+// Bolts of lightning snaking from a unit (EF_ELECTRIC2, Union of the Sun, Moon and Stars; roBrowserLegacy
+// Rag/ElectricArc.js, CRagEffect ElectricArc's PP_ELECTRIC2 drawn by RenderLightningTube): at its first tick, twice,
+// four bolts of 18 thin three-sided elec1.tga tubes from the unit's feet the way `way` (degrees), added, blue with
+// random red and green; each stretches 0.6 a tick, waving up and down (half a wave apart), its points shaking up to
+// half a unit; brightening 15 to 20 a tick for 10 ticks, from the 21st fading 5 a tick, brightest in its middle.
+// 300 ticks.
+class ElectricBolts {
+public:
+    ElectricBolts(double born, std::uint32_t seed, int way);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Bolt { int process = 0, alpha = 0; float length = 0, swing = 0; float wave[20] = {}; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int way_ = 0;
+    std::uint32_t seed_ = 0;
+    ClientRand rnd_;
+    Bolt bolts_[8];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

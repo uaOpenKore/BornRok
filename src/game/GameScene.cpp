@@ -2445,6 +2445,7 @@ void GameScene::onExit(Application& app) {
     stormRings_.clear();
     flowerCasts_.clear();
     electricRings_.clear();
+    electricBolts_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5953,6 +5954,17 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Union of the Sun, Moon and Stars (444, SG_FUSION, a self skill): the client's EF_ELECTRIC2 bolts of
+                    // lightning snaking out from the star gladiator's feet (roBrowserLegacy effectId 433,
+                    // Rag/ElectricArc.js; with no target they run at angle 0)
+                    if (sn.skillId == 444 && sn.fail != 0) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) electricBolts_.push_back({cfx::ElectricBolts(time_, sn.src * 2654435761u + 433u, 0), sn.src, cp});
+                    }
                     // Feeling the Sun, Moon and Stars (427, SG_FEEL): the client's EF_ELECTRIC blue arcs of lightning
                     // bursting out round the star gladiator, T_전기.wav (roBrowserLegacy effectId 432, Rag/ElectricRing.js)
                     if (sn.skillId == 427 && sn.fail != 0) {
@@ -8970,6 +8982,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     stormRings_.clear();
     flowerCasts_.clear();
     electricRings_.clear();
+    electricBolts_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15851,6 +15864,17 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Union's bolts of lightning (EF_ELECTRIC2), following the star gladiator.
+            if (!electricBolts_.empty()) {
+                std::erase_if(electricBolts_, [&](const ElectricBoltsFx& e) { return e.eff.finished(time_); });
+                for (ElectricBoltsFx& e : electricBolts_) {
+                    if (e.gid == app.session().accountId) e.pos = playerPos_;
+                    else if (auto a = actors_.find(e.gid); a != actors_.end()) e.pos = a->second.pos;
+                    e.eff.advance(time_);
+                    e.eff.draw(cfxBatch_, fxTexture(app, "elec1.tga"), e.pos);
                 }
                 cfxBatch_.flush(pass);
             }

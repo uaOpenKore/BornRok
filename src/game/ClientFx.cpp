@@ -887,6 +887,87 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Bolts of lightning (Union of the Sun, Moon and Stars) -----------------------------------------------------------
+
+ElectricBolts::ElectricBolts(double born, std::uint32_t seed, int way) : born_(born), way_(way), seed_(seed), rnd_{seed} {
+    for (int i = 0; i < 8; ++i) {
+        bolts_[i].wave[0] = (i % 4) % 2 == 0 ? 0.0f : 180.0f;
+        bolts_[i].swing = rnd_.range(6) * 0.01f + 0.2f;
+    }
+}
+
+void ElectricBolts::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        for (Bolt& b : bolts_) {
+            ++b.process;
+            b.length += 0.6f;
+            if (b.process <= 10) b.alpha += rnd_.range(6) + 15;
+            if (b.process > 20) b.alpha -= 5;
+            b.alpha = std::max(b.alpha, 0);
+            if (b.process == 1) {
+                // the wave laid along the bolt: 21 steps of 18 degrees, each pushing the last ones along (but a step
+                // that comes round past a whole turn)
+                for (int step = 0; step < 21; ++step) {
+                    b.wave[0] += 18.0f;
+                    if (b.wave[0] >= 360.0f) { b.wave[0] -= 360.0f; continue; }
+                    for (int p = 19; p >= 1; --p) b.wave[p] = b.wave[p - 1];
+                }
+            } else {
+                for (float& w : b.wave) w = w + 8.0f >= 360.0f ? w + 8.0f - 360.0f : w + 8.0f;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void ElectricBolts::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    ClientRand shake{seed_ ^ static_cast<std::uint32_t>(ticks_ * 2654435761u)};  // a new shake each tick
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    const float way = static_cast<float>(way_);
+    for (const Bolt& b : bolts_) {
+        Vec3 jitter[20];
+        for (Vec3& j : jitter) {
+            const float y = shake.range(11) * 0.1f - 0.5f, x = shake.range(11) * 0.1f - 0.5f, z = shake.range(11) * 0.1f - 0.5f;
+            j = {x, y, z};
+        }
+        if (b.alpha <= 0 || b.process <= 0) continue;
+        const auto point = [&](int index) {
+            const float reach = index / 5.0f * b.length;
+            const float rise = sinDeg(static_cast<float>(static_cast<int>(b.wave[index]))) * 15.0f * b.swing;
+            return Vec3{cosDeg(way) * reach + jitter[index].x, jitter[index].y - 8.0f - rise, sinDeg(way) * reach + jitter[index].z};
+        };
+        for (int piece = 1; piece < 19; ++piece) {
+            const Vec3 nearP = point(piece), farP = point(piece + 1);
+            const int alpha = (piece < 10 ? 15 * piece - 135 : 150 - 15 * piece) + b.alpha;
+            if (alpha <= 0) continue;
+            const float side = static_cast<float>((LineStreaks::heading(nearP.x - farP.x, nearP.z - farP.z) + 90) % 360);
+            Vec3 lastS{}, lastE{};
+            for (int ang = 0; ang <= 360; ang += 120) {
+                const float across = 0.1f * cosDeg(static_cast<float>(ang)), up = 0.1f * sinDeg(static_cast<float>(ang));
+                const float ox = across * cosDeg(side), oz = across * sinDeg(side);
+                const Vec3 s{ox + nearP.x, up + nearP.y, oz + nearP.z}, e{ox + farP.x, up + farP.y, oz + farP.z};
+                if (ang > 0) {
+                    Quad q;
+                    q.tex = tex;
+                    q.abgr = packColor(shake.range(121), shake.range(121), 255, std::min(255, alpha));
+                    q.src = kSrcAlpha, q.dst = kOne;
+                    q.p[0] = place(lastS), q.u[0] = 0, q.v[0] = 0;
+                    q.p[1] = place(lastE), q.u[1] = 1, q.v[1] = 0;
+                    q.p[2] = place(s), q.u[2] = 0, q.v[2] = 1;
+                    q.p[3] = place(e), q.u[3] = 1, q.v[3] = 1;
+                    out.add(q);
+                }
+                lastS = s, lastE = e;
+            }
+        }
+    }
+}
+
 // ---- Arcs of lightning (Feeling the Sun, Moon and Stars) -------------------------------------------------------------
 
 ElectricRing::ElectricRing(double born, std::uint32_t seed) : born_(born), seed_(seed), rnd_{seed} {}

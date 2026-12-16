@@ -8567,7 +8567,7 @@ void GameScene::updatePrefetch(Application& app) {
         prefetchName_ = bestName;
         prefetchSrv_ = diagSrv;
         prefetchStartT_ = time_;
-        prefetchRss0_ = readProcessRssBytes();
+        prefetchRss0_ = readProcessPrivateBytes();
         Vfs* vfs = &app.vfs();
         prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName]() {
             prof::g_background = true;
@@ -8584,7 +8584,7 @@ void GameScene::updatePrefetch(Application& app) {
     prefetchName_ = bestName;
     prefetchSrv_ = best->to;
     prefetchStartT_ = time_;
-    prefetchRss0_ = readProcessRssBytes();
+    prefetchRss0_ = readProcessPrivateBytes();
     Vfs* vfs = &app.vfs();
     prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
@@ -9067,10 +9067,10 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
         log::info("[seamless] freeing '{}' ({:.0f} cells off '{}'; {} in standby)", pick->name, pickFar * 2.0f, srv,
                   standby_.size() - 1);
     const std::string gone = pick->name;
-    const i64 rss0 = readProcessRssBytes();
+    const i64 rss0 = readProcessPrivateBytes();
     pick->r->destroy();
     standby_.erase(pick);
-    log::info("[mem] freed '{}': rss {} MB", gone, (readProcessRssBytes() - rss0) / 1048576);
+    log::info("[mem] freed '{}': private {} MB", gone, (readProcessPrivateBytes() - rss0) / 1048576);
     logStandbyMem("", "after the free");
     return true;
 }
@@ -9083,13 +9083,14 @@ void GameScene::logStandbyMem(const std::string& name, const char* when) {
         const u64 b = sm.r->cpuBytes(sm.name == name ? &parts : nullptr);
         total += b;
         if (sm.name == name)
-            log::info("[mem] '{}' {}: holds {} MB in RAM ({} MB); rss {} MB more than when its prepare began", name, when,
-                      b / 1048576, parts, (readProcessRssBytes() - prefetchRss0_) / 1048576);
+            log::info("[mem] '{}' {}: holds {} MB in RAM ({} MB); private {} MB more than when its prepare began", name,
+                      when, b / 1048576, parts, (readProcessPrivateBytes() - prefetchRss0_) / 1048576);
     }
     std::string curParts;
     const u64 cur = renderer_.ready() ? renderer_.cpuBytes(&curParts) : 0;
-    log::info("[mem] {} standby map(s) hold {} MB, the current '{}' {} MB ({} MB); rss {} MB", standby_.size(),
-              total / 1048576, mapBase_, cur / 1048576, curParts, readProcessRssBytes() / 1048576);
+    log::info("[mem] {} standby map(s) hold {} MB, the current '{}' {} MB ({} MB); private {} MB, rss {} MB",
+              standby_.size(), total / 1048576, mapBase_, cur / 1048576, curParts, readProcessPrivateBytes() / 1048576,
+              readProcessRssBytes() / 1048576);
 }
 
 void GameScene::noteDrawnTouching() {

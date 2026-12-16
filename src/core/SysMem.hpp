@@ -19,6 +19,11 @@ i64 parseStatmRssPages(const std::string& statmText);  // 2nd field of /proc/sel
 
 MemInfo readMemInfo();       // /proc/meminfo
 i64 readProcessRssBytes();   // resident memory: /proc/self/statm (Linux), the working set (Windows), task_info (macOS)
+// Memory the process has allocated for itself, resident or paged out (S. 16.12 log: the Windows working set fell
+// 6.35 -> 0.87 GB with nothing freed -- the OS trimmed it). Windows: PrivateUsage (commit); Linux: RssAnon + VmSwap
+// from /proc/self/status; -1 elsewhere.
+i64 readProcessPrivateBytes();
+i64 parseStatusPrivateKb(const std::string& statusText);  // RssAnon + VmSwap, kB; -1 without RssAnon
 // CPU time this process has used so far (user + system, all threads), in seconds; -1 = unknown. Two readings
 // over a wall-clock interval give the CPU load (the on-screen perf counter, S. 2026-11-23).
 double readProcessCpuSeconds();

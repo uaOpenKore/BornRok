@@ -72,6 +72,12 @@ i64 parseStatmRssPages(const std::string& text) {
 MemInfo readMemInfo() {
 #if defined(__linux__)
     return parseMeminfo(slurp("/proc/meminfo"));
+#elif defined(_WIN32) && defined(UARO_WIN_DESKTOP)
+    MemInfo m;
+    MEMORYSTATUSEX st{};
+    st.dwLength = sizeof(st);
+    if (GlobalMemoryStatusEx(&st)) m.availKb = static_cast<i64>(st.ullAvailPhys / 1024);
+    return m;
 #else
     return {};
 #endif
@@ -93,6 +99,34 @@ i64 readProcessRssBytes() {
     mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
     if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
         return static_cast<i64>(info.resident_size);
+    return -1;
+#else
+    return -1;
+#endif
+}
+
+i64 parseStatusPrivateKb(const std::string& text) {
+    std::istringstream in(text);
+    std::string line, key;
+    i64 anon = -1, swap = 0, v = 0;
+    while (std::getline(in, line)) {
+        std::istringstream ls(line);
+        if (!(ls >> key >> v)) continue;
+        if (key == "RssAnon:") anon = v;
+        else if (key == "VmSwap:") swap = v;
+    }
+    return anon < 0 ? -1 : anon + swap;
+}
+
+i64 readProcessPrivateBytes() {
+#if defined(__linux__)
+    const i64 kb = parseStatusPrivateKb(slurp("/proc/self/status"));
+    return kb < 0 ? -1 : kb * 1024;
+#elif defined(UARO_WIN_DESKTOP)
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb = sizeof(pmc);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc)))
+        return static_cast<i64>(pmc.PrivateUsage);
     return -1;
 #else
     return -1;

@@ -171,6 +171,12 @@ TEST_CASE(sysmem_parses_statm) {
     CHECK_EQ(parseStatmRssPages(""), -1);
 }
 
+TEST_CASE(status_private_is_anon_plus_swap) {
+    CHECK_EQ(parseStatusPrivateKb("VmRSS:\t  900 kB\nRssAnon:\t  700 kB\nRssFile:\t 200 kB\nVmSwap:\t  50 kB\n"), 750);
+    CHECK_EQ(parseStatusPrivateKb("RssAnon:\t 10 kB\n"), 10);
+    CHECK_EQ(parseStatusPrivateKb("VmRSS:\t 10 kB\n"), -1);
+}
+
 // ---- receive-buffer cursor ----------------------------------------------------------------------------
 
 TEST_CASE(rxcursor_consumes_once_on_scope_exit) {

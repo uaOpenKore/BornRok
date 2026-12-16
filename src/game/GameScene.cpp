@@ -141,8 +141,13 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
         const std::string n = t.map;
         if (std::find(direct.begin(), direct.end(), n) != direct.end() || std::find(out.begin(), out.end(), n) != out.end())
             continue;
-        if (touch(o->l, o->l + o->w, t.l, t.l + t.w, tol) && touch(o->t, o->t + o->h, t.t, t.t + t.h, tol))
-            out.push_back(n);
+        if (!touch(o->l, o->l + o->w, t.l, t.l + t.w, tol) || !touch(o->t, o->t + o->h, t.t, t.t + t.h, tol)) continue;
+        // a small tile lying INSIDE ours on the sheet (prt_gld over Prontera's north part) is never drawn ("would
+        // lie over another map"), only cost a 6 s prepare: not a neighbour
+        const int ox = std::min(o->l + o->w, t.l + t.w) - std::max(o->l, t.l);
+        const int oy = std::min(o->t + o->h, t.t + t.h) - std::max(o->t, t.t);
+        if (ox > tol && oy > tol) continue;
+        out.push_back(n);
     }
     return out;
 }
@@ -8498,17 +8503,37 @@ void GameScene::updatePrefetch(Application& app) {
         bestName = std::move(target);
     }
     std::string diagSrv;
-    if (!best && weOnSheet)  // the sides all in: the diagonal ones next
+    if (!best && weOnSheet) {  // the portal ones all in: the world-map ones next, the one nearest the player first
+        // (S. 16.12: north of Prontera stayed empty -- mjolnir_09 came first in the sheet's order and prt_fild01,
+        // straight north, never got its turn while he was in town)
+        const ref::WorldTile* o = nullptr;
+        for (std::size_t i = 0; i < nTiles && !o; ++i)
+            if (srv == tiles[i].map) o = &tiles[i];
+        const MapData& md = renderer_.data();
+        const float W = static_cast<float>(std::max<u32>(1, md.gnd.width()));
+        const float Hh = static_cast<float>(std::max<u32>(1, md.gnd.height()));
+        const float sx = o->l + static_cast<float>(px) / W * o->w;           // the player on the sheet
+        const float sy = o->t + (1.0f - static_cast<float>(py) / Hh) * o->h;  // sheet y grows south
+        float bestSheetD = std::numeric_limits<float>::max();
         for (const std::string& n : sheet_touching_neighbors(srv)) {
             std::string target = renderMapName(app.vfs(), n);
             if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;
+            const ref::WorldTile* t = nullptr;
+            for (std::size_t i = 0; i < nTiles && !t; ++i)
+                if (n == tiles[i].map) t = &tiles[i];
+            if (!t) continue;
+            const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
+            const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
+            const float d = ex * ex + ey * ey;
+            if (d >= bestSheetD) continue;
+            bestSheetD = d;
             diagSrv = n;
             bestName = std::move(target);
-            break;
         }
+    }
     if (!best && diagSrv.empty()) return;
     if (!best) {
-        log::info("[seamless] player {},{} on '{}': diagonal neighbour '{}' on the world map; preparing '{}' in the "
+        log::info("[seamless] player {},{} on '{}': neighbour '{}' on the world map (no portal to it); preparing '{}' in the "
                   "background ({} in standby)",
                   px, py, srv, diagSrv, bestName, standby_.size());
         prefetchName_ = bestName;

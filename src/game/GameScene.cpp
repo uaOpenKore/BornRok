@@ -7620,6 +7620,11 @@ void GameScene::pumpStream(Application& app) {
                         }
                         GroundUnit gu{cellToWorld(e.x, e.y), e.unitId, time_};
                         gu.skillId = usid;
+                        {
+                            cfx::ClientRand rnd{e.gid * 2654435761u + 7u};
+                            cfx::SongMark::Spec spec;
+                            if (cfx::SongMark::specFor(e.unitId, rnd, spec)) gu.song.emplace(spec, time_, rnd.next() + 1u);
+                        }
                         groundUnits_[e.gid] = gu;
                     }
                 }
@@ -10404,6 +10409,15 @@ void GameScene::ensureCloud11(Application& app) {
         log::warn("game: EF_WIND disabled -- cloud11.tga missing from the content pack");
 }
 
+const Texture* GameScene::fxTexture(Application& app, const std::string& name) {
+    auto it = fxTex_.find(name);
+    if (it == fxTex_.end()) {
+        it = fxTex_.emplace(name, Texture{}).first;
+        loadEffectTexture(app.vfs(), name.c_str(), it->second);  // warns once when missing
+    }
+    return it->second.valid() ? &it->second : nullptr;
+}
+
 void GameScene::ensureAuraFx(Application& app) {
     if (auraTexTried_) return;
     auraTexTried_ = true;
@@ -12664,19 +12678,8 @@ void GameScene::update(Application& app, double dt) {
             }
         }
     }
-    // Bard/Dancer SONG ground units (BD_/BA_/DC_ 306..330): the exe draws a flat ground quad + rising
-    // musical-note sub-particles over the song's AoE (doc16). We have no textured-ground-decal shader,
-    // so port the faithful-achievable half: a slow flat ring of soft note motes drifting up over the
-    // cell for the unit's lifetime, colour per song family (BD gold / BA blue / DC pink). Throttled per
-    // unit so it stays a gentle ambience, not a particle flood. (S.: "сделай песни ... по оригиналу".)
+    // (The Bard / Dancer songs' ground marks are the client's own now: GroundUnit::song, cfx::SongMark, 16.12.)
     {
-        auto songColor = [](u16 id, float& r, float& g, float& b) -> bool {
-            if (id >= 306 && id <= 313) { r = 1.0f; g = 0.9f; b = 0.5f; return true; }   // BD_ gold
-            if (id >= 317 && id <= 322) { r = 0.5f; g = 0.75f; b = 1.0f; return true; }  // BA_ blue
-            if (id >= 325 && id <= 330) { r = 1.0f; g = 0.6f; b = 0.85f; return true; }  // DC_ pink
-            return false;
-        };
-        float sr, sg, sb;
         for (auto& kv : groundUnits_) {
             const u16 sid = kv.second.skillId;  // resolved at spawn (0x86 dummy disambiguated)
             if (sid == 87) {  // WZ_ICEWALL: real ICE-BLOCK sprites standing at the cell (S.: "должны быть
@@ -12695,25 +12698,6 @@ void GameScene::update(Application& app, double dt) {
                     skillParticles_.emit(p);
                 }
                 continue;
-            }
-            if (!sid || !songColor(sid, sr, sg, sb)) continue;
-            if (time_ - kv.second.lastEmit < 0.22) continue;  // ~5 rings/sec, gentle
-            kv.second.lastEmit = time_;
-            const int noteTex = codedFxTexId(app, "alpha_center.tga");  // soft round mote
-            const Vec3& c = kv.second.pos;
-            constexpr int kN = 20;
-            constexpr float kR = 1.6f;  // ~2 cells, the song AoE
-            const float phase = static_cast<float>(time_ - kv.second.born);
-            for (int i = 0; i < kN; ++i) {
-                const float a = static_cast<float>(i) / kN * 6.2831853f + phase * 0.6f;
-                const float rad = kR * (0.55f + 0.45f * std::fabs(std::sin(a * 2.0f + phase)));
-                skillParticles_.setEmitter(Vec3{c.x + std::cos(a) * rad, c.y + 0.05f, c.z + std::sin(a) * rad});
-                Particle p;
-                p.vel = Vec3{0.0f, 0.6f + 0.3f * std::fabs(std::sin(a * 3.1f)), 0.0f};  // rise gently
-                p.r = sr; p.g = sg; p.b = sb; p.a = 0.55f; p.da = -0.5f;
-                p.size = 0.05f; p.growth = -0.006f; p.life = 1.1f;
-                p.fxTex = noteTex;
-                skillParticles_.emit(p);
             }
         }
     }
@@ -15226,6 +15210,13 @@ void GameScene::render(Application& app) {
             // Ground skill units (Fire Wall / Sanctuary / Pneuma / Quagmire / ...): loop the skill's
             // ground .str at the cell for the unit's lifetime. unitId -> skillId -> skillFxDef .str;
             // units without a mapped ground effect (traps/songs) draw nothing yet (need sprites).
+            // The songs' ground marks (the client's CRagEffect Bottom_Music / Bottom_Out / color planes / glow).
+            for (auto& kv : groundUnits_) {
+                if (!kv.second.song) continue;
+                kv.second.song->advance(time_);
+                kv.second.song->draw(cfxBatch_, fxTexture(app, kv.second.song->spec().texture), kv.second.pos);
+            }
+            cfxBatch_.flush(pass);
             for (auto& kv : groundUnits_) {
                 const u16 sid = kv.second.skillId;  // resolved at spawn (0x86 dummy disambiguated)
                 if (!sid) continue;

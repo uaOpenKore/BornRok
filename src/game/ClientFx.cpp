@@ -288,6 +288,210 @@ void Level99Aura::draw(QuadBatch& out, const Textures& t, const Vec3& base, cons
     }
 }
 
+// ---- Bard / Dancer song marks ----------------------------------------------------------------------------------
+
+bool SongMark::specFor(std::uint8_t unitId, ClientRand& rnd, Spec& s) {
+    s = Spec{};
+    const auto bottom = [&](float distance, std::string tex, int r, int g, int b, bool additive = true) {
+        s.mode = kBottom, s.distance = distance, s.texture = std::move(tex), s.r = r, s.g = g, s.b = b;
+        s.additive = additive;
+    };
+    const auto plane = [&](int kind, std::string tex, int r, int g, int b, bool additive) {
+        s.mode = kColorPlane, s.kind = kind, s.texture = std::move(tex), s.r = r, s.g = g, s.b = b;
+        s.additive = additive;
+    };
+    const auto glow = [&](int r, int g, int b) { s.mode = kGlow, s.texture = "twirl.bmp", s.r = r, s.g = g, s.b = b; };
+    switch (unitId) {
+        case 0x9e: bottom(5.0f, "zz.bmp", 130, 130, 250); return true;         // Lullaby (278)
+        case 0x9f: bottom(3.0f, "pocket.bmp", 200, 200, 100); return true;     // Mr. Kim A Rich Man (279)
+        case 0xa0: glow(255, 255, 170); return true;                           // Eternal Chaos (280)
+        case 0xa1: bottom(3.0f, rnd.range(2) ? "melody_b.bmp" : "melody_a.bmp", 130, 130, 250); return true;  // Drum
+        case 0xa2: bottom(3.0f, "twirl.bmp", 255, 255, 255); s.spin = true; return true;  // Ring of Nibelungen (282)
+        case 0xa3:                                                             // Loki's Veil (283): Bottom_Out
+            s.mode = kBottomOut, s.count = 2, s.texture = "safeline.bmp", s.r = 130, s.g = 130, s.b = 250;
+            return true;
+        case 0xa4: {  // Into the Abyss (284): a red, blue or yellow gemstone (레드/블루/옐로우젬스톤)
+            static const char* const kGems[3] = {"\xb7\xb9\xb5\xe5\xc1\xaa\xbd\xba\xc5\xe6.bmp",
+                                                 "\xba\xed\xb7\xe7\xc1\xaa\xbd\xba\xc5\xe6.bmp",
+                                                 "\xbf\xbb\xb7\xce\xbf\xec\xc1\xaa\xbd\xba\xc5\xe6.bmp"};
+            bottom(3.0f, kGems[rnd.range(3)], 255, 255, 255, false);
+            return true;
+        }
+        case 0xa5: glow(100, 100, 255); return true;                           // Invulnerable Siegfried (285)
+        case 0xa6: plane(0, "ring_blue.tga", 255, 255, 255, true); return true;  // Dissonance (277)
+        case 0xa7: bottom(3.0f, "melody_b.bmp", 130, 130, 250); return true;   // Whistle (286)
+        case 0xa8: plane(1, "ring_red.tga", 255, 155, 155, false); return true;  // Assassin Cross of Sunset (287)
+        case 0xa9: bottom(3.0f, "spell_0" + std::to_string(rnd.range(8) + 1) + ".bmp", 130, 130, 250); return true;
+        case 0xaa: bottom(8.0f, "idun_apple.bmp", 255, 255, 255, false); return true;  // Apple of Idun (289)
+        case 0xab: plane(0, "ring_red.tga", 255, 255, 255, true); return true;   // Ugly Dance (290)
+        case 0xac: bottom(3.0f, "melody_a.bmp", 130, 130, 250); return true;   // Humming (291)
+        case 0xad: plane(2, "magic_green.tga", 155, 255, 155, false); return true;  // Please Don't Forget Me (292)
+        case 0xae: bottom(15.0f, "kiss.bmp", 130, 130, 250); return true;      // Fortune's Kiss (293)
+        case 0xaf: plane(4, "safeline.bmp", 255, 150, 150, true); return true;   // Service for You (294)
+        default: return false;
+    }
+}
+
+namespace {
+constexpr double kSongTickSec = 1.0 / 60.0;  // PRIM_TICK_MS
+}  // namespace
+
+SongMark::SongMark(const Spec& spec, double born, std::uint32_t seed) : spec_(spec), born_(born) {
+    rand_.seed = seed;
+    switch (spec_.mode) {
+        case kBottom:
+            distance_ = spec_.distance, rotStart_ = rand_.range(360), phase_ = 0, angle_ = 45, alpha_ = 200;
+            break;
+        case kBottomOut:
+            for (int i = 0; i < spec_.count; ++i) {
+                Slot sl;
+                sl.process = rand_.range(11);
+                sl.distance = static_cast<float>(rand_.range(6)) + 5.0f;
+                sl.angle = 45;
+                slots_.push_back(sl);
+            }
+            break;
+        case kColorPlane:
+            angleSpeed_ = spec_.kind == 1 ? 4 : 2;
+            if (spec_.kind == 0) {
+                for (int i = 0; i < 4; ++i) {
+                    Slot sl;
+                    sl.angle = rand_.range(360);
+                    sl.x0 = static_cast<float>(rand_.range(40) - 20);
+                    sl.y0 = static_cast<float>(rand_.range(40) - 20);
+                    sl.alpha = 15;
+                    slots_.push_back(sl);
+                }
+            } else if (spec_.kind == 1 || spec_.kind == 2) {
+                for (int i = 0; i < 4; ++i) {
+                    Slot sl;
+                    sl.angle = rand_.range(360);
+                    if (i < 2) sl.x0 = static_cast<float>(rand_.range(7) - 3), sl.y0 = -3, sl.x1 = -sl.x0, sl.y1 = 3;
+                    else sl.x0 = -3, sl.y0 = static_cast<float>(rand_.range(7) - 3), sl.x1 = 3, sl.y1 = -sl.y0;
+                    sl.alpha = 50;
+                    slots_.push_back(sl);
+                }
+            } else {
+                Slot a, b;
+                a.angle = rand_.range(360), a.x0 = 6, a.x1 = -6, a.alpha = 100;
+                b.angle = rand_.range(360), b.y0 = -6, b.y1 = 6, b.alpha = 100;
+                slots_.push_back(a);
+                slots_.push_back(b);
+            }
+            break;
+        case kGlow:
+            rotStart_ = rand_.range(360), alphaT_ = rand_.range(360);
+            maxHeight_ = static_cast<float>(rand_.range(10)) + 25.0f;
+            distance_ = 3.0f, alpha_ = 50 - rand_.range(10);
+            break;
+    }
+}
+
+void SongMark::tick() {
+    ++ticks_;
+    switch (spec_.mode) {
+        case kBottom:
+            phase_ = (phase_ + 5) % 360, rotStart_ = (rotStart_ + 1) % 360;
+            if (spec_.spin) angle_ = (angle_ + 10) % 360;
+            break;
+        case kBottomOut:
+            for (Slot& sl : slots_) {
+                if (++sl.process <= 10) {
+                    sl.alpha += 25;
+                } else {
+                    sl.alpha -= 5;
+                    if (sl.alpha <= 0) sl.alpha = 0, sl.process = 0, sl.up = 0;
+                    else sl.up += 0.2f;
+                }
+                sl.phase = (sl.phase + 5) % 360;
+            }
+            break;
+        case kColorPlane:
+            for (Slot& sl : slots_) {
+                sl.angle = (sl.angle + angleSpeed_) % 360;
+                sl.maxHeight = 20.0f + 10.0f * sinDeg(static_cast<float>(sl.angle));
+            }
+            break;
+        case kGlow:
+            ++process_, alphaT_ = (alphaT_ + 1) % 360, rotStart_ = (rotStart_ + 3) % 360;
+            distance_ = sinDeg(static_cast<float>(alphaT_)) + 3.0f;
+            break;
+    }
+}
+
+void SongMark::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kSongTickSec));
+    if (due - ticks_ > 120) ticks_ = due - 120;  // the cap SongEffectSim keeps
+    while (ticks_ < due) tick();
+}
+
+namespace {
+// a corner of a song mark: (x, y) on the ground in client units (y north), `up` above it
+inline Vec3 songAt(const Vec3& base, float x, float y, float up) {
+    const Vec3 w = toWorld({x, -up, y});
+    return {base.x + w.x, base.y + w.y, base.z + w.z};
+}
+// writeQuad's corners A B C D (triangles A B C, A C D) as the batch's v0 v1 v2 v3 (v0 v1 v2, v1 v3 v2)
+void songQuad(QuadBatch& out, const Texture* tex, const SongMark::Spec& s, int alpha, const Vec3 (&p)[4],
+              const float (&u)[4], const float (&v)[4]) {
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(s.r, s.g, s.b, alpha);
+    q.src = kSrcAlpha, q.dst = s.additive ? kOne : kInvSrcAlpha;
+    static const int kOrder[4] = {0, 1, 3, 2};
+    for (int c = 0; c < 4; ++c) q.p[c] = p[kOrder[c]], q.u[c] = u[kOrder[c]], q.v[c] = v[kOrder[c]];
+    out.add(q);
+}
+}  // namespace
+
+void SongMark::fieldQuad(QuadBatch& out, const Texture* tex, const Vec3& base, float distance, int phase, int angle,
+                         float up, int alpha) const {
+    const float rx = distance * (1.0f + 0.05f * sinDeg(static_cast<float>(phase)));
+    Vec3 p[4];
+    for (int i = 0; i < 4; ++i) {
+        const float a = static_cast<float>((angle + 90 * i) % 360);
+        p[i] = songAt(base, rx * cosDeg(a), rx * sinDeg(a), up);
+    }
+    songQuad(out, tex, spec_, alpha, p, {0, 1, 1, 0}, {0, 0, 1, 1});
+}
+
+void SongMark::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    switch (spec_.mode) {
+        case kBottom:
+            fieldQuad(out, tex, base, distance_, phase_, angle_, 6.0f - 3.0f * sinDeg(static_cast<float>(rotStart_)),
+                      alpha_);
+            break;
+        case kBottomOut:
+            for (const Slot& sl : slots_) fieldQuad(out, tex, base, sl.distance, sl.phase, sl.angle, sl.up, sl.alpha);
+            break;
+        case kColorPlane:
+            for (const Slot& sl : slots_) {
+                const Vec3 p[4] = {songAt(base, sl.x1, sl.y1, 0), songAt(base, sl.x0, sl.y0, 0),
+                                   songAt(base, sl.x0, sl.y0, sl.maxHeight), songAt(base, sl.x1, sl.y1, sl.maxHeight)};
+                songQuad(out, tex, spec_, sl.alpha, p, {0, 1, 1, 0}, {1, 1, 0, 0});
+            }
+            break;
+        case kGlow: {
+            const float mod = sinDeg(static_cast<float>(process_ % 360));
+            float px = 0, py = 0, ph = 0;
+            for (int order = 0; order <= 20; ++order) {
+                const float a = static_cast<float>(((order == 20 ? 0 : order * 18) + rotStart_) % 360);
+                const float cx = cosDeg(a) * distance_, cy = sinDeg(a) * distance_;
+                const float baseH = sinDeg(static_cast<float>(order * 9)) * maxHeight_;
+                const float ch = baseH + baseH * 0.3f * mod;
+                if (order > 0) {
+                    const Vec3 p[4] = {songAt(base, px, py, 0), songAt(base, cx, cy, 0), songAt(base, cx, cy, ch),
+                                       songAt(base, px, py, ph)};
+                    songQuad(out, tex, spec_, alpha_, p, {0, 1, 1, 0}, {1, 1, 0, 0});
+                }
+                px = cx, py = cy, ph = ch;
+            }
+            break;
+        }
+    }
+}
+
 int level99AuraKind(unsigned cls, unsigned level) {
     if (level != 99) return 0;
     if (cls >= 4023 && cls <= 4045) return 2;               // the baby jobs: the frozen circles

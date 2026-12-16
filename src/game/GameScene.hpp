@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <algorithm>
 #include <bgfx/bgfx.h>
 
@@ -86,6 +87,7 @@ struct GroundUnit {
     double born = 0.0;      // scene time the unit appeared (phase the looping effect)
     double lastEmit = 0.0;  // last time this unit emitted coded particles (bard/dancer song throttle)
     u16 skillId = 0;        // resolved skill (disambiguates the shared 0x86 dummy unit: Thunderstorm vs Meteor/...)
+    std::optional<cfx::SongMark> song;  // a Bard / Dancer song's ground mark on this cell (the client's EF_BOTTOM_*)
 };
 
 // The in-game scene: connects to the map-server (address from char-select),
@@ -395,6 +397,9 @@ private:
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;
     void ensureAuraFx(Application& app);
+    // effect textures by name (data/texture/effect/<name>), loaded once; null when the content lacks one
+    std::unordered_map<std::string, Texture> fxTex_;
+    const Texture* fxTexture(Application& app, const std::string& name);
     void drawAuras(Application& app, const WorldSpritePass& pass);
     void ensureTurnUndeadFx(Application& app);  // load the three textures once
     // EF_BLESSING (AL_BLESSING): nostalre-style cyan ground disc + rising 축복 angel sprites + particle6

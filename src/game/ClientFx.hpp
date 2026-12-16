@@ -140,6 +140,51 @@ private:
     Orb orbs_[16];
 };
 
+// The Bard / Dancer songs' ground marks (EF_BOTTOM_DISSONANCE 277 .. EF_BOTTOM_SERVICEFORYOU 294), one on each cell
+// of a song's skill units (UNT_LULLABY 0x9e .. UNT_SERVICEFORYOU 0xaf), as the client's CRagEffect draws them
+// (roBrowserLegacy Songs.js + SongEffectSim.js): Bottom_Music (PP_BOTTOM, a note turning and bobbing), Bottom_Out
+// (PP_BOTTOMOUT, notes rising and fading), TexturedMagicRing (PP_BOTTOM2 / RenderColorPlane, standing planes) and
+// TexturedGlow (PP_GI_5, a ring of rising strips). Their clock is 60 Hz.
+class SongMark {
+public:
+    enum Mode : std::uint8_t { kBottom, kBottomOut, kColorPlane, kGlow };
+    struct Spec {
+        Mode mode = kBottom;
+        float distance = 3.0f;
+        int kind = 0;   // kColorPlane's layout
+        int count = 2;  // kBottomOut's notes
+        bool spin = false;
+        std::string texture;  // under data/texture/effect/
+        int r = 255, g = 255, b = 255;
+        bool additive = true;
+    };
+    // the mark of a song unit, or false for a unit that is no song (`rnd` picks the random textures)
+    static bool specFor(std::uint8_t unitId, ClientRand& rnd, Spec& out);
+
+    SongMark(const Spec& spec, double born, std::uint32_t seed);
+    const Spec& spec() const { return spec_; }
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Slot {
+        int angle = 0, phase = 0, process = 0, alpha = 0;
+        float distance = 0, up = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0, maxHeight = 20;
+    };
+    void tick();
+    void fieldQuad(QuadBatch& out, const Texture* tex, const Vec3& base, float distance, int phase, int angle,
+                   float up, int alpha) const;
+
+    Spec spec_;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    ClientRand rand_;
+    // kBottom / kGlow
+    int rotStart_ = 0, phase_ = 0, angle_ = 45, alpha_ = 200, process_ = 0, alphaT_ = 0, angleSpeed_ = 2;
+    float distance_ = 3.0f, maxHeight_ = 25.0f;
+    std::vector<Slot> slots_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

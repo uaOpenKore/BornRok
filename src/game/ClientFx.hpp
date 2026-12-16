@@ -1369,34 +1369,39 @@ private:
 // the unit toward its target (`to`, client units from the unit) to cover the way in half of their 60 ticks, less a
 // fall that slows to none; lifted along an axis turned about their heading by -90, 0 and 90 degrees (one curling
 // each way, one straight up), the lift itself slowing. Each trails its last 7 places, dimmer and smaller.
+// Indulge's (EF_ENERGYDRAIN3, Rag/SlashFan.js SonicSlashFan, `fan`): three on each of its first 5 ticks, facing a
+// point within 3 of the unit and only falling back from it, pale green (160..240,255,160..240), 1 to 1.5 big.
 class SplineDrain {
 public:
     SplineDrain(double born, const Vec3& to);
+    SplineDrain(double born, std::uint32_t seed);  // the fan
     void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 60; }
-    // each place drawn: its world place, size, alpha (0..1) and roll (degrees)
+    bool finished(double now) const { return now >= born_ && ticks_ >= (fan_ ? 65 : 60); }
+    // each place drawn: its world place, size, alpha (0..1), roll (degrees) and colour (0..1)
     template <class Fn>
     void each(const Vec3& base, Fn&& fn) const {
-        if (ticks_ < 1) return;
-        for (const Particle& p : parts_)
+        for (const Particle& p : parts_) {
+            if (p.cnt < 1) continue;
             for (int i = 0; i < 7; ++i) {
                 const Vec3 w = toWorld(p.trail[i]);
                 const float alpha = (254.0f - i * (254.0f / 7.0f)) / 255.0f;
-                const float size = 1.7f - i * (1.7f / 7.0f) / 2.0f;
-                fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, size, alpha, p.roll);
+                const float size = p.size - i * (p.size / 7.0f) / 2.0f;
+                fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, size, alpha, p.roll, p.color);
             }
+        }
     }
 
 private:
     struct Particle {
-        float roll = 0, fall = 2, slowing = 0, lift = 0, lifting = -2, liftSlowing = 0;
-        Vec3 drift{}, trail[7];
+        int start = 0, cnt = 0;
+        float roll = 0, fall = 2, slowing = 0, lift = 0, lifting = -2, liftSlowing = 0, speed = 0, size = 1.7f;
+        Vec3 dir{}, axis{}, drift{}, trail[7], color{100.0f / 255.0f, 100.0f / 255.0f, 250.0f / 255.0f};
     };
+    void launch(int start, float roll, const Vec3& to, float speed);
     double born_ = 0.0;
     long ticks_ = 0;
-    float speed_ = 0;
-    Vec3 dir_{}, axis_{};
-    Particle parts_[3];
+    bool fan_ = false;
+    std::vector<Particle> parts_;
 };
 
 // The wind's arcs (EF_WIND, roBrowserLegacy Rag/StormKick.js Burst 'wind', CRagEffect HealCloudRings, PP_WIND drawn

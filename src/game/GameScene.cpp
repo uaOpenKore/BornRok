@@ -5892,6 +5892,16 @@ void GameScene::pumpStream(Application& app) {
                             playWorldSfx(app, "effect/\xbc\xd2\xbf\xef \xc3\xbc\xc0\xce\xc1\xf6.wav", a);
                         }
                     }
+                    // Indulge (373, PF_HPCONVERSION): the client's EF_ENERGYDRAIN3 pale green particles curling out from
+                    // the professor (roBrowserLegacy effectId 383, Rag/SlashFan.js)
+                    if (sn.skillId == 373) {
+                        Vec3 cp;
+                        bool haveC = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else haveC = false;
+                        if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
+                    }
                     // Aura Blade (355, LK_AURABLADE): the client's EF_AURABLADE gathering rings on the lord knight
                     // (roBrowserLegacy effectId 367, Rag/CastRing.js gather, 60 ticks)
                     if (sn.skillId == 355) {
@@ -15761,9 +15771,9 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(d.gid); a != actors_.end()) d.pos = a->second.pos;
                     d.eff.advance(time_);
                     if (soulSprite_.ready())
-                        d.eff.each(d.pos, [&](const Vec3& p, float size, float alpha, float roll) {
+                        d.eff.each(d.pos, [&](const Vec3& p, float size, float alpha, float roll, const Vec3& color) {
                             soulSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, 0.0, 0.0f, alpha, size, true, true,
-                                                    false, false, roll, Vec3{100.0f / 255.0f, 100.0f / 255.0f, 250.0f / 255.0f});
+                                                    false, false, roll, color);
                         });
                 }
             }

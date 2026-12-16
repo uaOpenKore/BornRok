@@ -1185,33 +1185,56 @@ void WindArcs::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const 
 
 // ---- Soul Drain's spline particles ----------------------------------------------------------------------------------
 
+void SplineDrain::launch(int start, float roll, const Vec3& to, float speed) {
+    Particle p;
+    p.start = start;
+    p.roll = roll;
+    p.speed = speed;
+    const float radius = std::sqrt(to.x * to.x + to.z * to.z);
+    if (radius > 0.0f) p.dir = {to.x / radius, 0.0f, to.z / radius};
+    p.axis = {-p.dir.x, 0.0f, -p.dir.z};  // the heading's "ahead" the client turns the lift about
+    p.slowing = 2.0f * -(2.0f / 60.0f);
+    p.liftSlowing = 2.0f * -(-2.0f / 60.0f);
+    for (Vec3& t : p.trail) t = Vec3{0.0f, -10.0f, 0.0f};
+    parts_.push_back(p);
+}
+
 SplineDrain::SplineDrain(double born, const Vec3& to) : born_(born) {
     const float radius = std::sqrt(to.x * to.x + to.z * to.z);
-    speed_ = 2.0f * radius / 60.0f;  // the way in half its time
-    if (radius > 0.0f) dir_ = {to.x / radius, 0.0f, to.z / radius};
-    axis_ = {-dir_.x, 0.0f, -dir_.z};  // the heading's "ahead" the client turns the lift about
-    static constexpr float kRolls[3] = {-90.0f, 0.0f, 90.0f};
-    for (int i = 0; i < 3; ++i) {
-        Particle& p = parts_[i];
-        p.roll = kRolls[i];
-        p.slowing = 2.0f * -(2.0f / 60.0f);
-        p.liftSlowing = 2.0f * -(-2.0f / 60.0f);
-        for (Vec3& t : p.trail) t = Vec3{0.0f, -10.0f, 0.0f};
-    }
+    for (float roll : {-90.0f, 0.0f, 90.0f}) launch(0, roll, to, 2.0f * radius / 60.0f);  // the way in half its time
+}
+
+SplineDrain::SplineDrain(double born, std::uint32_t seed) : born_(born), fan_(true) {
+    ClientRand rnd{seed};
+    for (int tick = 0; tick <= 4; ++tick)
+        for (float roll : {-90.0f, 0.0f, 90.0f}) {
+            // (the client's arguments are drawn last first: z, then x)
+            const float z = rnd.range(7) - 3.0f;
+            const float x = rnd.range(7) - 3.0f;
+            launch(tick, roll, Vec3{x, 0.0f, z}, 0.0f);
+            Particle& p = parts_.back();
+            const int r = rnd.range(81) + 160;
+            const int b = rnd.range(81) + 160;
+            p.color = {r / 255.0f, 1.0f, b / 255.0f};
+            p.size = rnd.range(6) * 0.1f + 1.0f;
+        }
 }
 
 void SplineDrain::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 60) {
+    const long last = fan_ ? 65 : 60;
+    while (ticks_ < due && ticks_ < last) {
         for (Particle& p : parts_) {
+            if (ticks_ < p.start || p.cnt >= 60) continue;
+            ++p.cnt;
             p.lift += p.lifting;
             p.lifting += p.liftSlowing;
             p.fall += p.slowing;
-            const float step = speed_ - p.fall;
-            p.drift = {p.drift.x + dir_.x * step, p.drift.y, p.drift.z + dir_.z * step};
+            const float step = p.speed - p.fall;
+            p.drift = {p.drift.x + p.dir.x * step, p.drift.y, p.drift.z + p.dir.z * step};
             // (0, lift, 0) turned about the heading's axis by the roll (Rodrigues; the axis is level)
             const float c = cosDeg(p.roll), s = sinDeg(p.roll);
-            const Vec3 lifted{-axis_.z * p.lift * s, p.lift * c, axis_.x * p.lift * s};
+            const Vec3 lifted{-p.axis.z * p.lift * s, p.lift * c, p.axis.x * p.lift * s};
             for (int i = 6; i > 0; --i) p.trail[i] = p.trail[i - 1];
             p.trail[0] = {p.drift.x + lifted.x, -10.0f + p.drift.y + lifted.y, p.drift.z + lifted.z};
         }

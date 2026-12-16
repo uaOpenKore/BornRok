@@ -427,6 +427,8 @@ private:
     bool scatterSpritesTried_ = false;
     struct SandFx { cfx::SandSparks eff; Vec3 pos; };
     std::vector<SandFx> sandSparks_;  // Sand Attack's sparks (EF_SPRINKLESAND)
+    struct ThrownFx { cfx::ThrownItem eff; Vec3 from; };
+    std::vector<ThrownFx> thrown_;  // thrown items (EF_THROWITEM3, Stone Fling)
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

@@ -1547,6 +1547,71 @@ void SandSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, cons
     }
 }
 
+// ---- Thrown item --------------------------------------------------------------------------------------------------
+
+ThrownItem::ThrownItem(Kind, double born, const Vec3& to) : born_(born) {
+    const float length = std::sqrt(to.x * to.x + to.z * to.z);
+    places_[0].alpha = 255;
+    if (length > 0.0f) dir_ = {to.x / length, 0.0f, to.z / length};
+    rise_ = length > 0.0f ? step_ / length * to.y : 0.0f;
+    steps_ = 1;
+    for (int s = 0; s < 100; ++s)
+        if (length < s * step_) {
+            steps_ = std::max(1, s);
+            break;
+        }
+}
+
+void ThrownItem::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (process_ < due && process_ < 400) {
+        ++process_;
+        if (process_ % 2 == 1)  // the trail moves up
+            for (int at = 3; at > 0; --at)
+                if (process_ > at) {
+                    places_[at] = places_[at - 1];
+                    places_[at].alpha = std::max(0, places_[at - 1].alpha - (at == 1 ? 150 : 25));
+                }
+        Place& item = places_[0];
+        item.turn = (item.turn + turnSpeed_) % 360;
+        const float done = static_cast<float>(process_) / steps_;
+        if (done > 1.05f) {
+            item.alpha = std::max(0, item.alpha - 20);
+        } else {
+            const float arc = static_cast<float>(static_cast<int>(180.0f * std::min(done, 1.0f)));
+            height_ += rise_;
+            item.at.y = height_ - sinDeg(arc) * arc_;
+            item.at.x += step_ * dir_.x;
+            item.at.z += step_ * dir_.z;
+        }
+    }
+}
+
+void ThrownItem::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                      const Vec3& camUp) const {
+    if (!tex || process_ < 1) return;
+    for (const Place& p : places_) {
+        if (p.alpha <= 0) continue;
+        const Vec3 w = toWorld(p.at);
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const float r = size_ * kWorldPerUnit;
+        const auto corner = [&](int angle) {
+            const float cx = cosDeg(static_cast<float>(angle)) * r, cy = sinDeg(static_cast<float>(angle)) * r;
+            return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy,
+                        c.z + camRight.z * cx + camUp.z * cy};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(r_, g_, b_, p.alpha);
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = corner(p.turn), q.u[0] = 0, q.v[0] = 1;
+        q.p[1] = corner(p.turn + 90), q.u[1] = 1, q.v[1] = 1;
+        q.p[2] = corner(p.turn + 270), q.u[2] = 0, q.v[2] = 0;
+        q.p[3] = corner(p.turn + 180), q.u[3] = 1, q.v[3] = 0;
+        out.add(q);
+    }
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

@@ -1097,7 +1097,9 @@ void JupitelEffect::render(const WorldSpritePass& pass, const Texture* const tex
 }
 
 bool loadEffectTexture(const Vfs& vfs, const char* nameTga, Texture& out) {
-    const std::string path = std::string("data/texture/effect/") + nameTga;
+    // a name under data/texture/effect/, or a whole path (an item picture thrown, data/texture/유저인터페이스/item/)
+    const std::string path =
+        std::string(nameTga).rfind("data/", 0) == 0 ? std::string(nameTga) : std::string("data/texture/effect/") + nameTga;
     auto bytes = vfs.readPreferPng(path);
     if (!bytes) {
         log::warn("PrimitiveEffect: texture NOT FOUND at '{}' (check the content pack)", path);

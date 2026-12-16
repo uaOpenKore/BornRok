@@ -686,6 +686,30 @@ private:
     std::vector<Spark> sparks_;
 };
 
+// An item thrown from the unit to its target in an arc (roBrowserLegacy Rag/ThrowItem.js, CRagEffect ThrowItem):
+// a small square of the item's picture facing the camera and turning, from 8 above the thrower's feet, along a half
+// sine, drifting to the target's height; every other tick it leaves its place behind for a trail of three, dimmer
+// and dimmer; once there it fades by 20 a tick. Alpha blended. Client units from the thrower's feet; `to` the
+// target's place from there. Kinds: Stone (EF_THROWITEM3, Stone Fling: 돌.bmp, 2 big, 2 a tick, 10 high, white).
+class ThrownItem {
+public:
+    enum class Kind { Stone };
+    ThrownItem(Kind kind, double born, const Vec3& to);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && process_ > 0 && places_[0].alpha <= 0 && places_[1].alpha <= 0 &&
+                                             places_[2].alpha <= 0 && places_[3].alpha <= 0; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Place { Vec3 at{}; int turn = 0, alpha = 0; };
+    double born_ = 0.0;
+    float size_ = 2, step_ = 2, arc_ = 10, height_ = -8, rise_ = 0;
+    int turnSpeed_ = 10, steps_ = 0, process_ = 0;
+    int r_ = 255, g_ = 255, b_ = 255;
+    Vec3 dir_{};
+    Place places_[4];
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

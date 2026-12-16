@@ -2402,6 +2402,7 @@ void GameScene::onExit(Application& app) {
     poisonPuffs_.clear();
     scatters_.clear();
     sandSparks_.clear();
+    thrown_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5043,6 +5044,15 @@ void GameScene::pumpStream(Application& app) {
                             // (removed the hardcoded "hit" exploding-ring .str on every skill hit --
                             //  S.: "круги разлетаются - убери этот хардкод". The original plays no such
                             //  generic impact ring; each skill shows only its own effect.)
+                        }
+                    }
+                    // Stone Fling (EF_THROWITEM3): the client's stone thrown from the caster to the target
+                    if (haveDst && sd.skillId == 152) {
+                        Vec3 from = dstPos;
+                        if (posOf(sd.src, from)) {
+                            const Vec3 to{-(dstPos.x - from.x) / cfx::kWorldPerUnit, -(dstPos.y - from.y) / cfx::kWorldPerUnit,
+                                          (dstPos.z - from.z) / cfx::kWorldPerUnit};
+                            thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Stone, time_, to), from});
                         }
                     }
                     // Sand Attack (EF_SPRINKLESAND): the client's yellow sparks rising at the target
@@ -8436,6 +8446,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     poisonPuffs_.clear();
     scatters_.clear();
     sandSparks_.clear();
+    thrown_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15984,6 +15995,19 @@ void GameScene::render(Application& app) {
                 for (SandFx& s : sandSparks_) {
                     s.eff.advance(time_);
                     s.eff.draw(cfxBatch_, tex, s.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Thrown items (Stone Fling's stone, EF_THROWITEM3): from the thrower to its target in an arc.
+            if (!thrown_.empty()) {
+                thrown_.erase(std::remove_if(thrown_.begin(), thrown_.end(),
+                                             [&](const ThrownFx& t) { return t.eff.finished(time_); }),
+                              thrown_.end());
+                // data/texture/유저인터페이스/item/돌.bmp
+                const Texture* stone = fxTexture(app, "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/\xb5\xb9.bmp");
+                for (ThrownFx& t : thrown_) {
+                    t.eff.advance(time_);
+                    t.eff.draw(cfxBatch_, stone, t.from, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

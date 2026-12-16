@@ -504,7 +504,7 @@ private:
         int seed = 0;      // per-emitter hash seed so neighbours don't move in lockstep
     };
     std::vector<AmbientEmitter> ambientEmitters_;
-    ParticleSystem ambientFx_{2048};
+    ParticleSystem ambientFx_{4096};  // + footprints that last 10 s (S. 16.12)
     void updateAmbientFx(float dt);  // emit from near emitters + advance the pool
     // Weather (#32): the SERVER drives it — rAthena mapflags (sakura/snow/rain/leaves) make
     // clif_weather_check send ZC_NOTIFY_EFFECT2 (0x1f3) with the weather EF id on map entry.
@@ -521,9 +521,13 @@ private:
     // Water wake trails (#watertrail): throttle + seed for ripple rings under moving units on water.
     float waterTrailAcc_ = 0;
     int waterTrailSeed_ = 0;
-    float footAcc_ = 0;
     bool footprintsOn_ = true;  // Application::footprints(), copied each frame for updateAmbientFx
-    int footSeed_ = 0;
+    struct FootTrack {
+        Vec3 last{0, 0, 0};  // where this unit's last print went (its path, not the offset foot)
+        bool left = false;   // the next print's foot
+        bool seen = false;   // touched this pass (entries of units gone are dropped)
+    };
+    std::unordered_map<u32, FootTrack> footTracks_;  // per walking unit (0 = me): prints by distance walked
     // Airship sky clouds (ported from roBrowser Renderer/Effects/Sky.js): the airship maps
     // (airplane/airplane_01) and a few "sky" maps render a field of slowly drifting cloud billboards
     // around the player. Purely client-side, keyed on the map name (same list as skyColorForMap).

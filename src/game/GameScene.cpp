@@ -11730,6 +11730,7 @@ void GameScene::spawnMapEffects(Application& app) {
     mapStrFx_.clear();
     ambientEmitters_.clear();
     ambientFx_.clear();
+    footTracks_.clear();
     weather_.clear();  // the server re-sends the map's weather (0x1f3) after every map load
     {
         float dummy[3];
@@ -11955,48 +11956,60 @@ void GameScene::updateAmbientFx(float dt) {
             }
         }
     }
-    // Footprints on sand and Lutie snow (uaRO-HD 3.0.25): a print every step of a unit walking there, left and
-    // right of its path in turn, lying flat on the ground and fading out over a few seconds.
+    // Footprints on sand and Lutie snow (uaRO-HD 3.0.25): a print every stride of a unit walking there, left and
+    // right of its path in turn, lying flat on the ground and fading out. By DISTANCE walked, not time: a print
+    // every 0.3 s left a running character's prints 2 cells apart and near invisible, and they were small and
+    // gone in 4.5 s (S. 16.12: «следов на песке не видно ни от чаров, а от мобов очень слабенькие и быстро
+    // исчезают»). Now one every 0.35 world units (~0.7 cell), bigger, darker, 10 s.
     if (footprintsOn_ && renderer_.ready()) {
-        footAcc_ += dt;
-        constexpr float kStep = 0.3f;  // seconds between prints of one walking unit
-        if (footAcc_ >= kStep) {
-            footAcc_ -= kStep;
-            auto print = [&](const Mover& mv, const Vec3& pos) {
-                const u8 kind = mv.active ? renderer_.groundKind(pos.x, pos.z) : 0;
-                if (!kind) return;
-                float surfY;
-                if (waterSurfaceAt(pos.x, pos.z, surfY) && pos.y < surfY) return;  // wading: the water trail's job
-                float dx = mv.to.x - mv.from.x, dz = mv.to.z - mv.from.z;
-                const float len = std::sqrt(dx * dx + dz * dz);
-                if (len < 1e-4f) return;
-                dx /= len; dz /= len;
-                const float side = (footSeed_++ & 1) ? 0.09f : -0.09f;  // left / right foot
-                const float px = pos.x - dz * side, pz = pos.z + dx * side;
-                ambientFx_.setEmitter({px, surfaceHeight(px, pz) + 0.03f, pz});
-                Particle p;
-                p.groundFlat = true;
-                p.alphaBlend = true;
-                if (kind == 2) {  // snow: a soft blue-grey dent
-                    p.r = 0.45f; p.g = 0.52f; p.b = 0.62f;
-                    p.a = 0.38f; p.da = -0.08f;
-                } else {
-                    p.r = 0.30f; p.g = 0.22f; p.b = 0.12f;  // dark wet-sand brown
-                    p.a = 0.42f; p.da = -0.09f;             // fades over ~4.5 s
-                }
-                p.size = 0.13f;
-                p.life = 4.5f;
-                ambientFx_.emit(p);
-            };
-            print(playerMove_, playerPos_);
-            constexpr float kFootCull = 35.0f;
-            for (const auto& kv : actors_) {
-                const MapActor& a = kv.second;
-                const float ddx = a.pos.x - playerPos_.x, ddz = a.pos.z - playerPos_.z;
-                if (ddx * ddx + ddz * ddz > kFootCull * kFootCull) continue;
-                print(a.move, a.pos);
+        constexpr float kStride = 0.35f;
+        for (auto& kv : footTracks_) kv.second.seen = false;
+        auto print = [&](u32 key, const Mover& mv, const Vec3& pos) {
+            if (!mv.active) return;
+            FootTrack& t = footTracks_[key];
+            const bool fresh = !t.seen && t.last.x == 0.0f && t.last.z == 0.0f;
+            t.seen = true;
+            const float mx = pos.x - t.last.x, mz = pos.z - t.last.z;
+            if (fresh || mx * mx + mz * mz > 4.0f) {  // new or teleported: start the trail here
+                t.last = pos;
+                return;
             }
+            if (mx * mx + mz * mz < kStride * kStride) return;
+            t.last = pos;
+            const u8 kind = renderer_.groundKind(pos.x, pos.z);
+            if (!kind) return;
+            float surfY;
+            if (waterSurfaceAt(pos.x, pos.z, surfY) && pos.y < surfY) return;  // wading: the water trail's job
+            float dx = mv.to.x - mv.from.x, dz = mv.to.z - mv.from.z;
+            const float len = std::sqrt(dx * dx + dz * dz);
+            if (len < 1e-4f) return;
+            dx /= len; dz /= len;
+            const float side = (t.left = !t.left) ? 0.1f : -0.1f;  // left / right foot
+            const float px = pos.x - dz * side, pz = pos.z + dx * side;
+            ambientFx_.setEmitter({px, surfaceHeight(px, pz) + 0.03f, pz});
+            Particle p;
+            p.groundFlat = true;
+            p.alphaBlend = true;
+            if (kind == 2) {  // snow: a blue-grey dent
+                p.r = 0.36f; p.g = 0.43f; p.b = 0.55f;
+            } else {
+                p.r = 0.22f; p.g = 0.15f; p.b = 0.07f;  // dark wet-sand brown
+            }
+            p.a = 0.7f; p.da = -0.07f;  // fades out over 10 s
+            p.size = 0.17f;
+            p.life = 10.0f;
+            ambientFx_.emit(p);
+        };
+        print(0, playerMove_, playerPos_);
+        constexpr float kFootCull = 35.0f;
+        for (const auto& kv : actors_) {
+            const MapActor& a = kv.second;
+            const float ddx = a.pos.x - playerPos_.x, ddz = a.pos.z - playerPos_.z;
+            if (ddx * ddx + ddz * ddz > kFootCull * kFootCull) continue;
+            print(kv.first, a.move, a.pos);
         }
+        if (footTracks_.size() > 64)  // drop the units that left or stopped
+            std::erase_if(footTracks_, [](const auto& kv) { return !kv.second.seen; });
     }
     if (ambientEmitters_.empty()) return;
     constexpr float kCullDist = 80.0f;  // emit only near the player; far chimneys are invisible anyway

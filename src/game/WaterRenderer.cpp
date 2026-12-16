@@ -151,7 +151,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     cellIdx_ = static_cast<u32>(idx.size());
     if (!verts.empty()) {
         constexpr int kEdgeReach = 20;
-        constexpr float kHorizon = 1000.0f;
+        constexpr float kHorizon = 150.0f;  // gnd cubes = 300 cells (S. 16.12: «до 300 клеток»; was 1000 = 2000)
         const int iW = static_cast<int>(W), iH = static_cast<int>(H);
         auto isWet = [&](int x, int y) { return wet[static_cast<usize>(x) + static_cast<usize>(y) * W] != 0; };
         // a rectangle in cell space [cx0,cx1] x [cz0,cz1] (cx unmirrored), UVs continuous with the cells' tiling

@@ -2464,6 +2464,7 @@ void GameScene::onExit(Application& app) {
     chemRays_.clear();
     fanBeams_.clear();
     timedSfx_.clear();
+    spriteFxs_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -5252,6 +5253,49 @@ void GameScene::pumpStream(Application& app) {
                             thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Stone, time_, to), from});
                         }
                     }
+                    // Ninja / Gunslinger sprites (the client's PlaySkillEffect; Rag/SpriteEffect.js): over the target,
+                    // Kirikage 530 그림자베기 (action 0 or 4), Kasumikiri 528 안개베기 (0 or 2), Issen 544 일섬 (6 up),
+                    // Rapid Shower 515 래피드샤워, Magical Bullet 507 매지컬불릿, Tracking 512 트래킹, Triple Action
+                    // 502 트리플액션 (from its 30th tick); over the gunslinger facing the target, Full Buster 519 m_ef02
+                    // and Spread Attack 520 스프레드; each with its sound on its tick
+                    if (haveDst && (sd.skillId == 530 || sd.skillId == 528 || sd.skillId == 544 || sd.skillId == 515 ||
+                                    sd.skillId == 507 || sd.skillId == 512 || sd.skillId == 502 || sd.skillId == 519 ||
+                                    sd.skillId == 520) &&
+                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        SpriteFx s;
+                        s.gid = sd.dst, s.pos = dstPos, s.born = time_;
+                        const char* wav = nullptr;
+                        int wavTick = 0;
+                        const u32 coin = (sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)) >> 16 & 1;
+                        switch (sd.skillId) {
+                            case 530: s.sprite = "\xb1\xd7\xb8\xb2\xc0\xda\xba\xa3\xb1\xe2", s.animSpeed = 4, s.action = coin ? 4 : 0;
+                                      wav = "effect/\xb1\xd7\xb8\xb2\xc0\xda\xba\xa3\xb1\xe2.wav"; break;
+                            case 528: s.sprite = "\xbe\xc8\xb0\xb3\xba\xa3\xb1\xe2", s.animSpeed = 4, s.action = coin ? 2 : 0;
+                                      wav = "effect/\xbe\xc8\xb0\xb3\xba\xa3\xb1\xe2.wav"; break;
+                            case 544: s.sprite = "\xc0\xcf\xbc\xb6", s.lift = 6.0f;
+                                      wav = "effect/\xc0\xcf\xbc\xb6.wav"; break;
+                            case 515: s.sprite = "\xb7\xa1\xc7\xc7\xb5\xe5\xbb\xfe\xbf\xf6", s.animSpeed = 4;
+                                      wav = "effect/\xb7\xa1\xc7\xc7\xb5\xe5\xbb\xfe\xbf\xf6.wav", wavTick = 20; break;
+                            case 507: s.sprite = "\xb8\xc5\xc1\xf6\xc4\xc3\xba\xd2\xb8\xb4";
+                                      wav = "effect/\xb8\xc5\xc1\xf6\xc4\xc3\xba\xed\xb8\xb4.wav"; break;  // 매지컬블릿
+                            case 512: s.sprite = "\xc6\xae\xb7\xa1\xc5\xb7"; break;
+                            case 502: s.sprite = "\xc6\xae\xb8\xae\xc7\xc3\xbe\xd7\xbc\xc7", s.start = 30;
+                                      wav = "effect/\xc6\xae\xb8\xae\xc7\xc3\xbe\xd7\xbc\xc7.wav", wavTick = 25; break;
+                            case 519: s.sprite = "m_ef02", s.animSpeed = 4, s.facing = {0, 3, 2, 1};
+                                      wav = "effect/\xc7\xae\xb9\xf6\xbd\xba\xc5\xcd.wav", wavTick = 5; break;
+                            case 520: s.sprite = "\xbd\xba\xc7\xc1\xb7\xb9\xb5\xe5", s.animSpeed = 4, s.facing = {0, 6, 4, 2}; break;
+                        }
+                        bool ok = true;
+                        if (sd.skillId == 519 || sd.skillId == 520) {  // on the gunslinger, facing the target
+                            s.toward = sd.dst, s.gid = sd.src;
+                            ok = posOf(sd.src, s.pos);
+                        }
+                        if (ok) {
+                            spriteFxs_.push_back(s);
+                            if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
+                        }
+                    }
                     // Throw Shuriken / Kunai / Huuma Shuriken / Throw Zeny (523-526): the client's EF_THROWITEM7-10, the
                     // item spun from the ninja to the target (PlaySkillEffect throwItem, Rag/ThrowItem.js kind 3)
                     if (haveDst && sd.skillId >= 523 && sd.skillId <= 526) {
@@ -5389,7 +5433,10 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 90 && sd.skillId != 81 &&  // Earth Spike / Sight Rasher: dedicated doc16 branches below
                                  sd.skillId != 212 && sd.skillId != 219 && sd.skillId != 120 &&  // Back Stab / Intimidate / Flasher: dedicated doc16 branches below
                                  sd.skillId != 467 && sd.skillId != 468 && sd.skillId != 469 &&
-                                 !(sd.skillId >= 523 && sd.skillId <= 526) &&  // Ninja throws: EF_THROWITEM7-10 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 !(sd.skillId >= 523 && sd.skillId <= 526) &&  // Ninja throws: EF_THROWITEM7-10 below
+                                 sd.skillId != 530 && sd.skillId != 528 && sd.skillId != 544 && sd.skillId != 515 &&
+                                 sd.skillId != 507 && sd.skillId != 512 && sd.skillId != 502 && sd.skillId != 519 &&
+                                 sd.skillId != 520 &&  // Ninja / Gunslinger sprites below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -6138,6 +6185,22 @@ void GameScene::pumpStream(Application& app) {
                         if (have) {
                             chemRays_.push_back({cfx::ChemRays(time_), sn.dst, vp});
                             playWorldSfx(app, "apocalips_attack.wav", vp);
+                        }
+                    }
+                    // Desperado (516, GS_DESPERADO): the client's EF_DESPERADO, 이팩트/데스페라도.spr over the gunslinger
+                    // (a frame every 4 ticks), 데스페라도.wav at its tick 10 (SkillUseEffect onSource, Rag/SpriteEffect.js)
+                    if (sn.skillId == 516) {
+                        SpriteFx s;
+                        s.gid = sn.src, s.born = time_, s.animSpeed = 4, s.life = 200;
+                        s.sprite = "\xb5\xa5\xbd\xba\xc6\xe4\xb6\xf3\xb5\xb5";
+                        bool have = true;
+                        if (sn.src == app.session().accountId) s.pos = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) s.pos = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            spriteFxs_.push_back(s);
+                            timedSfx_.push_back({time_ + 10 * cfx::kTickSec,
+                                                 "effect/\xb5\xa5\xbd\xba\xc6\xe4\xb6\xf3\xb5\xb5.wav", sn.src, s.pos});
                         }
                     }
                     // Soul Burn (375, PF_SOULBURN): the client's switch also launches EF_MAGICCRASHER on the target,
@@ -9045,6 +9108,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     chemRays_.clear();
     fanBeams_.clear();
     timedSfx_.clear();
+    spriteFxs_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -16712,6 +16776,43 @@ void GameScene::render(Application& app) {
             // showed (S.: "фаерболт не рисует падающие шары - только взрывы"). Each ball plays the exe
             // sprite 이펙트\fireball.spr as an EFFECT animation (Anim::Effect loops all frames; Anim::Idle
             // held only frame 0, so the ball was near-invisible -- S.: "фаерболл тоже не всё рисует").
+            // Sprites over units (the client's EffectSprite): a frame every animSpeed ticks, once through.
+            if (!spriteFxs_.empty()) {
+                std::erase_if(spriteFxs_, [&](SpriteFx& s) {
+                    const long ticks = static_cast<long>(std::floor((time_ - s.born) / cfx::kTickSec));
+                    if (ticks >= s.life) return true;
+                    if (ticks < s.start) return false;
+                    std::unique_ptr<CharacterActor>& actor = spriteFxActors_[s.sprite];
+                    if (!actor) {
+                        actor = std::make_unique<CharacterActor>();
+                        if (!actor->loadActor(app.vfs(), s.sprite))
+                            log::warn("spriteFx: '{}' NOT loadable -> {}", s.sprite,
+                                      CharacterActor::probeSpriteFiles(app.vfs(), s.sprite));
+                    }
+                    if (!actor->ready()) return true;
+                    if (s.gid == app.session().accountId) s.pos = playerPos_;
+                    else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
+                    int action = s.action;
+                    if (s.facing[0] >= 0) {
+                        Vec3 u = s.pos;
+                        if (s.toward == app.session().accountId) u = playerPos_;
+                        else if (auto a = actors_.find(s.toward); a != actors_.end()) u = a->second.pos;
+                        const Vec3 d{u.x - s.pos.x, u.y - s.pos.y, u.z - s.pos.z};
+                        const float sx = d.x * pass.right.x + d.y * pass.right.y + d.z * pass.right.z;
+                        const float sy = d.x * pass.up.x + d.y * pass.up.y + d.z * pass.up.z;
+                        const float deg = std::fmod(std::atan2(sy, sx) * 57.29578f + 360.0f, 360.0f);
+                        action = s.facing[std::clamp(static_cast<int>(deg / 90.0f), 0, 3)];
+                    }
+                    const int frame = static_cast<int>((ticks - s.start) / std::max(1, s.animSpeed));
+                    if (frame >= actor->actionFrames(action)) return true;
+                    const Vec3 at{s.pos.x, s.pos.y + s.lift * cfx::kWorldPerUnit, s.pos.z};
+                    actor->setFrameInterp(false);
+                    actor->renderWorld(pass, at, static_cast<u8>(action), Anim::Effect,
+                                       actor->effectFrameTime(action, frame), 0.0, 0.0f, 1.0f, 1.0f, true, false,
+                                       true, false, 0.0f);
+                    return false;
+                });
+            }
             if (!fireballs_.empty()) {
                 fireballs_.erase(std::remove_if(fireballs_.begin(), fireballs_.end(),
                                      [&](const Fireball& fb) { return time_ - fb.born >= fb.dur; }),

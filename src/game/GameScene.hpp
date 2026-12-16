@@ -968,6 +968,15 @@ private:
                       u32 towardGid = 0;  // set: a still sprite whose action faces this unit as the camera sees it
                     };
     std::vector<Fireball> fireballs_;
+    // Sprites the client plays over a unit (roBrowserLegacy Rag/SpriteEffect.js EffectSprite, CRagEffect
+    // TexturedClassChange): data/sprite/이팩트/<sprite>.spr from `start` ticks on, a frame every `animSpeed` ticks,
+    // once through (or until `life` ticks from born), `lift` client units up, following `gid`. `facing`: the action
+    // by the screen quarter of the way to `toward` (as the Fireball's towardGid; -1 = use `action`).
+    struct SpriteFx { const char* sprite = nullptr; u32 gid = 0; Vec3 pos; double born = 0.0; int action = 0;
+                      int animSpeed = 2, start = 0, life = 100; float lift = 0.0f;
+                      std::array<int, 4> facing{-1, -1, -1, -1}; u32 toward = 0; };
+    std::vector<SpriteFx> spriteFxs_;
+    std::unordered_map<std::string, std::unique_ptr<CharacterActor>> spriteFxActors_;
     CharacterActor fireball_;
     std::string fireballSprite_;  // sprite currently loaded into fireball_ ("" = none)
 

@@ -140,6 +140,11 @@ public:
     // VFS byte cache on map entry so WoE crowds compose without a GRF-inflate hitch (S.).
     static std::vector<std::string> playerPartPaths();
     bool ready() const { return spr_[0] && act_[0]; }
+    // Effect sprites stepped by the caller (the client's EffectSprite: a frame every animSpeed ticks): the frames of
+    // `action` (0 when not loaded), and the clock to pass renderWorld(Anim::Effect) for a non-player actor so it
+    // draws `frame` of that action (renderWorld spreads a facing's frames over its motion's direction-0 period).
+    int actionFrames(int action) const;
+    double effectFrameTime(int action, int frame) const;
     // Like ready(), but also requires the body sprite to actually have renderable frames. The mouse
     // cursor uses this: a broken/empty 'cursors' texture (e.g. an undecodable quality-pack override on
     // the 1k content set) can leave spr_/act_ set -> ready()==true -> we hide the OS cursor -> but the

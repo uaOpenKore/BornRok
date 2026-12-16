@@ -1894,6 +1894,21 @@ void CharacterActor::render(SpriteBatch& sb, float x, float y, float pxPerWorldU
     drawQuads(sb, quads, x - cx * scale, y - feet * scale, scale);
 }
 
+int CharacterActor::actionFrames(int action) const {
+    if (!ready() || action < 0 || action >= static_cast<int>(act_[0]->actions().size())) return 0;
+    return static_cast<int>(act_[0]->actions()[action].frames.size());
+}
+
+double CharacterActor::effectFrameTime(int action, int frame) const {
+    const int nf = actionFrames(action);
+    if (nf <= 0) return 0.0;
+    const ActAction& group = act_[0]->actions()[(action / 8) * 8];
+    const double delayMs = group.delay > 0.0f ? group.delay * 25.0 : 150.0;
+    const int nf0 = std::max(1, static_cast<int>(group.frames.size()));
+    // renderWorld: frame = floor(fmod(t, nf0 * delay) / (nf0 * delay) * nf); the middle of the wanted frame
+    return (static_cast<double>(frame) + 0.5) / nf * nf0 * delayMs / 1000.0;
+}
+
 void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWorld, u8 dir,
                                  Anim anim, double time, double animStart, float depthBias,
                                  float alpha, float sizeScale, bool originAnchor, bool additive,

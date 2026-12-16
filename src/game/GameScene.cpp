@@ -8423,6 +8423,15 @@ void GameScene::updatePrefetch(Application& app) {
             log::warn("[seamless] background prepare of '{}' failed ({:.0f} ms); not retried", name, bgMs);
         } else if (name == mapBase_ || inStandby(name)) {
             log::info("[seamless] '{}' prepared ({:.0f} ms) but no longer needed", name, bgMs);
+        } else if (const std::string cur = asciiLower(stripExt(app.session().mapName));
+                   [&] {  // the player went elsewhere meanwhile: not next to the current map -> no GPU part at all
+                       for (const std::string& n : warp_neighbors(cur))
+                           if (renderMapName(app.vfs(), n) == name) return false;
+                       for (const std::string& n : sheet_touching_neighbors(cur))
+                           if (renderMapName(app.vfs(), n) == name) return false;
+                       return true;
+                   }()) {
+            log::info("[seamless] '{}' prepared ({:.0f} ms) but not next to '{}' any more: dropped", name, bgMs, cur);
         } else {
             const double filesMs = prep->msRead, cpuMs = prep->msCpu;
             const auto t0 = std::chrono::steady_clock::now();
@@ -8525,8 +8534,18 @@ void GameScene::placeNeighbors(Application& app) {
     neighborsKey_ = key;
     struct SeamsAfter {  // however this returns: the rims rebuilt for what is beside now (or put back)
         GameScene* s;
-        ~SeamsAfter() { s->startSeams(); }
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        ~SeamsAfter() {
+            const auto t1 = std::chrono::steady_clock::now();
+            s->startSeams();
+            // S. 16.12 log: 220-265 ms frames right after the placing lines -- where does it go?
+            log::info("[seamless] placing took {:.0f} ms (lift {:.0f}, copies {:.0f}, models {:.0f}), seams start {:.0f} ms",
+                      std::chrono::duration<double, std::milli>(t1 - t0).count(), s->placeMsLift_, s->placeMsCopies_,
+                      s->placeMsModels_,
+                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count());
+        }
     } seamsAfter{this};
+    placeMsLift_ = placeMsCopies_ = placeMsModels_ = 0.0;
     for (auto& sm : standby_) sm.beside = false, sm.hidden.clear();
     renderer_.setOwnHidden({});
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
@@ -8606,8 +8625,10 @@ void GameScene::placeNeighbors(Application& app) {
             if (!byPortal && srv == l->to)
                 byPortal = portal_lift_world(*od.gat, l->tx, l->ty, *nd.gat, l->x, l->y, lift);
         if (!byPortal) {
+            const auto tl = std::chrono::steady_clock::now();
             lift = neighbor_lift_world(od.gnd, renderer_.hasWater(), od.rsw.water().level, nd.gnd, sm.r->hasWater(),
                                        nd.rsw.water().level);
+            placeMsLift_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tl).count();
             levelBy = "the ground's medians";
         }
         // Whole ground cells, so the two grids line up cell for cell at the seam.
@@ -8653,11 +8674,14 @@ void GameScene::placeNeighbors(Application& app) {
                                     : std::nullopt);
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
         // town's own wall drawn beside it -- the neighbour's copy of a file of ours by the seam left out.
+        const auto tc = std::chrono::steady_clock::now();
         if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
         // A field beside a town: the town's own models stay (its wall), the field's painted copies go with its rim
         // (below); the copy test only otherwise (S. 15.12, 0.0.255: Prontera's wall gone, seen from prt_fild08).
         sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
                                          static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+        const auto tm0 = std::chrono::steady_clock::now();
+        placeMsCopies_ += std::chrono::duration<double, std::milli>(tm0 - tc).count();
         // Docked, its rim lies under our walkable ground: its models standing there go (ours never: the current map
         // first).
         if (dock > 0) {
@@ -8676,6 +8700,7 @@ void GameScene::placeNeighbors(Application& app) {
             // the current map's own models all stay (S. 15.12, 0.0.263: Izlude's bridge went where it spans the joint)
             (void)wn, (void)hn;
         }
+        placeMsModels_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tm0).count();
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
         log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), docked {} cells closer by the "
                   "walkable edges, raised {:.2f} (level by {}), {} of {} models left out as copies of ours",
@@ -22853,7 +22878,8 @@ void GameScene::render(Application& app) {
         // A mob OR an enemy player (PvP/GvG map, S.) shows the attack cursor + magnetises like a mob.
         const bool magMob = magGid != 0 && (isMobActor(magGid) || isEnemyPlayer(magGid));
         int action = 0;  // DEFAULT arrow (roBrowser: TALK=1, ATTACK=5, WARP=7, PICK=9, TARGET=10)
-        if (skillTargeting_) action = 10;  // aiming a skill -> TARGET cursor while we wait (S.)
+        if (runInGlide_ && playerMove_.active) action = 2;  // the seamless run-in: WAIT (hourglass) cursor (S. 16.12)
+        else if (skillTargeting_) action = 10;  // aiming a skill -> TARGET cursor while we wait (S.)
         else if ((hoveredGid_ && (isMobActor(hoveredGid_) || isEnemyPlayer(hoveredGid_))) ||
                  (!pointerOverUi_ && magMob))
             action = 5;

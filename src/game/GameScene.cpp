@@ -11701,6 +11701,17 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             spriteFxs_.push_back(s);
             return true;
         }
+        // The spinning crosses of rings on a unit (CastRing.js cross): EF_VOLCANO red, EF_DELUGE blue, EF_VIOLENTGALE
+        // green, EF_LANDPROTECTOR white, EF_GANBANTEIN (level 2) white, EF_GUMGANG2 (slow) / EF_GUMGANG3 (level 1)
+        // yellow, EF_GUMGANG4 (level 1) purple. (`skill` picks the texture in the draw.)
+        case 225: case 236: case 237: case 238: case 223: case 261: case 263: case 773: {
+            const int life = effectId >= 236 && effectId <= 238 ? 999 : 300;
+            const int level = effectId == 223 ? 2 : effectId == 263 || effectId == 773 ? 1 : 0;
+            const u16 tex = effectId == 225 ? 285 : effectId == 236 ? 286 : effectId == 237 ? 287
+                          : effectId == 261 || effectId == 263 ? 371 : effectId == 773 ? 773 : 288;
+            spinCrosses_.push_back({cfx::SpinCross(time_, life, level, effectId == 261), gid, tex, at});
+            return true;
+        }
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -16889,7 +16900,8 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
                     s.eff.advance(time_);
                     const char* t = s.skill == 285 ? "ring_red.tga" : s.skill == 286 ? "ring_blue.tga"
-                                  : s.skill == 287 ? "magic_green.tga" : s.skill == 371 ? "ring_yellow.tga" : "ring_white.tga";
+                                  : s.skill == 287 ? "magic_green.tga" : s.skill == 371 ? "ring_yellow.tga"
+                                  : s.skill == 773 ? "ring_purple.tga" : "ring_white.tga";
                     s.eff.draw(cfxBatch_, fxTexture(app, t), s.pos);
                 }
                 cfxBatch_.flush(pass);

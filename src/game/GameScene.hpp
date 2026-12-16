@@ -405,6 +405,16 @@ private:
         Vec3 pos;
     };
     std::vector<BoltFx> boltFx_;  // Cold Bolt as the client plays it (16.12)
+    struct SoulFx {
+        u32 src = 0;
+        Vec3 srcPos;            // the caster's feet (followed while in sight)
+        float dirX = 0, dirY = 1, distance = 0;  // to the target, client units on the ground (set at launch)
+        int hits = 0;
+        double born = 0.0;
+    };
+    std::vector<SoulFx> soulFx_;  // Soul Strike as the client flies it (16.12)
+    CharacterActor soulSprite_;   // 이펙트\particle1
+    bool soulSpriteTried_ = false;
     const Texture* fxTexture(Application& app, const std::string& name);
     void drawAuras(Application& app, const WorldSpritePass& pass);
     void ensureTurnUndeadFx(Application& app);  // load the three textures once

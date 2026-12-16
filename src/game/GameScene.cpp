@@ -2388,6 +2388,7 @@ void GameScene::onExit(Application& app) {
     windFx_.clear();
     auras_.clear();
     boltFx_.clear();
+    soulFx_.clear();
     turnUndeadFx_.clear();
     blessingFx_.clear();
     agiFx_.clear();
@@ -5253,28 +5254,21 @@ void GameScene::pumpStream(Application& app) {
                         if (napalmTexReady_)
                             napalmFx_.push_back({NapalmBeatEffect(dstPos, time_), sd.dst, dstPos});
                     }
-                    // Soul Strike (13, MG_SOULSTRIKE): doc16/FUN_005c7920 -> rising soul billboards that
-                    // converge onto the target, one per cast level (curved accelerating vertical path).
-                    // Coded as N pale white-blue "souls" rising past the target, N = clamp(div) = level.
+                    // Soul Strike (13, MG_SOULSTRIKE).
                     if (haveDst && sd.skillId == 13 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
-                        // FAITHFUL to FUN_005c7920: the REAL 이팩트\particle1.spr soul sprite rises at the
-                        // TARGET, count = level, fanned horizontally by a level-scaled step (lvl2 180 / lvl3
-                        // 90 / lvl4 60 / lvl5 45 px), staggered ~1 soul / 11 frames. Rendered via the .spr
-                        // projectile path (loadActor finds it under data/sprite/이팩트/).
-                        // EXACT per exe FUN_005c7920: particle1.spr souls DESCEND onto the target (vy<0 +
-                        // an arc), fanned horizontally by a level-scaled step (lvl2 180 / lvl3 90 / lvl4 60 /
-                        // lvl5 45 px; base -90), ONE soul per ~11 frames (well staggered so it's sequential,
-                        // not a buckshot). Souls start above the target and fall onto it.
-                        const int n = std::clamp<int>(sd.div, 1, 5);  // souls = cast level
-                        const float stepPx = n <= 1 ? 0.0f : (n == 2 ? 180.0f : n == 3 ? 90.0f : n == 4 ? 60.0f : 45.0f);
-                        const float base = n <= 1 ? 0.0f : -90.0f;
-                        for (int i = 0; i < n; ++i) {
-                            const float ox = (base + i * stepPx) / 140.0f;  // exe +0x298 = idx*step+base (px -> world)
-                            const Vec3 from{dstPos.x + ox, dstPos.y + 2.6f, dstPos.z};  // spawn above the target
-                            const Vec3 to{dstPos.x + ox, dstPos.y + 0.5f, dstPos.z};    // descend onto it (exe vy<0)
-                            fireballs_.push_back({from, to, time_ + i * 0.2, 0.34, "particle1", 0.0f, 1.0f});  // ~11-frame stagger
+                        // The client's Soul Strike (roBrowserLegacy SoulStrikeSim, 16.12): launched on the CASTER,
+                        // one soul per hit (1..7) flying to the target in 40 ticks, curling, with a trail.
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            SoulFx sf;
+                            sf.src = sd.src, sf.srcPos = cp, sf.hits = sd.div, sf.born = time_;
+                            const float cdx = -(dstPos.x - cp.x) / cfx::kWorldPerUnit;  // world -> client (x mirrored)
+                            const float cdy = (dstPos.z - cp.z) / cfx::kWorldPerUnit;
+                            sf.distance = std::hypot(cdx, cdy);
+                            if (sf.distance > 0.0f) sf.dirX = cdx / sf.distance, sf.dirY = cdy / sf.distance;
+                            soulFx_.push_back(sf);
                         }
                     }
                     // Frost Diver impact (15, MG_FROSTDIVER): doc16/FUN_005cb720 -> a one-shot 8-crystal
@@ -15768,6 +15762,44 @@ void GameScene::render(Application& app) {
                     }
             }
             drawAuras(app, pass);
+            // Soul Strike: each soul and its trail, the particle1 sprite facing the camera.
+            if (!soulFx_.empty()) {
+                soulFx_.erase(std::remove_if(soulFx_.begin(), soulFx_.end(),
+                                             [&](const SoulFx& s) {
+                                                 const int last = cfx::SoulStrike::spawnTick(std::clamp(s.hits, 1, 7)) +
+                                                                  cfx::SoulStrike::kLife;
+                                                 return (time_ - s.born) / cfx::kTickSec > last + 1;
+                                             }),
+                              soulFx_.end());
+                if (!soulSpriteTried_) {
+                    soulSpriteTried_ = true;
+                    soulSprite_.loadActor(app.vfs(), "particle1");
+                    log::info("soul strike: sprite particle1 ready={}", soulSprite_.ready());
+                }
+                if (soulSprite_.ready())
+                    for (SoulFx& s : soulFx_) {
+                        if (s.src == app.session().accountId) s.srcPos = playerPos_;
+                        else if (auto it = actors_.find(s.src); it != actors_.end()) s.srcPos = it->second.pos;
+                        const int tick = static_cast<int>(std::floor((time_ - s.born) / cfx::kTickSec));
+                        for (int k = 1; k <= s.hits; ++k) {
+                            float roll = 0.0f;
+                            if (!cfx::SoulStrike::roll(s.hits, k, roll)) break;
+                            const int n = tick - cfx::SoulStrike::spawnTick(k);
+                            if (n < 1 || n > cfx::SoulStrike::kLife) continue;
+                            for (int i = cfx::SoulStrike::kTrail - 1; i >= 0; --i) {  // the tail first, the soul on top
+                                const Vec3 c = cfx::SoulStrike::at(roll, s.dirX, s.dirY, s.distance, std::max(n - i, 0));
+                                const Vec3 w = cfx::toWorld({c.x, -c.z, c.y});
+                                const float alpha = (254.0f - 254.0f / cfx::SoulStrike::kTrail * i) / 255.0f;
+                                const float scale = cfx::SoulStrike::kSize -
+                                                    cfx::SoulStrike::kSize / cfx::SoulStrike::kTrail * i * 0.5f;
+                                soulSprite_.setFrameInterp(app.fxInterp());
+                                soulSprite_.renderWorld(pass, Vec3{s.srcPos.x + w.x, s.srcPos.y + w.y, s.srcPos.z + w.z},
+                                                        0, Anim::Effect, time_, s.born, 0.0f, alpha, scale, true, true,
+                                                        true);
+                            }
+                        }
+                    }
+            }
             // Cold Bolt (the client's bolts + rings) at its target's live position.
             if (!boltFx_.empty()) {
                 boltFx_.erase(std::remove_if(boltFx_.begin(), boltFx_.end(),

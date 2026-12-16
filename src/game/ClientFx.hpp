@@ -211,6 +211,22 @@ private:
     std::vector<Bolt> bolts_;
 };
 
+// Soul Strike (EF_SOULSTRIKE 15) as the client flies it (roBrowserLegacy SoulStrikeSim.js / Rag/SoulStrike.js,
+// PP_3DPARTICLESPLINE): launched on the caster as the damage arrives, one soul per hit (1 to 7, none otherwise), soul k
+// on tick 11k - 5, a 이펙트\particle1 sprite 2.75 big set off 10 up, covering the way to the target in 40 ticks while
+// it backs off then speeds up and bows out sideways and back (the souls fanned round the line), trailing its last 12
+// places, each dimmer and smaller. 16 ms ticks.
+struct SoulStrike {
+    static constexpr int kLife = 40, kTrail = 12;
+    static constexpr float kSize = 2.75f;
+    // soul k's (1-based) roll in degrees for `hits` souls, or false when that count shows none
+    static bool roll(int hits, int k, float& out);
+    static int spawnTick(int k) { return 11 * k - 5; }
+    // soul's place after `n` updates (0 = where it starts), client units from the caster's feet: (x, y on the
+    // ground, up); `dir` the unit direction to the target on the ground, `distance` to it
+    static Vec3 at(float rollDeg, float dirX, float dirY, float distance, int n);
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

@@ -597,6 +597,28 @@ void BoltRain::draw(QuadBatch& out, const Texture* const* frames, int frameCount
     }
 }
 
+// ---- Soul Strike ----------------------------------------------------------------------------------------------
+
+bool SoulStrike::roll(int hits, int k, float& out) {
+    static const int kSteps[8] = {0, 1, 180, 90, 60, 45, 30, 25};
+    if (hits < 1 || hits > 7) return false;
+    out = static_cast<float>(k * kSteps[hits] + (hits == 1 ? 0 : -90));
+    return true;
+}
+
+Vec3 SoulStrike::at(float rollDeg, float dirX, float dirY, float distance, int n) {
+    constexpr float kBack = 3.5f, kBow = -2.0f, kUp = 10.0f;
+    const float fn = static_cast<float>(n);
+    const float speed = distance / kLife;
+    const float backStep = 2.0f * kBack / kLife;
+    const float bowStep = -2.0f * kBow / kLife;
+    const float along = fn * speed - (kBack * fn - backStep * fn * (fn + 1.0f) / 2.0f);
+    const float across = kBow * fn + bowStep * fn * (fn - 1.0f) / 2.0f;
+    // the bow turns round the line: 0 is up (the client's y runs down), 90 to the side
+    const float side = across * sinDeg(rollDeg);
+    return {dirX * along + dirY * side, dirY * along - dirX * side, kUp - across * cosDeg(rollDeg)};
+}
+
 int level99AuraKind(unsigned cls, unsigned level) {
     if (level != 99) return 0;
     if (cls >= 4023 && cls <= 4045) return 2;               // the baby jobs: the frozen circles

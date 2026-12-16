@@ -2388,6 +2388,8 @@ void GameScene::onExit(Application& app) {
     windFx_.clear();
     auras_.clear();
     castRings_.clear();
+    groundScopes_.clear();
+    lockOns_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -6190,9 +6192,19 @@ void GameScene::pumpStream(Application& app) {
             }
             case net::PKT_ZC_USESKILL_ACK: {  // 0x13e: a unit began casting -> show a cast bar under it
                 u32 src = 0, ms = 0, castDst = 0, castEle = 0;
-                u16 sid = 0;
-                if (net::decodeSkillCasting(rx.data(), rx.size(), src, sid, ms, &castDst, &castEle) != 0 &&
+                u16 sid = 0, castX = 0, castY = 0;
+                if (net::decodeSkillCasting(rx.data(), rx.size(), src, sid, ms, &castDst, &castEle, &castX, &castY) !=
+                        0 &&
                     src != 0 && ms > 0) {
+                    // a ground cast (no other unit as its target): the target square on its cell (CGroundScope)
+                    groundScopes_.erase(src);
+                    lockOns_.erase(src);
+                    // a cast on another unit: the lock-on ring under it (EF_LOCKON) for the cast time
+                    if (castDst != 0 && castDst != src)
+                        lockOns_.emplace(src, LockOnFx{castDst, time_ + static_cast<double>(ms) / 1000.0,
+                                                       cfx::LockOn(time_)});
+                    if ((castDst == 0 || castDst == src) && castX && castY && cfx::GroundScope::size(sid) > 0)
+                        groundScopes_[src] = {sid, castX, castY, time_, time_ + static_cast<double>(ms) / 1000.0};
                     castBars_[src] = {time_, time_ + static_cast<double>(ms) / 1000.0, sid};
                     // the client's cast aura (CSession::GetSkillActionInfo) for the cast time: its casting circle
                     const int aura = cfx::castAuraEffect(sid, castEle);
@@ -6291,6 +6303,8 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeSkillCastCancel(rx.data(), rx.size(), gid) != 0) {
                     castBars_.erase(gid);
                     castRings_.erase(gid);  // AM_DELETE_BEGIN_SPELL: the circle goes with the cast
+                    groundScopes_.erase(gid);
+                    lockOns_.erase(gid);
                     castFxFired_.erase(gid);  // a cancelled cast never sends 0x11a; drop the guard entry
                 }
                 break;
@@ -8327,6 +8341,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     chatRooms_.clear();
     castBars_.clear();     // drop any in-progress cast bars across the warp
     castRings_.clear();
+    groundScopes_.clear();
+    lockOns_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15725,6 +15741,50 @@ void GameScene::render(Application& app) {
                     }
             }
             drawAuras(app, pass);
+            // Ground skills' target squares (CGroundScope) on their cells for the cast time.
+            if (!groundScopes_.empty()) {
+                const MapData& md = renderer_.data();
+                const bool haveGat = md.gat && md.gat->width() > 0 && md.gat->height() > 0;
+                for (auto it = groundScopes_.begin(); it != groundScopes_.end();) {
+                    if (time_ >= it->second.end || !haveGat) { it = groundScopes_.erase(it); continue; }
+                    const GroundScopeFx& g = it->second;
+                    float scale = 1.0f;
+                    const Texture* tex = fxTexture(app, cfx::GroundScope::texture(g.skillId, scale));
+                    const float sx = static_cast<float>(md.gnd.width()) / md.gat->width();
+                    const float sz = static_cast<float>(md.gnd.height()) / md.gat->height();
+                    const int gw = static_cast<int>(md.gat->width()), gh = static_cast<int>(md.gat->height());
+                    cfx::GroundScope::draw(cfxBatch_, tex, g.skillId, g.x, g.y, time_ - g.start,
+                                           [&](int gx, int gy, int k) {
+                                               float h = 0.0f;  // cells off the map lie at 0, as the client's
+                                               if (gx >= 0 && gy >= 0 && gx < gw && gy < gh)
+                                                   h = md.gat->at(static_cast<u32>(gx), static_cast<u32>(gy)).h[k];
+                                               const int cxk = gx + (k & 1), cyk = gy + (k >> 1);
+                                               return Vec3{static_cast<float>(md.gnd.width()) - cxk * sx,
+                                                           -h * 0.1f + 0.02f, cyk * sz};
+                                           });
+                    ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Lock-on rings under the targets of casts (EF_LOCKON) for the cast time.
+            if (!lockOns_.empty()) {
+                const Texture* tex = fxTexture(app, "LockOn128.tga");
+                for (auto it = lockOns_.begin(); it != lockOns_.end();) {
+                    Vec3 p;
+                    const u32 dst = it->second.dst;
+                    bool have = time_ < it->second.end;
+                    if (have) {
+                        if (dst == app.session().accountId) p = playerPos_;
+                        else if (auto a = actors_.find(dst); a != actors_.end() && a->second.dyingUntil <= 0) p = a->second.pos;
+                        else have = false;
+                    }
+                    if (!have) { it = lockOns_.erase(it); continue; }
+                    it->second.ring.advance(time_);
+                    it->second.ring.draw(cfxBatch_, tex, p);
+                    ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
             // Casting circles (the client's cast aura, cfx::CastRings) under each caster for the cast time.
             if (!castRings_.empty()) {
                 for (auto it = castRings_.begin(); it != castRings_.end();) {

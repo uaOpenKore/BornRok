@@ -91,7 +91,7 @@ void QuadBatch::flush(const WorldSpritePass& pass) {
     while (i < quads_.size()) {
         std::size_t j = i + 1;
         while (j < quads_.size() && quads_[j].tex == quads_[i].tex && quads_[j].src == quads_[i].src &&
-               quads_[j].dst == quads_[i].dst)
+               quads_[j].dst == quads_[i].dst && quads_[j].clamp == quads_[i].clamp)
             ++j;
         const Quad& first = quads_[i];
         if (!first.tex || !first.tex->valid()) {
@@ -118,7 +118,8 @@ void QuadBatch::flush(const WorldSpritePass& pass) {
         }
         bgfx::setVertexBuffer(0, &tvb);
         bgfx::setIndexBuffer(&tib);
-        bgfx::setTexture(0, pass.sampler, first.tex->handle());
+        bgfx::setTexture(0, pass.sampler, first.tex->handle(),
+                         first.clamp ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP) : UINT32_MAX);
         if (bgfx::isValid(pass.bias)) {
             const float z[4] = {0.0f, 0.0f, 0.0f, 0.0f};
             bgfx::setUniform(pass.bias, z);
@@ -869,6 +870,166 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
             order = std::min(order + 1, 20);
             pFoot = foot, pHead = head;
         }
+    }
+}
+
+// ---- Lock-on ring ------------------------------------------------------------------------------------------------
+
+void LockOn::tick() {
+    const long t = ticks_++;
+    if (t == 20) speed_ = 0.0f;  // its size stops changing
+    width_ += speed_;
+    longitude_ += 4.5f;
+    // the colours step every tick, but every 20 ticks while one of them is at 254; they wrap 0..254
+    bool step = true;
+    if (rgb_[0] == 254 || rgb_[1] == 254 || rgb_[2] == 254) {
+        ++cycleCount_;
+        step = cycleCount_ == 20;
+        if (step) cycleCount_ = 0;
+    }
+    static const int kSpeed[3] = {0, -15, -15};
+    for (int c = 0; c < 3; ++c) {
+        int v = rgb_[c] + (step ? kSpeed[c] : 0);
+        rgb_[c] = v > 254 ? 0 : v < 0 ? 254 : v;
+    }
+}
+
+void LockOn::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) {  // a long stall: skip ahead (only the colours and turn drift)
+        while (ticks_ < 21) tick();
+        ticks_ = std::max(ticks_, due - 400);
+    }
+    while (ticks_ < due) tick();
+}
+
+void LockOn::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const float w = width_;
+    for (const float start : {0.0f, 45.0f}) {
+        const float lon = start + longitude_;
+        const float c = cosDeg(lon), s = sinDeg(lon);
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(rgb_[0], rgb_[1], rgb_[2], 254);
+        q.src = kSrcAlpha, q.dst = kOne;
+        // the sheet's corners (0, y, z), laid flat by its roll (90: (-y, 0, z)), turned by its longitude
+        const float ys[4] = {-w, -w, w, w}, zs[4] = {w, -w, w, -w};
+        const float us[4] = {0, 1, 0, 1}, vs[4] = {0, 0, 1, 1};
+        for (int k = 0; k < 4; ++k) {
+            const float x = -ys[k], z = zs[k];
+            const Vec3 w3 = toWorld(Vec3{x * c + z * s, -2.0f, -x * s + z * c});
+            q.p[k] = {base.x + w3.x, base.y + w3.y, base.z + w3.z};
+            q.u[k] = us[k], q.v[k] = vs[k];
+        }
+        out.add(q);
+    }
+}
+
+// ---- Ground skills' target square ---------------------------------------------------------------------------------
+
+int GroundScope::size(unsigned skillId) {
+    // the client's area by skill (roBrowserLegacy MagicTargetSim.js AREAS); unlisted: 0
+    struct Row {
+        unsigned skill;
+        int area;
+    };
+    static const Row kRows[] = {
+        {11, 3},  // MG_NAPALMBEAT
+        {17, 5},  // MG_FIREBALL
+        {21, 5},  // MG_THUNDERSTORM
+        {25, 3},  // AL_PNEUMA
+        {47, 3},  // AC_SHOWER
+        {69, 3},  // PR_BENEDICTIO
+        {70, 5},  // PR_SANCTUARY
+        {79, 7},  // PR_MAGNUS
+        {80, 3},  // WZ_FIREPILLAR
+        {83, 9},  // WZ_METEOR
+        {85, 11},  // WZ_VERMILION
+        {86, 3},  // WZ_WATERBALL
+        {88, 3},  // WZ_FROSTNOVA
+        {89, 9},  // WZ_STORMGUST
+        {91, 5},  // WZ_HEAVENDRIVE
+        {92, 5},  // WZ_QUAGMIRE
+        {110, 3},  // BS_HAMMERFALL
+        {129, 3},  // HT_BLITZBEAT
+        {130, 3},  // HT_DETECTING
+        {137, 3},  // AS_GRIMTOOTH
+        {140, 3},  // AS_VENOMDUST
+        {381, 3},  // SN_FALCONASSAULT
+        {478, 7},  // CR_SLIMPITCHER
+        {483, 3},  // HW_GANBANTEIN
+        {484, 5},  // HW_GRAVITATION
+        {708, 18},  // NPC_COMET
+        {723, 9},  // NPC_STORMGUST2
+        {731, 9},  // NPC_DRAGONBREATH
+        {733, 7},  // NPC_MAGMA_ERUPTION
+        {736, -2},  // NPC_PSYCHIC_WAVE
+        {739, 7},  // NPC_CLOUD_KILL
+        {769, 9},  // NPC_RAINOFMETEOR
+        {770, 5},  // NPC_GROUNDDRIVE
+        {2005, 5},  // RK_WINDCUTTER
+        {2008, 9},  // RK_DRAGONBREATH
+        {2032, 5},  // GC_POISONSMOKE
+        {2044, 5},  // AB_EPICLESIS
+        {2213, 18},  // WL_COMET
+        {2237, 7},  // RA_DETONATOR
+        {2260, 9},  // NC_COLDSLOWER
+        {2261, 3},  // NC_ARMSCANNON
+        {2446, 9},  // SO_EARTHGRAVE
+        {2447, -2},  // SO_DIAMONDDUST
+        {2449, -2},  // SO_PSYCHIC_WAVE
+        {2450, 7},  // SO_CLOUD_KILL
+        {2452, 7},  // SO_WARMER
+        {2453, 7},  // SO_VACUUM_EXTREME
+        {2454, 7},  // SO_VARETYR_SPEAR
+        {5004, 9},  // RK_DRAGONBREATH_WATER
+        {5006, 7},  // NC_MAGMA_ERUPTION
+        {5013, 7},  // LG_KINGS_GRACE
+        {5028, 7},  // SU_CN_METEOR
+        {5042, 7},  // SU_CN_METEOR2
+        {5217, 11},  // AG_MYSTERY_ILLUSION
+        {5218, 9},  // AG_VIOLENT_QUAKE
+        {5222, 9},  // AG_ALL_BLOOM
+        {5227, 7},  // AG_TORNADO_STORM
+        {5229, 7},  // AG_FLORAL_FLARE_ROAD
+        {5230, 7},  // AG_ASTRAL_STRIKE
+        {5267, 9},  // IG_CROSS_RAIN
+        {5278, 19},  // CD_COMPETENTIA
+        {5279, 7},  // CD_PNEUMATICUS_PROCELLA
+        {5319, 9},  // ABC_ABYSS_STRIKE
+        {5369, 9},  // EM_DIAMOND_STORM
+        {5370, 9},  // EM_LIGHTNING_LAND
+        {5371, 9},  // EM_VENOM_SWAMP
+        {5372, 9},  // EM_CONFLAGRATION
+        {5373, 9},  // EM_TERRA_DRIVE
+        {5409, 5},  // NW_WILD_FIRE
+        {5410, 3},  // NW_BASIC_GRENADE
+        {5411, 5},  // NW_HASTY_FIRE_IN_THE_HOLE
+        {5412, 3},  // NW_GRENADES_DROPPING
+        {5415, 9},  // NW_MISSION_BOMBARD
+        {5422, 7},  // SOA_TOTEM_OF_TUTELARY
+        {5429, 9},  // SOA_TALISMAN_OF_BLACK_TORTOISE
+        {5445, 9},  // SH_HYUN_ROKS_BREEZE
+        {5455, 7},  // HN_METEOR_STORM_BUSTER
+        {5457, -2},  // HN_JACK_FROST_NOVA
+        {5501, 7},  // NW_MIDNIGHT_FALLEN
+        {6561, 7},  // KR_ICE_PILLAR
+        {6592, 9},  // AT_GLACIER_MONOLITH
+    };
+    const Row* end = kRows + sizeof(kRows) / sizeof(kRows[0]);
+    const Row* it = std::lower_bound(kRows, end, skillId, [](const Row& r, unsigned s) { return r.skill < s; });
+    const int area = it != end && it->skill == skillId ? it->area : 0;
+    return std::max(0, area + 2);
+}
+
+const char* GroundScope::texture(unsigned skillId, float& alphaScale) {
+    alphaScale = 1.0f;
+    switch (skillId) {
+        case 2032: return "new_poisonsmoke/new_poisonsmoke_cast/poi_magic_circle_1.tga";  // GC_POISONSMOKE
+        case 2213: return "new_comet/new_comet_cast_magicrune/new_comet_cast_magicrune.tga";  // WL_COMET
+        case 5278: alphaScale = 0.6f; return "competentia/competentia_cast_bottom/com_rune_01.tga";  // CD_COMPETENTIA
+        default: return "magic_target.tga";
     }
 }
 

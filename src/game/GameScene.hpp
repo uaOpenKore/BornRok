@@ -394,6 +394,10 @@ private:
     // roBrowserLegacy (S. 16.12: «делай»): gid -> its aura; the textures loaded once.
     std::unordered_map<u32, cfx::Level99Aura> auras_;
     std::unordered_map<u32, cfx::CastRings> castRings_;  // gid -> its casting circle (cast aura)
+    struct GroundScopeFx { u16 skillId = 0, x = 0, y = 0; double start = 0.0, end = 0.0; };
+    std::unordered_map<u32, GroundScopeFx> groundScopes_;  // caster gid -> its ground cast's target square
+    struct LockOnFx { u32 dst = 0; double end = 0.0; cfx::LockOn ring; };
+    std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

@@ -12,6 +12,8 @@
 //   Render() places the corners by the transform then at the particle's position (the client also turns them by the
 //   camera's yaw; the ported auras are round, so the yaw is left out here -- noted where a port needs it);
 // - the client's rand() (MSVC: seed * 214013 + 2531011, bits 16..30) for its random numbers, in its order.
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -77,6 +79,7 @@ struct Quad {
     std::uint32_t abgr = 0xffffffffu;
     const Texture* tex = nullptr;
     std::uint8_t src = kSrcAlpha, dst = kOne;
+    bool clamp = false;  // clamp the texture's edges (a texture turned inside its square)
 };
 
 // The frame's quads, drawn together (depth tested, no depth write, both faces) -- the client's topmost custom-blend
@@ -274,6 +277,70 @@ private:
     int duration_ = 0;
     long ticks_ = 0;
     std::vector<Ring> rings_;
+};
+
+// The ground skills' target square (the client's CGroundScope, roBrowserLegacy MagicTarget.js / MagicTargetSim.js):
+// magic_target.tga (Poison Smoke, Comet, Competentia: their own rune) laid on N x N GAT cells about the target cell,
+// N = the skill's area + 2 (none for area -2), an even N centred on the cell's lower-left corner. The texture turns
+// inside the fixed square by 0.5 / N radians a 16 ms tick; alpha 128 + int(40 sin(angle)). For the cast time.
+struct GroundScope {
+    static int size(unsigned skillId);
+    // the texture under data/texture/effect/ and its alpha's scale
+    static const char* texture(unsigned skillId, float& alphaScale);
+    // `corner(gx, gy, k)` gives the world position of corner k (0 (x,y), 1 (x+1,y), 2 (x,y+1), 3 (x+1,y+1)) of GAT
+    // cell (gx, gy), at that cell's own height there
+    template <class Corner>
+    static void draw(QuadBatch& out, const Texture* tex, unsigned skillId, int cx, int cy, double age,
+                     Corner&& corner) {
+        const int n = size(skillId);
+        if (!tex || n <= 0) return;
+        float scale = 1.0f;
+        texture(skillId, scale);
+        const int t = std::max(0, static_cast<int>(age / kTickSec));
+        const float angle = 0.5f / static_cast<float>(n) * static_cast<float>(t);
+        const int alpha = static_cast<int>((128 + static_cast<int>(40.0f * std::sin(angle))) * scale);
+        const float cs = std::cos(angle), sn = std::sin(angle);
+        const int middle = n / 2;
+        // the texture coordinate of a corner (so many cells across the square), turned about its middle
+        const auto uv = [&](int x, int y, float& u, float& v) {
+            const float a = static_cast<float>(x + middle) / n - 0.5f, b = static_cast<float>(y + middle) / n - 0.5f;
+            u = cs * a - sn * b + 0.5f;
+            v = sn * a + cs * b + 0.5f;
+        };
+        for (int x = -middle; x < n - middle; ++x)
+            for (int y = -middle; y < n - middle; ++y) {
+                Quad q;
+                q.tex = tex, q.clamp = true;
+                q.abgr = packColor(255, 255, 255, alpha);
+                q.src = kSrcAlpha, q.dst = kOne;
+                // v0 (x,y) v1 (x+1,y) v2 (x,y+1) v3 (x+1,y+1)
+                const int dx[4] = {0, 1, 0, 1}, dy[4] = {0, 0, 1, 1};
+                for (int k = 0; k < 4; ++k) {
+                    q.p[k] = corner(cx + x, cy + y, k);
+                    uv(x + dx[k], y + dy[k], q.u[k], q.v[k]);
+                }
+                out.add(q);
+            }
+    }
+};
+
+// The lock-on ring under a cast's target (EF_LOCKON, roBrowserLegacy Rag/TextureSheet.js lockOn): two sheets of
+// LockOn128.tga lying flat an eighth turn apart, 30 across (half) and shrinking 1 a tick for 20 ticks, turning 4.5
+// degrees a tick, 2 above the ground; red 250, green and blue running down from 150 by 15 a tick, wrapping to 254
+// and holding there 20 ticks. Added. For the cast time.
+class LockOn {
+public:
+    explicit LockOn(double born) : born_(born) {}
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    void tick();
+    double born_ = 0.0;
+    long ticks_ = 0;
+    float width_ = 30.0f, speed_ = -1.0f, longitude_ = 0.0f;
+    int rgb_[3] = {250, 150, 150};
+    int cycleCount_ = 0;
 };
 
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this

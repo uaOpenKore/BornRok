@@ -3681,7 +3681,7 @@ MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing, Kind kind)
     }
     for (int k = 0; k < sparkCount_; ++k) {
         Spark& s = sparks_[k];
-        s.falls = kind == Kind::Hit1 && k >= 2;
+        s.falls = (kind == Kind::Hit1 || kind == Kind::Dark) && k >= 2;
         // aim: a heading up to 40 either side of the way (the falling ones: of behind), a pitch up to 50 up or down,
         // 4 to 7 out (the client's order of random numbers)
         const int heading = rnd_.range(80) + (s.falls ? facing + 140 : facing - 40);

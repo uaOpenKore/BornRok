@@ -556,7 +556,8 @@ private:
 // on that way, thrown at 0.4 a tick slowing to half over its 12 ticks, fading over its last 6.
 class MeleeHit {
 public:
-    enum class Kind { Hit1, Hit4, SonicBlow };
+    // Dark (EF_HITDARK / EF_DARKATTACK, MeleeHit.js DARK_HIT): Hit1's with its sparks dark (20, 20, 20)
+    enum class Kind { Hit1, Hit4, SonicBlow, Dark };
     MeleeHit(double born, std::uint32_t seed, int facing, Kind kind = Kind::Hit1);
     Kind kind() const { return kind_; }
     void advance(double now);

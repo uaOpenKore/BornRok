@@ -1409,6 +1409,28 @@ private:
     Arc arcs_[4];
 };
 
+// Gloria Domini's (EF_PRESSURE, roBrowserLegacy Rag/Pressure.js, CRagEffect TexturedRain + TexturedLevelRing): a
+// cross (cross_old.bmp, 12 out, white, added) facing the camera, from 115 above the unit, turning 15 degrees and coming
+// down 3 a tick for 32 ticks, with a trail of three fainter copies of where it was; it brightens 20 a tick for 10 ticks
+// and from the 33rd fades 5 a tick. A ring (explosive_1_128.bmp, white, added) lying 5 above the ground from its 29th
+// tick, growing 7% a tick from 15 out, brightening 2 a tick for 10 ticks and then fading 1 a tick.
+class Pressure {
+public:
+    Pressure(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    void drawCross(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+    void drawRing(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Place { int turn = 0, alpha = 0; float y = 0; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int process_ = 0, ringProcess_ = -28, ringAlpha_ = 0;
+    float height_ = -115, ringReach_ = 15;
+    Place places_[4];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

@@ -2431,6 +2431,7 @@ void GameScene::onExit(Application& app) {
     fanBeams_.clear();
     splineDrains_.clear();
     windArcs_.clear();
+    pressures_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5095,6 +5096,12 @@ void GameScene::pumpStream(Application& app) {
                         lastBlastSkill_ = sd.skillId, lastBlastAt_ = time_;
                         blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 7 * cfx::kTickSec), dstPos});
                         blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 20 * cfx::kTickSec), dstPos});
+                    }
+                    // Gloria Domini (367, PA_PRESSURE): the client's EF_PRESSURE cross falling onto the target and its
+                    // ring, 프레셔.wav at tick 3 (roBrowserLegacy beforeHitEffectId 365, Rag/Pressure.js)
+                    if (haveDst && sd.skillId == 367 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        pressures_.push_back({cfx::Pressure(time_, sd.dst * 2654435761u + 367u), sd.dst, dstPos, false, time_});
                     }
                     // Martyr's Reckoning (368, PA_SACRIFICE, an attack here): the client's EF_BASH3D beams on the one
                     // struck, its sound (세크리파이스.wav) at tick 22 (roBrowserLegacy effectId 366, Rag/FanBeam.js)
@@ -8758,6 +8765,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     fanBeams_.clear();
     splineDrains_.clear();
     windArcs_.clear();
+    pressures_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15622,6 +15630,22 @@ void GameScene::render(Application& app) {
                 }
             }
             cfxBatch_.flush(pass);
+            // Gloria Domini's falling cross and ring (EF_PRESSURE), following the target.
+            if (!pressures_.empty()) {
+                std::erase_if(pressures_, [&](const PressureFx& p) { return p.eff.finished(time_); });
+                for (PressureFx& p : pressures_) {
+                    if (p.gid == app.session().accountId) p.pos = playerPos_;
+                    else if (auto a = actors_.find(p.gid); a != actors_.end()) p.pos = a->second.pos;
+                    p.eff.advance(time_);
+                    if (!p.sounded && time_ - p.born >= 3 * cfx::kTickSec) {
+                        p.sounded = true;
+                        playWorldSfx(app, "effect/\xc7\xc1\xb7\xb9\xbc\xc5.wav", p.pos);
+                    }
+                    p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
+                    p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
             // Ganbantein's wind arcs (EF_WIND), at the cell.
             if (!windArcs_.empty()) {
                 std::erase_if(windArcs_, [&](const WindArcsFx& w) { return w.eff.finished(time_); });

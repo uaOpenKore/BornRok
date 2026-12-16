@@ -887,6 +887,89 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Gloria Domini's falling cross and ring ----------------------------------------------------------------------
+
+Pressure::Pressure(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    places_[0].turn = rnd.range(360);
+}
+
+void Pressure::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        ++process_;
+        for (int i = 3; i > 0; --i) {  // the trail takes the places the cross had, fainter
+            places_[i] = places_[i - 1];
+            places_[i].alpha = places_[i - 1].alpha - (i == 1 ? 100 : 25);
+        }
+        Place& lead = places_[0];
+        if (process_ <= 10) lead.alpha += 20;
+        if (process_ <= 32) {
+            lead.turn -= 15;
+            if (lead.turn < 0) lead.turn += 360;
+            height_ += 3.0f;
+            lead.y = height_;
+        } else {
+            lead.alpha = std::max(0, lead.alpha - 5);
+        }
+        if (++ringProcess_ > 0) {
+            if (ringProcess_ <= 10) ringAlpha_ += 2;
+            ringReach_ *= 1.07f;
+            if (ringProcess_ > 10) ringAlpha_ = std::max(0, ringAlpha_ - 1);
+        }
+        ++ticks_;
+    }
+}
+
+void Pressure::drawCross(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                         const Vec3& camUp) const {
+    if (!tex || ticks_ < 1) return;
+    for (const Place& p : places_) {
+        if (p.alpha <= 0) continue;
+        const Vec3 w = toWorld(Vec3{0.0f, p.y, 0.0f});
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const float r = 12.0f * kWorldPerUnit;
+        Vec3 k[4];
+        int angle = p.turn;
+        for (int i = 0; i < 4; ++i) {
+            if (i > 0) angle = angle + 90 < 360 ? angle + 90 : angle - 270;
+            const float cx = cosDeg(static_cast<float>(angle)) * r, cy = sinDeg(static_cast<float>(angle)) * r;
+            k[i] = {c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy,
+                    c.z + camRight.z * cx + camUp.z * cy};
+        }
+        // RenderTeiRect(two, one, four, three): one (0,1), two (1,1), three (1,0), four (0,0)
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, std::min(255, p.alpha));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = k[2], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = k[3], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = k[1], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = k[0], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
+void Pressure::drawRing(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ringProcess_ <= 0 || ringAlpha_ <= 0) return;
+    const float radius = ringReach_ * 0.9f;
+    Vec3 c[4];
+    for (int i = 0; i < 4; ++i) {
+        const float a = static_cast<float>(i * 90);
+        const Vec3 w = toWorld(Vec3{cosDeg(a) * radius, -5.0f, sinDeg(a) * radius});
+        c[i] = {base.x + w.x, base.y + w.y, base.z + w.z};
+    }
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(255, 255, 255, std::min(255, ringAlpha_));
+    q.src = kSrcAlpha, q.dst = kOne;
+    q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
+}
+
 // ---- The wind's arcs (Ganbantein) ---------------------------------------------------------------------------------
 
 WindArcs::WindArcs(double born) : born_(born) {

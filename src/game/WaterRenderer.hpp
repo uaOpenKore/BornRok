@@ -104,7 +104,8 @@ private:
     u32 wallVerts_ = 0;
     u8 wallMask_ = 0;
     float wallDy_ = 0.0f;
-    int animSpeed_ = 3;                         // RSW water anim speed (frame pacing)
+    int animSpeed_ = 3;
+    int type_ = 0;                              // RSW water type (the shared frames' key)                         // RSW water anim speed (frame pacing)
     bool ready_ = false;
 };
 

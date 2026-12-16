@@ -8,6 +8,7 @@
 #include "app/Application.hpp"
 #include "core/Log.hpp"
 #include "render/SamplerFilter.hpp"  // g_waterRipples
+#include "render/SharedTextures.hpp"
 #include "render/Shader.hpp"
 #include "world/MapData.hpp"
 
@@ -39,6 +40,10 @@ bgfx::TextureHandle frameTexture(const Image* img) {
         bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_NONE,
         bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
 }
+// The frames are the same for every map with that water type: shared (S. 16.12: «все ассеты должны идти через кеш»;
+// 0.0.294 log: 31 MB of frames per map with water). By the frame's place in the animation.
+std::string frameKey(int type, usize i) { return shared_tex::key('w', std::to_string(type) + "#" + std::to_string(i)); }
+
 std::string frameName(int type, int nn) {
     char name[32];
     std::snprintf(name, sizeof(name), "water%d%02d.jpg", type, nn);
@@ -53,6 +58,7 @@ std::vector<Image> WaterRenderer::decodeFrames(const Vfs& vfs, const MapData& ma
         for (float h : c.height) under = under || h > map.rsw.water().level;
     if (!under) return out;
     const int type = std::clamp(map.rsw.water().type, 0, 7);
+    if (shared_tex::has(frameKey(type, 31))) return out;  // all resident for another map: load() takes those
     for (int nn = 0; nn < 32; ++nn)
         if (auto bytes = vfs.readPreferPng(frameName(type, nn)))  // hi-res .png over .jpg (S.)
             if (auto img = decodeFrame(*bytes)) out.push_back(std::move(*img));
@@ -253,18 +259,31 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     animSpeed_ = map.rsw.water().animSpeed > 0 ? map.rsw.water().animSpeed : 3;
     const int type = std::clamp(map.rsw.water().type, 0, 7);
 
-    // Decode the 32 animation frames water<type>00..31.jpg.
-    if (pre && !pre->empty()) {  // decoded in the background prepare: the first frame now, the rest a few a frame
-        bgfx::TextureHandle t = frameTexture(&pre->front());
-        if (bgfx::isValid(t)) frames_.push_back(t);
-        pending_.assign(std::make_move_iterator(pre->begin() + 1), std::make_move_iterator(pre->end()));
+    // The frames another map uploaded already, then the rest: the 32 animation frames water<type>00..31.jpg.
+    type_ = type;
+    for (usize i = 0; i < 32; ++i) {
+        const bgfx::TextureHandle h = shared_tex::acquire(frameKey(type, i));
+        if (!bgfx::isValid(h)) break;
+        frames_.push_back(h);
+    }
+    const auto add = [&](const Image* img) {  // uploaded and shared under its place in the animation
+        const bgfx::TextureHandle t = frameTexture(img);
+        if (bgfx::isValid(t))
+            frames_.push_back(shared_tex::publish(frameKey(type, frames_.size()), t, img ? img->rgba.size() : 0));
+    };
+    if (frames_.size() >= 32) {
+        if (pre) pre->clear();
+    } else if (pre && pre->size() > frames_.size()) {  // decoded in the background: one now, the rest a few a frame
+        const usize have = frames_.size();
+        if (have == 0) add(&(*pre)[0]);
+        pending_.assign(std::make_move_iterator(pre->begin() + static_cast<std::ptrdiff_t>(std::max<usize>(have, 1))),
+                        std::make_move_iterator(pre->end()));
         pre->clear();
-    } else {
+    } else if (frames_.empty()) {
         for (int nn = 0; nn < 32; ++nn) {
             std::optional<Image> img;
             if (auto bytes = app.vfs().readPreferPng(frameName(type, nn))) img = decodeFrame(*bytes);  // .png over .jpg (S.)
-            bgfx::TextureHandle t = frameTexture(img ? &*img : nullptr);
-            if (bgfx::isValid(t)) frames_.push_back(t);
+            if (img) add(&*img);
         }
     }
     if (frames_.empty()) {
@@ -337,14 +356,14 @@ void WaterRenderer::pumpFrames(u64& budgetBytes) {
         pending_.erase(pending_.begin());
         const u64 bytes = img.rgba.size();
         bgfx::TextureHandle t = frameTexture(&img);
-        if (bgfx::isValid(t)) frames_.push_back(t);  // the animation cycles the frames in so far
+        if (bgfx::isValid(t))  // the animation cycles the frames in so far; shared with the other maps of that type
+            frames_.push_back(shared_tex::publish(frameKey(type_, frames_.size()), t, bytes));
         budgetBytes = budgetBytes > bytes ? budgetBytes - bytes : 0;
     }
 }
 
 void WaterRenderer::destroy() {
-    for (auto t : frames_)
-        if (bgfx::isValid(t)) bgfx::destroy(t);
+    for (auto t : frames_) shared_tex::release(t);  // the last map with this water type frees them
     frames_.clear();
     pending_.clear();
     quadCell_.clear();

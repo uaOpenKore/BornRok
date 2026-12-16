@@ -2411,6 +2411,7 @@ void GameScene::onExit(Application& app) {
     hitLines_.clear();
     revives_.clear();
     auraSheets_.clear();
+    blitzBeats_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5421,6 +5422,19 @@ void GameScene::pumpStream(Application& app) {
                     // Chain Combo (272, MO_CHAINCOMBO): the client's EF_TEIHIT1 plates bursting from the struck one
                     if (haveDst && sd.skillId == 272)
                         hitPlates_.push_back({cfx::HitPlates(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
+                    // Blitz Beat (129, HT_BLITZBEAT): the client's EF_BLITZBEAT on the hunter, streaks rushing in from
+                    // toward the target and a green ring for each hit (on top of our falcon's flight)
+                    if (haveDst && sd.skillId == 129 && (lastBlitzFxSkill_ != 129 || time_ - lastBlitzFxAt_ > 0.3)) {
+                        Vec3 hp;
+                        if (posOf(sd.src, hp)) {
+                            lastBlitzFxSkill_ = 129, lastBlitzFxAt_ = time_;
+                            // the hunter's facing in the client's space (x mirrored): (0,0,1) turned points at the target
+                            const float face = std::atan2(-(dstPos.x - hp.x), dstPos.z - hp.z) * 57.29578f;
+                            blitzBeats_.push_back({cfx::BlitzBeat(time_, sd.src * 2654435761u + static_cast<u32>(time_ * 1000.0),
+                                                                  face < 0.0f ? face + 360.0f : face, std::max<int>(1, sd.div)),
+                                                   sd.src, hp});
+                        }
+                    }
                     // Combo Finish (273, MO_COMBOFINISH): the client's EF_HITLINE sparks bouncing off the struck one
                     if (haveDst && sd.skillId == 273)
                         hitLines_.push_back({cfx::HitLineSparks(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
@@ -8580,6 +8594,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     hitLines_.clear();
     revives_.clear();
     auraSheets_.clear();
+    blitzBeats_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16057,6 +16072,21 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Blitz Beat's streaks and rings (EF_BLITZBEAT), on the hunter.
+            if (!blitzBeats_.empty()) {
+                blitzBeats_.erase(std::remove_if(blitzBeats_.begin(), blitzBeats_.end(),
+                                                 [&](const BlitzBeatFx& b) { return b.eff.finished(time_); }),
+                                  blitzBeats_.end());
+                for (BlitzBeatFx& b : blitzBeats_) {
+                    if (b.src == app.session().accountId) b.pos = playerPos_;
+                    else if (auto a = actors_.find(b.src); a != actors_.end()) b.pos = a->second.pos;
+                    b.eff.advance(time_);
+                    b.eff.drawStreaks(cfxBatch_, fxTexture(app, "ac_center2.tga"), b.pos);
+                }
+                cfxBatch_.flush(pass);
+                for (BlitzBeatFx& b : blitzBeats_) b.eff.drawRings(cfxBatch_, fxTexture(app, "magic_green.tga"), b.pos);
+                cfxBatch_.flush(pass);
             }
             // Detecting's ground flash (EF_DETECTING), where it was cast.
             if (!auraSheets_.empty()) {

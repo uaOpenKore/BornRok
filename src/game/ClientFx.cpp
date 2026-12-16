@@ -2071,6 +2071,93 @@ void Revive::advance(double now) {
     }
 }
 
+// ---- Blitz Beat -----------------------------------------------------------------------------------------------------
+
+BlitzBeat::BlitzBeat(double born, std::uint32_t seed, float facing, int hits)
+    : born_(born), rnd_{seed}, facing_(facing), hits_(hits) {}
+
+void BlitzBeat::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    const int face = static_cast<int>(facing_);
+    float yr[3][3];
+    bandTurn(0.0f, static_cast<float>(face), yr);  // Y(facing): (0,0,z) -> z * yr[2]
+    while (ticks_ < due && ticks_ < 260) {
+        const long tick = ticks_;
+        if (tick == 0)
+            for (int i = 0; i < 10; ++i) {
+                Streak s;
+                const float spin = static_cast<float>(rnd_.range(360));
+                for (int k = 0; k < 3; ++k) s.moved[k] = 15.0f * yr[2][k];
+                s.start[0] = sinDeg(spin) * 3.5f, s.start[1] = -7.0f, s.start[2] = cosDeg(spin) * -3.5f;
+                s.width = static_cast<float>(rnd_.range(40) + 20) / 10.0f;
+                streaks_.push_back(s);
+            }
+        if (tick > 35 && tick < 250 && tick % 3 == 0 && beats_ < hits_) {
+            const int driftX = rnd_.range(10), driftY = rnd_.range(20);
+            rnd_.next();
+            float xr[3][3];
+            bandTurn(-90.0f, static_cast<float>(face), xr);
+            Band b;
+            b.duration = 12;
+            b.longitude[0] = static_cast<float>(face);
+            b.latitude = -90.0f;
+            for (int k = 0; k < 3; ++k) b.moved[k] = -2.0f * xr[1][k] + 1.0f * xr[2][k];
+            b.lift[0] = static_cast<float>((driftX + 1) / 5);
+            b.lift[1] = static_cast<float>((driftY + 1) / 2 - 12);
+            b.rise[0] = 0.4f, b.rise[1] = -(0.4f / 12.0f) * 0.5f;
+            b.outer[0] = 1.5f, b.inner[0] = 0.5f, b.height[0] = 3.5f;
+            b.fadeOutCnt = 6;
+            bands_.push_back(b);
+            ++beats_;
+        }
+        for (Streak& s : streaks_) {
+            if (s.cnt == 10) s.speed = -0.3f, s.accel = 0.001f;
+            s.widthSpeed += s.widthAccel;
+            s.speed += s.accel;
+            for (int k = 0; k < 3; ++k) s.moved[k] += s.speed * yr[2][k];
+            s.width += s.widthSpeed;
+            if (s.cnt == 18) s.alphaSpeed = -s.alpha / 2.0f;
+            s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, 250.0f);
+            ++s.cnt;
+        }
+        streaks_.erase(std::remove_if(streaks_.begin(), streaks_.end(), [](const Streak& s) { return s.cnt > 20; }),
+                       streaks_.end());
+        const long left = 250 - tick;
+        bands_.erase(std::remove_if(bands_.begin(), bands_.end(), [&](Band& b) { return !b.tick(left); }), bands_.end());
+        ++ticks_;
+    }
+}
+
+void BlitzBeat::drawStreaks(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    float yr[3][3];
+    bandTurn(0.0f, static_cast<float>(static_cast<int>(facing_)), yr);
+    for (const Streak& s : streaks_) {
+        if (s.alpha <= 0.0f || s.cnt < 1) continue;
+        const float w = s.width, h = 0.2f;
+        const auto at = [&](float x, float y, float z) {
+            Vec3 c{};
+            float* cc[3] = {&c.x, &c.y, &c.z};
+            for (int k = 0; k < 3; ++k) *cc[k] = x * yr[0][k] + y * yr[1][k] + z * yr[2][k] + s.start[k] + s.moved[k];
+            const Vec3 wv = toWorld(c);
+            return Vec3{base.x + wv.x, base.y + wv.y, base.z + wv.z};
+        };
+        for (int plane = 0; plane < 2; ++plane) {
+            // corners one (-h, w) two (-h, -w) three (h, w) four (h, -w) across x (plane 0) or y (plane 1)
+            const auto c = [&](float a, float z) { return plane == 0 ? at(a, 0, z) : at(0, a, z); };
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(s.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = c(h, w), q.u[0] = 0, q.v[0] = 0;     // three
+            q.p[1] = c(h, -w), q.u[1] = 1, q.v[1] = 0;    // four
+            q.p[2] = c(-h, w), q.u[2] = 0, q.v[2] = 1;    // one
+            q.p[3] = c(-h, -w), q.u[3] = 1, q.v[3] = 1;   // two
+            out.add(q);
+        }
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

@@ -916,6 +916,38 @@ private:
     float width_ = 0.0f, speed_ = 1.5f, growth_ = 1.5f / 14.0f, alpha_ = 254.0f, fade_ = 0.0f;
 };
 
+// Blitz Beat (EF_BLITZBEAT, roBrowserLegacy Rag/CrossStreak.js, CRagEffect BlitzBeat), 250 ticks on the hunter: at
+// once ten streaks (ac_center2.tga as two crossed planes, 2 to 5.9 long) 15 ahead of the hunter (toward `facing`,
+// degrees about y in client space), 3.5 to a random side and 7 up, rushing back at 1.2 a tick, ever faster, until at
+// tick 10 they slow to 0.3; they fade in at once and out over the last 2 of their 20 ticks. After its 35th tick,
+// every third tick, one small green ring per hit (magic_green.tga band, 1.5 across and 3.5 tall, on its side, ahead
+// of the hunter, up to 2 to its side and 2 to 12 up) moving off along its axis and slowing for 12 ticks.
+class BlitzBeat {
+public:
+    BlitzBeat(double born, std::uint32_t seed, float facing, int hits);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 250 && bands_.empty() && streaks_.empty(); }
+    void drawStreaks(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    void drawRings(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+        for (const Band& b : bands_) b.draw(out, tex, base);
+    }
+
+private:
+    struct Streak {
+        int cnt = 0;
+        float start[3] = {}, moved[3] = {};
+        float speed = -1.2f, accel = -0.1f, width = 0, widthSpeed = 0.1f, widthAccel = -0.01f;
+        float alpha = 0, alphaSpeed = 125;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    float facing_ = 0.0f;
+    int hits_ = 0, beats_ = 0;
+    long ticks_ = 0;
+    std::vector<Streak> streaks_;
+    std::vector<Band> bands_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

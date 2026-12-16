@@ -170,7 +170,7 @@ public:
 
                             : panel_ == 5 ? 2 * 24.0f + 5 * 30.0f + 28.0f + 44.0f + 44.0f
                                                 + 24.0f + 6 * 30.0f + 6.0f                 // + Vibration header + 6 toggles
-                                          : 3.0f * rowH + 40.0f + 30.0f + generalQualityH + 24.0f + 10 * 30.0f + 44.0f;  // 3 sels + Scale UI + Control + Quality content (2 rows, hidden on bundled) + Camera header + 9 rows (5 toggles + damage numbers + party buffs + skill on cursor + seamless warp + footprints)
+                                          : 3.0f * rowH + 40.0f + 30.0f + generalQualityH + 24.0f + 11 * 30.0f + 44.0f;  // 3 sels + Scale UI + Control + Quality content (2 rows, hidden on bundled) + Camera header + rows (5 toggles + damage numbers + party buffs + skill on cursor + seamless warp + neighbour maps + footprints)
         // Scroll (S.): when the panel is taller than the screen, cap the window and wheel-scroll
         // the content. The wheel is consumed over the window so the camera doesn't zoom.
         const float whFull = 28.0f + bodyH + 14.0f;
@@ -888,6 +888,14 @@ public:
                         app.setSeamlessWarp(!sw);
                     y += 30.0f;
                 }
+                if (app.warpPrefetchAvailable()) {  // neighbour maps beside this one (S. 16.12: off for weak PCs)
+                    const bool np = app.warpPrefetchOn();
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.neighbour_maps"));
+                    if (selOpen_ < 0 &&
+                        ui::button(sb, font, uin, cx + cw - 70.0f, y, 70.0f, 24.0f, np ? tr("set.on") : tr("set.off"), 1.1f))
+                        app.setWarpPrefetch(!np);
+                    y += 30.0f;
+                }
                 {
                     const bool fp = app.footprints();
                     rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.footprints"));
@@ -989,7 +997,7 @@ private:
         e.push_back({2, "Info counter"});
         for (const char* k : {"set.language", "set.game_mode", "set.camera_lock", "set.scale_ui", "set.control",
                               "set.quality_content", "set.camera", "set.mouse_smooth", "set.red_cell",
-                              "set.dmg_style", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.footprints"})
+                              "set.dmg_style", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.neighbour_maps", "set.footprints"})
             e.push_back({3, tr(k)});
         if (app.gamepadMode())
             for (const char* k : {"set.left_stick", "set.right_stick", "set.swap_strafe_turn", "set.rotate_sens", "set.vibration"})

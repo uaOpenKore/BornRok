@@ -243,6 +243,10 @@ public:
     // (S.: "это для пк, а для консолей и андроида не нужно"); game.cfg "warpprefetch 0" turns it off.
     bool warpPrefetch() const { return kWarpPrefetchPlatform && warpPrefetch_; }
     void setSeamlessWarp(bool on) { seamlessWarp_ = on; saveConfig(); }
+    // The neighbour maps' loading can be turned off in Settings (S. 16.12: for weak PCs); only where it runs at all.
+    bool warpPrefetchAvailable() const { return kWarpPrefetchPlatform; }
+    bool warpPrefetchOn() const { return warpPrefetch_; }
+    void setWarpPrefetch(bool on) { warpPrefetch_ = on; saveConfig(); }
     // Footprints on sand behind walking units (uaRO-HD 3.0.25).
     bool footprints() const { return footprints_; }
     void setFootprints(bool on) { footprints_ = on; saveConfig(); }

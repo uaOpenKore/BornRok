@@ -749,7 +749,9 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     // by the portal's ground)
     Mat4 wofs = offset;
     if (neighborWaterY_) wofs.m[13] = *neighborWaterY_ + map_.rsw.water().level * 0.1f;  // its plane is at -level*0.1
-    water_.render(time, {}, wofs.m, waterEdgeBlock_);
+    // only its own water cells: a neighbour's water never runs on past its edge, only the current map's does
+    // (S. 16.12: «у соседей вода не должна выходить за край их локальной карты»)
+    water_.render(time, {}, wofs.m, 0x0f);
 }
 
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,

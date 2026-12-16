@@ -3662,6 +3662,10 @@ MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing, Kind kind)
     if (kind == Kind::Hit4) {
         bandDur_ = 15, inner_ = 0.5f, outer_ = 4.0f, height_ = 0.0f, growth_ = 0.25f, faster_ = 0.15f;
         sparkCount_ = 5;
+    } else if (kind == Kind::Hit3) {
+        bandDur_ = 15, inner_ = 1.5f, outer_ = 1.5f, height_ = 0.0f, growth_ = 0.5f, faster_ = 0.2f;
+        second_ = true, inner2_ = 1.5f, outer2_ = 4.0f, growth2_ = 0.25f, faster2_ = 0.2f;
+        sparkCount_ = 8;
     } else if (kind == Kind::SonicBlow) {
         bandDur_ = 12, inner_ = 4.0f, outer_ = 7.0f, height_ = 3.5f, rise_ = 0.4f;
         sparkCount_ = 0;
@@ -3699,12 +3703,13 @@ MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing, Kind kind)
             // it flies level: its turn is the heading's alone
             s.row[0] = sinDeg(hy), s.row[1] = 0, s.row[2] = cosDeg(hy);
         } else {
-            s.speed = static_cast<float>(rnd_.range(90) + 60) / 100.0f;
+            s.speed = kind == Kind::Hit3 ? static_cast<float>(rnd_.range(120) + 80) / 100.0f
+                                         : static_cast<float>(rnd_.range(90) + 60) / 100.0f;
             s.duration = rnd_.range(24) + 6;
             std::copy(r2, r2 + 3, s.row);
         }
         s.size = static_cast<float>(rnd_.range(100) + 60) / 100.0f;
-        if (kind == Kind::Hit4) s.shrinking = -s.size / s.duration;  // Hit4's shrink to nothing
+        if (kind == Kind::Hit4 || kind == Kind::Hit3) s.shrinking = -s.size / s.duration;  // shrink to nothing
         s.slowing = -(s.speed / s.duration) / 2.0f;
         s.fading = -s.alpha / s.duration;  // fades out all its time
         for (Vec3& p : s.trail) p = s.offset;
@@ -3717,6 +3722,7 @@ void MeleeHit::tick() {
     if (t < bandDur_) {
         rise_ += riseAccel_;
         growth_ += faster_;
+        if (second_) growth2_ += faster2_, height2_ += growth2_;
         // (0, -rise, 0) turned: along the way
         bandAt_ = {bandAt_.x - rise_ * turn_[1][0], bandAt_.y - rise_ * turn_[1][1], bandAt_.z - rise_ * turn_[1][2]};
         height_ += growth_;
@@ -3752,7 +3758,12 @@ void MeleeHit::advance(double now) {
 
 void MeleeHit::drawBand(QuadBatch& out, const Texture* ring, const Vec3& base) const {
     if (!ring || ticks_ < 1 || ticks_ > bandDur_ || bandAlpha_ <= 0) return;
-    const float inner = inner_, outer = outer_, height = height_;
+    drawCone(out, ring, base, inner_, outer_, height_);
+    if (second_) drawCone(out, ring, base, inner2_, outer2_, height2_);
+}
+
+void MeleeHit::drawCone(QuadBatch& out, const Texture* ring, const Vec3& base, float inner, float outer,
+                        float height) const {
     const auto point = [&](float x, float y, float z) {
         const Vec3 c{x * turn_[0][0] + y * turn_[1][0] + z * turn_[2][0] + bandAt_.x,
                      x * turn_[0][1] + y * turn_[1][1] + z * turn_[2][1] + bandAt_.y,

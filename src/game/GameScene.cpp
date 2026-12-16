@@ -11944,16 +11944,18 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         }
         // The melee hits (MeleeHit.js / Cylinder.js) thrown the way the unit faces (rbl: 180 - its render angle,
         // render angle = ((server dir + 4) & 7) * 45); where the hit is, not following.
-        case 0: case 3: case 122: case 180: {  // EF_HIT1 (silent) / EF_HIT4 (EF_hit4.wav) / EF_SONICBLOWHIT / EF_HITDARK
+        case 0: case 2: case 3: case 122: case 180: {  // EF_HIT1 (silent) / EF_HIT4 (EF_hit4.wav) / EF_SONICBLOWHIT / EF_HITDARK
             int dir = -1;
             if (gid == app.session().accountId) dir = auth_.dir;
             else if (auto a = actors_.find(gid); a != actors_.end()) dir = a->second.info.dir;
             const int server = dir < 0 ? 0 : mirrorOct(static_cast<u8>(dir));
             const int facing = ((180 - ((server + 4) & 7) * 45) % 360 + 360) % 360;
             using K = cfx::MeleeHit::Kind;
-            const K kind = effectId == 0 ? K::Hit1 : effectId == 3 ? K::Hit4 : effectId == 180 ? K::Dark : K::SonicBlow;
+            const K kind = effectId == 0 ? K::Hit1 : effectId == 2 ? K::Hit3 : effectId == 3 ? K::Hit4
+                         : effectId == 180 ? K::Dark : K::SonicBlow;
             meleeHits_.push_back({cfx::MeleeHit(time_, seed, facing, kind), 0u, at});
             if (effectId == 3) playWorldSfx(app, "effect/ef_hit4.wav", at);
+            if (effectId == 2) playWorldSfx(app, "effect/ef_hit3.wav", at);
             if (effectId == 122) playWorldSfx(app, "effect/assasin_sonicblow.wav", at);
             return true;
         }
@@ -18191,7 +18193,8 @@ void GameScene::render(Application& app) {
                     m.eff.advance(time_);
                     const cfx::MeleeHit::Kind k = m.eff.kind();
                     m.eff.drawBand(cfxBatch_,
-                                   k == cfx::MeleeHit::Kind::Hit4 ? cone : k == cfx::MeleeHit::Kind::SonicBlow ? red : ring,
+                                   (k == cfx::MeleeHit::Kind::Hit4 || k == cfx::MeleeHit::Kind::Hit3) ? cone
+                                   : k == cfx::MeleeHit::Kind::SonicBlow ? red : ring,
                                    m.pos);  // where the hit was: it does not follow
                 }
                 cfxBatch_.flush(pass);

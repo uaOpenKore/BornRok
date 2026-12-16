@@ -557,13 +557,16 @@ private:
 class MeleeHit {
 public:
     // Dark (EF_HITDARK / EF_DARKATTACK, MeleeHit.js DARK_HIT): Hit1's with its sparks dark (20, 20, 20)
-    enum class Kind { Hit1, Hit4, SonicBlow, Dark };
+    // Hit3 (EF_HIT3, MeleeHit.js): two lens2 cones (1.5 / 1.5 wide growing 0.5, and 4 / 1.5 growing 0.25, both
+    // 0.2 faster a tick) and eight sparks at 0.8 to 1.99 a tick, shrinking
+    enum class Kind { Hit1, Hit4, SonicBlow, Dark, Hit3 };
     MeleeHit(double born, std::uint32_t seed, int facing, Kind kind = Kind::Hit1);
     Kind kind() const { return kind_; }
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ > 31; }
     double born() const { return born_; }
     void drawBand(QuadBatch& out, const Texture* ring, const Vec3& base) const;
+    void drawCone(QuadBatch& out, const Texture* ring, const Vec3& base, float inner, float outer, float height) const;
     // each spark drawn: its world place, size and alpha (0..1), the oldest first
     template <class Fn>
     void eachSpark(const Vec3& base, Fn&& fn) const {
@@ -599,8 +602,11 @@ private:
     float inner_ = 5.0f, outer_ = 10.0f, height_ = 3.5f, growth_ = 0.0f, faster_ = 0.0f;
     Vec3 bandAt_{};
     float turn_[3][3] = {};
-    Spark sparks_[5];
+    Spark sparks_[8];
     int sparkCount_ = 4;
+    // Hit3's second cone (the first is the band above)
+    bool second_ = false;
+    float inner2_ = 0, outer2_ = 0, height2_ = 0, growth2_ = 0, faster2_ = 0;
 };
 
 // The critical hit's burst (EF_HIT2, roBrowserLegacy Rag/ScreenHit.js Hit2 + Endure.js ScreenPicture), drawn flat on

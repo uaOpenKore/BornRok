@@ -711,7 +711,7 @@ bool CastRings::handles(int id) {
     switch (id) {
         case 12: case 54: case 55: case 56: case 57: case 58: case 59:
         case 342: case 367: case 441: case 454: case 564: case 911:
-        case 830: case 831: case 840: case 841: case 842:
+        case 830: case 831: case 840: case 841: case 842: case 843: case 844: case 845:
             return true;
         default: return false;
     }
@@ -759,7 +759,8 @@ CastRings::CastRings(int id, double born, int castTicks, std::uint32_t seed) : b
             bubbles(45, 1, true);
             bubbles(25, 1, true);
             break;
-        case 831: case 840: case 841: case 842:         // EF_BEGINSPELL_N2..N5: swirls 0, 3, 4, 5
+        case 831: case 840: case 841: case 842:         // EF_BEGINSPELL_N2..N8: swirls 0, 3, 4, 5, 6, 7, 8
+        case 843: case 844: case 845:
             duration_ = std::max(duration_, 120);
             swirl(id == 831 ? 0 : id - 837);
             twin_ = id == 831;
@@ -864,6 +865,9 @@ void CastRings::swirl(int kind) {
         case 3: r.glow = 18, r.glowTimes = 3; break;
         case 4: r.glow = 19, r.glowTimes = 2; break;
         case 5: r.glow = 20, r.glowTimes = 2; break;
+        case 6: r.glow = 5, r.glowTimes = 2; break;
+        case 7: r.glow = 21, r.glowTimes = 2; break;
+        case 8: r.glow = 22, r.glowTimes = 2; break;
         default: r.glow = 0, r.glowTimes = 1; break;
     }
     static const int kB[4][2] = {{180, 75}, {270, 63}, {0, 52}, {90, 40}};

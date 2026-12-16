@@ -6563,6 +6563,8 @@ void GameScene::pumpStream(Application& app) {
                             case 403: case 8004: ef = 505, onSrc = true; break;
                             case 1002: ef = 599, onSrc = true; break;
                             case 1005: ef = 602; break;
+                            // Longing for Freedom (487): EF_BEGINSPELL_N6 on the caster + ac_concentration.wav
+                            case 487: ef = 843, onSrc = true, wav = "effect/ac_concentration.wav"; break;
                             default: break;
                         }
                         const u32 who = onSrc ? sn.src : sn.dst;
@@ -11872,7 +11874,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 12: case 54: case 55: case 56: case 57: case 58: case 59: rings(40, "effect/ef_beginspell.wav"); return true;
         case 342: rings(1000, "effect/ef_beginspell.wav"); return true;                  // EF_COUPLECASTING
         case 441: case 454: case 564: case 911: rings(60, "effect/ef_beginspell.wav"); return true;
-        case 830: case 831: case 840: case 841: case 842: rings(100, "effect/ef_beginspell.wav"); return true;  // BEGINSPELL_N1-5
+        case 830: case 831: case 840: case 841: case 842: case 843: case 844: case 845:  // BEGINSPELL_N1-8
+            rings(100, "effect/ef_beginspell.wav");
+            return true;
         case 172: case 173: case 174: case 175: case 176: case 177: case 178: case 179: rings(100, nullptr); return true;
         case 18:  // EF_STEAL: sparkles thrown up (Scatter.js), EF_Steal.wav
             scatters_.push_back({cfx::Scatter(cfx::Scatter::Kind::Steal, time_, seed), at});

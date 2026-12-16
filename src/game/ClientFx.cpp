@@ -4146,6 +4146,60 @@ namespace {
 int clientHeading(float x, float y);
 }  // namespace
 
+void SaintWings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 720) ticks_ += ((due - ticks_ - 360) / 360) * 360;  // (only the beat matters: whole beats skipped)
+    while (ticks_ < due) {
+        if (++beat_ >= 360) beat_ -= 360;
+        open_ = static_cast<int>(sinDeg(static_cast<float>(beat_)) * 20.0f + 20.0f);
+        ++ticks_;
+    }
+}
+
+void SaintWings::draw(QuadBatch& out, const Texture* tex, const Vec3& base, int facing) const {
+    if (!tex) return;
+    const float kHigh = -9.0f;  // (see the class: the client's formula with 115, 9 up)
+    const auto wrap = [](int a) { return a >= 360 ? a - 360 : a < 0 ? a + 360 : a; };
+    static const int kTurns[2] = {135, 45};
+    for (int wing = 0; wing < 2; ++wing) {
+        const int turn = wrap((facing + kTurns[wing]) % 360);
+        const int left = wrap(turn - 65), right = wrap(turn + 65), way = turn;
+        const Vec3 root[2] = {{2.0f * cosDeg(static_cast<float>(left)), kHigh, 2.0f * sinDeg(static_cast<float>(left))},
+                              {2.0f * cosDeg(static_cast<float>(right)), kHigh, 2.0f * sinDeg(static_cast<float>(right))}};
+        for (int feather = 0; feather < 10; ++feather) {
+            const bool lit = feather < 5;
+            const int step = feather % 5;
+            const float len = lit ? 10.0f : 10.0f + 0.5f * sinDeg(static_cast<float>(beat_)) + 0.5f;
+            const int angle = (lit ? 0 : 45) + step * 3 + (lit ? open_ : 0);
+            const float reach = cosDeg(static_cast<float>(angle)) * len, rise = sinDeg(static_cast<float>(angle)) * len;
+            const float ox = cosDeg(static_cast<float>(way)) * reach, oz = sinDeg(static_cast<float>(way)) * reach;
+            Vec3 c[4] = {root[0], {root[0].x + ox, root[0].y - rise, root[0].z + oz},
+                         {root[1].x + ox, root[1].y - rise, root[1].z + oz}, root[1]};
+            if (wing == 0) std::swap(c[0], c[3]), std::swap(c[1], c[2]);  // (drawn the other way round)
+            for (Vec3& p : c) {
+                const Vec3 w = toWorld(p);
+                p = Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+            }
+            Quad q;
+            q.tex = tex;
+            q.src = kSrcAlpha;
+            if (step < 4) {
+                int alpha = 200;
+                for (int fade = 3; fade >= step; --fade) alpha = static_cast<int>(alpha * 0.7f);
+                q.abgr = packColor(105, 105, 255, alpha), q.dst = kOne;
+            } else {
+                q.abgr = packColor(205, 205, 255, 200), q.dst = kInvSrcAlpha;
+            }
+            // one (0,1), two (1,1), three (1,0), four (0,0)
+            q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+    }
+}
+
 SpeckPuffs::SpeckPuffs(int kind, double born, std::uint32_t seed)
     : kind_(kind), life_(kind == 2 ? 200 : 300), born_(born), rnd_{seed} {}
 

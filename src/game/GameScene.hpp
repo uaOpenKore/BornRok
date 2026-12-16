@@ -569,6 +569,7 @@ private:
     struct ConfettiFx { cfx::Confetti eff; Vec3 pos; };
     struct RainbowFx { cfx::Rainbow eff; Vec3 pos; Vec3 across; bool set = false; };
     struct SpeckPuffsFx { cfx::SpeckPuffs eff; Vec3 pos; };
+    std::unordered_map<u32, cfx::SaintWings> saintWings_;  // EF_SAINTWING on a unit's back, until the map changes
     std::vector<SpeckPuffsFx> speckPuffs_;  // EF_PEONG, EF_MOVE_COORDINATE, EF_STORMKICK4/5, where made
     std::vector<RainbowFx> rainbows_;  // EF_RAINBOW, where the unit was
     std::vector<ConfettiFx> confetti_;  // EF_COLORPAPER / 2 (the wedding), where it was thrown

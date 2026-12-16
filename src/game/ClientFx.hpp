@@ -755,6 +755,27 @@ private:
     Spark sparks_[4];
 };
 
+// A pair of wings on the back (EF_SAINTWING, roBrowserLegacy Rag/SaintWing.js, CRagEffect TexturedPair, PP_SAINTWING
+// drawn by RenderSaintWing): two wings of wing003.bmp, 2 out, turned 135 and 45 degrees from the way the character
+// faces, each a fan of ten feathers 10 long: five lit ones (added, pale blue 105,105,255, fainter toward the root)
+// opening and closing with a beat (20-40 degrees, a full beat every 360 ticks), five bright ones over them (blended,
+// 205,205,255) growing 0-1 longer with the beat. HEIGHT: the client computes it as -9 - (h - 115) * 0.17 from a value
+// h it leaves at 0, which puts them 10.55 under the feet; per S. 16.12 ("пусть будут на спине") h = 115: 9 up, the
+// back. Lasts for good (until the map changes).
+class SaintWings {
+public:
+    explicit SaintWings(double born) : born_(born) {}
+    void advance(double now);
+    // facing: the heading the wings are turned from (the client's: the player's render angle; here 90 less the
+    // heading straight behind the unit, so they sit on its back)
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int facing) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int beat_ = 0, open_ = 20;
+};
+
 // Specks of light rising and puffs of smoke bursting (roBrowserLegacy Rag/StormLight.js + Peong.js, CRagEffect
 // WhiteLightTrail / TexturedScatterArc, PP_PEONGUP / PP_PEONG): where it was made, at its tick (EF_PEONG 35, else 0),
 // 30 sets of specks -- camera-facing whitelight.tga squares, added, each 3.5 (white: 2.5) out and up to 7 up, waiting

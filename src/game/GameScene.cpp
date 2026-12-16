@@ -2610,6 +2610,7 @@ void GameScene::onExit(Application& app) {
     confetti_.clear();
     rainbows_.clear();
     speckPuffs_.clear();
+    saintWings_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -9798,6 +9799,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     confetti_.clear();
     rainbows_.clear();
     speckPuffs_.clear();
+    saintWings_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -12205,6 +12207,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             levelSlashes_.push_back({cfx::LevelSlashes(time_, 65, 2.0f, false, 200), gid, at, "ring_blue.tga"});
             return true;
         }
+        case 345:  // EF_SAINTWING (SaintWing.js): wings on the unit's back for good
+            saintWings_.insert_or_assign(gid, cfx::SaintWings(time_));
+            return true;
         case 411: case 1150: case 462: case 463:  // EF_PEONG / EF_MOVE_COORDINATE (Peong.js), EF_STORMKICK4/5 (StormLight.js)
             speckPuffs_.push_back({cfx::SpeckPuffs(effectId == 411 ? 0 : effectId == 1150 ? 1 : effectId == 462 ? 2 : 3, time_, seed), at});
             if (effectId == 462 || effectId == 463)  // T_회피.wav at tick 15 (EF_STORMKICK5's motion 37: not here)
@@ -18913,6 +18918,25 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Wings on the back (EF_SAINTWING), following the unit and turned with it.
+            if (!saintWings_.empty()) {
+                const Texture* wing = fxTexture(app, "wing003.bmp");
+                for (auto it = saintWings_.begin(); it != saintWings_.end();) {
+                    Vec3 p;
+                    int dir = -1;
+                    if (it->first == app.session().accountId) p = playerPos_, dir = auth_.dir;
+                    else if (auto a = actors_.find(it->first); a != actors_.end()) p = a->second.pos, dir = a->second.info.dir;
+                    else { it = saintWings_.erase(it); continue; }  // (gone from sight)
+                    // the way it faces in the effects' headings is 180 less its render angle (as the melee hits);
+                    // the wings sit 45 either side of straight behind it: their middle (facing + 90 in the class)
+                    // is the heading behind, so the class gets 270 less the render angle
+                    const int renderAngle = (((dir < 0 ? 0 : mirrorOct(static_cast<u8>(dir))) + 4) & 7) * 45;
+                    it->second.advance(time_);
+                    it->second.draw(cfxBatch_, wing, p, ((270 - renderAngle) % 360 + 360) % 360);
+                    ++it;
                 }
                 cfxBatch_.flush(pass);
             }

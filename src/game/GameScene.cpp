@@ -12051,6 +12051,103 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             spriteFxs_.push_back(s);
             return true;
         }
+        case 509: case 545: case 570: case 571: case 578: case 584: case 586: case 630: case 631: case 632: case 633:
+        case 634: case 637: case 638: case 639: case 640: case 641: case 642: case 643: case 644: case 645: case 647:
+        case 648: case 666: case 707: case 729: case 730: case 739: case 740: case 741: case 742: case 743: case 797:
+        case 912: case 919: case 921: case 947: case 948: case 949: case 950: case 951: case 952: case 953: case 954:
+        case 955: case 956: case 957: case 958: case 961: case 962: case 1026: case 1028: case 1041: case 1053:
+        case 1054: {
+            // One sprite over the unit per kind (rbl Rag/SpriteEffect.js KINDS / SPRITE_EFFECTS, the client's
+            // TexturedClassChange): its .spr in 이펙트 or 몬스터, lifted, a frame every animSpeed ticks, looping or once,
+            // for the effect's ticks; its sound (kind's at once, id's cue on its tick). Generated from rbl's tables.
+            // Not here: EF_NPC_EARTHQUAKE's screen shakes; the facing sprites face the camera's first quarter (no
+            // target by id).
+            struct Row { int id; const char* sprite; float lift; int anim, action; bool loop; int alpha; float size;
+                         int rgb[3]; int facing[4]; int life; const char* wave; int cueTick; const char* cue; int rnd; };
+            static const Row kRows[] = {
+        {639, "\xba\xed\xb6\xf3\xc0\xce\xb5\xe5\xbd\xba\xc7\xc7\xbe\xee", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_BLIND_S
+        {740, "\xbe\xcf\xc3\xbb\xbb\xf6\xc6\xae\xb7\xa6", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_COBALT_TRAP
+        {637, "\xb5\xa5\xbd\xba\xc6\xe4\xb6\xf3\xb5\xb5", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 200, nullptr, 10, "effect/\xb5\xa5\xbd\xba\xc6\xe4\xb6\xf3\xb5\xb5.wav", 0},  // EF_DESPERADO
+        {949, "\xbe\xc6\xc4\xed\xbe\xc6\xc7\xc3\xb7\xb9\xc0\xcc", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_AQUAPLAY
+        {948, "\xba\xed\xb7\xa1\xbd\xba\xc6\xae", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_BLAST
+        {952, "\xc4\xa5\xb8\xae\xbf\xa1\xbe\xee", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_CHILLY_AIR
+        {954, "\xc4\xf0\xb7\xaf", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_COOLER
+        {953, "\xc4\xbf\xc1\xee\xb5\xe5\xbc\xd2\xc0\xcf", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_CURSED_SOIL
+        {947, "\xb0\xc5\xbd\xba\xc6\xae", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_GUST
+        {958, "\xc8\xf7\xc5\xcd", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_HEATER
+        {957, "\xc6\xe4\xc6\xae\xb7\xd1\xb7\xce\xc1\xf6", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_PETROLOGY
+        {956, "\xc6\xc4\xc0\xcc\xb7\xce\xc5\xd7\xc5\xa9\xb4\xd0", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_PYROTECHNIC
+        {955, "\xc6\xae\xb7\xce\xc7\xc8", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_TROPIC
+        {950, "\xbe\xf7\xc8\xf7\xb9\xfa", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_UPHEAVAL
+        {951, "\xbf\xcd\xc0\xcf\xb5\xe5\xbd\xba\xc5\xe8", 0.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_EL_WILD_STORM
+        {642, "\xc7\xc3\xb7\xb9\xbe\xee\xbd\xba\xc7\xc7\xbe\xee", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_FLARE_S
+        {641, "\xc7\xc1\xb8\xae\xc2\xa1\xbd\xba\xc7\xc7\xbe\xee", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_FREEZING_S
+        {571, "\xba\xed\xb7\xaf\xb5\xe5\xb7\xaf\xbd\xba\xc6\xae", 0.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, "effect/h_blood_lust.wav", 0, nullptr, 0},  // EF_HAMIBLOOD
+        {570, "\xc4\xb3\xbd\xbd\xb8\xb5", 0.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_HAMICASTLE
+        {919, "mavka_bullet", 12.0f, 6, 0, true, 255, 0.7f, {155,255,155}, {-1,-1,-1,-1}, 1000, nullptr, 0, nullptr, 6},  // EF_HELLSPLANT
+        {1026, "icemine", 1.0f, 10, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 999, nullptr, 0, nullptr, 0},  // EF_ICEMINE
+        {1028, "icemine_", 1.0f, 10, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 999, nullptr, 0, nullptr, 0},  // EF_ICEMINE_1
+        {666, "\xbe\xee\xbd\xba\xc4\xf9\xc0\xcc\xc5\xa9", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, "effect/earth_quake.wav", 0},  // EF_NPC_EARTHQUAKE
+        {633, "\xc0\xcf\xbc\xb6", 6.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, "effect/\xc0\xcf\xbc\xb6.wav", 0},  // EF_ISSEN
+        {707, "mobile_ef04", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_ITEM318
+        {578, "item_curse", 0.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_ITEM_CURSE
+        {634, "\xc8\xad\xbf\xb0\xc1\xf8", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 3},  // EF_KAEN
+        {632, "\xbe\xc8\xb0\xb3\xba\xa3\xb1\xe2", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, "effect/\xbe\xc8\xb0\xb3\xba\xa3\xb1\xe2.wav", 2},  // EF_KASUMIKIRI
+        {630, "\xb1\xd7\xb8\xb2\xc0\xda\xba\xa3\xb1\xe2", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, "effect/\xb1\xd7\xb8\xb2\xc0\xda\xba\xa3\xb1\xe2.wav", 1},  // EF_KIRIKAGE
+        {638, "\xb6\xf3\xc0\xcc\xc6\xae\xb4\xd7\xbd\xba\xc7\xc7\xbe\xee", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_LIGHTNING_S
+        {584, "m_ef02", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {0,3,2,1}, 100, nullptr, 5, "effect/\xc7\xae\xb9\xf6\xbd\xba\xc5\xcd.wav", 0},  // EF_M02
+        {586, "m_ef04", 0.0f, 4, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 99999999, nullptr, 0, nullptr, 0},  // EF_M04
+        {739, "\xc0\xda\xc8\xab\xbb\xf6\xc6\xae\xb7\xa6", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_MAGENTA_TRAP
+        {644, "\xb8\xc5\xc1\xf6\xc4\xc3\xba\xd2\xb8\xb4", 0.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, "effect/\xb8\xc5\xc1\xf6\xc4\xc3\xba\xed\xb8\xb4.wav", 0},  // EF_MAGICALBULLET
+        {962, "magma_flow", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_MAGMA_FLOW
+        {741, "\xb4\xe3\xc8\xb2\xbb\xf6\xc6\xae\xb7\xa6", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_MAIZE_TRAP
+        {743, "\xb1\xe2\xba\xbb\xc6\xae\xb7\xa6", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_NORMAL_TRAP
+        {1054, "burnt", 0.0f, 4, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 9999, nullptr, 0, nullptr, 0},  // EF_NPC_BURNT
+        {1053, "wideweb", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 999, nullptr, 0, nullptr, 0},  // EF_NPC_WIDEWEB
+        {640, "\xc6\xf7\xc0\xcc\xc1\xf0\xbd\xba\xc7\xc7\xbe\xee", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_POISON_S
+        {643, "\xb7\xa1\xc7\xc7\xb5\xe5\xbb\xfe\xbf\xf6", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 20, "effect/\xb7\xa1\xc7\xc7\xb5\xe5\xbb\xfe\xbf\xf6.wav", 0},  // EF_RAPIDSHOWER
+        {1041, "RK_DRAGONBREATH_WATER", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 999, nullptr, 0, nullptr, 0},  // EF_RK_DRAGONBREATH_WATER
+        {961, "silent_brz", 0.0f, 4, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_SILENT_BREEZE
+        {645, "\xbd\xba\xc7\xc1\xb7\xb9\xb5\xe5", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {0,6,4,2}, 100, nullptr, 0, nullptr, 0},  // EF_SPREADATTACK
+        {729, "mashofa", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, "effect/t_\xbf\xa1\xb3\xca\xc1\xf6\xb9\xe6\xc3\xe2.wav", 0, nullptr, 0},  // EF_SPR_MASH
+        {730, "soule", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, "effect/\xb8\xc5\xc1\xf7 \xc5\xa9\xb7\xa1\xbd\xac.wav", 0, nullptr, 0},  // EF_SPR_SOULE
+        {797, "stapo", 8.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 300, nullptr, 0, "effect/wl_siennaexecrate.wav", 4},  // EF_STONERING
+        {631, "\xb4\xd9\xb4\xd9\xb9\xcc", 6.0f, 6, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_TATAMI
+        {647, "\xc6\xae\xb7\xa1\xc5\xb7", 0.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 0, nullptr, 0},  // EF_TRACKING
+        {648, "\xc6\xae\xb8\xae\xc7\xc3\xbe\xd7\xbc\xc7", 0.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, nullptr, 25, "effect/\xc6\xae\xb8\xae\xc7\xc3\xbe\xd7\xbc\xc7.wav", 0},  // EF_TRIPLEACTION
+        {921, "breeze", 1.0f, 3, 0, true, 205, 2.5f, {155,155,155}, {-1,-1,-1,-1}, 1000, nullptr, 0, nullptr, 0},  // EF_VACUUM
+        {921, "breeze", 1.0f, 2, 4, true, 205, 2.5f, {155,155,155}, {-1,-1,-1,-1}, 1000, nullptr, 0, nullptr, 0},  // EF_VACUUM
+        {742, "\xc3\xbb\xb7\xcf\xbb\xf6\xc6\xae\xb7\xa6", 1.0f, 2, 0, true, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 23, nullptr, 0, nullptr, 0},  // EF_VERDURE_TRAP
+        {912, "Ancient_tree", 1.0f, 2, 0, true, 255, 1.0f, {85,255,85}, {-1,-1,-1,-1}, 1000, nullptr, 0, nullptr, 5},  // EF_WALLOFTHORN
+        {509, "05vallentine", 0.0f, 2, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 100, "effect/vallentine.wav", 0, nullptr, 0},  // EF_05VAL
+        {545, "ro2effect", 0.0f, 4, 0, false, 255, 1.0f, {255,255,255}, {-1,-1,-1,-1}, 200, "effect/vallentine.wav", 0, nullptr, 0},  // EF_RO2YEAR
+            };
+            cfx::ClientRand rnd{seed};
+            bool any = false;
+            for (const Row& r : kRows) {
+                if (r.id != static_cast<int>(effectId)) continue;
+                SpriteFx s;
+                s.gid = gid, s.born = time_, s.pos = at, s.sprite = r.sprite, s.lift = r.lift, s.life = r.life;
+                s.animSpeed = r.anim, s.action = r.action, s.loop = r.loop, s.alpha = r.alpha / 255.0f, s.size = r.size;
+                s.tint = Vec3{r.rgb[0] / 255.0f, r.rgb[1] / 255.0f, r.rgb[2] / 255.0f};
+                for (int q = 0; q < 4; ++q) s.facing[q] = r.facing[q];
+                // (the kinds drawn with the client's rand(): animSpeed, alpha, size, action in turn)
+                if (r.rnd == 1) s.action = rnd.range(2) == 0 ? 4 : 0;       // 그림자베기
+                else if (r.rnd == 2) s.action = rnd.range(2) == 0 ? 2 : 0;  // 안개베기
+                else if (r.rnd == 3) s.animSpeed = rnd.range(5) + 3;        // 화염진
+                else if (r.rnd == 4) s.action = rnd.range(2) == 0 ? 0 : 7;  // stapo
+                else if (r.rnd == 5) {                                       // Ancient_tree
+                    s.animSpeed = rnd.range(3) + 8, s.alpha = (rnd.range(71) + 70) / 255.0f;
+                    s.size = rnd.range(11) * 0.04f + 0.4f, s.action = rnd.range(8);
+                } else if (r.rnd == 6) s.action = rnd.range(8);  // mavka_bullet
+                if (effectId == 648) s.start = 30;  // (Triple Action's comes on its 30th tick)
+                spriteFxs_.push_back(s);
+                if (r.wave) playWorldSfx(app, r.wave, at);
+                if (r.cue && !any) timedSfx_.push_back({time_ + r.cueTick * cfx::kTickSec, r.cue, gid, at});
+                any = true;
+            }
+            return any;
+        }
         case 682: case 683: case 684: case 685: case 686: {  // EF_POK_LOVE/WHITE/VALEN/BIRTH/CHRISTMAS
             // (rbl SpriteEffect.js kinds 32-36): the firecracker's 이팩트/폭죽_* sprite, a frame every 4 ticks,
             // once, itempokjuk.wav

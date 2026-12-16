@@ -5929,7 +5929,7 @@ void GameScene::pumpStream(Application& app) {
                         const i32 per = n > 0 ? sd.damage / n : sd.damage;
                         const bool fire = sd.skillId == 19;
                         const u32 bseed = sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0);
-                        boltFx_.push_back({cfx::BoltRain(fire, n, time_, bseed), sd.dst, dstPos});
+                        boltFx_.push_back({cfx::BoltRain(fire, n, time_, bseed, fire), sd.dst, dstPos});
                         // EF_IceArrow1-3 / EF_FireArrow1-3.wav at the effect's tick 12 (CrossStreak.js arrows)
                         static const char* const kArrowWav[2][3] = {
                             {"effect/ef_icearrow1.wav", "effect/ef_icearrow2.wav", "effect/ef_icearrow3.wav"},

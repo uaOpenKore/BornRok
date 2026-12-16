@@ -8501,13 +8501,32 @@ void GameScene::updatePrefetch(Application& app) {
     }
     if (!standby_.empty() && ++standbyUploadTick_ >= kStandbyUploadEvery) {
         standbyUploadTick_ = 0;
-        for (usize k = 0; k < standby_.size(); ++k) {  // the next map in turn that has something left
-            const usize i = (standbyUploadNext_ + k) % standby_.size();
-            if (standby_[i].r->pumpUploads(1)) {  // a 1-byte budget: exactly one resource
-                standbyUploadNext_ = i + 1;
-                break;
-            }
+        // The map the player heads for first (S. 16.12: «в первую очередь грузить ту карту, к которой идёт игрок»):
+        // by the distance from a point 20 cells ahead of him (the way he walks) to each map drawn beside, the
+        // others (not beside: interiors) last.
+        Vec3 ahead = playerPos_;
+        if (playerMove_.active) {
+            const float dx = playerMove_.to.x - playerMove_.from.x, dz = playerMove_.to.z - playerMove_.from.z;
+            const float len = std::sqrt(dx * dx + dz * dz);
+            if (len > 1e-3f) ahead.x += dx / len * 10.0f, ahead.z += dz / len * 10.0f;  // world units: 20 cells
         }
+        std::vector<std::pair<float, usize>> order;
+        for (usize i = 0; i < standby_.size(); ++i) {
+            const StandbyMap& sm = standby_[i];
+            float d = 1e9f;
+            if (sm.beside) {
+                const float x0 = sm.offset.m[12], z0 = sm.offset.m[14];
+                const float x1 = x0 + static_cast<float>(sm.r->data().gnd.width());
+                const float z1 = z0 + static_cast<float>(sm.r->data().gnd.height());
+                const float ex = std::max({x0 - ahead.x, 0.0f, ahead.x - x1});
+                const float ez = std::max({z0 - ahead.z, 0.0f, ahead.z - z1});
+                d = std::sqrt(ex * ex + ez * ez);
+            }
+            order.push_back({d, i});
+        }
+        std::sort(order.begin(), order.end());
+        for (const auto& [d, i] : order)
+            if (standby_[i].r->pumpUploads(1)) break;  // a 1-byte budget: exactly one resource
     }
     placeNeighbors(app);
     pumpSeams();

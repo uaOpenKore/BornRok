@@ -272,7 +272,6 @@ private:
     };
     double placeMsLift_ = 0.0, placeMsCopies_ = 0.0, placeMsModels_ = 0.0;  // placeNeighbors' parts (log)
     int standbyUploadTick_ = 0;    // frames since the last standby upload (kStandbyUploadEvery)
-    usize standbyUploadNext_ = 0;  // the standby map whose turn it is
     std::string neighborsKey_;              // what placeNeighbors last placed (current + standby maps)
     // The rims rebuilt across the seams (S. 15.12, option 2): made on a worker for the current map and the ones beside
     // it, then put in (MapRenderer::applyGround) by name; a newer placing supersedes an older one (seamGen_).

@@ -457,6 +457,8 @@ private:
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     struct FacingSheetsFx { cfx::FacingSheets eff; u32 gid = 0; Vec3 pos; };  // gid 0: stays put
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
+    struct AbsorbRingsFx { cfx::AbsorbRings eff; u32 gid = 0; Vec3 pos; };
+    std::vector<AbsorbRingsFx> absorbRings_;  // Absorb Spirits' rings (EF_ABSORBSPIRITS)
     struct GrandCrossFx { cfx::GrandCross eff; u32 gid = 0; Vec3 wallsAt, crossAt; };
     std::vector<GrandCrossFx> grandCrosses_;  // Grand Cross's walls and cross (EF_GRANDCROSS)
     u16 lastGcSkill_ = 0;

@@ -1181,6 +1181,28 @@ private:
     Bar bars_[2];
 };
 
+// Absorb Spirits' blue rings (EF_ABSORBSPIRITS, roBrowserLegacy Rag/Heal.js ringBands(18, 40) + CastRing.js throb),
+// 100 ticks on the monk: four ring_blue.tga bands tinted blue (100,100,255, added): two upright, 60 tall, 4.6 and 5
+// out, and two short ones (18 tall) leaning out (50 and 48 degrees), 5 and 5.2 out at random turns; their heights
+// pulse round them as they rise over 90 ticks; they brighten 5 a tick for 15 ticks and fade 2 a tick from their 40th.
+class AbsorbRings {
+public:
+    AbsorbRings(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 100; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Ring {
+        int process = 0, rotStart = 0, alphaB = 0, riseAngle = 90;
+        float maxHeight = 0, distance = 0;
+        float height[21] = {};
+    };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Ring rings_[4];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

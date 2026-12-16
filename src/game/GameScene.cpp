@@ -2419,6 +2419,7 @@ void GameScene::onExit(Application& app) {
     facingSheets_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
+    absorbRings_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5779,6 +5780,12 @@ void GameScene::pumpStream(Application& app) {
                             it->second.attackUntil = time_ + kSkillAnimSecs;
                         }
                     }
+                    // Absorb Spirits (262, MO_ABSORBSPIRITS): the client's EF_ABSORBSPIRITS blue rings on the monk
+                    // (roBrowserLegacy successEffectIdOnCaster 253, Rag/Heal.js)
+                    // (only on success: the packet's last byte, raw 1 when spheres were absorbed)
+                    if (sn.skillId == 262 && sn.fail != 0)
+                        absorbRings_.push_back({cfx::AbsorbRings(time_, sn.src * 2654435761u + static_cast<u32>(time_ * 1000.0)),
+                                                sn.src, Vec3{}});
                     // Grand Cross (254, CR_GRANDCROSS, a self skill): the client's EF_GRANDCROSS walls and cross on the
                     // crusader (roBrowserLegacy Rag/GrandCross.js); replaces the coded burst at each victim
                     if (sn.skillId == 254 && (lastGcSkill_ != 254 || time_ - lastGcAt_ > 0.3)) {
@@ -8663,6 +8670,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     facingSheets_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
+    absorbRings_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16396,6 +16404,18 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Absorb Spirits' blue rings (EF_ABSORBSPIRITS), following the monk.
+            if (!absorbRings_.empty()) {
+                std::erase_if(absorbRings_, [&](const AbsorbRingsFx& a) { return a.eff.finished(time_); });
+                for (AbsorbRingsFx& a : absorbRings_) {
+                    if (a.gid == app.session().accountId) a.pos = playerPos_;
+                    else if (auto it = actors_.find(a.gid); it != actors_.end()) a.pos = it->second.pos;
+                    else continue;
+                    a.eff.advance(time_);
+                    a.eff.draw(cfxBatch_, fxTexture(app, "ring_blue.tga"), a.pos);
                 }
                 cfxBatch_.flush(pass);
             }

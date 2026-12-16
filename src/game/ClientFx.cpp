@@ -882,6 +882,46 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Absorb Spirits' rings ------------------------------------------------------------------------------------------
+
+AbsorbRings::AbsorbRings(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    rings_[0].rotStart = 0, rings_[0].maxHeight = 60, rings_[0].distance = 4.6f;
+    rings_[1].rotStart = 180, rings_[1].maxHeight = 60, rings_[1].distance = 5.0f;
+    rings_[2].rotStart = rnd.range(360), rings_[2].maxHeight = 18, rings_[2].distance = 5.0f, rings_[2].riseAngle = 50;
+    rings_[3].rotStart = rnd.range(360), rings_[3].maxHeight = 18, rings_[3].distance = 5.2f, rings_[3].riseAngle = 48;
+}
+
+void AbsorbRings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 100) {
+        for (int index = 0; index < 4; ++index) {
+            Ring& r = rings_[index];
+            const int process = ++r.process;
+            if (process < 40) {
+                if (process < 16) r.alphaB += 5;
+            } else {
+                r.alphaB = std::max(0, r.alphaB - 2);
+            }
+            const float swing = r.maxHeight * 0.25f, middle = r.maxHeight * 0.75f;
+            for (int col = 0; col < 21; ++col) {
+                const int phase = index < 2 ? col * 34 + process * (index == 0 ? 4 : 3) : (process + col * 17) * 2;
+                float h = swing * sinDeg(static_cast<float>(phase % 360)) + middle;
+                if (process <= 90) h *= sinDeg(static_cast<float>(process));
+                r.height[col] = h;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void AbsorbRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const Tint t = tintOf(4);
+    for (const Ring& r : rings_)
+        drawBand(out, tex, t, 360, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
+}
+
 // ---- Grand Cross ----------------------------------------------------------------------------------------------------
 
 GrandCross::GrandCross(double born) : born_(born) {

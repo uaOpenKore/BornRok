@@ -2418,6 +2418,7 @@ void GameScene::onExit(Application& app) {
     waterBalls_.clear();
     facingSheets_.clear();
     quadRings_.clear();
+    grandCrosses_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5270,7 +5271,7 @@ void GameScene::pumpStream(Application& app) {
                     // Grand Cross (254, exe 0x5ba4e2: cross_old+explosive_1_128+alpha_center), Asura Strike
                     // (271, 0x5db1b3: asura1..16 kanji), Soul Breaker (379, 0x5db80e: S/O/U/L letters).
                     // Attack skills -> arrive on 0x1de; play at the target, debounce per cast.
-                    if (haveDst && (sd.skillId == 254 || sd.skillId == 271 || sd.skillId == 379 ||
+                    if (haveDst && (sd.skillId == 271 || sd.skillId == 379 ||
                                     sd.skillId == 5 ||    // SM_BASH: grey debris burst (S.)
                                     sd.skillId == 382) &&  // SN_SHARPSHOOTING: grey scatter (S. — keep it!) + vortex below
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
@@ -5776,6 +5777,18 @@ void GameScene::pumpStream(Application& app) {
                         } else if (auto it = actors_.find(sn.src); it != actors_.end()) {
                             it->second.attackStart = time_;
                             it->second.attackUntil = time_ + kSkillAnimSecs;
+                        }
+                    }
+                    // Grand Cross (254, CR_GRANDCROSS, a self skill): the client's EF_GRANDCROSS walls and cross on the
+                    // crusader (roBrowserLegacy Rag/GrandCross.js); replaces the coded burst at each victim
+                    if (sn.skillId == 254 && (lastGcSkill_ != 254 || time_ - lastGcAt_ > 0.3)) {
+                        Vec3 cp;
+                        bool have = false;
+                        if (sn.src == app.session().accountId) cp = playerPos_, have = true;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos, have = true;
+                        if (have) {
+                            lastGcSkill_ = 254, lastGcAt_ = time_;
+                            grandCrosses_.push_back({cfx::GrandCross(time_), sn.src, cp, cp});
                         }
                     }
                     // Reflect Shield (252, CR_REFLECTSHIELD) / Defender (257, CR_DEFENDER): the client's four rings round
@@ -8649,6 +8662,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     waterBalls_.clear();
     facingSheets_.clear();
     quadRings_.clear();
+    grandCrosses_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16382,6 +16396,18 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Grand Cross's walls (where it began) and cross (following the crusader) (EF_GRANDCROSS).
+            if (!grandCrosses_.empty()) {
+                std::erase_if(grandCrosses_, [&](const GrandCrossFx& g) { return g.eff.finished(time_); });
+                for (GrandCrossFx& g : grandCrosses_) {
+                    if (g.gid == app.session().accountId) g.crossAt = playerPos_;
+                    else if (auto a = actors_.find(g.gid); a != actors_.end()) g.crossAt = a->second.pos;
+                    g.eff.advance(time_);
+                    g.eff.draw(cfxBatch_, fxTexture(app, "ring_white.tga"), fxTexture(app, "ring_yellow.tga"), g.wallsAt,
+                               g.crossAt);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -1150,6 +1150,37 @@ private:
     Ring rings_[4];
 };
 
+// Grand Cross (EF_GRANDCROSS, roBrowserLegacy Rag/GrandCross.js + CastRing.js grandCross, CRagEffect GrandCrossRings),
+// on the crusader: four walls a quarter round each (ring_white.tga, pink 255,175,175, added), 19.9 out from four
+// points 23 off the middle, standing up to 120 by the sine of their age and narrowing 0.01 a tick, brightening 10 a
+// tick for 10 ticks and then dimming 1 a tick (they stay where they began); and a cross of two bars (ring_yellow.tga)
+// 48 by 6.4, growing 0.005 a tick each way, its four walls standing up by the sine of its age (to 60 at its 90th
+// tick), blended, its face added at half their alpha; it brightens 9 a tick over 9 ticks and dims 1 a tick.
+class GrandCross {
+public:
+    explicit GrandCross(double born);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    // `walls`: ring_white.tga at the walls' spot; `cross`: ring_yellow.tga at the crusader
+    void draw(QuadBatch& out, const Texture* walls, const Texture* cross, const Vec3& wallsAt, const Vec3& crossAt) const;
+
+private:
+    struct Wall {
+        bool life = true;
+        int process = 0, alphaB = 0, rotStart = 0, side = 0;
+        float distance = 19.9f, height = 0, x = 0, z = 0;
+    };
+    struct Bar {
+        bool life = true;
+        int process = 0, alpha = 0, turn = 0;
+        float lng = 24, wide = 3.2f, up = 0;
+    };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Wall walls_[4];
+    Bar bars_[2];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

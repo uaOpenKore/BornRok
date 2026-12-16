@@ -882,6 +882,109 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Grand Cross ----------------------------------------------------------------------------------------------------
+
+GrandCross::GrandCross(double born) : born_(born) {
+    static constexpr int kWalls[4][3] = {{180, 23, 23}, {90, 23, -23}, {0, -23, -23}, {270, -23, 23}};
+    for (int i = 0; i < 4; ++i)
+        walls_[i].rotStart = kWalls[i][0], walls_[i].x = static_cast<float>(kWalls[i][1]),
+        walls_[i].z = static_cast<float>(kWalls[i][2]), walls_[i].side = i;
+    bars_[1].turn = 90;
+}
+
+void GrandCross::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        for (Wall& w : walls_) {
+            if (!w.life) continue;
+            ++w.process;
+            w.distance -= 0.01f;
+            if (w.process >= 10) {
+                if (--w.alphaB <= 0) w.life = false;
+            } else {
+                w.alphaB += 10;
+            }
+            w.height = 120.0f * sinDeg(static_cast<float>(w.process % 360));
+        }
+        for (Bar& b : bars_) {
+            if (!b.life) continue;
+            const int process = ++b.process;
+            if (process < 10) {
+                b.alpha += 9;
+            } else if (--b.alpha < 1) {
+                b.life = false;
+            }
+            b.wide += 0.005f, b.lng += 0.005f;
+            b.up = sinDeg(static_cast<float>(process % 360)) * 60.0f;
+        }
+        ++ticks_;
+    }
+}
+
+void GrandCross::draw(QuadBatch& out, const Texture* wallTex, const Texture* crossTex, const Vec3& wallsAt,
+                      const Vec3& crossAt) const {
+    const auto place = [](const Vec3& base, const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    if (wallTex)
+        for (const Wall& w : walls_) {
+            if (!w.life || w.alphaB <= 0) continue;
+            // nine edges 10 degrees apart round its quarter, upright, the wall moved by its offset
+            Vec3 prevFoot{}, prevHead{};
+            for (int part = -1, count = 0; count < 90; count += 10) {
+                const float angle = static_cast<float>((w.rotStart + count) % 360);
+                const Vec3 foot{cosDeg(angle) * w.distance + w.x, 0.0f, sinDeg(angle) * w.distance + w.z};
+                const Vec3 head{foot.x, -w.height, foot.z};
+                if (part >= 0) {
+                    Quad q;
+                    q.tex = wallTex;
+                    q.abgr = packColor(255, 175, 175, std::min(255, w.alphaB));
+                    q.src = kSrcAlpha, q.dst = kOne;
+                    const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
+                    q.p[0] = place(wallsAt, prevHead), q.u[0] = l, q.v[0] = 0;
+                    q.p[1] = place(wallsAt, head), q.u[1] = r, q.v[1] = 0;
+                    q.p[2] = place(wallsAt, prevFoot), q.u[2] = l, q.v[2] = 1;
+                    q.p[3] = place(wallsAt, foot), q.u[3] = r, q.v[3] = 1;
+                    out.add(q);
+                }
+                ++part;
+                prevFoot = foot, prevHead = head;
+            }
+        }
+    if (crossTex)
+        for (const Bar& b : bars_) {
+            if (!b.life || b.alpha <= 0) continue;
+            const float cs = cosDeg(static_cast<float>(b.turn)), sn = sinDeg(static_cast<float>(b.turn));
+            const auto corner = [&](float x, float z, float up) {
+                return place(crossAt, Vec3{cs * x - sn * z, -1.0f - up, sn * x + cs * z});
+            };
+            const Vec3 one = corner(b.lng, -b.wide, 0), two = corner(-b.lng, -b.wide, 0);
+            const Vec3 three = corner(b.lng, b.wide, 0), four = corner(-b.lng, b.wide, 0);
+            const Vec3 upOne = corner(b.lng, -b.wide, b.up), upTwo = corner(-b.lng, -b.wide, b.up);
+            const Vec3 upThree = corner(b.lng, b.wide, b.up), upFour = corner(-b.lng, b.wide, b.up);
+            // RenderTeiRect(one, two, three, four): one / two along the bottom, four / three along the top
+            const auto rect = [&](const Vec3& p1, const Vec3& p2, const Vec3& p3, const Vec3& p4, int alpha, bool added) {
+                Quad q;
+                q.tex = crossTex;
+                q.abgr = packColor(255, 255, 255, std::clamp(alpha, 0, 255));
+                q.src = kSrcAlpha, q.dst = added ? kOne : kInvSrcAlpha;
+                q.p[0] = p4, q.u[0] = 0, q.v[0] = 0;
+                q.p[1] = p3, q.u[1] = 1, q.v[1] = 0;
+                q.p[2] = p1, q.u[2] = 0, q.v[2] = 1;
+                q.p[3] = p2, q.u[3] = 1, q.v[3] = 1;
+                out.add(q);
+            };
+            rect(three, one, upOne, upThree, b.alpha, false);
+            rect(one, two, upTwo, upOne, b.alpha, false);
+            rect(two, four, upFour, upTwo, b.alpha, false);
+            rect(four, three, upThree, upFour, b.alpha, false);
+            const int half = b.alpha / 2;
+            rect(three, one, two, four, half, true);
+            rect(four, two, one, three, half, true);
+        }
+}
+
 // ---- Four rings (Defender, Reflect Shield) ------------------------------------------------------------------------
 
 QuadRings::QuadRings(double born) : born_(born) {

@@ -743,7 +743,11 @@ const char* skillSfx(u16 id) {
         case 6: return "effect/swordman_provoke";        // SM_PROVOKE
         case 276: return "effect/sage_magic rod";        // SA_MAGICROD (EF_MAGICROD wav)
         case 277: return "effect/sage_spell breake";     // SA_SPELLBREAKER (EF_SPELLBREAKER wav)
-        case 488: return "effect/\xc7\xec\xb8\xa3\xb8\xf0\xb5\xe5\xc0\xc7 \xc1\xf6\xc6\xce\xc0\xcc";  // CG_HERMODE: 헤르모드의 지팡이 (roBrowserLegacy 517_music)
+        case 488: return "effect/\xc7\xec\xb8\xa3\xb8\xf0\xb5\xe5\xc0\xc7 \xc1\xf6\xc6\xce\xc0\xcc";
+        case 355: return "effect/\xbf\xc0\xb6\xf3 \xba\xed\xb7\xb9\xc0\xcc\xb5\xe5";  // LK_AURABLADE: 오라 블레이드 (SkillUseEffect)
+        case 395: return "effect/\xb4\xde\xba\xfb";  // CG_MOONLIT: 달빛 (SkillUseEffect)
+        case 370: return "effect/\xb8\xcd\xc8\xa3\xb0\xe6\xc6\xc4\xbb\xea";  // CH_PALMSTRIKE: 맹호경파산 (SkillMessage)
+        case 483: return "effect/ef_firewall";  // HW_GANBANTEIN: EF_FireWall.wav (GroundSkillEffect)  // CG_HERMODE: 헤르모드의 지팡이 (roBrowserLegacy 517_music)
         case 27: return "effect/warp";                   // AL_WARP
         case 35: return "effect/acolyte_cure";           // AL_CURE
         case 45: return "effect/ac_concentration";       // AC_CONCENTRATION
@@ -5137,16 +5141,18 @@ void GameScene::pumpStream(Application& app) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         pressures_.push_back({cfx::Pressure(time_, sd.dst * 2654435761u + 367u), sd.dst, dstPos, false, time_});
                     }
-                    // Glacier Fist (371, CH_TIGERFIST): the client's EF_GUMGANG3 yellow cross of rings on the champion
-                    // and EF_BASH3D2 beams on the one struck, mon_맹룡과강.wav at tick 5 (roBrowserLegacy
-                    // effectIdOnCaster 263, effectId 377; Rag/CastRing.js cross level 1, Rag/FanBeam.js kind 2)
+                    // Glacier Fist (371, CH_TIGERFIST): as the client's SkillMessage switch, EF_BASH3D2 beams and the
+                    // EF_GUMGANG3 yellow cross of rings both on the champion (and a quake); the beams' own
+                    // mon_맹룡과강.wav at their tick 5 (Rag/FanBeam.js kind 2, Rag/CastRing.js cross level 1)
                     if (haveDst && sd.skillId == 371 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         Vec3 cp;
-                        if (posOf(sd.src, cp)) spinCrosses_.push_back({cfx::SpinCross(time_, 300, 1), sd.src, 371, cp});
-                        fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, sd.dst * 2654435761u + 377u),
-                                             sd.dst, dstPos, time_ + 5 * cfx::kTickSec,
-                                             "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav"});
+                        if (posOf(sd.src, cp)) {
+                            spinCrosses_.push_back({cfx::SpinCross(time_, 300, 1), sd.src, 371, cp});
+                            fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, sd.src * 2654435761u + 377u),
+                                                 sd.src, cp, time_ + 5 * cfx::kTickSec,
+                                                 "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav"});
+                        }
                     }
                     // Arrow Vulcan (394, CG_ARROWVULCAN): the client's EF_TRIPLEATTACK3 pink streaks running from about
                     // the clown/gypsy toward the target, 애로우 발칸.wav at tick 30 (roBrowserLegacy effectId 393,
@@ -5189,9 +5195,9 @@ void GameScene::pumpStream(Application& app) {
                             lineStreaks_.push_back({cfx::LineStreaks(time_, sd.src * 2654435761u + 439u, 0, ang, 300), 0u,
                                                     cp, 0.0, nullptr, "line3.tga"});
                     }
-                    // Chain Crush (372, CH_CHAINCRUSH): the client's EF_CHEMICAL2DASH pale yellow streaks racing along
-                    // the ground past the one struck, the way the champion strikes, 연주붕권.wav at tick 44
-                    // (roBrowserLegacy effectId 512, Rag/LineStreak.js layered 10/11)
+                    // Chain Crush (372, CH_CHAINCRUSH): as the client's SkillMessage switch, EF_GUMGANG3 on the champion
+                    // and EF_CHEMICAL2DASH pale yellow streaks racing from them toward the one struck, its own
+                    // 연주붕권.wav at tick 44 (Rag/LineStreak.js layered 10/11, Rag/CastRing.js cross level 1)
                     if (haveDst && sd.skillId == 372 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         Vec3 cp;
@@ -5199,9 +5205,12 @@ void GameScene::pumpStream(Application& app) {
                                             ? cfx::LineStreaks::heading(-(dstPos.x - cp.x) / cfx::kWorldPerUnit,
                                                                         (dstPos.z - cp.z) / cfx::kWorldPerUnit)
                                             : 0;
-                        lineStreaks_.push_back({cfx::LineStreaks(time_, sd.dst * 2654435761u + 512u, 10, ang, 300), sd.dst,
-                                                dstPos, time_ + 44 * cfx::kTickSec,
-                                                "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
+                        if (posOf(sd.src, cp)) {
+                            spinCrosses_.push_back({cfx::SpinCross(time_, 300, 1), sd.src, 371, cp});
+                            lineStreaks_.push_back({cfx::LineStreaks(time_, sd.src * 2654435761u + 512u, 10, ang, 300), 0u,
+                                                    cp, time_ + 44 * cfx::kTickSec,
+                                                    "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
+                        }
                     }
                     // Martyr's Reckoning (368, PA_SACRIFICE, an attack here): the client's EF_BASH3D beams on the one
                     // struck, its sound (세크리파이스.wav) at tick 22 (roBrowserLegacy effectId 366, Rag/FanBeam.js)
@@ -5623,9 +5632,16 @@ void GameScene::pumpStream(Application& app) {
                     // sparks bouncing off the struck one (roBrowserLegacy hitEffectId 376, Rag/HitLine.js)
                     if (haveDst && sd.skillId == 370)
                         hitLines_.push_back({cfx::HitLineSparks(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0), 2), dstPos});
-                    // Combo Finish (273, MO_COMBOFINISH): the client's EF_HITLINE sparks bouncing off the struck one
-                    if (haveDst && sd.skillId == 273)
-                        hitLines_.push_back({cfx::HitLineSparks(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
+                    // Combo Finish (273, MO_COMBOFINISH): as the client's SkillMessage switch, mon_맹룡과강.wav, and
+                    // EF_GUMGANG3 and EF_HITLINE sparks on the monk (and a quake)
+                    if (haveDst && sd.skillId == 273) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            hitLines_.push_back({cfx::HitLineSparks(time_, sd.src * 2654435761u + static_cast<u32>(time_ * 1000.0)), cp});
+                            spinCrosses_.push_back({cfx::SpinCross(time_, 300, 1), sd.src, 371, cp});
+                            playWorldSfx(app, "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav", cp);
+                        }
+                    }
                     // Investigate (266, MO_INVESTIGATE): the client's EF_CHIMTO, 이팩트\침투경_.spr left on the
                     // target, 2.5 big at alpha 200, facing the monk, for its 16 ticks, with mon_침투경.wav
                     if (haveDst && sd.skillId == 266) {
@@ -6345,13 +6361,9 @@ void GameScene::pumpStream(Application& app) {
                         // Volcano / Deluge / Whirlwind / Magnetic Earth (285-288): the client's spinning cross of
                         // rings on the sage (roBrowserLegacy effectIdOnCaster EF_VOLCANO 225 / DELUGE 236 /
                         // VIOLENTGALE 237 / LANDPROTECTOR 238, Rag/CastRing.js cross)
-                        // Ganbantein (483, HW_GANBANTEIN): the client's EF_GANBANTEIN white cross of rings and EF_WIND
-                        // blue arcs at the cell, _heal_effect.wav (roBrowserLegacy effectId 223, groundEffectId 224)
-                        if (gs.skillId == 483) {
-                            spinCrosses_.push_back({cfx::SpinCross(time_, 300, 2), 0, 483, cell});
-                            windArcs_.push_back({cfx::WindArcs(time_), cell});
-                            playWorldSfx(app, "_heal_effect.wav", cell);
-                        }
+                        // Ganbantein (483, HW_GANBANTEIN): as the client's PlayGroundSkillEffect, EF_GANBANTEIN's white cross
+                        // of rings at the cell (EF_FireWall.wav from skillSfx)
+                        if (gs.skillId == 483) spinCrosses_.push_back({cfx::SpinCross(time_, 300, 2), 0, 483, cell});
                         if (gs.skillId >= 285 && gs.skillId <= 288) {
                             Vec3 cp = cell;
                             if (gs.src == app.session().accountId) cp = playerPos_;
@@ -6780,14 +6792,6 @@ void GameScene::pumpStream(Application& app) {
                     castRings_.erase(src);
                     if (cfx::CastRings::handles(aura))
                         castRings_.emplace(src, cfx::CastRings(aura, time_, static_cast<int>(ms / 16)));
-                    // Zen (401, CH_SOULCOLLECT): the client's EF_PORTAL5 pale yellow cloud arcs round the champion
-                    // as the cast begins (roBrowserLegacy beginCastEffectId [402, 12], Rag/StormKick.js Burst 1)
-                    if (sid == 401) {
-                        Vec3 zp = playerPos_;
-                        if (src != app.session().accountId)
-                            if (auto ci = actors_.find(src); ci != actors_.end()) zp = ci->second.pos;
-                        windArcs_.push_back({cfx::WindArcs(time_, true, src * 2654435761u + 402u), zp, src});
-                    }
                     noteSkillShout(src, sid);  // overhead skill-name yell at cast start (S.)
                     // S.: "на всех кастах кастующий должен останавливаться" -> the caster stands still while
                     // casting. Stop its glide the moment the cast begins (self: also drop the walk target /

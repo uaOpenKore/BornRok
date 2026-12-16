@@ -1920,6 +1920,35 @@ private:
     Band bands_[4];
 };
 
+// The portals' ring clouds (roBrowserLegacy Rag/Portal.js, CRagEffect VioletRingCloud): EF_PORTAL2 (blue: columns of
+// magic_violet.tga, ripples of ring_blue.tga, tint 4) and EF_PORTAL3 (`red`: ring_red.tga for both, tint 10). At once
+// three columns 50 tall 4 / 3 / 2 out (CastRing pulse kind 1: turning 8 + index degrees a tick, standing whole as they
+// rise over 90 ticks, brightening 5 a tick for 15, fading 2 a tick from their 1400th); a tick on a ripple of three low
+// bands (CastRing ripple) `lag` 10 (20) ticks apart: blue ones spread 0.5 a tick and past 7 fade 15 a tick, starting
+// again from the middle; red ones close in 0.25 a tick from 14 and fade 7 a tick within 7. The arcs are WindArcs::portal.
+class PortalCloud {
+public:
+    // `ready` (EF_READYPORTAL2, CastRing ripple(5, 1, ring_blue), BlueRingWave): only the blue ripple, tint 5, its
+    // bands done once faded after 120 ticks, for 200
+    PortalCloud(double born, bool red, std::uint32_t seed, bool ready = false);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= (ready_ ? 200 : 9999); }
+    bool ready() const { return ready_; }
+    bool red() const { return red_; }
+    void draw(QuadBatch& out, const Texture* column, const Texture* ripple, const Vec3& base) const;
+
+private:
+    struct Band {
+        int process = 0, rotStart = 0, alphaB = 0, riseAngle = 90;
+        float maxHeight = 0, distance = 0, height = 0;
+        bool life = true;
+    };
+    double born_ = 0.0;
+    long ticks_ = 0, clock_ = 0;
+    bool red_ = false, ready_ = false;
+    Band columns_[3], ripple_[3];
+};
+
 // A spinning cross of rings on a caster (roBrowserLegacy Rag/CastRing.js cross(texture, 0), CRagEffect
 // TexturedCrossKind): the Sage zones' casts, EF_VOLCANO (ring_red), EF_DELUGE (ring_blue), EF_VIOLENTGALE
 // (magic_green), EF_LANDPROTECTOR (ring_white). Four white blended bands 25 tall, a quarter turn apart, 1 to 4 out,
@@ -2154,6 +2183,10 @@ class WindArcs {
 public:
     // `portal4` (EF_PORTAL4, Burst kind 0): portal5's motion with white arcs 5 to 11 up and 4.5 to 7.5 out
     explicit WindArcs(double born, bool portal5 = false, std::uint32_t seed = 1, int wide = 0, bool portal4 = false);
+    // the portals' still arcs (EF_PORTAL2 blue, EF_PORTAL3 `red` = pink; Burst 'portal' / 'portal3'): four 30 wide a
+    // quarter turn apart, 9 / 7.5 / 6 / 4.5 out and 1.5 / 3.5 / 5.5 / 7.5 up, for `ticks`
+    static WindArcs portal(double born, bool red, long ticks);
+    bool lasting() const { return duration_ > 1000; }  // a portal's: gone with its unit
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -2162,7 +2195,7 @@ private:
     struct Arc { int process = 0, open = 0, turn = 0, alpha = 0, rise = 90; float reach = 0, length = 0, height = 8; };
     double born_ = 0.0;
     long ticks_ = 0, duration_ = 300;
-    bool portal5_ = false, portal4_ = false;
+    bool portal5_ = false, portal4_ = false, pink_ = false;
     int wide_ = 0;
     Arc arcs_[4];
 };

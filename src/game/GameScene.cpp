@@ -2632,6 +2632,7 @@ void GameScene::onExit(Application& app) {
     grandCrosses_.clear();
     absorbRings_.clear();
     pulseBands_.clear();
+    portalClouds_.clear();
     spinCrosses_.clear();
     teiSparks_.clear();
     chemRays_.clear();
@@ -10008,6 +10009,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     grandCrosses_.clear();
     absorbRings_.clear();
     pulseBands_.clear();
+    portalClouds_.clear();
     spinCrosses_.clear();
     teiSparks_.clear();
     chemRays_.clear();
@@ -12181,6 +12183,17 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             pulseBands_.push_back({cfx::PulseBands(325, time_, seed + 7u, true), gid, at});
             healBursts_.push_back({cfx::HealBurst(false, time_, seed + 1u, true), gid, at});
             playWorldSfx(app, "_heal_effect.wav", at);
+            return true;
+        case 316:  // EF_READYPORTAL2: a blue ripple on the caster (CastRing.js), EF_ReadyPortal.wav every 14 ticks
+            portalClouds_.push_back({cfx::PortalCloud(time_, false, seed, true), gid, at});
+            for (int t = 0; t < 200; t += 14)
+                timedSfx_.push_back({time_ + t * cfx::kTickSec, "effect/ef_readyportal.wav", gid, at});
+            return true;
+        case 317: case 341:  // EF_PORTAL2 / EF_PORTAL3: the portals' ring clouds (Portal.js), silent
+            std::erase_if(portalClouds_, [&](const PortalCloudFx& p) { return gid != 0 && p.gid == gid && !p.eff.ready(); });
+            std::erase_if(windArcs_, [&](const WindArcsFx& w) { return gid != 0 && w.gid == gid && w.eff.lasting(); });
+            portalClouds_.push_back({cfx::PortalCloud(time_, effectId == 341, seed), gid, at});
+            windArcs_.push_back({cfx::WindArcs::portal(time_ + 2 * cfx::kTickSec, effectId == 341, 9997), at, gid});
             return true;
         case 314: case 344: case 884:  // EF_EXIT2 / EF_ENTRY2 / EF_GRADIUS_LASER (Heal.js)
             pulseBands_.push_back({cfx::PulseBands(static_cast<int>(effectId), time_, seed), gid, at});
@@ -18169,7 +18182,10 @@ void GameScene::render(Application& app) {
             }
             // Ganbantein's wind arcs (EF_WIND), at the cell.
             if (!windArcs_.empty()) {
-                std::erase_if(windArcs_, [&](const WindArcsFx& w) { return w.eff.finished(time_); });
+                std::erase_if(windArcs_, [&](const WindArcsFx& w) {
+                    return w.eff.finished(time_) || (w.eff.lasting() && w.gid != 0 && w.gid != app.session().accountId &&
+                                                     !actors_.count(w.gid));
+                });
                 for (WindArcsFx& w : windArcs_) {
                     if (w.gid == app.session().accountId) w.pos = playerPos_;  // Zen's follow the champion
                     else if (w.gid != 0)
@@ -19814,6 +19830,20 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
                     c.eff.advance(time_);
                     c.eff.draw(cfxBatch_, fxTexture(app, "curse.bmp"), c.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // The portals' ring clouds (EF_PORTAL2 / 3), on their unit while it is there.
+            if (!portalClouds_.empty()) {
+                std::erase_if(portalClouds_, [&](const PortalCloudFx& p) {
+                    return p.eff.finished(time_) || (p.gid != 0 && p.gid != app.session().accountId && !actors_.count(p.gid));
+                });
+                for (PortalCloudFx& p : portalClouds_) {
+                    if (p.gid == app.session().accountId) p.pos = playerPos_;
+                    else if (auto it = actors_.find(p.gid); it != actors_.end()) p.pos = it->second.pos;
+                    p.eff.advance(time_);
+                    p.eff.draw(cfxBatch_, fxTexture(app, p.eff.red() ? "ring_red.tga" : "magic_violet.tga"),
+                               fxTexture(app, p.eff.red() ? "ring_red.tga" : "ring_blue.tga"), p.pos);
                 }
                 cfxBatch_.flush(pass);
             }

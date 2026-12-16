@@ -3417,6 +3417,18 @@ WindArcs::WindArcs(double born, bool portal5, std::uint32_t seed, int wide, bool
         arcs_[i].reach = kArcs[i][2], arcs_[i].length = kArcs[i][3];
 }
 
+WindArcs WindArcs::portal(double born, bool red, long ticks) {
+    WindArcs w(born);
+    w.duration_ = ticks;
+    w.pink_ = red;
+    static constexpr float kArcs[4][5] = {{30, 0, 9, 1.5f, 1.5f}, {30, 90, 7.5f, 1.5f, 3.5f}, {30, 180, 6, 1.5f, 5.5f},
+                                          {30, 270, 4.5f, 1.5f, 7.5f}};
+    for (int i = 0; i < 4; ++i)
+        w.arcs_[i].open = static_cast<int>(kArcs[i][0]), w.arcs_[i].turn = static_cast<int>(kArcs[i][1]),
+        w.arcs_[i].reach = kArcs[i][2], w.arcs_[i].length = kArcs[i][3], w.arcs_[i].height = kArcs[i][4];
+    return w;
+}
+
 void WindArcs::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < duration_) {
@@ -3432,6 +3444,7 @@ void WindArcs::advance(double now) {
                 continue;
             }
             if (portal5_ && a.process > 20) a.alpha = std::max(0, a.alpha - 2), a.reach += 0.1f;
+            if (a.process > 1400) a.alpha = std::max(0, a.alpha - 3);
             if (a.process < 12) a.alpha = std::min(250, a.alpha + 10);
         }
         ++ticks_;
@@ -3462,6 +3475,7 @@ void WindArcs::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const 
                 q.abgr = wide_     ? packColor(255, 255, 255, a.alpha)
                          : portal4_ ? packColor(255, 255, 255, a.alpha)
                          : portal5_ ? packColor(255, 255, 170, a.alpha)
+                         : pink_    ? packColor(255, 89, 182, a.alpha)
                                     : packColor(100, 100, 255, a.alpha);
                 q.src = kSrcAlpha, q.dst = kOne;
                 q.p[0] = place(lastHigh), q.u[0] = l, q.v[0] = 0;
@@ -3985,6 +3999,87 @@ void AbsorbRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
     const Tint t = tintOf(tint_);
     for (const Ring& r : rings_)
         drawBand(out, tex, t, 360, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
+}
+
+PortalCloud::PortalCloud(double born, bool red, std::uint32_t seed, bool ready) : born_(born), red_(red), ready_(ready) {
+    ClientRand rnd{seed};
+    static constexpr float kOut[3] = {4, 3, 2};
+    for (int i = 0; i < 3; ++i) columns_[i].rotStart = rnd.range(360), columns_[i].maxHeight = 50, columns_[i].distance = kOut[i];
+    const int lag = red ? 20 : 10;
+    for (int i = 0; i < 3; ++i) {
+        Band& b = ripple_[i];
+        b.process = -lag * i, b.maxHeight = 6.001f, b.rotStart = 25 * i, b.riseAngle = 2 + i;
+    }
+}
+
+void PortalCloud::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    const long life = ready_ ? 200 : 9999;
+    while (ticks_ < due && ticks_ < life) {
+        for (int i = 0; i < 3 && !ready_; ++i) {  // the columns (pulse kind 1)
+            Band& c = columns_[i];
+            const int process = ++c.process;
+            c.rotStart += i + 8;
+            if (c.rotStart >= 360) c.rotStart -= 360;
+            if (process < 1400) {
+                if (process < 16) c.alphaB += 5;
+            } else {
+                c.alphaB = std::max(0, c.alphaB - 2);
+            }
+            c.height = process <= 90 ? c.maxHeight * sinDeg(static_cast<float>(process)) : c.maxHeight;
+        }
+        if (ticks_ >= (ready_ ? 0 : 1))
+            for (int i = 0; i < 3; ++i) {  // the ripple (the portal's from the next tick)
+                Band& r = ripple_[i];
+                if (!r.life) continue;
+                ++r.process;
+                if (i == 0) ++clock_;
+                if (r.process <= 0) continue;
+                if (red_) {  // close3
+                    r.distance -= 0.25f;
+                    if (r.distance < 7.0f) {
+                        if (r.distance < 0.0f) r.distance = 0.0f;
+                        r.alphaB -= 7;
+                        if (r.alphaB < 0) {
+                            r.alphaB = 0;
+                            if (clock_ > 1400) r.life = false;
+                            else r.process = 0, r.distance = 14.0f;
+                        }
+                    }
+                    if (r.process < 20) r.alphaB = std::min(240, r.alphaB + 12);
+                } else {  // spread, pace 0
+                    r.distance += 0.5f;
+                    if (r.distance > 7.0f) {
+                        r.alphaB -= 15;
+                        if (r.alphaB < 0) {
+                            r.alphaB = 0;
+                            if (ready_ && clock_ > 120) r.life = false;  // pace 1: once
+                            else r.process = 0, r.distance = 0.0f;
+                        }
+                    }
+                    if (r.process < 10) r.alphaB = std::min(240, r.alphaB + 24);
+                }
+                r.height = r.process <= 10 ? r.maxHeight * sinDeg(static_cast<float>(r.process * 9)) : r.maxHeight;
+            }
+        ++ticks_;
+    }
+}
+
+void PortalCloud::draw(QuadBatch& out, const Texture* column, const Texture* ripple, const Vec3& base) const {
+    if (ticks_ < 1) return;
+    const Tint t = tintOf(ready_ ? 5 : red_ ? 10 : 4);
+    float h[21];
+    if (column && !ready_)
+        for (const Band& c : columns_) {
+            std::fill(std::begin(h), std::end(h), c.height);
+            drawBand(out, column, t, 360, c.rotStart, c.distance, c.riseAngle, h, c.alphaB, base);
+        }
+    if (ripple)
+        for (const Band& r : ripple_) {
+            if (!r.life || r.process <= 0) continue;
+            std::fill(std::begin(h), std::end(h), r.height);
+            drawBand(out, ripple, t, 360, r.rotStart, r.distance, r.riseAngle, h, r.alphaB, base);
+        }
 }
 
 PulseBands::PulseBands(int id, double born, std::uint32_t seed, bool second) : born_(born) {

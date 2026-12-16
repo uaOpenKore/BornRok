@@ -6583,6 +6583,28 @@ void GameScene::pumpStream(Application& app) {
                     // 0x11a field at off.4 is a generic val -- for buffs it carries the skill LEVEL,
                     // so the old `heal>0` test painted a bogus green number on Hide (val 65535),
                     // Angelus (lvl 10) etc. (S.: "почему хайд лечит на 65к / ангелус на 10").
+                    // WE_MALE (334, "I will protect you"): the client's heal on the partner, EF_HEAL for 200 to 1999
+                    // (its other amounts' EF_EXIT / EF_HEAL2 / EF_HEAL4 are not ported), and the HP in green;
+                    // WE_FEMALE (335, "I look up to you"): EF_ABSORBSPIRITS' blue rings on the partner and the SP in blue
+                    // (rbl SkillUseEffect heal / WE_FEMALE)
+                    if (haveT && sn.skillId == 334 && sn.heal >= 200 && sn.heal < 2000)
+                        healBursts_.push_back({cfx::HealBurst(false, time_, sn.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)),
+                                               sn.dst, tp});
+                    if (haveT && sn.skillId == 335)
+                        absorbRings_.push_back({cfx::AbsorbRings(time_, sn.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)),
+                                                sn.dst, tp});
+                    if (haveT && (sn.skillId == 334 || sn.skillId == 335) && sn.heal > 0) {
+                        DamageText d;
+                        d.pos = Vec3{tp.x, tp.y + 2.2f, tp.z};
+                        d.born = time_;
+                        d.drift = static_cast<float>((dmgSeq_++ % 5) - 2) * 11.0f;
+                        d.toSelf = (sn.dst == app.session().accountId);
+                        d.fromSelf = (sn.src == app.session().accountId);
+                        d.text = std::to_string(sn.heal);
+                        d.kind = sn.skillId == 335 ? DmgKind::SpHeal : DmgKind::Heal;
+                        d.dbl = false;
+                        dmgTexts_.push_back(d);
+                    }
                     if (haveT && sn.skillId == 28 && sn.heal > 0) {  // AL_HEAL
                         DamageText d;
                         d.pos = Vec3{tp.x, tp.y + 2.2f, tp.z};

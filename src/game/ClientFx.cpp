@@ -4079,6 +4079,64 @@ void ScreenFlash::draw(QuadBatch& out, const Texture* tex, const Vec3& base, con
 
 // ---- Magnum Break's blast ------------------------------------------------------------------------------------------
 
+void FlungShields::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 60) {
+        const int tick = static_cast<int>(ticks_);
+        if (tick <= 12 && tick % 3 == 0) {
+            Shield s;
+            s.way = rnd_.range(360);
+            const float behind = 2.5f * 15.0f;
+            s.places[0].at = {-behind * cosDeg(static_cast<float>(s.way)), -8.0f, -behind * sinDeg(static_cast<float>(s.way))};
+            s.places[0].alpha = 25;
+            shields_.push_back(s);
+        }
+        for (Shield& s : shields_) {
+            ++s.process;
+            if (s.process % 3 == 0)
+                for (int k = 3; k > 0; --k)
+                    s.places[k] = {s.places[k - 1].at, s.places[k - 1].turn, s.places[k - 1].alpha - (k == 1 ? 150 : 25)};
+            Place& p = s.places[0];
+            p.turn -= 15;
+            if (p.turn < 0) p.turn += 360;
+            if (s.process <= 5) p.alpha += 45;
+            if (s.process >= 15) p.alpha = std::max(0, p.alpha - 10);
+            p.at.x += 2.5f * cosDeg(static_cast<float>(s.way));
+            p.at.z += 2.5f * sinDeg(static_cast<float>(s.way));
+        }
+        ++ticks_;
+    }
+}
+
+void FlungShields::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                        const Vec3& camUp) const {
+    if (!tex) return;
+    const float k = kWorldPerUnit * 5.0f;
+    for (const Shield& s : shields_)
+        for (const Place& p : s.places) {
+            if (p.alpha <= 0) continue;
+            const Vec3 w = toWorld(p.at);
+            const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+            Vec3 corner[4];
+            for (int i = 0; i < 4; ++i) {
+                const float a = static_cast<float>((p.turn + i * 90) % 360);
+                const float x = cosDeg(a) * k, y = sinDeg(a) * k;
+                corner[i] = {c.x + camRight.x * x + camUp.x * y, c.y + camRight.y * x + camUp.y * y,
+                             c.z + camRight.z * x + camUp.z * y};
+            }
+            // RenderTeiRect(one, two, three, four): one (0,1), two (1,1), three (1,0), four (0,0)
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(255, 255, 255, std::min(255, p.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = corner[3], q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = corner[2], q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = corner[0], q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = corner[1], q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+}
+
 void MagnumRings::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 100) {

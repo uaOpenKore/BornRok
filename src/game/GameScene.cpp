@@ -2602,6 +2602,7 @@ void GameScene::onExit(Application& app) {
     facingSheets_.clear();
     curseSheets_.clear();
     magnumRings_.clear();
+    flungShields_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -5394,6 +5395,11 @@ void GameScene::pumpStream(Application& app) {
                                                     cp, time_ + 44 * cfx::kTickSec,
                                                     "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                         }
+                    }
+                    // Shield Chain (480): EF_SHIELDBOOMERANG3 on the target (PlaySkillEffect on TARGET)
+                    if (haveDst && sd.skillId == 480 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        playClientEffect(app, 520, sd.dst, dstPos);
                     }
                     // Napalm Vulcan (400): EF_NAPALMVALCAN on the target (PlaySkillEffect on TARGET: its sounds only)
                     if (haveDst && sd.skillId == 400 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
@@ -9664,6 +9670,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     facingSheets_.clear();
     curseSheets_.clear();
     magnumRings_.clear();
+    flungShields_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -12037,6 +12044,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
             curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
+            return true;
+        case 520:  // EF_SHIELDBOOMERANG3 (ShieldBoomerang.js): five shields flung past the unit, its sound
+            flungShields_.push_back({cfx::FlungShields(time_, seed), at});
+            playWorldSfx(app, "effect/cru_shield boomerang.wav", at);
             return true;
         case 401:  // EF_NAPALMVALCAN (ScreenHit.js): no pictures, the Napalm Beat sound on ticks 20, 30, 40, 50, 60
             for (int t = 20; t <= 60; t += 10)
@@ -18567,6 +18578,15 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Shield Chain's flung shields (EF_SHIELDBOOMERANG3), where it began.
+            if (!flungShields_.empty()) {
+                std::erase_if(flungShields_, [&](const FlungShieldsFx& f) { return f.eff.finished(time_); });
+                for (FlungShieldsFx& f : flungShields_) {
+                    f.eff.advance(time_);
+                    f.eff.draw(cfxBatch_, fxTexture(app, "shield_boomerang.bmp"), f.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

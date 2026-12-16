@@ -707,6 +707,27 @@ private:
 // tick 27 to 54 a ring of ring_yellow.tga round the unit, each wider (5, and 0.2 more a tick of the effect) and lower;
 // a ring is two bands of 20 panels leaning out from 3 up, white and added. The first band brightens 10 a tick to 80,
 // the second 5 to 40, for 8 ticks, then they fade 30 a tick. 100 ticks; follows the unit.
+// Shield Chain's shields (EF_SHIELDBOOMERANG3, roBrowserLegacy Rag/ShieldBoomerang.js Flung, CRagEffect
+// ShieldBoomerang3): at ticks 0, 3, 6, 9 and 12 a shield (shield_boomerang.bmp, a square 5 across facing the camera,
+// turning 15 degrees a tick, blended) flung from 37.5 behind the unit (each its own way at random), 8 up, straight past
+// it at 2.5 a tick; it fades in by 45 a tick over 5 and out by 10 a tick from its 15th, and every third tick leaves
+// its place behind for a trail of three, dimmer and dimmer. Where the effect began; it does not follow.
+class FlungShields {
+public:
+    FlungShields(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 60; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Place { Vec3 at{}; int turn = 0, alpha = 0; };
+    struct Shield { int way = 0, process = 0; Place places[4]; };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Shield> shields_;
+};
+
 class MagnumRings {
 public:
     explicit MagnumRings(double born) : born_(born) {}

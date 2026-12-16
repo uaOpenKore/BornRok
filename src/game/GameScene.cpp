@@ -11726,11 +11726,41 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             const K kind = effectId == 0 ? K::Hit1 : effectId == 3 ? K::Hit4 : K::SonicBlow;
             meleeHits_.push_back({cfx::MeleeHit(time_, seed, facing, kind), 0u, at});
             if (effectId == 3) playWorldSfx(app, "effect/ef_hit4.wav", at);
+            if (effectId == 122) playWorldSfx(app, "effect/assasin_sonicblow.wav", at);
             return true;
         }
         case 159: case 160:  // EF_TOPRANK / EF_PARTY: the ring under the unit (ActorMark.js); a new one replaces it
             std::erase_if(groundMarks_, [&](const GroundMarkFx& m) { return m.gid == gid && m.eff.party() == (effectId == 160); });
             groundMarks_.push_back({cfx::GroundMark(time_, effectId == 160), gid, at});
+            return true;
+        case 222: case 252:  // EF_DEFENDER (black) / EF_REFLECTSHIELD (yellow): four rings round the unit (QuadRings.js)
+            std::erase_if(quadRings_, [&](const QuadRingsFx& q) { return q.gid == gid; });
+            quadRings_.push_back({cfx::QuadRings(time_), gid, static_cast<u16>(effectId == 222 ? 257 : 252), Vec3{}});
+            return true;
+        case 262: case 276:  // EF_TEIHIT1 / EF_TEIHIT3: the plates flying out (HitPlates.js)
+            hitPlates_.push_back({cfx::HitPlates(time_, seed, effectId == 276), at});
+            return true;
+        case 310:  // EF_SPRINKLESAND: Sand Attack's sparks (RisingOrbs.js)
+            sandSparks_.push_back({cfx::SandSparks(time_, seed), at});
+            return true;
+        case 121: case 128:  // EF_SONICBLOW / EF_OVERTHRUST: the ring on the screen (ScreenFlash.js), EF_StoneCurse.wav
+            screenRings_.push_back({cfx::ScreenRing(time_, 40), gid, at});
+            if (effectId == 128) playWorldSfx(app, "effect/black_overthrust.wav", at);
+            playWorldSfx(app, "effect/ef_stonecurse.wav", at);
+            return true;
+        case 98:  // EF_HASTEUP: Adrenaline Rush's sparks and sparkles, its two sounds (at once and 30 ticks on)
+            hasteUps_.push_back({cfx::HasteUp(time_, seed), gid, at});
+            playWorldSfx(app, "effect/black_adrenalinerush_a.wav", at);
+            timedSfx_.push_back({time_ + 30 * cfx::kTickSec, "effect/black_adrenalinerush_b.wav", gid, at});
+            return true;
+        case 140:  // EF_REVIVE: Resurrection's yellow bands (Cylinder.js)
+            revives_.push_back({cfx::Revive(time_), at});
+            return true;
+        case 330: case 376:  // EF_HITLINE (white) / EF_HITLINE2 (red): the bouncing sparks (HitLine.js)
+            hitLines_.push_back({cfx::HitLineSparks(time_, seed, effectId == 376 ? 2 : 0), at});
+            return true;
+        case 394:  // EF_SPHEREWIND2: the pink rings of ivy round the unit (FeatherRing.js)
+            featherRings_.push_back({cfx::FeatherRings(time_, seed), gid, at, time_});
             return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});

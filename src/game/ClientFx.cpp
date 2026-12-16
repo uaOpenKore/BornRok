@@ -2084,6 +2084,57 @@ const AuraKind* auraKind(int k) {
 const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
 }  // namespace
 
+BubbleDrop::BubbleDrop(double born, std::uint32_t seed, bool dim) : born_(born), dim_(dim) {
+    ClientRand rnd{seed};
+    b_[0].spin = rnd.range(360);
+}
+
+void BubbleDrop::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    static const int kFainter[3] = {100, 25, 25};
+    while (ticks_ < due && ticks_ < 200) {
+        ++process_;
+        for (int i = 3; i > 0; --i)
+            if (process_ > i) b_[i] = B{b_[i - 1].y, b_[i - 1].alpha - kFainter[i - 1], b_[i - 1].spin};
+        if (process_ <= 10) b_[0].alpha += 20;
+        if (process_ < 50) {
+            b_[0].spin = (b_[0].spin + 345) % 360;
+            depth_ += 1.0f;
+            b_[0].y = depth_;
+        } else {
+            b_[0].alpha = std::max(0, b_[0].alpha - 10);
+        }
+        if (dim_)
+            for (B& b : b_) b.alpha = std::min(b.alpha, 100);
+        ++ticks_;
+    }
+}
+
+void BubbleDrop::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const {
+    if (!tex) return;
+    for (const B& b : b_) {
+        if (b.alpha <= 0) continue;
+        const Vec3 w = toWorld(Vec3{0.0f, b.y, 0.0f});
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        Vec3 k[4];
+        for (int i = 0; i < 4; ++i) {
+            const int a = (b.spin + 90 * i) % 360;
+            const float cx = cosDeg(static_cast<float>(a)) * kWorldPerUnit, cy = sinDeg(static_cast<float>(a)) * kWorldPerUnit;
+            k[i] = Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy, c.z + camRight.z * cx + camUp.z * cy};
+        }
+        // drawn as [two, one, four, three]: one (0,1), two (1,1), three (1,0), four (0,0)
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(130, 130, 250, std::min(255, b.alpha));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = k[2], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = k[3], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = k[1], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = k[0], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 FirstAidSparkle::FirstAidSparkle(double born, std::uint32_t seed, bool dim) : born_(born), dim_(dim) {
     ClientRand rnd{seed};
     turn_ = rnd.range(360);

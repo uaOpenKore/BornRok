@@ -2601,6 +2601,7 @@ void GameScene::onExit(Application& app) {
     auraGlows_.clear();
     footprints_.clear();
     firstAids_.clear();
+    bubbleDrops_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9797,6 +9798,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     auraGlows_.clear();
     footprints_.clear();
     firstAids_.clear();
+    bubbleDrops_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12418,6 +12420,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             }
             return true;
         }
+        case 665:  // EF_BUBBLE_DROP (BubbleDrop.js): its bubble on the unit (depth 50: no parameter by id)
+            if (bubbleDrops_.size() >= 32) bubbleDrops_.erase(bubbleDrops_.begin());
+            bubbleDrops_.push_back({cfx::BubbleDrop(time_, seed, mapBase_ == "ecl_fild01"), gid, at});
+            return true;
         case 309:  // EF_FIRSTAID (FirstAid.js): the sparkle where the unit is, _heal_effect.wav
             if (firstAids_.size() >= 16) firstAids_.erase(firstAids_.begin());
             firstAids_.push_back({cfx::FirstAidSparkle(time_, seed, mapBase_ == "ecl_fild01"), at});
@@ -18980,6 +18986,18 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Bubbles (EF_BUBBLE_DROP) on their unit.
+            if (!bubbleDrops_.empty()) {
+                std::erase_if(bubbleDrops_, [&](const BubbleDropFx& b) { return b.eff.finished(time_); });
+                const Texture* tex = fxTexture(app, "\xbd\xe3\xb4\xf5\xbd\xba\xc5\xe8\xc6\xc4\xc6\xbc\xc5\xac.tga");
+                for (BubbleDropFx& b : bubbleDrops_) {
+                    if (b.gid == app.session().accountId) b.pos = playerPos_;
+                    else if (auto a = actors_.find(b.gid); a != actors_.end()) b.pos = a->second.pos;
+                    b.eff.advance(time_);
+                    b.eff.draw(cfxBatch_, tex, b.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

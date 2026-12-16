@@ -2441,6 +2441,28 @@ private:
     bool maximize_ = false;
 };
 
+// A bubble (EF_BUBBLE_DROP, roBrowserLegacy Rag/BubbleDrop.js, CRagEffect Bubble_Drop): a camera-facing square of
+// 썬더스톰파티클.tga 1 from its middle to its corners, spinning 15 degrees a tick, moving 1 a tick for 50 ticks from
+// 50 off the unit's origin (client y -50) toward it, pale blue (130,130,250), added; brightening 20 a tick for 10
+// ticks, fading 10 a tick once there; three copies trail it, each where the one before was the tick before and 100
+// / 25 / 25 fainter. On ecl_fild01 no brighter than 100. Follows the unit; 200 ticks.
+class BubbleDrop {
+public:
+    BubbleDrop(double born, std::uint32_t seed, bool dim);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct B { float y = 0; int alpha = 0, spin = 0; };
+    double born_ = 0.0;
+    bool dim_ = false;
+    int process_ = 0;
+    float depth_ = -50.0f;
+    long ticks_ = 0;
+    B b_[4];
+};
+
 // First Aid's sparkle (EF_FIRSTAID, roBrowserLegacy Rag/FirstAid.js, CRagEffect FirstAid's PP_FIRSTAID): pikapika2.bmp
 // facing the camera 12 above where the unit was, 10 out breathing 5% (3 degrees a tick from a random phase), turned at
 // random, pale blue (150,150,250), added; brightening 4 a tick for 20 ticks, from its 101st fading 1 a tick (on

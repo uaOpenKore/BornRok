@@ -2908,7 +2908,7 @@ void FeatherRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) co
                 const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
                 Quad q;
                 q.tex = tex;
-                q.abgr = packColor(255, 89, 182, a.alpha);
+                q.abgr = blue_ ? packColor(100, 100, 255, a.alpha) : packColor(255, 89, 182, a.alpha);
                 q.src = kSrcAlpha, q.dst = kOne;
                 q.p[0] = place(lastHead), q.u[0] = l, q.v[0] = 0;
                 q.p[1] = place(head), q.u[1] = r, q.v[1] = 0;

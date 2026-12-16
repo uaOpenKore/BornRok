@@ -2269,6 +2269,9 @@ public:
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
     bool baby() const { return baby_; }
     bool finished(double now) const { return baby_ && (now - born_) / kTickSec > 200; }
+    // EF_SPHEREWIND: blue_ivy.bmp, CastRings' tint 4 (100,100,255) instead of the pink
+    void makeBlue() { blue_ = true; }
+    bool blue() const { return blue_; }
 
 private:
     struct Arc {
@@ -2277,7 +2280,7 @@ private:
     };
     double born_ = 0.0;
     long ticks_ = 0;
-    bool baby_ = false;
+    bool baby_ = false, blue_ = false;
     ClientRand rnd_;
     Arc arcs_[20];
 };

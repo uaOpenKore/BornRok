@@ -12648,6 +12648,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             featherRings_.push_back({cfx::FeatherRings(time_, seed, true), gid, at, time_});
             playWorldSfx(app, "effect/ef_blessing.wav", at);
             return true;
+        case 346: {  // EF_SPHEREWIND: the blue rings of ivy round the unit, for good (FeatherRing.js)
+            std::erase_if(featherRings_, [&](const FeatherRingsFx& f) { return f.gid == gid && f.eff.blue(); });
+            cfx::FeatherRings r(time_, seed);
+            r.makeBlue();
+            featherRings_.push_back({r, gid, at, time_});
+            return true;
+        }
         case 394:  // EF_SPHEREWIND2: the pink rings of ivy round the unit (FeatherRing.js)
             featherRings_.push_back({cfx::FeatherRings(time_, seed), gid, at, time_});
             return true;
@@ -17845,6 +17852,8 @@ void GameScene::render(Application& app) {
             if (!featherRings_.empty()) {
                 std::erase_if(featherRings_, [&](const FeatherRingsFx& f) {
                     if (f.eff.baby()) return f.eff.finished(time_);
+                    // EF_SPHEREWIND by id (99999999 ticks): for as long as its unit is in sight
+                    if (f.eff.blue()) return f.gid != app.session().accountId && !actors_.count(f.gid);
                     if (time_ - f.born < 1.0) return false;
                     if (time_ - f.born > 45.0) return true;
                     for (const auto& [gid, g] : groundUnits_)
@@ -17856,7 +17865,7 @@ void GameScene::render(Application& app) {
                     if (f.gid == app.session().accountId) f.pos = playerPos_;
                     else if (auto a = actors_.find(f.gid); a != actors_.end()) f.pos = a->second.pos;
                     f.eff.advance(time_);
-                    f.eff.draw(cfxBatch_, fxTexture(app, "fire_ivy.bmp"), f.pos);
+                    f.eff.draw(cfxBatch_, fxTexture(app, f.eff.blue() ? "blue_ivy.bmp" : "fire_ivy.bmp"), f.pos);
                 }
                 cfxBatch_.flush(pass);
             }

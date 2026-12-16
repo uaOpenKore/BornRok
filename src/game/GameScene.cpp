@@ -12662,6 +12662,45 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 420: case 421:  // EF_BABYBODY / EF_BABYBODY2: shrinking to half (over 45 ticks) / half size
             bodyShrinks_[gid] = {time_, effectId == 420};
             return true;
+        // More of Body.js by id: blinks (a colour on even ticks), steady colours, and the ids that do nothing
+        case 538:  // EF_GREENBODY: green, to tick 30
+            bodyFlickers_[gid] = {time_, Vec3{0.0f, 1.0f, 0.0f}, 0, 30, false};
+            return true;
+        case 768:  // EF_PURPLEBODY: magenta, to tick 30
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 0.0f, 1.0f}, 0, 30, false};
+            return true;
+        case 502:  // EF_PIERCEBODY: pale yellow, ticks 0-140, EF_BeginSpell.wav
+            bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 250.0f / 255.0f, 100.0f / 255.0f}, 0, 140, false};
+            playWorldSfx(app, "effect/ef_beginspell.wav", at);
+            return true;
+        case 385:  // EF_LINKLIGHT: (200, 150, 50) from tick 40 to 70
+            bodyFlickers_[gid] = {time_, Vec3{200.0f / 255.0f, 150.0f / 255.0f, 50.0f / 255.0f}, 40, 70, true};
+            return true;
+        case 396:  // EF_PINKBODY: pink (255, 89, 182) for good
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 89.0f / 255.0f, 182.0f / 255.0f}, 0, 99999999, true};
+            return true;
+        case 1065:  // EF_WHITEBODY: white, lit, 9999 ticks
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 1.0f, 1.0f}, 0, 9999, true};
+            return true;
+        case 963:  // EF_GRAYBODY: grey (105, 105, 105)
+            bodyFlickers_[gid] = {time_, Vec3{105.0f / 255.0f, 105.0f / 255.0f, 105.0f / 255.0f}, 0, 99999, true};
+            return true;
+        case 1037:  // EF_YELLOBODY: yellow (251, 200, 4)
+            bodyFlickers_[gid] = {time_, Vec3{251.0f / 255.0f, 200.0f / 255.0f, 4.0f / 255.0f}, 0, 99999, true};
+            return true;
+        case 380:  // EF_MAGICCRASHER: 매직 크래쉬.wav at tick 25 (its random colours 30-60 and screen shake: not here)
+            timedSfx_.push_back({time_ + 25 * cfx::kTickSec, "effect/\xb8\xc5\xc1\xf7 \xc5\xa9\xb7\xa1\xbd\xac.wav", gid, at});
+            return true;
+        case 403:  // EF_MAGICCRASHER2: swordman_provoke.wav at tick 25 (its random colours: not here)
+            timedSfx_.push_back({time_ + 25 * cfx::kTickSec, "effect/swordman_provoke.wav", gid, at});
+            return true;
+        case 652:  // EF_DAMAGE1: EF_hit2.wav (its damage mark: not here)
+            playWorldSfx(app, "effect/ef_hit2.wav", at);
+            return true;
+        case 105: case 198: case 443: case 489: case 490: case 837:
+            // EF_BLASTMINE, EF_TELEKHIT, EF_STOPRUN, EF_FLOWERCAST2/3, EF_ROLLINGCAST: the client draws nothing
+            // (EF_RAIN 161 is our weather, handled before this)
+            return true;
         case 368:  // EF_REDBODY (Body.js): the body red (255, 100, 100) for good
             bodyFlickers_[gid] = {time_, Vec3{1.0f, 100.0f / 255.0f, 100.0f / 255.0f}, 0, 99999, true};
             return true;

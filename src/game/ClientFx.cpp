@@ -2716,7 +2716,8 @@ void Pressure::drawRing(QuadBatch& out, const Texture* tex, const Vec3& base) co
 
 // ---- The wind's arcs (Ganbantein) ---------------------------------------------------------------------------------
 
-WindArcs::WindArcs(double born, bool portal5, std::uint32_t seed, int wide) : born_(born), portal5_(portal5), wide_(wide) {
+WindArcs::WindArcs(double born, bool portal5, std::uint32_t seed, int wide, bool portal4)
+    : born_(born), portal5_(portal5 || portal4), portal4_(portal4), wide_(wide) {
     if (wide) {
         duration_ = 100;
         ClientRand rnd{seed};
@@ -2734,8 +2735,8 @@ WindArcs::WindArcs(double born, bool portal5, std::uint32_t seed, int wide) : bo
         ClientRand rnd{seed};
         for (int i = 0; i < 4; ++i) {
             Arc& a = arcs_[i];
-            a.open = 30, a.turn = i * 90, a.height = static_cast<float>(i * 2 + 3), a.length = 1.0f;
-            a.reach = rnd.range(101) * 0.01f + 2.5f;
+            a.open = 30, a.turn = i * 90, a.height = static_cast<float>(i * 2 + (portal4 ? 5 : 3)), a.length = 1.0f;
+            a.reach = portal4 ? rnd.range(101) * 0.03f + 4.5f : rnd.range(101) * 0.01f + 2.5f;
             a.rise = rnd.range(21) + 80;
         }
         return;
@@ -2789,6 +2790,7 @@ void WindArcs::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const 
                 Quad q;
                 q.tex = tex;
                 q.abgr = wide_     ? packColor(255, 255, 255, a.alpha)
+                         : portal4_ ? packColor(255, 255, 255, a.alpha)
                          : portal5_ ? packColor(255, 255, 170, a.alpha)
                                     : packColor(100, 100, 255, a.alpha);
                 q.src = kSrcAlpha, q.dst = kOne;

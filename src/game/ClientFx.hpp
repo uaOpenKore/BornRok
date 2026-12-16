@@ -1820,7 +1820,8 @@ private:
 // ticks, from their 13th tick spreading 0.1 a tick and from their 51st fading 1 a tick; 100 ticks.
 class WindArcs {
 public:
-    explicit WindArcs(double born, bool portal5 = false, std::uint32_t seed = 1, int wide = 0);
+    // `portal4` (EF_PORTAL4, Burst kind 0): portal5's motion with white arcs 5 to 11 up and 4.5 to 7.5 out
+    explicit WindArcs(double born, bool portal5 = false, std::uint32_t seed = 1, int wide = 0, bool portal4 = false);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -1829,7 +1830,7 @@ private:
     struct Arc { int process = 0, open = 0, turn = 0, alpha = 0, rise = 90; float reach = 0, length = 0, height = 8; };
     double born_ = 0.0;
     long ticks_ = 0, duration_ = 300;
-    bool portal5_ = false;
+    bool portal5_ = false, portal4_ = false;
     int wide_ = 0;
     Arc arcs_[4];
 };

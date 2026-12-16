@@ -12062,8 +12062,14 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 365:  // EF_PRESSURE: Gloria Domini's ring and 프레셔.wav at tick 3 (Pressure.js)
             pressures_.push_back({cfx::Pressure(time_, seed), gid, at, false, time_});
             return true;
-        case 402:  // EF_PORTAL5: four pale yellow arcs round the unit (StormKick.js; its body tint: Body block)
+        case 402:  // EF_PORTAL5: four pale yellow arcs round the unit; body (250,250,200) ticks 5-65 (StormKick.js)
             windArcs_.push_back({cfx::WindArcs(time_, true, seed), at, gid});
+            bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 250.0f / 255.0f, 200.0f / 255.0f}, 5, 65, true};
+            return true;
+        case 389:  // EF_PORTAL4: four white arcs further out; body (220,250,220) ticks 5-25; Wind Walk's sound
+            windArcs_.push_back({cfx::WindArcs(time_, false, seed, 0, true), at, gid});
+            bodyFlickers_[gid] = {time_, Vec3{220.0f / 255.0f, 250.0f / 255.0f, 220.0f / 255.0f}, 5, 25, true};
+            playWorldSfx(app, "effect/\xc0\xa9\xb5\xe5\xbf\xf6\xc5\xa9.wav", at);
             return true;
         case 16: case 215: case 99: case 82: {  // EF_BASH / EF_SUMMONSLAVE / EF_FLASHER / EF_TURNUNDEAD (ScreenFlash.js)
             using K = cfx::BashFlash::Kind;

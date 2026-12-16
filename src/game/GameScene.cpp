@@ -4636,22 +4636,11 @@ void GameScene::pumpStream(Application& app) {
                         if (gid == hoveredGid_) hoveredGid_ = 0;
                         break;  // keep the actor (and its name/HP) until the motion finishes
                     }
-                    // Teleport / winged away (reason 3 = CLR_TELEPORT): play the classic teleport
-                    // effect at the spot the unit left, so a warp-out isn't an instant pop (S.: "когда
-                    // кто-то телепортируется должна быть анимация"). gid 0 = ground-anchored (the unit
-                    // is about to be erased, so it can't be followed).
-                    if (reason == 3) {
-                        if (auto it = actors_.find(gid); it != actors_.end()) {
-                            // skillEffect()/StrEffect::load prepend "data/texture/effect/", so the name
-                            // must NOT include it (the log showed the doubled data/texture/effect/effect/
-                            // ef_teleportation.str miss). -> "ef_teleportation".
-                            static const char* kTele = "ef_teleportation";
-                            if (skillEffect(app, kTele))
-                                skillFx_.push_back({it->second.pos, time_, kTele, 0});
-                            // data/wav/effect/ef_teleportation.wav — the classic teleport sound, so nearby
-                            // players HEAR someone teleport (S.). No-op if the wav/flac is absent.
-                            playWorldSfx(app, "effect/ef_teleportation.wav", it->second.pos);
-                        }
+                    // Left by a warp / logout (2) or teleported away (3): the client's EF_TELEPORTATION2 rings and
+                    // ef_teleportation.wav where the unit was (rbl onEntityVanish), unless it was invisible.
+                    if (reason == 2 || reason == 3) {
+                        if (auto it = actors_.find(gid); it != actors_.end() && !(it->second.info.option & 0x46))
+                            playClientEffect(app, 304u, 0, it->second.pos);
                     }
                     actors_.erase(gid);
                     names_.erase(gid);

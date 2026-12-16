@@ -304,7 +304,7 @@ int castAuraEffect(unsigned skillId, unsigned element);
 class CastRings {
 public:
     static bool handles(int effectId);
-    CastRings(int effectId, double born, int castTicks);
+    CastRings(int effectId, double born, int castTicks, std::uint32_t seed = 0);
     bool finished(double now) const;
     void advance(double now);
     // `tex` loads a texture under data/texture/effect/ by name
@@ -320,7 +320,7 @@ private:
         float maxHeight = 0, distance = 0;
         float height[kSamples] = {};
     };
-    enum Motion : std::uint8_t { kGather, kRise, kWall };
+    enum Motion : std::uint8_t { kGather, kRise, kWall, kClose };
     struct Ring {
         Motion motion = kGather;
         int tint = 0;
@@ -331,6 +331,9 @@ private:
     void stack(const char* texture, int kind);
     // the level 99 aura's ring (CastRing.js triple, TripleRingStack): three fainter, lower bands, tint 4 (7 large)
     void triple(const char* texture, bool large);
+    // Gravitation Field's explosion (CastRing.js closing, TexturedCrossFade): four rings of 315 degrees at random
+    // turns, pale blue (tint 4), 20 out to 18.5, closing in 0.2 a tick as they turn 4 a tick
+    void closing(const char* texture, std::uint32_t seed);
     void tick();
     void drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const;
 

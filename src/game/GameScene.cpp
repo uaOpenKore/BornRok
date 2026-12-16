@@ -2565,6 +2565,7 @@ void GameScene::onExit(Application& app) {
     auras_.clear();
     castRings_.clear();
     levelAuras_.clear();
+    gravityRings_.clear();
     groundScopes_.clear();
     lockOns_.clear();
     iceFx_.clear();
@@ -9591,6 +9592,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     castBars_.clear();     // drop any in-progress cast bars across the warp
     castRings_.clear();
     levelAuras_.clear();
+    gravityRings_.clear();
     groundScopes_.clear();
     lockOns_.clear();
     iceFx_.clear();
@@ -12017,6 +12019,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             // from the casts' rings (those are keyed by caster)
             lockOns_.erase(~gid);
             lockOns_.emplace(~gid, LockOnFx{gid, time_ + 200 * cfx::kTickSec, cfx::LockOn(time_)});
+            return true;
+        case 514:  // EF_GI_EXPLOSION (CastRing.js closing): Gravitation Field's four blue rings closing in, 300 ticks
+            gravityRings_.push_back({cfx::CastRings(514, time_, 300, seed), at});
             return true;
         case 200:  // EF_LEVEL99 (CastRing.js triple): three blue rings round the unit for good, silent
             levelAuras_.erase(gid);
@@ -18715,6 +18720,15 @@ void GameScene::render(Application& app) {
                     it->second.advance(time_);
                     it->second.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, p);
                     ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Gravitation Field's closing rings (EF_GI_EXPLOSION), where it went off
+            if (!gravityRings_.empty()) {
+                std::erase_if(gravityRings_, [&](const GravityRingsFx& g) { return g.eff.finished(time_); });
+                for (GravityRingsFx& g : gravityRings_) {
+                    g.eff.advance(time_);
+                    g.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, g.pos);
                 }
                 cfxBatch_.flush(pass);
             }

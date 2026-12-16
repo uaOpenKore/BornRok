@@ -401,7 +401,9 @@ private:
     // roBrowserLegacy (S. 16.12: «делай»): gid -> its aura; the textures loaded once.
     std::unordered_map<u32, cfx::Level99Aura> auras_;
     std::unordered_map<u32, cfx::CastRings> castRings_;  // gid -> its casting circle (cast aura)
-    std::unordered_map<u32, cfx::CastRings> levelAuras_;  // gid -> EF_LEVEL99's rings, for good (not a cast's)
+    std::unordered_map<u32, cfx::CastRings> levelAuras_;
+    struct GravityRingsFx { cfx::CastRings eff; Vec3 pos; };
+    std::vector<GravityRingsFx> gravityRings_;  // EF_GI_EXPLOSION, where it went off  // gid -> EF_LEVEL99's rings, for good (not a cast's)
     struct GroundScopeFx { u16 skillId = 0, x = 0, y = 0; double start = 0.0, end = 0.0; };
     std::unordered_map<u32, GroundScopeFx> groundScopes_;  // caster gid -> its ground cast's target square
     struct LockOnFx { u32 dst = 0; double end = 0.0; cfx::LockOn ring; };

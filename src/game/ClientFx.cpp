@@ -716,7 +716,7 @@ bool CastRings::handles(int id) {
     }
 }
 
-CastRings::CastRings(int id, double born, int castTicks) : born_(born), duration_(castTicks) {
+CastRings::CastRings(int id, double born, int castTicks, std::uint32_t seed) : born_(born), duration_(castTicks) {
     // a casting circle of two rings (alpha 45 and 25)
     const auto pair = [&](const char* tex, int kind) {
         duration_ = std::max(duration_, 56);
@@ -755,6 +755,7 @@ CastRings::CastRings(int id, double born, int castTicks) : born_(born), duration
         case 179: stacked("ring_purple.tga", 3); break; // EF_CHANGEPOISON
         case 911: pair("ring_white.tga", 15); break;    // EF_GREENCASTING
         case 200: triple("ring_blue.tga", false); break; // EF_LEVEL99: lasts for good (99999999 ticks)
+        case 514: closing("ring_blue.tga", seed); break; // EF_GI_EXPLOSION (300 ticks)
         default: break;
     }
 }
@@ -811,12 +812,39 @@ void CastRings::triple(const char* texture, bool large) {
     rings_.push_back(r);
 }
 
+void CastRings::closing(const char* texture, std::uint32_t seed) {
+    ClientRand rnd{seed};
+    Ring r;
+    r.motion = kClose;
+    r.tint = 4;
+    r.texture = texture;
+    for (int i = 0; i < 4; ++i) {
+        Band& b = r.bands[i];
+        b.fullDisplayAngle = 315, b.maxHeight = 15, b.rotStart = rnd.range(360);
+        b.distance = 20.0f - static_cast<float>(i) * 0.5f, b.riseAngle = 50;
+    }
+    rings_.push_back(r);
+}
+
 void CastRings::tick() {
     ++ticks_;
     if (ticks_ > duration_) return;
     for (Ring& r : rings_) {
         for (int index = 0; index < 4; ++index) {
             Band& b = r.bands[index];
+            if (r.motion == kClose) {
+                // turning 4 a tick and closing in 0.2, brightening 8 a tick (to 160) for 30 ticks; the heights, a
+                // half sine along it, rise over 90 ticks
+                ++b.process;
+                b.rotStart += 4;
+                if (b.rotStart > 359) b.rotStart -= 360;
+                if (b.process < 31) b.alphaB = std::min(160, b.alphaB + 8);
+                b.distance -= 0.2f;
+                if (b.process < 91)
+                    for (int s = 0; s < kSamples; ++s)
+                        b.height[s] = sinDeg(static_cast<float>(s * 9)) * b.maxHeight * sinDeg(static_cast<float>(b.process));
+                continue;
+            }
             if (r.motion == kGather) {
                 // creep: outward and leaning over, fading; faded, again further in (till 30 ticks before the end)
                 if (++b.process <= 0) continue;

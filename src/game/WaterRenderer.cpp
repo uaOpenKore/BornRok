@@ -150,6 +150,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     u32 edgeStrips = 0;
     strips_.clear();
     for (auto& e : edgeCells_) e.clear();
+    stripDefs_.clear();
     w_ = W;
     h_ = H;
     waterY_ = waterY;
@@ -172,6 +173,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         };
         u8 cur = 0;
         auto quad = [&](float cx0, float cx1, float cz0, float cz1) {
+            stripDefs_.push_back({cx0, cx1, cz0, cz1, cur});
             const float wx0 = static_cast<float>(W) - cx0, wx1 = static_cast<float>(W) - cx1;
             const u32 b = static_cast<u32>(verts.size());
             verts.push_back({wx0, waterY, cz0, cx0 / 5.0f, cz0 / 5.0f, 0xffffffffu});
@@ -295,6 +297,8 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     strips0_ = strips_;
 
     ready_ = true;
+    stripsBuilt_ = false;
+    setStripBlocks({});  // to the horizon on every side until told where other maps lie
     log::info("WaterRenderer: type {} ({} frames) at y={}, {} water cells on {}x{} + {} strips to the horizon "
               "(level={} GND height [{}..{}])",
               type, frames_.size(), waterY, verts.size() / 4 - edgeStrips, W, H, edgeStrips, level, minH, maxH);
@@ -353,6 +357,12 @@ void WaterRenderer::destroy() {
     wallVbh_ = BGFX_INVALID_HANDLE;
     wallVerts_ = 0;
     wallMask_ = 0;
+    if (bgfx::isValid(stripVbh_)) bgfx::destroy(stripVbh_);
+    stripVbh_ = BGFX_INVALID_HANDLE;
+    stripVerts_ = 0;
+    stripDefs_.clear();
+    stripBlocks_.clear();
+    stripsBuilt_ = false;
     wallDy_ = 0.0f;
     for (auto& e : edgeCells_) e.clear();
     wet_.clear();
@@ -392,15 +402,12 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
     // after the opaque ground/models.
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA;
     // the cells, then each side's strips to the horizon unless a map lies beside that side
+    // (the strips come from stripVbh_, clipped at the other maps' ground; edgeBlock 0x0f = a neighbour: none)
     std::vector<std::pair<u32, u32>> ranges{{0u, cellIdx_}};
-    for (const Strip& st : strips_) {
-        if (st.mask & edgeBlock) continue;
-        if (ranges.back().first + ranges.back().second == st.start) ranges.back().second += st.count;
-        else ranges.push_back({st.start, st.count});
-    }
-    const auto draw = [&](u32 rs, u32 rc, bool wall) {
+    const auto draw = [&](u32 rs, u32 rc, int what) {  // 0 cells, 1 wall, 2 strips
     if (offset) bgfx::setTransform(offset);
-    if (wall) bgfx::setVertexBuffer(0, wallVbh_, 0, wallVerts_);
+    if (what == 1) bgfx::setVertexBuffer(0, wallVbh_, 0, wallVerts_);
+    else if (what == 2) bgfx::setVertexBuffer(0, stripVbh_, 0, stripVerts_);
     else {
         bgfx::setVertexBuffer(0, vbh_);
         bgfx::setIndexBuffer(ibh_, rs, rc);
@@ -430,8 +437,9 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
     bgfx::submit(0, program_);
     };
     for (const auto& [rs, rc] : ranges)
-        if (rc) draw(rs, rc, false);
-    if (bgfx::isValid(wallVbh_) && wallVerts_) draw(0, 0, true);  // the wall down/up to the current map's water
+        if (rc) draw(rs, rc, 0);
+    if (edgeBlock != 0x0f && bgfx::isValid(stripVbh_) && stripVerts_) draw(0, 0, 2);  // to the horizon
+    if (bgfx::isValid(wallVbh_) && wallVerts_) draw(0, 0, 1);  // the wall down/up to the current map's water
 }
 
 void WaterRenderer::setWall(u8 mask, float dy) {
@@ -494,6 +502,52 @@ void WaterRenderer::setWall(u8 mask, float dy) {
         .end();
     wallVbh_ = bgfx::createVertexBuffer(bgfx::copy(v.data(), static_cast<u32>(v.size() * sizeof(WVertex))), layout);
     wallVerts_ = static_cast<u32>(v.size());
+}
+
+void WaterRenderer::setStripBlocks(const std::vector<std::array<float, 4>>& rects) {
+    if (!ready_) return;
+    if (stripsBuilt_ && rects == stripBlocks_) return;
+    stripsBuilt_ = true;
+    stripBlocks_ = rects;
+    if (bgfx::isValid(stripVbh_)) bgfx::destroy(stripVbh_);
+    stripVbh_ = BGFX_INVALID_HANDLE;
+    stripVerts_ = 0;
+    const float W = static_cast<float>(w_), y = waterY_;
+    // the blocks in cell space: world x = W - cell x
+    std::vector<std::array<float, 4>> cb;
+    for (const auto& r : rects) cb.push_back({W - r[2], r[1], W - r[0], r[3]});  // cx0, cz0, cx1, cz1
+    constexpr float e = 1e-3f;
+    std::vector<WVertex> v;
+    for (StripDef s : stripDefs_) {
+        bool drop = false;
+        for (const auto& b : cb) {
+            const bool ovX = s.cx0 < b[2] - e && s.cx1 > b[0] + e, ovZ = s.cz0 < b[3] - e && s.cz1 > b[1] + e;
+            if (!ovX || !ovZ) continue;
+            switch (s.dir) {  // shorten it to the map in its way, from its far end
+                case 1: s.cz0 = std::max(s.cz0, b[3]); break;  // goes to world z low
+                case 2: s.cz1 = std::min(s.cz1, b[1]); break;  // goes to world z high
+                case 4: s.cx0 = std::max(s.cx0, b[2]); break;  // goes to cell x low (world x high)
+                case 8: s.cx1 = std::min(s.cx1, b[0]); break;  // goes to cell x high (world x low)
+                default: drop = true; break;                   // a corner square: gone where a map lies
+            }
+        }
+        if (drop || s.cx1 - s.cx0 < e || s.cz1 - s.cz0 < e) continue;
+        const float wx0 = W - s.cx0, wx1 = W - s.cx1;
+        const WVertex p0{wx0, y, s.cz0, s.cx0 / 5.0f, s.cz0 / 5.0f, 0xffffffffu};
+        const WVertex p1{wx1, y, s.cz0, s.cx1 / 5.0f, s.cz0 / 5.0f, 0xffffffffu};
+        const WVertex p2{wx1, y, s.cz1, s.cx1 / 5.0f, s.cz1 / 5.0f, 0xffffffffu};
+        const WVertex p3{wx0, y, s.cz1, s.cx0 / 5.0f, s.cz1 / 5.0f, 0xffffffffu};
+        v.insert(v.end(), {p0, p1, p2, p0, p2, p3});
+    }
+    if (v.empty()) return;
+    bgfx::VertexLayout layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .end();
+    stripVbh_ = bgfx::createVertexBuffer(bgfx::copy(v.data(), static_cast<u32>(v.size() * sizeof(WVertex))), layout);
+    stripVerts_ = static_cast<u32>(v.size());
 }
 
 u64 WaterRenderer::cpuBytes() const {

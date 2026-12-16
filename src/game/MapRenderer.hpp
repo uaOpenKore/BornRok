@@ -113,6 +113,8 @@ public:
     std::shared_ptr<GrassRenderer::Prepared> grassSnapshot() const { return grass_.snapshot(); }
     // Seamless warps: the sides with another map beside them (WaterRenderer::render's edgeBlock bits).
     void setWaterEdgeBlock(u8 mask) { waterEdgeBlock_ = mask; }
+    // The current map: its strips to the horizon stop at these maps' rects (x0,z0,x1,z1 in its world units).
+    void setWaterStripBlocks(const std::vector<std::array<float, 4>>& rects) { water_.setStripBlocks(rects); }
     // Drawn beside another map with water: its water at that world height (one sea); nullopt = its own, moved.
     void setNeighborWaterY(std::optional<float> y) { neighborWaterY_ = y; }
     // Drawn beside the current map: its water walled on the `mask` sides from its own plane to local height y (the

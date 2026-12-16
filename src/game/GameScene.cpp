@@ -14827,6 +14827,14 @@ void GameScene::render(Application& app) {
                     if (o.r != m.r) mask |= side_toward(m.x0, m.z0, m.x1, m.z1, o.x0, o.z0, o.x1, o.z1);
                 m.r->setWaterEdgeBlock(mask);
             }
+            // The current map's water runs on to the horizon (300 cells) except where a neighbour's ground lies (S. 16.12:
+            // «почему из текущей локации вода перестала уходить в горизонт?» -- a whole side went for any map on it)
+            if (renderer_.ready()) {
+                std::vector<std::array<float, 4>> blocks;
+                for (const Rect& o : rects)
+                    if (o.r != &renderer_) blocks.push_back({o.x0, o.z0, o.x1, o.z1});
+                renderer_.setWaterStripBlocks(blocks);
+            }
             // A neighbour's water meets ours with a wall on its side toward the current map (S. 16.12: «у соседа вода у
             // края пусть тайлится вертикальной стеной на краю, нужно свести воду соседей с водой текущей карты»).
             const bool curWet = renderer_.ready() && renderer_.hasWater();

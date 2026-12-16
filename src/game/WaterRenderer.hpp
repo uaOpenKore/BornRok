@@ -63,6 +63,10 @@ public:
     // соседей с водой текущей карты»): a vertical sheet of water on the `mask` sides' edges, by the columns whose
     // water reaches the edge, from this map's water plane dy up (or down) to the current map's. mask 0 / dy ~0: none.
     void setWall(u8 mask, float dy);
+    // The current map's strips to the horizon stop where another map's ground lies (S. 16.12: «из текущей локации
+    // вода должна протягиваться на 300 клеток»; a whole side used to go for any neighbour on it): rects x0,z0,x1,z1
+    // in this map's world units. Rebuilt only when they change.
+    void setStripBlocks(const std::vector<std::array<float, 4>>& rects);
 
 private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_water + fs_water (or sprite3d fallback)
@@ -85,6 +89,12 @@ private:
     std::vector<u32> idx0_;                    // the indices as loaded (all cells, then the strips)
     std::vector<Strip> strips0_;
     u32 cellIdx0_ = 0;
+    struct StripDef { float cx0, cx1, cz0, cz1; u8 dir; };  // cell space (x unmirrored), dir = the side bits
+    std::vector<StripDef> stripDefs_;
+    std::vector<std::array<float, 4>> stripBlocks_;
+    bool stripsBuilt_ = false;
+    bgfx::VertexBufferHandle stripVbh_ = BGFX_INVALID_HANDLE;
+    u32 stripVerts_ = 0;
     std::array<std::vector<u32>, 4> edgeCells_;  // per side (1, 2, 4, 8): the cells along it with water by the edge
     u32 w_ = 0, h_ = 0;
     std::vector<u8> wet_;                        // cells with water now (reshape drops the ones cut away)

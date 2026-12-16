@@ -8456,8 +8456,8 @@ void GameScene::updatePrefetch(Application& app) {
                 log::info("[seamless] '{}' ready in standby: background {:.0f} ms (files {:.0f}, cpu {:.0f}), then {:.0f} ms "
                           "on the game thread",
                           name, bgMs, filesMs, cpuMs, gpuMs);
-                logStandbyMem(name, "ready");
                 standby_.push_back({name, std::move(r), time_, prefetchSrv_});
+                logStandbyMem(name, "ready");  // after the push: it is one of standby_ (0.0.282 logged none)
                 trimStandby(app, asciiLower(stripExt(app.session().mapName)));
             } else {
                 r->destroy();

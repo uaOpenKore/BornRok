@@ -2789,7 +2789,7 @@ void GameScene::destroyOverlayPass() {
     overlayProg_ = BGFX_INVALID_HANDLE;
 }
 
-u32 GameScene::pickActor(int mx, int my, float mag) const {
+u32 GameScene::pickActor(int mx, int my, float mag, bool beyond) const {
     if (!haveLastVp_ || lastViewW_ <= 0 || lastViewH_ <= 0) return 0;
     auto project = [&](const Vec3& w, float& sx, float& sy, float& depth) -> bool {
         const Vec4 c = lastVp_ * Vec4{w.x, w.y, w.z, 1.0f};
@@ -2824,6 +2824,7 @@ u32 GameScene::pickActor(int mx, int my, float mag) const {
     };
     for (const auto& kv : actors_) {
         const MapActor& a = kv.second;
+        if (a.beyond.empty() == beyond) continue;  // beyond a portal: only when asked for (a click walks there first)
         // 3D Granny models (flags/guardians) have NO sprite metrics, so the sprite path below skips
         // them and they can't be clicked. Give them a fixed world-space click box around the cell so a
         // guild flag is clickable (its NPC script warps to the castle, S. #4). ~model height in world
@@ -2933,9 +2934,14 @@ u32 GameScene::pickGroundItem(int mx, int my) const {
     return best;
 }
 
+bool GameScene::isBeyond(u32 gid) const {
+    const auto it = actors_.find(gid);
+    return it != actors_.end() && !it->second.beyond.empty();
+}
+
 bool GameScene::isMobActor(u32 gid) const {
     const auto it = actors_.find(gid);
-    if (it == actors_.end()) return false;
+    if (it == actors_.end() || !it->second.beyond.empty()) return false;  // beyond a portal: not a target here
     // Monster view ids are 1000..3999 (job ids are <1000 or 4001+, NPCs <1000 or
     // 10000+). Keyed on the class, not the packet, since a monster can arrive via
     // the PC packet — so the attack/sword-cursor gate still works for it.
@@ -2950,7 +2956,7 @@ bool GameScene::isMobActor(u32 gid) const {
 bool GameScene::isEnemyPlayer(u32 gid) const {
     if (mapPvpType_ == 0 || gid == 0) return false;
     const auto it = actors_.find(gid);
-    return it != actors_.end() && it->second.info.pc && !isPetActor(gid);
+    return it != actors_.end() && it->second.beyond.empty() && it->second.info.pc && !isPetActor(gid);
     // (gid == our own accountId can't be in actors_, so no self-check needed.)
 }
 
@@ -2974,7 +2980,7 @@ u32 GameScene::resolveHomunGid() const {
     u32 best = 0;
     float bestD = 1e18f;
     for (const auto& [gid, a] : actors_) {
-        if (!isHomunClass(a.info.class_)) continue;
+        if (!isHomunClass(a.info.class_) || !a.beyond.empty()) continue;
         const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
         const float d = dx * dx + dz * dz;
         if (d < bestD) { bestD = d; best = gid; }
@@ -3372,7 +3378,7 @@ void GameScene::playFrameSounds(Application& app, CharacterActor& sprite, const 
 
 bool GameScene::isNpcActor(u32 gid) const {
     const auto it = actors_.find(gid);
-    if (it == actors_.end()) return false;
+    if (it == actors_.end() || !it->second.beyond.empty()) return false;
     // A talk-to NPC: not a player, not a monster/pet, and not the blue warp swirl (class 45, handled by
     // isWarpActor). NOTE: isHiddenNpc classes (111/112/... = switches, kafras, dummy markers) are NOT
     // excluded here -- "hidden" only suppresses the (ugly dummy) SPRITE render, it does NOT make the NPC
@@ -3388,7 +3394,7 @@ bool GameScene::isWarpActor(u32 gid) const {
     return it != actors_.end() && it->second.info.class_ == 45;  // the blue warp-portal swirl
 }
 
-Vec3 GameScene::cellToWorld(u16 cx, u16 cy) const {
+static Vec3 cellToWorldOn(const MapRenderer& renderer_, u16 cx, u16 cy) {
     // GAT cell -> world. GroundMesh uses GND-cell coords (kTile = 1), so scale GAT
     // by the gnd/gat resolution ratio. Height: nearest ground vertex.
     const MapData& md = renderer_.data();
@@ -3414,6 +3420,131 @@ Vec3 GameScene::cellToWorld(u16 cx, u16 cy) const {
         wy = renderer_.heightAt(wx, wz);  // no GAT: fall back to the ground mesh
     }
     return {wx, wy, wz};
+}
+
+Vec3 GameScene::cellToWorld(u16 cx, u16 cy) const { return cellToWorldOn(renderer_, cx, cy); }
+
+Vec3 GameScene::standbyCellToWorld(const StandbyMap& sm, u16 cx, u16 cy) const {
+    Vec3 w = cellToWorldOn(*sm.r, cx, cy);
+    return {w.x + sm.offset.m[12], w.y + sm.offset.m[13], w.z + sm.offset.m[14]};  // a translation (placeNeighbors)
+}
+
+// ---- Units beyond a portal (0x7b01, S. 2026-12-17) ----------------------------------------------------------------
+// The server sends, every 0.5 s while the player is near a portal, who stands on the map behind it near its exit.
+// They are drawn on that map where it lies beside ours (a standby map, placeNeighbors), as ordinary actors marked
+// `beyond`: no targeting, no Tab, no auto-attack; a click walks through the portal and, once the unit shows up on
+// the new map as a real one (same gid: one map-server, one id pool), attacks it or talks to it.
+
+void GameScene::onPeek(Application& app, const std::string& map, const std::vector<net::PeekUnit>& units) {
+    const StandbyMap* sm = nullptr;
+    for (const StandbyMap& s : standby_)
+        if (s.beside && s.r && s.srv == map) { sm = &s; break; }
+    std::unordered_set<u32> seen;
+    if (sm)
+        for (const net::PeekUnit& u : units) {
+            if (u.e.gid == 0 || u.e.gid == app.session().accountId || u.e.class_ == 45) continue;
+            const auto it = actors_.find(u.e.gid);
+            if (it != actors_.end() && it->second.beyond.empty()) continue;  // on our map: the real one wins
+            const bool had = it != actors_.end();
+            const Vec3 prev = had ? it->second.pos : Vec3{0, 0, 0};
+            net::ActorEntry e = u.e;
+            e.walking = false;  // upsertActor places it on our map; it is placed on its own below
+            upsertActor(app, e);
+            MapActor& a = actors_[e.gid];
+            a.beyond = map;
+            a.beyondSeen = time_;
+            a.beyondType = u.type;
+            if (!u.name.empty()) names_[e.gid] = u.name;
+            const Vec3 at = standbyCellToWorld(*sm, u.e.x, u.e.y);
+            Mover& m = a.move;
+            m.straight = true;
+            if (u.e.walking) {  // straight to where it goes, at its speed, between two snapshots
+                const Vec3 dst = standbyCellToWorld(*sm, u.e.toX, u.e.toY);
+                m.waypoints = {dst};
+                m.idx = 0;
+                m.from = had ? prev : at;
+                m.to = dst;
+                m.start = time_;
+                m.secPerCell = (u.e.speed > 0 ? u.e.speed : 150) / 1000.0;
+                const float dx = dst.x - m.from.x, dz = dst.z - m.from.z;
+                m.end = time_ + std::sqrt(dx * dx + dz * dz) * m.cellsPerWorld * m.secPerCell;
+                m.endDir = a.info.dir;
+                m.active = true;
+                a.pos = m.from;
+            } else {
+                m.active = false;
+                a.pos = at;
+            }
+            seen.insert(e.gid);
+        }
+    for (auto it = actors_.begin(); it != actors_.end();) {
+        if (it->second.beyond == map && !seen.count(it->first)) it = actors_.erase(it);
+        else ++it;
+    }
+}
+
+void GameScene::tickBeyond(Application& app) {
+    for (auto it = actors_.begin(); it != actors_.end();) {
+        const MapActor& a = it->second;
+        bool keep = a.beyond.empty();
+        if (!keep && time_ - a.beyondSeen < 1.5)  // no snapshot for 1.5 s: he walked off (the server stops)
+            for (const StandbyMap& s : standby_)
+                if (s.beside && s.r && s.srv == a.beyond) { keep = true; break; }
+        if (keep) ++it;
+        else it = actors_.erase(it);
+    }
+    if (!beyondGo_.gid) return;
+    if (time_ > beyondGo_.until) {
+        beyondGo_ = {};
+        return;
+    }
+    const u32 g = beyondGo_.gid;
+    const auto it = actors_.find(g);
+    if (it == actors_.end() || !it->second.beyond.empty()) return;  // not on our map yet
+    if (beyondGo_.talk && isNpcActor(g)) {
+        conn_.send(net::buildNpcContact(g));
+    } else if (isMobActor(g) || isEnemyPlayer(g)) {
+        conn_.send(net::buildAttack(g, 0x07));
+        attackTarget_ = g;
+        lastAttackAt_ = time_;
+        haveWalkTarget_ = false;
+        faceActor(g);
+    }
+    log::info("[peek] through the portal to {}: {} {}", beyondGo_.map, beyondGo_.talk ? "talk to" : "attack", g);
+    beyondGo_ = {};
+    (void)app;
+}
+
+void GameScene::goBeyond(Application& app, u32 gid) {
+    const auto it = actors_.find(gid);
+    if (it == actors_.end() || it->second.beyond.empty()) return;
+    const std::string srv = asciiLower(stripExt(app.session().mapName));
+    u16 px = 0, py = 0;
+    if (!worldToCell(playerPos_, px, py)) return;
+    const WarpLink* best = nullptr;
+    int bestD = std::numeric_limits<int>::max();
+    for (const WarpLink* l : warp_links_from(srv)) {
+        if (it->second.beyond != l->to) continue;
+        const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
+        if (d < bestD) bestD = d, best = l;
+    }
+    if (!best) return;
+    // into the portal: its centre cell, or the nearest walkable one round it (as a click on the warp swirl)
+    u16 tx = best->x, ty = best->y;
+    if (!cellWalkable(tx, ty)) {
+        bool found = false;
+        for (int r = 1; r <= 3 && !found; ++r)
+            for (int dy = -r; dy <= r && !found; ++dy)
+                for (int dx = -r; dx <= r && !found; ++dx) {
+                    const int nx = static_cast<int>(best->x) + dx, ny = static_cast<int>(best->y) + dy;
+                    if (nx >= 0 && ny >= 0 && cellWalkable(static_cast<u16>(nx), static_cast<u16>(ny)))
+                        tx = static_cast<u16>(nx), ty = static_cast<u16>(ny), found = true;
+                }
+    }
+    requestWalk(tx, ty);
+    attackTarget_ = 0;
+    beyondGo_ = {gid, it->second.beyondType == 1, time_ + 20.0, it->second.beyond};
+    log::info("[peek] click on {} beyond the portal to {}: walking to ({},{})", gid, it->second.beyond, tx, ty);
 }
 
 float GameScene::surfaceHeight(float wx, float wz) const {
@@ -4343,6 +4474,8 @@ void GameScene::fireAilmentOnset(Application& app, const Vec3& at, u16 o1o, u16 
 void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
     MapActor& a = actors_[e.gid];
     const bool isNew = !a.spriteTried;
+    a.beyond.clear();  // seen on our map now (onPeek marks its own again)
+    a.move.straight = false;
     const Vec3 oldPos = a.pos;
     const u16 knownLevel = a.info.level;
     a.info = e;
@@ -8645,6 +8778,12 @@ void GameScene::pumpStream(Application& app) {
                     shopQty_.assign(shopBuy_.size(), 0);
                     shopMode_ = ShopMode::Buy;
                 }
+                break;
+            }
+            case net::PKT_ZC_BRK_PEEK: {  // who stands beyond a portal we are near (uAthena -> BornRok, S. 17.12)
+                std::string peekMap;
+                std::vector<net::PeekUnit> peekUnits;
+                if (net::decodePeek(rx.data(), rx.size(), peekMap, peekUnits)) onPeek(app, asciiLower(peekMap), peekUnits);
                 break;
             }
             case net::PKT_ZC_BRK_ITEMINFO: {
@@ -16383,6 +16522,7 @@ void GameScene::update(Application& app, double dt) {
         // each through every candidate path and archive, hundreds of file lookups per frame per unit.
         spawnLoadMs_ = 0.0;  // a new frame: the new-unit sprite load budget starts over (see upsertActor)
         pumpPcLooks(app);
+        tickBeyond(app);
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
             if (a.spriteTried || a.sprite.ready() || !a.lookPending.empty()) continue;
@@ -16562,6 +16702,7 @@ void GameScene::update(Application& app, double dt) {
             !dropDialogOpen_ && shopMode_ == ShopMode::None && !hotbarDrag_ && dragSrc_ == 0 &&
             !skillClickUsed) {
             pendingSkill_ = false;  // a manual move/attack/talk click overrides an in-progress skill chase
+            beyondGo_ = {};         // and a walk through a portal to a unit beyond it (goBeyond sets it again)
             if (followGid_) followStop("Stopped following");  // any manual move/attack/talk click ends a follow
             // A tap on the WORLD (this block only runs when NOT over the chat bar -- that sets
             // pointerOverUi_) blurs the chat text field, so on touch you leave the field + drop the OS
@@ -16583,6 +16724,9 @@ void GameScene::update(Application& app, double dt) {
             }
             if (in.hit(cbx, cby, cbw, cbh)) {
                 chatFocused_ = true;  // clicking the chat bar focuses it (no walk/attack)
+            } else if (const u32 bg = (atkMob || hoveredGid_) ? 0 : pickActor(in.mouseX, in.mouseY, kCursorMagnet, true);
+                       bg) {
+                goBeyond(app, bg);  // a unit beyond a portal (0x7b01): through the portal first, then attack/talk
             } else if (atkMob && in.shift && isMobActor(atkMob)) {  // Shift+click a monster: its Reference card
                 if (auto ai = actors_.find(atkMob); ai != actors_.end()) refOpenAt(0, ai->second.info.class_);
             } else if (atkMob && petCatching_) {
@@ -17042,8 +17186,8 @@ void GameScene::update(Application& app, double dt) {
             // the run-in across the seam: off the walkable ground (the cut edge, the other map) the height is
             // the straight line, not the rim's walls
             u16 rcx = 0, rcy = 0;
-            if (!(&m == &playerMove_ && runInGlide_ &&
-                  !(worldToCell(pos, rcx, rcy) && cellWalkable(rcx, rcy))))
+            if (!m.straight && !(&m == &playerMove_ && runInGlide_ &&
+                                 !(worldToCell(pos, rcx, rcy) && cellWalkable(rcx, rcy))))
                 pos.y = surfaceHeight(pos.x, pos.z);  // follow the terrain mid-glide -- a straight line between
             // two cell-centre heights dips BELOW the ground mesh on any slope, so units sank into the floor
             // while walking (S.: "спрайты мобов проваливаются в текстуру земли при передвижении").

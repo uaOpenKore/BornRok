@@ -115,6 +115,7 @@ enum : u16 {
     PKT_CZ_ACK_SELECT_DEALTYPE  = 0x00c5,  // C->M  picked: type 0 = buy, 1 = sell
     PKT_ZC_PC_PURCHASE_ITEMLIST = 0x00c6,  // M->C  buy list  (var: 11B entries)
     PKT_ZC_PC_SELL_ITEMLIST     = 0x00c7,  // M->C  sell list (var: 10B entries)
+    PKT_ZC_BRK_PEEK             = 0x7b01,  // M->C  uAthena -> BornRok only: the units beyond a nearby portal (var)
     PKT_ZC_BRK_ITEMINFO         = 0x7b00,  // M->C  uAthena -> BornRok only: items the GRF lacks (var, see GameScene)
     PKT_CZ_PC_PURCHASE_ITEMLIST = 0x00c8,  // C->M  buy these  (var: amount+nameid)
     PKT_CZ_PC_SELL_ITEMLIST     = 0x00c9,  // C->M  sell these (var: index+amount)
@@ -1103,6 +1104,17 @@ usize decodeShopResult(const u8* p, usize n, u8& code);
 usize decodeChat(const u8* p, usize n, u32& gid, std::string& msg);
 // ZC_WHISPER (0x97, var): len@2, nick@4[24], message@28[len-28]. Incoming PM (Windows-1251).
 usize decodeWhisper(const u8* p, usize n, std::string& nick, std::string& msg);
+// ZC_BRK_PEEK (0x7b01, uAthena -> BornRok only, var; S. 2026-12-17): who stands beyond a portal the player is near,
+// on the map it leads to, sent every 0.5 s while he is within reach of it.
+//   len.W map.16 count.W { gid.L class.W x.W y.W toX.W toY.W speed.W dir.B sex.B type.B namelen.B hair.W hairColor.W
+//   clothesColor.W weapon.W shield.W headTop.W headMid.W headBottom.W option.L name[namelen] }*
+// type: 0 a player, 1 an NPC, 2 a monster, 3 another (pet, homunculus, mercenary). Names are cp1251.
+struct PeekUnit {
+    ActorEntry e;
+    u8 type = 0;
+    std::string name;
+};
+bool decodePeek(const u8* p, usize n, std::string& map, std::vector<PeekUnit>& out);
 // ZC_ACK_WHISPER (0x98, 3B): result@2 — 0 ok, 1 target offline/not found, 2 ignored by target.
 usize decodeWhisperAck(const u8* p, usize n, u8& result);
 // ZC_ACK_TOUSESKILL (0x110, 10B): skillId@2, btype@4, ok@8, cause@9. A skill use failed; cause is

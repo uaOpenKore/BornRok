@@ -1654,6 +1654,44 @@ std::vector<u8> buildTradeCancel() {
     return w.data();
 }
 
+bool decodePeek(const u8* p, usize n, std::string& map, std::vector<PeekUnit>& out) {
+    out.clear();
+    if (n < 22) return false;
+    const auto r16 = [p](usize o) { return static_cast<u16>(p[o] | (p[o + 1] << 8)); };
+    const auto r32 = [p](usize o) {
+        return static_cast<u32>(p[o] | (p[o + 1] << 8) | (p[o + 2] << 16) | (static_cast<u32>(p[o + 3]) << 24));
+    };
+    const usize len = std::min<usize>(n, r16(2));
+    usize mlen = 0;
+    while (mlen < 16 && p[4 + mlen] != 0) ++mlen;
+    map.assign(reinterpret_cast<const char*>(p + 4), mlen);
+    const u16 count = r16(20);
+    usize o = 22;
+    for (u16 k = 0; k < count && o + 40 <= len; ++k) {
+        PeekUnit u;
+        ActorEntry& e = u.e;
+        e.gid = r32(o);
+        e.class_ = r16(o + 4);
+        e.x = r16(o + 6), e.y = r16(o + 8), e.toX = r16(o + 10), e.toY = r16(o + 12);
+        e.speed = r16(o + 14);
+        e.dir = static_cast<u8>(p[o + 16] & 7);
+        e.sex = p[o + 17];
+        u.type = p[o + 18];
+        const usize nl = p[o + 19];
+        e.hair = r16(o + 20), e.hairColor = r16(o + 22), e.clothesColor = r16(o + 24);
+        e.weapon = r16(o + 26), e.shield = r16(o + 28);
+        e.headTop = r16(o + 30), e.headMid = r16(o + 32), e.headBottom = r16(o + 34);
+        e.option = r32(o + 36);
+        e.pc = u.type == 0;
+        e.walking = e.x != e.toX || e.y != e.toY;
+        if (o + 40 + nl > len) break;
+        u.name.assign(reinterpret_cast<const char*>(p + o + 40), nl);
+        o += 40 + nl;
+        out.push_back(std::move(u));
+    }
+    return true;
+}
+
 usize decodeWhisperAck(const u8* p, usize n, u8& result) {
     // 0x98: id(2) result(1) — 0 ok, 1 target offline/not found, 2 ignored by the target.
     if (n < 3) return 0;

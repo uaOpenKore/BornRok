@@ -46,6 +46,7 @@ struct Mover {
     double cellsPerWorld = 2.0;  // GAT cells per world unit (~2): converts world dist -> cell count
     bool active = false;
     u8 endDir = 0;  // RO facing of the final step (so the unit idles facing it)
+    bool straight = false;  // a unit beyond a portal (0x7b01): its heights are its own map's, not the current one's
 };
 
 // One other on-map unit we track and draw. Players get a composed body+head
@@ -68,6 +69,11 @@ struct MapActor {
     bool sitting = false;    // sit/stand posture, reconciled from ZC_NOTIFY_ACT (type 2/3)
     Vec3 fan{0, 0, 0};       // drawn offset of a monster sharing its cell with others (fanned out, see update)
     Vec3 fanDrawn{0, 0, 0};  // pos as update left it (pos + fan); differs -> a packet re-set pos since
+    // A unit seen beyond a portal (0x7b01, S. 2026-12-17): the server map it stands on ("" = on ours), when last
+    // seen, and its kind (0 player, 1 NPC, 2 monster, 3 other). Drawn only; a click walks through the portal first.
+    std::string beyond;
+    double beyondSeen = 0.0;
+    u8 beyondType = 0;
 };
 
 // A skill ground unit we draw as a sprite (currently only the warp-portal swirl).
@@ -159,7 +165,16 @@ private:
     void playSkillCastSfx(Application& app, u16 skillId, const Vec3& at);  // #144 per-cast skill sound
     void updateMapBgm(Application& app);  // switch BGM to the current map's track (idempotent) (#103)
     void applySkyColor(Application& app);              // background clear from the map's RSW light
-    u32 pickActor(int mx, int my, float mag = 1.0f) const;  // gid under the cursor (mag>1 = magnet radius)
+    u32 pickActor(int mx, int my, float mag = 1.0f, bool beyond = false) const;  // gid under the cursor (mag>1 =
+                                                                                  // magnet radius; beyond: only the
+                                                                                  // units beyond a portal, 0x7b01)
+    bool isBeyond(u32 gid) const;  // a unit seen beyond a portal (0x7b01), not on our map
+    // Units beyond a nearby portal (0x7b01, S. 2026-12-17): placed on the standby map drawn beside ours
+    void onPeek(Application& app, const std::string& map, const std::vector<net::PeekUnit>& units);
+    // A click on one: walk into the portal to its map; once it shows up there as a real unit, attack / talk
+    void goBeyond(Application& app, u32 gid);
+    void tickBeyond(Application& app);
+    struct BeyondGo { u32 gid = 0; bool talk = false; double until = 0.0; std::string map; } beyondGo_;
     bool actorScreenPos(u32 gid, float& sx, float& sy) const;  // a unit's mid-body screen pos (cursor magnetism)
     bool selfScreenPos(float& sx, float& sy) const;  // the player's own char screen pos (buff magnetism)
     u32 pickGroundItem(int mx, int my) const;          // id of the floor item under the cursor, or 0
@@ -315,6 +330,7 @@ private:
     void pumpSeams();
     void placeNeighbors(Application& app);  // the standby maps next to the current one, placed by the warps
     std::vector<StandbyMap> standby_;
+    Vec3 standbyCellToWorld(const StandbyMap& sm, u16 cx, u16 cy) const;  // its cell -> our world (0x7b01)
     std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)
     std::string prefetchName_, prefetchSrv_;  // render / server name of the map being prepared
     double prefetchStartT_ = 0.0, prefetchCheckT_ = 0.0;

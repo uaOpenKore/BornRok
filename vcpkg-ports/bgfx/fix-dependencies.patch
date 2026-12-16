@@ -29,7 +29,7 @@
  BX_PRAGMA_DIAGNOSTIC_POP();
  #endif // BIMG_CONFIG_PARSE_PNG && !BIMG_CONFIG_USE_WIC
  
-@@ -168,7 +157,7 @@
+@@ -145,7 +134,7 @@
  #	define STBI_NO_PNM
  #endif // !BIMG_CONFIG_PARSE_PNM
  
@@ -49,9 +49,9 @@
  #include <etc1/etc1.h>
  #include <etcpak/ProcessRGB.hpp>
  #include <nvtt/nvtt.h>
-@@ -19,7 +19,7 @@
- BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4702) // warning C4702: unreachable code
+@@ -20,7 +20,7 @@
  BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wunused-parameter") // warning: unused parameter ‘alloc_context’ [-Wunused-parameter]
+ BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wundef") // warning: "__ARM_NEON_FP" is not defined, evaluates to 0 [-Wundef]
  #define STB_IMAGE_RESIZE_IMPLEMENTATION
 -#include <stb/stb_image_resize2.h>
 +#include <stb_image_resize2.h>

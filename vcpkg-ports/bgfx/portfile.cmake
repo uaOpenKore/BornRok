@@ -6,7 +6,7 @@ vcpkg_download_distfile(
   ARCHIVE_FILE
   URLS https://github.com/bkaradzic/bgfx.cmake/releases/download/v${VERSION}/bgfx.cmake.v${VERSION}.tar.gz
   FILENAME bgfx.cmake.v${VERSION}.tar.gz
-  SHA512 45d9cd8456e7e2e07f16512a834c5018d32ed4468dd196a084e4d4ba0c7ded264c205c0f3507b9ba65273affabee44577baa5d4026ed5bcc33c4499253d124de
+  SHA512 3dabfa4e391e4c3ef0598ad3b48427f7b1022680beb5c094c09e205120158c5f627a89472a930d9c64ae391e7907e05b40d4635ae8b06335039f153ed5ed1eca
 )
 
 vcpkg_extract_source_archive(

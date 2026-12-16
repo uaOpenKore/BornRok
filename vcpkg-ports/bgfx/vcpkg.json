@@ -1,6 +1,6 @@
 {
   "name": "bgfx",
-  "version": "1.175.9677-624",
+  "version": "1.176.9687-626",
   "maintainers": "Sandy Carter <bwrsandman@users.noreply.github.com>",
   "description": "Cross-platform, graphics API agnostic, Bring Your Own Engine/Framework style rendering library.",
   "homepage": "https://bkaradzic.github.io/bgfx/overview.html",
@@ -38,5 +38,5 @@
       "description": "Shader compiler (shaderc) and bin2c for bgfx."
     }
   },
-  "$comment": "BornRok overlay: bgfx.cmake v1.175.9677-624 (bgfx 2026-12-06), port files from microsoft/vcpkg PR 54281. Vulkan descriptor pools grow on demand upstream (bgfx 6b89babd), so the old uaro-vk-descriptor-sets.patch is gone."
+  "$comment": "BornRok overlay: bgfx.cmake v1.176.9687-626 (bgfx d9600d6b, 2026-12-15: D3D12 binding-set transitions fix, ViewStats::numCalls), port files from microsoft/vcpkg PR 54281. Vulkan descriptor pools grow on demand upstream (bgfx 6b89babd), so the old uaro-vk-descriptor-sets.patch is gone."
 }

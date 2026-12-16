@@ -827,7 +827,37 @@ std::string RenderDevice::statsLine() const {
                   st->rtMemoryUsed > 0 ? static_cast<double>(st->rtMemoryUsed) / 1048576.0 : -1.0,
                   ms(st->cpuTimeEnd - st->cpuTimeBegin, st->cpuTimerFreq), ms(st->waitRender, st->cpuTimerFreq),
                   ms(st->waitSubmit, st->cpuTimerFreq), ms(st->gpuTimeEnd - st->gpuTimeBegin, st->gpuTimerFreq));
-    return buf;
+    std::string line = buf;
+    // GPU memory the driver reports (S. 16.12: bgfx 1.176 + statistics): used / available to the app, if known
+    if (st->gpuMemoryUsed > 0) {
+        std::snprintf(buf, sizeof(buf), ", gpu mem %.0f / %.0f MB", static_cast<double>(st->gpuMemoryUsed) / 1048576.0,
+                      st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1048576.0 : -1.0);
+        line += buf;
+    }
+#if BGFX_API_VERSION >= 176
+    // calls per view (bgfx 1.176 ViewStats::numCalls; one entry per view and kind of work): the three busiest
+    {
+        u32 calls[256] = {};
+        for (u16 i = 0; i < st->numViewStats; ++i) calls[st->viewStats[i].view & 0xff] += st->viewStats[i].numCalls;
+        int top[3] = {-1, -1, -1};
+        for (int v = 0; v < 256; ++v) {
+            if (!calls[v]) continue;
+            for (int k = 0; k < 3; ++k)
+                if (top[k] < 0 || calls[v] > calls[top[k]]) {
+                    for (int m = 2; m > k; --m) top[m] = top[m - 1];
+                    top[k] = v;
+                    break;
+                }
+        }
+        if (top[0] >= 0) line += ", calls by view";
+        for (int k = 0; k < 3; ++k)
+            if (top[k] >= 0) {
+                std::snprintf(buf, sizeof(buf), " %d:%u", top[k], calls[top[k]]);
+                line += buf;
+            }
+    }
+#endif
+    return line;
 }
 
 void RenderDevice::beginFrame() {

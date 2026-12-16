@@ -6220,6 +6220,23 @@ void GameScene::pumpStream(Application& app) {
                                 thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Potion, time_, to, sn.heal), cp});
                             }
                         }
+                        // Aid Berserk Potion (446, AM_BERSERKPITCHER): as the client's switch, EF_THROWITEM5 (버서크포션.bmp
+                        // thrown at level 4) from the alchemist and EF_POTION_BERSERK on the target: 버서크.str, and
+                        // ac_concentration.wav at its tick 18 (Rag/BerserkPotion.js; its red light and embers: body block)
+                        if (sn.skillId == 446 && haveT) {
+                            Vec3 cp;
+                            bool haveC = true;
+                            if (sn.src == app.session().accountId) cp = playerPos_;
+                            else if (auto ci = actors_.find(sn.src); ci != actors_.end()) cp = ci->second.pos;
+                            else haveC = false;
+                            if (haveC) {
+                                const Vec3 to{-(tp.x - cp.x) / cfx::kWorldPerUnit, -(tp.y - cp.y) / cfx::kWorldPerUnit,
+                                              (tp.z - cp.z) / cfx::kWorldPerUnit};
+                                thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Berserk, time_, to, 4), cp});
+                                skillFx_.push_back({tp, time_, "\xb9\xf6\xbc\xad\xc5\xa9", sn.dst});  // 버서크.str
+                                timedSfx_.push_back({time_ + 18 * cfx::kTickSec, "effect/ac_concentration.wav", sn.dst, tp});
+                            }
+                        }
                         // #146 coded/procedural priest auras (exe: default handler, no .str) — reproduced
                         // on the particle engine, debounced per cast. Ruwach detect sparkles / Heal rising
                         // green ring, both at the target (self or ally). Tune vs S.'s kRO reference.
@@ -17261,6 +17278,8 @@ void GameScene::render(Application& app) {
                     t.eff.advance(time_);
                     const char* pic = t.eff.kind() == cfx::ThrownItem::Kind::Bottle   ? "\xba\xf3\xba\xb4.bmp"
                                     : t.eff.kind() == cfx::ThrownItem::Kind::Potion ? "\xba\xf3\xc6\xf7\xbc\xc7\xba\xb4.bmp"
+                                    : t.eff.kind() == cfx::ThrownItem::Kind::Berserk
+                                        ? "\xb9\xf6\xbc\xad\xc5\xa9\xc6\xf7\xbc\xc7.bmp"  // 버서크포션
                                                                                      : "\xb5\xb9.bmp";
                     t.eff.draw(cfxBatch_, fxTexture(app, kItems + pic), t.from, pass.right, pass.up);
                 }

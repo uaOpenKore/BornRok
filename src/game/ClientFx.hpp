@@ -1865,7 +1865,7 @@ private:
 // 3 yellow, 4 white, 5 blue; none past 5).
 class ThrownItem {
 public:
-    enum class Kind { Stone, Bottle, Potion };
+    enum class Kind { Stone, Bottle, Potion, Berserk };  // Berserk: EF_THROWITEM5, a potion (thrown at level 4)
     ThrownItem(Kind kind, double born, const Vec3& to, int count = 0);
     Kind kind() const { return kind_; }
     void advance(double now);

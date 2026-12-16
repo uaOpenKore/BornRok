@@ -4236,6 +4236,44 @@ void HasteUp::drawSparks(QuadBatch& out, const Texture* tex, const Vec3& base, c
     }
 }
 
+// ---- Blind's darkness ----------------------------------------------------------------------------------------------
+
+void Darkness::draw(QuadBatch& out, const Texture* hole, const Texture* frame, const Vec3& base, const Vec3& camRight,
+                    const Vec3& camUp, double now) const {
+    const int alpha = std::min(255, static_cast<int>((now - born_) / kTickSec) + 1);
+    if (alpha <= 0) return;
+    // client units across (x: the screen's right) and down (z: the screen's up), 0.1 world each
+    const auto at = [&](float x, float z) {
+        return Vec3{base.x + (camRight.x * x + camUp.x * z) * 0.1f, base.y + (camRight.y * x + camUp.y * z) * 0.1f,
+                    base.z + (camRight.z * x + camUp.z * z) * 0.1f};
+    };
+    const std::uint32_t abgr = packColor(shade_, shade_, shade_, alpha);
+    // corners first, second, third, fourth with the client's (0,1) (1,1) (1,0) (0,0)
+    const auto quad = [&](const Texture* tex, float x1, float z1, float x2, float z2, float x3, float z3, float x4,
+                          float z4) {
+        if (!tex) return;
+        Quad q;
+        q.tex = tex;
+        q.abgr = abgr;
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        // p0 = fourth (0,0), p1 = third (1,0), p2 = first (0,1), p3 = second (1,1)
+        q.p[0] = at(x4, z4), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = at(x3, z3), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = at(x1, z1), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = at(x2, z2), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    };
+    const float n = size_, f = size_ + 100.0f;
+    for (const auto& s : {std::pair{1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, 1.0f}, {-1.0f, -1.0f}}) {
+        const float across = s.first * n, down = s.second * n;
+        quad(hole, 0, 0, 0, down, across, down, across, 0);
+    }
+    quad(frame, n, -n, f, -n, f, f, n, f);
+    quad(frame, n, n, n, f, -f, f, -f, n);
+    quad(frame, -n, n, -f, n, -f, -f, -n, -f);
+    quad(frame, -n, -n, -n, -f, f, -f, f, -n);
+}
+
 // ---- Bash's flash and its kin ------------------------------------------------------------------------------------
 
 BashFlash::BashFlash(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born), rnd_{seed} {

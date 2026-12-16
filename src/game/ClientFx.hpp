@@ -826,6 +826,24 @@ private:
 //   over the last 10 of its 70;
 // - Turn Undead (EF_TURNUNDEAD): the disc closing in from 370 to nothing over 20 ticks (to 130), and five sparks
 //   350 to 379 long, shrinking by 15 to 17.9 a tick and growing back once through nothing (to 150, 20 ticks).
+// The dark closing round a blinded unit (EF_BLIND) and the Devil card's darkness (EF_DEVIL1..10) (roBrowserLegacy
+// Rag/Blind.js, CRagEffect BLIND / RenderBlind): facing the camera at the unit, a square hole of fullb.tga (dark round
+// its edges; each quarter the whole texture, clear in the middle) 65 across each way (Devil N: 140 - 10 N), and round
+// it a frame of white02.bmp 100 wide, in near black (10; 30 for the Devil card), alpha blended; it fades in one step a
+// tick to 255, and lasts as long as the scene.
+class Darkness {
+public:
+    Darkness(double born, int devil) : born_(born), size_(devil == 0 ? 65.0f : 140.0f - devil * 10.0f),
+                                       shade_(devil == 0 ? 10 : 30) {}
+    void draw(QuadBatch& out, const Texture* hole, const Texture* frame, const Vec3& base, const Vec3& camRight,
+              const Vec3& camUp, double now) const;
+
+private:
+    double born_ = 0.0;
+    float size_ = 65.0f;
+    int shade_ = 10;
+};
+
 class BashFlash {
 public:
     enum class Kind { Bash, SummonSlave, Flasher, TurnUndead };

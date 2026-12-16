@@ -2581,6 +2581,7 @@ void GameScene::onExit(Application& app) {
     screenRings_.clear();
     hasteUps_.clear();
     bashFlashes_.clear();
+    darkness_.clear();
     bodyFlickers_.clear();
     bodyShrinks_.clear();
     bodySpins_.clear();
@@ -9605,6 +9606,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     screenRings_.clear();
     hasteUps_.clear();
     bashFlashes_.clear();
+    darkness_.clear();
     bodyFlickers_.clear();
     bodyShrinks_.clear();
     bodySpins_.clear();
@@ -12057,6 +12059,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         }
         case 563:  // EF_SCREEN_QUAKE (Body.js): a screen quake every 5 ticks for its first 100
             for (int qt = 0; qt < 100; qt += 5) quake(time_ + qt * cfx::kTickSec);
+            return true;
+        case 334: case 475: case 476: case 477: case 478: case 479: case 480: case 481: case 482: case 483: case 484:
+            // EF_BLIND / EF_DEVIL1..10 (Blind.js): the dark closing round the unit, for good
+            std::erase_if(darkness_, [&](const DarknessFx& d) { return d.gid == gid; });
+            darkness_.push_back({cfx::Darkness(time_, effectId == 334 ? 0 : static_cast<int>(effectId) - 474), gid, at});
             return true;
         case 501: case 775: case 890:  // EF_CASTSPIN / EF_CASTSPIN2 (EF_BeginSpell.wav) / EF_SPINMOVE: the body spins
             bodySpins_[gid] = {time_, effectId == 890 ? 1 : 0};
@@ -18276,6 +18283,17 @@ void GameScene::render(Application& app) {
                     static const char* const kWave[3] = {"effect/ef_hit2.wav", "effect/ef_hit4.wav", "effect/ef_hit2.wav"};
                     while (c.sounds < 3 && c.eff.ticks() > kAt[c.sounds]) playWorldSfx(app, kWave[c.sounds++], c.pos);
                     c.eff.draw(cfxBatch_, tex, c.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Blind / the Devil card: the darkness round the unit, following it.
+            if (!darkness_.empty()) {
+                const Texture* hole = fxTexture(app, "fullb.tga");
+                const Texture* frame = fxTexture(app, "white02.bmp");
+                for (DarknessFx& d : darkness_) {
+                    if (d.gid == app.session().accountId) d.pos = playerPos_;
+                    else if (auto a = actors_.find(d.gid); a != actors_.end()) d.pos = a->second.pos;
+                    d.eff.draw(cfxBatch_, hole, frame, d.pos, pass.right, pass.up, time_);
                 }
                 cfxBatch_.flush(pass);
             }

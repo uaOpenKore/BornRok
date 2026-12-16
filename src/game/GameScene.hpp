@@ -437,7 +437,9 @@ private:
     std::vector<CloudTrailFx> cloudTrails_;  // Triple Attack's clouds (EF_TRIPLEATTACK)
     struct HasteUpFx { cfx::HasteUp eff; u32 gid; Vec3 pos; };
     struct BashFlashFx { cfx::BashFlash eff; u32 gid; Vec3 pos; bool sounded = false; };
-    std::vector<BashFlashFx> bashFlashes_;  // Bash / Flasher / Summon Slave / Turn Undead on the screen
+    std::vector<BashFlashFx> bashFlashes_;
+    struct DarknessFx { cfx::Darkness eff; u32 gid; Vec3 pos; };
+    std::vector<DarknessFx> darkness_;  // EF_BLIND / EF_DEVIL1..10, for the scene's life  // Bash / Flasher / Summon Slave / Turn Undead on the screen
     std::vector<HasteUpFx> hasteUps_;  // Adrenaline Rush (EF_HASTEUP)
     struct ScreenRingFx { cfx::ScreenRing eff; u32 gid; Vec3 pos; };
     std::vector<ScreenRingFx> screenRings_;  // EF_SONICBLOW / EF_OVERTHRUST rings on the screen

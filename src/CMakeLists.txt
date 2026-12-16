@@ -822,7 +822,9 @@ if(CLIENT_BUILD_AVX2 AND NOT ANDROID AND NOT APPLE AND CLIENT_TARGET_X86 AND NOT
   endif()
   # The AVX2 switch itself.
   if(MSVC)
-    target_compile_options(UaRO_avx2 PRIVATE /arch:AVX2)
+    # /bigobj like client_app: GameScene.cpp is compiled here from the avx2 exe's own source list and
+    # outgrows the default 2^16 COFF sections (C1128, S. 16.12).
+    target_compile_options(UaRO_avx2 PRIVATE /arch:AVX2 /bigobj)
   else()
     target_compile_options(UaRO_avx2 PRIVATE -mavx2 -mfma)
   endif()

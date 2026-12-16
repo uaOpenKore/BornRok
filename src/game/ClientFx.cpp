@@ -2085,6 +2085,53 @@ const AuraKind* auraKind(int k) {
 const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
 }  // namespace
 
+void MoonHalo::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        const long process = ticks_ + 1;
+        if (process < 20) {
+            for (int l = 0; l < 10; ++l) alphas_[l] = std::min(alphas_[l] + 13.0f, 70.0f + l * 20.0f);
+        } else {
+            for (int l = 0; l < 9; ++l) alphas_[l] = std::max(0.0f, alphas_[l] - 5.0f);
+            if (process > 140) {
+                const float last = alphas_[9] - 5.0f;
+                alphas_[9] = std::max(0.0f, last);
+                if (last > 0) size_ *= 1.01f;
+            }
+        }
+        if (process < 50) size_ -= 0.1f;
+        ++ticks_;
+    }
+}
+
+void MoonHalo::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const {
+    if (!tex) return;
+    // 30 up: the camera-facing plane's centre over the unit
+    const Vec3 at{base.x, base.y + 30.0f * kWorldPerUnit, base.z};
+    for (int layer = 9; layer >= 0; --layer) {
+        const int alpha = static_cast<int>(alphas_[layer]);
+        if (alpha <= 0) continue;
+        const float radius = ((9 - layer) * 3 + size_) * kWorldPerUnit;
+        Vec3 k[4];  // right 45, left 135, back 225, front 315
+        static const int kAngles[4] = {45, 135, 225, 315};
+        for (int i = 0; i < 4; ++i) {
+            const float cx = cosDeg(static_cast<float>(kAngles[i])) * radius, cy = sinDeg(static_cast<float>(kAngles[i])) * radius;
+            k[i] = Vec3{at.x + camRight.x * cx + camUp.x * cy, at.y + camRight.y * cx + camUp.y * cy,
+                        at.z + camRight.z * cx + camUp.z * cy};
+        }
+        // quad [left, right, front, back]: one (0,1), two (1,1), three (1,0), four (0,0)
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, std::min(255, alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = k[2], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = k[3], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = k[1], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = k[0], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 TwilightItems::TwilightItems(int kind, double born, std::uint32_t seed, const Vec3& origin, bool dim,
                              const std::function<float(float, float)>& ground)
     : born_(born), dim_(dim), rnd_{seed} {

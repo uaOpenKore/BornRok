@@ -466,7 +466,9 @@ private:
     struct GroundSampleFx { Vec3 pos; double born = 0.0; };
     std::vector<GroundSampleFx> groundSamples_;
     struct TwilightFx { cfx::TwilightItems eff; int kind = 1; };
-    std::vector<TwilightFx> twilights_;  // EF_TWILIGHT1/2/3 round the player  // EF_HALFSPHERE / EF_ATTACKENERGY's dome on its unit
+    std::vector<TwilightFx> twilights_;
+    struct MoonHaloFx { cfx::MoonHalo eff; const char* tex = ""; u32 gid = 0; Vec3 pos; };
+    std::vector<MoonHaloFx> moonHalos_;  // EF_BEGINASURA1..7 over the caster  // EF_TWILIGHT1/2/3 round the player  // EF_HALFSPHERE / EF_ATTACKENERGY's dome on its unit
     std::vector<AuraGlowFx> auraGlows_;  // GlowAura.js kinds by id (EF_HITTEXTURE, TEMP_OK/FAIL, MAPSPHERE, GLOW1/2/11/12)
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };

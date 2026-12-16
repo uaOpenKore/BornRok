@@ -2607,6 +2607,7 @@ void GameScene::onExit(Application& app) {
     domes_.clear();
     groundSamples_.clear();
     twilights_.clear();
+    moonHalos_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -6953,6 +6954,9 @@ void GameScene::pumpStream(Application& app) {
                             }
                             return false;
                         }();
+                        // TK_SEVENWIND (425): the client's EF_BEGINASURA1 + level - 1 moon over the unit (rbl Entity.js)
+                        if (!firedAtBegin && sn.skillId == 425 && sn.heal >= 1 && sn.heal <= 7)
+                            playClientEffect(app, 466u + static_cast<u32>(sn.heal), sn.dst, tp);
                         switch (firedAtBegin ? 0 : sn.skillId) {
                             case 8:  // SM_ENDURE: turquoise dust ring (S.)
                             case 28: case 29: case 30: case 31: case 73: case 74: case 142: case 361: case 362:
@@ -9809,6 +9813,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     domes_.clear();
     groundSamples_.clear();
     twilights_.clear();
+    moonHalos_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12428,6 +12433,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 case 701: add(15, "glow11.bmp", 99999999); break;
                 default: add(14, "glow12b .bmp", 99999999); break;
             }
+            return true;
+        }
+        case 467: case 468: case 469: case 470: case 471: case 472: case 473: {  // EF_BEGINASURA1..7 (SkillIcon.js)
+            static const char* kMoons[7] = {"hanmoon1.tga", "hanmoon2.tga", "hanmoon3.tga", "hanmoon4.tga",
+                                            "hanmoon7.tga", "hanmoon5.tga", "hanmoon6.tga"};
+            std::erase_if(moonHalos_, [&](const MoonHaloFx& m) { return m.gid == gid; });
+            moonHalos_.push_back({cfx::MoonHalo(time_), kMoons[effectId - 467], gid, at});
             return true;
         }
         case 573: case 574: case 575: {  // EF_TWILIGHT1/2/3 (Twilight.js): round the player
@@ -19028,6 +19040,17 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Asura casts' moons (EF_BEGINASURA1..7) over the caster.
+            if (!moonHalos_.empty()) {
+                std::erase_if(moonHalos_, [&](const MoonHaloFx& m) { return m.eff.finished(time_); });
+                for (MoonHaloFx& m : moonHalos_) {
+                    if (m.gid == app.session().accountId) m.pos = playerPos_;
+                    else if (auto a = actors_.find(m.gid); a != actors_.end()) m.pos = a->second.pos;
+                    m.eff.advance(time_);
+                    m.eff.draw(cfxBatch_, fxTexture(app, m.tex), m.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

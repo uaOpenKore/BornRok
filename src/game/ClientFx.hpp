@@ -2443,6 +2443,25 @@ private:
     bool maximize_ = false;
 };
 
+// The Asura Strike casts' moons (EF_BEGINASURA1..7, roBrowserLegacy Rag/SkillIcon.js, CRagEffect TexturedSkillIcon /
+// RenderHaloLayers): ten camera-facing layers of the moon, each turned 45 degrees in its own plane, 3 apart round
+// a size of 18 (shrinking a tenth a tick for 50 ticks), 30 up, blended. For 20 ticks they brighten 13 a tick to 70
+// for the innermost and 20 more a layer out; then all but the outermost fade 5 a tick, and the outermost after 140
+// ticks too, growing 1% a tick as it does. Counts frames as ticks (played even when the game does not tick).
+class MoonHalo {
+public:
+    explicit MoonHalo(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    float size_ = 18.0f;
+    float alphas_[10] = {};
+};
+
 // Items scattered round the player (EF_TWILIGHT1/2/3, roBrowserLegacy Rag/Twilight.js, CRagEffect ScatterItemIcons):
 // 80 sets of four of the item's picture (EF_TWILIGHT3: one of three bottles a set), each a camera-facing square 3 to
 // 4 across, added, within 80 of where the player was and 5 to 70 above the ground there; breathing 5% (a degree a

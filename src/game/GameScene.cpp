@@ -5048,6 +5048,7 @@ void GameScene::pumpStream(Application& app) {
                     // 5.75 --, a monster's frame with the "atk" sound) plus the archer / guardian monsters' wait; a
                     // bow's arrow leaves at the hit frame and the hit lands 8 arrow frames (192 ms) later.
                     double releaseDelay = 0.0, hitDelay = 0.0;
+                    double leftDelay = 0.35;  // the left hand's blow after the right one, at the swing's pace
                     bool bowShot = false;
                     if (ad.src != 0 && ad.dst != ad.src && ad.type != 1 && ad.type != 2 && ad.type != 3) {
                         CharacterActor* sa = nullptr;
@@ -5066,6 +5067,7 @@ void GameScene::pumpStream(Application& app) {
                             releaseDelay = sa->attackHitSecs(srcClass == 5 ? 5.85f : srcClass == 6 ? 5.75f : 6.0f);
                             if (!srcPc && releaseDelay <= 0.0) releaseDelay = std::min(amt, 432.0) / 1000.0;
                             hitDelay = releaseDelay;
+                            leftDelay = 0.35 * std::min(amt, 432.0) / 432.0;
                             if (bowShot) hitDelay += 0.192;
                             else if (!srcPc) {
                                 // getMonsterAttackDelayBonus: the archer skeletons, the archer / bow guardians, the
@@ -5265,15 +5267,16 @@ void GameScene::pumpStream(Application& app) {
                             ad.type != 3) {
                             const float cx = -(srcPos.x - dstPos.x), cz = srcPos.z - dstPos.z;
                             const int facing = static_cast<int>(std::lround(std::atan2(cx, cz) * 57.29578f + 360.0f)) % 360;
-                            const int hits = ad.type == 8 ? 2 : 1;
+                            const bool multi = ad.type == 8 || ad.type == 9 || ad.type == 13;
+                            const int hits = multi ? std::clamp<int>(ad.div, 2, 36) : 1;
                             u32 seed = ad.dst * 2654435761u + static_cast<u32>(time_ * 1000.0);
                             // (all at the blow's hit, hitDelay after the swing starts)
                             for (int i = 0; i < hits; ++i)
                                 meleeHits_.push_back({cfx::MeleeHit(time_ + hitDelay + 0.2 * i, ++seed, facing), ad.dst, dstPos});
                             if (ad.damage2 > 0)
-                                meleeHits_.push_back({cfx::MeleeHit(time_ + hitDelay + 0.35, ++seed, facing), ad.dst, dstPos});
+                                meleeHits_.push_back({cfx::MeleeHit(time_ + hitDelay + leftDelay, ++seed, facing), ad.dst, dstPos});
                             // a critical one also bursts on the screen (EF_HIT2)
-                            if (ad.type == 10) {
+                            if (ad.type == 10 || ad.type == 13) {
                                 critBursts_.push_back({cfx::ScreenBurst(time_ + hitDelay, ++seed), ad.dst, dstPos});
                                 timedSfx_.push_back({time_ + hitDelay, "effect/ef_hit2.wav", ad.dst, dstPos});
                             }
@@ -5314,34 +5317,37 @@ void GameScene::pumpStream(Application& app) {
                             selfDamagedAt_[ad.dst] = time_;
                             if (ad.type == 10) triggerRumble(app, RumbleEvent::Crit);  // single tick on crit
                         }
-                        // The number flies out when the swing CONNECTS, not when it starts (S.: "цифра
-                        // должна вылетать после удара"): delay it by the attack-motion time (amotion),
-                        // = roBrowser's tick+attackMT for the 1st hit (and *2 for the dual-wield 2nd).
-                        // Number flies out at the MIDDLE of the swing, not its end (S.: "цифры дамага
-                        // в середине анимации, а не в конце") -> half the attack motion.
-                        const double hitDelay = std::clamp(static_cast<double>(ad.amotion) / 2000.0, 0.05, 0.5);
+                        // The number flies out at the blow's hit -- the swing's hit frame, an arrow's
+                        // arrival -- with the flinch and the spark (S. 17.12: «привяжи цифры корректно к
+                        // ударам»); a multi-hit (div hits) one number per hit 0.2 s apart, as the client.
+                        const double numDelay = hitDelay > 0.0 ? hitDelay
+                                                               : std::clamp(static_cast<double>(ad.amotion) / 2000.0, 0.05, 0.5);
+                        const bool multiNum = (ad.type == 8 || ad.type == 9 || ad.type == 13) && ad.damage > 1 && ad.damage2 <= 0;
+                        const int numHits = multiNum ? std::clamp<int>(ad.div, 2, 36) : 1;
                         // No .str spark on a BASIC attack: "hit" is a big exploding-ring effect that, fired
                         // every swing (and stacked at high ASPD), looked like a skill barrage -- "очень
                         // сильный для простого удара" (S.). Original RO shows only the swing + flinch +
                         // damage number on a normal hit; the spark stays on skills (0x1de) where it fits.
                         if (combatAct && (lucky ? haveDst : haveSrc)) {
                             const Vec3& at = lucky ? dstPos : srcPos;
-                            DamageText d;
-                            d.pos = Vec3{at.x, at.y + 2.2f, at.z};  // over the head, not mid-sprite (S.)
-                            d.born = time_ + hitDelay;
-                            d.drift = static_cast<float>((dmgSeq_++ % 5) - 2) * 11.0f;
-                            d.toSelf = toPlayer;
-                            d.fromSelf = (ad.src == app.session().accountId);
-                            if (ad.damage > 0) {
-                                d.text = std::to_string(ad.damage);
-                                d.kind = (ad.type == 10) ? DmgKind::Crit : DmgKind::Number;
-                                d.dbl = (ad.type == 8);
-                            } else if (lucky) {
-                                d.kind = DmgKind::Lucky;
-                            } else {
-                                d.kind = DmgKind::Miss;
+                            for (int h = 0; h < numHits; ++h) {
+                                DamageText d;
+                                d.pos = Vec3{at.x, at.y + 2.2f, at.z};  // over the head, not mid-sprite (S.)
+                                d.born = time_ + numDelay + 0.2 * h;
+                                d.drift = static_cast<float>((dmgSeq_++ % 5) - 2) * 11.0f;
+                                d.toSelf = toPlayer;
+                                d.fromSelf = (ad.src == app.session().accountId);
+                                if (ad.damage > 0) {
+                                    d.text = std::to_string(numHits > 1 ? ad.damage / numHits : ad.damage);
+                                    d.kind = (ad.type == 10 || ad.type == 13) ? DmgKind::Crit : DmgKind::Number;
+                                    d.dbl = (ad.type == 8 || ad.type == 9);
+                                } else if (lucky) {
+                                    d.kind = DmgKind::Lucky;
+                                } else {
+                                    d.kind = DmgKind::Miss;
+                                }
+                                dmgTexts_.push_back(d);
                             }
-                            dmgTexts_.push_back(d);
                         }
                         // (No coded spark on a basic attack -- S.: "эффект на каждый удар убери". A normal
                         // hit shows only the swing + flinch + damage number; sparks belong to skills.)
@@ -5373,11 +5379,9 @@ void GameScene::pumpStream(Application& app) {
                         if (combatAct && ad.damage2 > 0 && haveSrc) {
                             DamageText d2;
                             d2.pos = Vec3{srcPos.x, srcPos.y + 2.2f, srcPos.z};
-                            // Left hand lands AFTER the right by ONE attack-motion time, which is
-                            // ASPD-derived (S.: "задержка должна зависеть от АСПД"). amotion (sdelay)
-                            // is the server's ASPD attack-motion ms; roBrowser spaces the two
-                            // double-attack hits by exactly attackMT (Entity.js: tick+attackMT*1 vs *2).
-                            d2.born = time_ + 2.0 * hitDelay;  // the left-hand hit lands one more amotion later
+                            // The left hand lands after the right one, its wait scaled by the swing's pace (S.:
+                            // "задержка должна зависеть от АСПД"; the client's 350 ms at the slowest swing).
+                            d2.born = time_ + numDelay + leftDelay;  // with the left hand's blow (ASPD-paced)
                             d2.drift = static_cast<float>((dmgSeq_++ % 5) - 2) * 11.0f;
                             d2.toSelf = toPlayer;
                             d2.fromSelf = (ad.src == app.session().accountId);

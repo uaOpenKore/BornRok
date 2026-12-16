@@ -875,6 +875,7 @@ struct ActDamage {
     u32 dmotion = 0;  // dst damage-motion ms (ddelay@18) — the victim's flinch/recoil duration
     i32 damage = 0;
     u8 type = 0;
+    u16 div = 0;      // div@24: the hit count of a multi-hit (type 8/9/13: a double attack = 2)
     i32 damage2 = 0;  // left-hand damage (dual-wield / katar 2nd hit; 0 if single)
 };
 usize decodeAct(const u8* p, usize n, ActDamage& out);

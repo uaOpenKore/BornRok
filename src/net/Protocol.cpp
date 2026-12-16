@@ -2216,6 +2216,7 @@ usize decodeAct(const u8* p, usize n, ActDamage& out) {
     out.amotion = rd32(p, 14);  // sdelay: attacker's attack-motion time
     out.dmotion = rd32(p, 18);  // ddelay: victim's damage-motion (flinch) time
     out.damage = static_cast<i16>(rd16(p, 22));  // signed: -1 = hidden
+    out.div = rd16(p, 24);
     out.type = p[26];
     out.damage2 = static_cast<i16>(rd16(p, 27));  // left-hand hit (dual-wield/katar 2nd damage)
     return 29;

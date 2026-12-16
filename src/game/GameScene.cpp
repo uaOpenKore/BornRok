@@ -5276,9 +5276,9 @@ void GameScene::pumpStream(Application& app) {
                         }
                         const double hitDelay = std::clamp(static_cast<double>(sd.sdelay) / 2000.0, 0.05, 0.5);  // mid-animation (S.)
                         // Cold Bolt (14) is multi-bolt: `div` falling balls, each total/div, with per-ball
-                        // numbers below -> skip the single aggregate number here. Fire Bolt (19) now flies
-                        // horizontally and keeps the normal aggregate number. (S.: "количество шаров = уровню".)
-                        if (sd.skillId != 14 && sd.skillId != 46) {  // 46 = Double Strafe: 2 split numbers below
+                        // numbers below -> skip the single aggregate number here; Fire Bolt (19) falls the same
+                        // way since 16.12. (S.: "количество шаров = уровню".)
+                        if (sd.skillId != 14 && sd.skillId != 19 && sd.skillId != 46) {  // 46 = Double Strafe: 2 split numbers below
                             DamageText d;
                             d.pos = Vec3{dstPos.x, dstPos.y + 2.2f, dstPos.z};
                             d.born = time_ + hitDelay;  // the number flies out when the blow lands
@@ -5916,7 +5916,8 @@ void GameScene::pumpStream(Application& app) {
                     // the element kanji-square fallback so it neither draws the i_p_<EL> square NOR steals
                     // the shared fx debounce (that collision was eating BOTH the sprite and the numbers,
                     // and the aggregate number at the top is skipped for 14/19 on purpose).
-                    const bool isBolt = sd.skillId == 14;  // Cold Bolt: falling ice shards (Fire Bolt now flies horizontally, below)
+                    // Cold Bolt (14) / Fire Bolt (19, S. 16.12: «сделай падающие», rbl EF_FIREARROW)
+                    const bool isBolt = sd.skillId == 14 || sd.skillId == 19;
                     if (haveDst && isBolt &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_;
@@ -5926,8 +5927,14 @@ void GameScene::pumpStream(Application& app) {
                         // bolt's damage shows as it lands (S. 16.12: «хочу забрать у них все эффекты на скиллы»).
                         const int n = std::clamp<int>(sd.div, 1, 10);
                         const i32 per = n > 0 ? sd.damage / n : sd.damage;
-                        boltFx_.push_back({cfx::BoltRain(false, n, time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)),
-                                           sd.dst, dstPos});
+                        const bool fire = sd.skillId == 19;
+                        const u32 bseed = sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0);
+                        boltFx_.push_back({cfx::BoltRain(fire, n, time_, bseed), sd.dst, dstPos});
+                        // EF_IceArrow1-3 / EF_FireArrow1-3.wav at the effect's tick 12 (CrossStreak.js arrows)
+                        static const char* const kArrowWav[2][3] = {
+                            {"effect/ef_icearrow1.wav", "effect/ef_icearrow2.wav", "effect/ef_icearrow3.wav"},
+                            {"effect/ef_firearrow1.wav", "effect/ef_firearrow2.wav", "effect/ef_firearrow3.wav"}};
+                        timedSfx_.push_back({time_ + 12 * cfx::kTickSec, kArrowWav[fire ? 1 : 0][(bseed >> 7) % 3], sd.dst, dstPos});
                         const cfx::BoltRain& br = boltFx_.back().eff;
                         for (int i = 0; i < n; ++i) {
                             DamageText d;
@@ -5939,21 +5946,6 @@ void GameScene::pumpStream(Application& app) {
                             d.text = std::to_string(per);
                             d.kind = DmgKind::Number;
                             dmgTexts_.push_back(d);
-                        }
-                    }
-                    // Fire Bolt (19, MG_FIREBOLT): doc16 -> a fireball projectile that FLIES from the
-                    // caster to the target (horizontal), one per cast level, NOT falling from the sky.
-                    // (S.: "падает с неба, хотя должен лететь от чара к мобу".)
-                    if (haveDst && sd.skillId == 19 &&
-                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
-                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
-                        Vec3 cp;
-                        if (posOf(sd.src, cp)) {
-                            const int n = std::clamp<int>(sd.div, 1, 10);  // one fireball per bolt (= level)
-                            const Vec3 from{cp.x, cp.y + 0.9f, cp.z};
-                            const Vec3 to{dstPos.x, dstPos.y + 0.9f, dstPos.z};
-                            for (int i = 0; i < n; ++i)  // fly caster->target, ball first, tail toward the caster
-                                fireballs_.push_back({from, to, time_ + i * 0.12, 0.28, "fireball", 0.0f, 1.0f, true});
                         }
                     }
                     // Lightning Bolt (20, MG_LIGHTNINGBOLT): a VERTICAL thunder strike onto the target,
@@ -18877,10 +18869,18 @@ void GameScene::render(Application& app) {
                                              [&](const BoltFx& b) { return b.eff.finished(time_); }),
                               boltFx_.end());
                 const Texture* cold[1] = {fxTexture(app, "icearrow.tga")};
+                // Fire Bolt's: 불화살1..6.tga, a frame a tick
+                const Texture* fire[6];
+                for (int i = 0; i < 6; ++i) {
+                    char name[16];
+                    std::snprintf(name, sizeof name, "\xba\xd2\xc8\xad\xbb\xec%d.tga", i + 1);
+                    fire[i] = fxTexture(app, name);
+                }
                 for (BoltFx& b : boltFx_) {
                     if (b.gid == app.session().accountId) b.pos = playerPos_;
                     else if (auto it = actors_.find(b.gid); it != actors_.end()) b.pos = it->second.pos;
-                    b.eff.draw(cfxBatch_, cold, 1, fxTexture(app, "ring_blue.tga"), b.pos, time_);
+                    if (b.eff.fire()) b.eff.draw(cfxBatch_, fire, 6, fxTexture(app, "ring_yellow.tga"), b.pos, time_);
+                    else b.eff.draw(cfxBatch_, cold, 1, fxTexture(app, "ring_blue.tga"), b.pos, time_);
                 }
                 cfxBatch_.flush(pass);
             }

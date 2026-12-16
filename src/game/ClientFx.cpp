@@ -882,6 +882,45 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Four rings (Defender, Reflect Shield) ------------------------------------------------------------------------
+
+QuadRings::QuadRings(double born) : born_(born) {
+    static constexpr float kBands[4][3] = {{40, 180, 8}, {39, 270, 7.9f}, {38, 0, 7.8f}, {37, 90, 7.7f}};
+    for (int i = 0; i < 4; ++i)
+        rings_[i].maxHeight = kBands[i][0], rings_[i].rotStart = static_cast<int>(kBands[i][1]),
+        rings_[i].distance = kBands[i][2];
+}
+
+void QuadRings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        for (int index = 0; index < 4; ++index) {
+            Ring& r = rings_[index];
+            ++r.process;
+            r.rotStart += index % 2 == 0 ? 1 : 2;
+            if (r.rotStart >= 360) r.rotStart -= 360;
+            if (r.process < 200 - 20) {
+                if (r.process < 100) r.alphaB = std::min(80, r.alphaB + 1);
+            } else {
+                r.alphaB = std::max(0, r.alphaB - 5);
+            }
+            const int wave = index * 45 < 90 ? r.process + index * 90 : (r.process + index * 45) * 2;
+            for (int s = 0; s < 21; ++s) {
+                const float high = r.maxHeight * sinDeg(static_cast<float>(s * 9));
+                r.height[s] = high * 0.3f * sinDeg(static_cast<float>(wave % 360)) + high;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void QuadRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const Tint t = tintOf(0);
+    for (const Ring& r : rings_)
+        drawBand(out, tex, t, 360, r.rotStart, r.distance, 90, r.height, r.alphaB, base);
+}
+
 // ---- Heal ---------------------------------------------------------------------------------------------------------
 
 HealBurst::HealBurst(bool strong, double born, std::uint32_t seed) : strong_(strong), born_(born), rnd_{seed} {

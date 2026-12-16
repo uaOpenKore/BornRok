@@ -1128,6 +1128,28 @@ private:
     std::vector<Band> bands_;
 };
 
+// Four rings round a character (roBrowserLegacy Rag/QuadRings.js, CRagEffect QuadRingStack drawn by Render3DCasting),
+// 200 ticks, following it: Defender's (EF_DEFENDER, ring_black.tga) and Reflect Shield's (EF_REFLECTSHIELD,
+// ring_yellow.tga). Four bands standing straight up, 8 to 7.7 out and 40 to 37 high, white and blended, turning 1 or 2
+// degrees a tick and waving (30% of their height), brightening 1 a tick to 80 and fading 5 a tick over the last 20.
+class QuadRings {
+public:
+    explicit QuadRings(double born);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Ring {
+        int process = 0, rotStart = 0, alphaB = 0;
+        float maxHeight = 0, distance = 0;
+        float height[21] = {};
+    };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Ring rings_[4];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

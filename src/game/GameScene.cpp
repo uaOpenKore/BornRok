@@ -2417,6 +2417,7 @@ void GameScene::onExit(Application& app) {
     sightRashers_.clear();
     waterBalls_.clear();
     facingSheets_.clear();
+    quadRings_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5777,6 +5778,12 @@ void GameScene::pumpStream(Application& app) {
                             it->second.attackUntil = time_ + kSkillAnimSecs;
                         }
                     }
+                    // Reflect Shield (252, CR_REFLECTSHIELD) / Defender (257, CR_DEFENDER): the client's four rings round
+                    // the crusader (EF_REFLECTSHIELD yellow, EF_DEFENDER black; roBrowserLegacy Rag/QuadRings.js)
+                    if (sn.skillId == 252 || sn.skillId == 257) {
+                        std::erase_if(quadRings_, [&](const QuadRingsFx& q) { return q.gid == sn.src && q.skill == sn.skillId; });
+                        quadRings_.push_back({cfx::QuadRings(time_), sn.src, sn.skillId, Vec3{}});
+                    }
                     // Frost Nova (88, WZ_FROSTNOVA): the client's EF_FROSTDIVER2 on the caster, eight ice spikes raised
                     // about it at once (roBrowserLegacy effectIdOnCaster 28, Rag/Spike.js)
                     if (sn.skillId == 88) {
@@ -8641,6 +8648,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     sightRashers_.clear();
     waterBalls_.clear();
     facingSheets_.clear();
+    quadRings_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16374,6 +16382,18 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Reflect Shield's / Defender's four rings (EF_REFLECTSHIELD / EF_DEFENDER), following the crusader.
+            if (!quadRings_.empty()) {
+                std::erase_if(quadRings_, [&](const QuadRingsFx& q) { return q.eff.finished(time_); });
+                for (QuadRingsFx& q : quadRings_) {
+                    if (q.gid == app.session().accountId) q.pos = playerPos_;
+                    else if (auto a = actors_.find(q.gid); a != actors_.end()) q.pos = a->second.pos;
+                    else continue;
+                    q.eff.advance(time_);
+                    q.eff.draw(cfxBatch_, fxTexture(app, q.skill == 257 ? "ring_black.tga" : "ring_yellow.tga"), q.pos);
                 }
                 cfxBatch_.flush(pass);
             }

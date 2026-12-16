@@ -457,6 +457,8 @@ private:
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     struct FacingSheetsFx { cfx::FacingSheets eff; u32 gid = 0; Vec3 pos; };  // gid 0: stays put
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
+    struct QuadRingsFx { cfx::QuadRings eff; u32 gid = 0; u16 skill = 0; Vec3 pos; };
+    std::vector<QuadRingsFx> quadRings_;  // Reflect Shield's / Defender's rings
     struct ColdHitFx { cfx::ColdHit eff; u32 gid = 0; Vec3 pos; };
     std::vector<ColdHitFx> coldHits_;  // the cold hit (EF_COLDHIT)
     std::vector<EndureFx> endures_;  // Endure (EF_ENDURE)

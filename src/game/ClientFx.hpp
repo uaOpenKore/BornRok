@@ -1540,6 +1540,23 @@ private:
     Ring rings_[4];
 };
 
+// The rings of ivy round a unit (EF_SPHEREWIND2, Sheltering Bliss; roBrowserLegacy Rag/FeatherRing.js, CRagEffect
+// FeatherRing's PP_SPHEREWIND drawn by RenderSphereWind): five rings tilted 0, 9, 18, 27 and 36 degrees, each of four
+// arcs of 180 to 270 degrees at 14 round the unit, tilted a further 45 degrees each, 14 up, 4 to 6 wide, turning 3 to
+// 6 degrees a tick; each arc up to 20 panels of fire_ivy.bmp laid once along it, pink (255,89,182), added, at 100.
+class FeatherRings {
+public:
+    FeatherRings(double born, std::uint32_t seed);
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Arc { float width = 4; int turn = 0, tilted = 0, span = 180, speed = 3; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Arc arcs_[20];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

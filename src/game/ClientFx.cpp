@@ -887,6 +887,71 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The rings of ivy (Sheltering Bliss) ----------------------------------------------------------------------------
+
+FeatherRings::FeatherRings(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    for (int ring = 0; ring < 5; ++ring)
+        for (int i = 0; i < 4; ++i) {
+            Arc& a = arcs_[ring * 4 + i];
+            a.width = rnd.range(11) * 0.2f + 4.0f;
+            a.turn = rnd.range(360);
+            a.tilted = i * 45 + ring * 9;
+            a.span = rnd.range(91) + 180;
+            a.speed = rnd.range(4) + 3;
+        }
+}
+
+void FeatherRings::advance(double now) {
+    long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) ticks_ = due - 400;
+    while (ticks_ < due) {
+        for (Arc& a : arcs_) {
+            a.turn += a.speed;
+            if (a.turn >= 360) a.turn -= 360;
+        }
+        ++ticks_;
+    }
+}
+
+void FeatherRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Arc& a : arcs_) {
+        const int step = std::max(1, a.span / 20);
+        const float tx = cosDeg(static_cast<float>(a.tilted)), ty = sinDeg(static_cast<float>(a.tilted));
+        const Vec3 across{-a.width * ty, a.width * tx, 0.0f};
+        int order = 0;
+        Vec3 lastFoot{}, lastHead{};
+        for (int count = 0; count <= a.span; count += step) {
+            int angle = a.turn + count;
+            if (angle >= 360) angle -= 360;
+            const float cs = cosDeg(static_cast<float>(angle)), sn = sinDeg(static_cast<float>(angle));
+            const Vec3 mid{cs * tx * 14.0f, cs * ty * 14.0f, sn * 14.0f};
+            const Vec3 foot{mid.x + across.x, mid.y + across.y - 14.0f, mid.z + across.z};
+            const Vec3 head{mid.x - across.x, mid.y - across.y - 14.0f, mid.z - across.z};
+            if (order > 0) {
+                const int part = order - 1;
+                const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(255, 89, 182, 100);
+                q.src = kSrcAlpha, q.dst = kOne;
+                q.p[0] = place(lastHead), q.u[0] = l, q.v[0] = 0;
+                q.p[1] = place(head), q.u[1] = r, q.v[1] = 0;
+                q.p[2] = place(lastFoot), q.u[2] = l, q.v[2] = 1;
+                q.p[3] = place(foot), q.u[3] = r, q.v[3] = 1;
+                out.add(q);
+            }
+            order = std::min(order + 1, 20);
+            lastFoot = foot, lastHead = head;
+        }
+    }
+}
+
 // ---- Acid Demonstration's wall ---------------------------------------------------------------------------------------
 
 AcidWall::AcidWall(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

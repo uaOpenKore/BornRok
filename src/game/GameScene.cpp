@@ -2438,6 +2438,7 @@ void GameScene::onExit(Application& app) {
     lineLinks_.clear();
     cartSparks_.clear();
     acidWalls_.clear();
+    featherRings_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5920,6 +5921,17 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Sheltering Bliss (395, CG_MOONLIT, a self skill here: 0x11a): the client's EF_SPHEREWIND2 pink rings
+                    // of ivy round the clown/gypsy, for as long as its cells stand (roBrowserLegacy effectId 394,
+                    // Rag/FeatherRing.js)
+                    if (sn.skillId == 395 && sn.fail != 0) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) featherRings_.push_back({cfx::FeatherRings(time_, sn.src * 2654435761u + 394u), sn.src, cp, time_});
+                    }
                     // Aura Blade (355, LK_AURABLADE): the client's EF_AURABLADE gathering rings on the lord knight
                     // (roBrowserLegacy effectId 367, Rag/CastRing.js gather, 60 ticks)
                     if (sn.skillId == 355) {
@@ -8862,6 +8874,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     lineLinks_.clear();
     cartSparks_.clear();
     acidWalls_.clear();
+    featherRings_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15739,6 +15752,24 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Sheltering Bliss's rings of ivy (EF_SPHEREWIND2) on the caster, gone with its cells (unit 0xb5).
+            if (!featherRings_.empty()) {
+                std::erase_if(featherRings_, [&](const FeatherRingsFx& f) {
+                    if (time_ - f.born < 1.0) return false;
+                    if (time_ - f.born > 45.0) return true;
+                    for (const auto& [gid, g] : groundUnits_)
+                        if (g.unitId == 0xb5 && std::abs(g.pos.x - f.pos.x) < 1.0f && std::abs(g.pos.z - f.pos.z) < 1.0f)
+                            return false;
+                    return true;
+                });
+                for (FeatherRingsFx& f : featherRings_) {
+                    if (f.gid == app.session().accountId) f.pos = playerPos_;
+                    else if (auto a = actors_.find(f.gid); a != actors_.end()) f.pos = a->second.pos;
+                    f.eff.advance(time_);
+                    f.eff.draw(cfxBatch_, fxTexture(app, "fire_ivy.bmp"), f.pos);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -154,7 +154,7 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
 // Their deferred uploads (textures, relief maps, water frames): ONE resource every few frames over all of them, in
 // turn (S. 16.12: «по одному ресурсу через 3-4 кадра -- детерминируем во времени, но сохраним фпс, дальний план не
 // критичен»). Was 2 MB a frame for each standby map.
-constexpr int kStandbyUploadEvery = 3;
+constexpr int kStandbyUploadEvery = 2;  // S. 16.12: 3 -> 2 frames
 constexpr double kPrefetchGap = 3.0;                 // seconds between two neighbours' prepares (S.: растянуть)
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
 // Which map's files to draw: a server map with no files of its own (airplane_01, y_airport, PvP/guild

@@ -323,6 +323,7 @@ public:
                 drawFramedBand(out, tex(name), r, b, base);
             }
         }
+        if (twin_) drawTwin(out, tex("cir0002.bmp"), base);
     }
 
 private:
@@ -356,6 +357,12 @@ private:
     // the last 46
     void swirl(int kind);
     void drawFramedBand(QuadBatch& out, const Texture* tex, const Ring& r, const Band& b, const Vec3& base) const;
+    // EF_BEGINSPELL_N2's twin squares (DoubleRing.js Sparkles.lay, PP_TWIN_SPIN): two flat squares of cir0002.bmp 1
+    // up, the second turned 23 degrees, blue (35,35,255), added, breathing between 19.2 and 24 out (3 degrees a tick,
+    // half a turn apart), fading 8 a tick over the last 25 ticks
+    void drawTwin(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    bool twin_ = false;
+    int twinPhase_[2] = {0, 180}, twinAlpha_[2] = {200, 200};
     void tick();
     void drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const;
 

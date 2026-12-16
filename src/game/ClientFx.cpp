@@ -762,6 +762,7 @@ CastRings::CastRings(int id, double born, int castTicks, std::uint32_t seed) : b
         case 831: case 840: case 841: case 842:         // EF_BEGINSPELL_N2..N5: swirls 0, 3, 4, 5
             duration_ = std::max(duration_, 120);
             swirl(id == 831 ? 0 : id - 837);
+            twin_ = id == 831;
             break;
         case 200: triple("ring_blue.tga", false); break; // EF_LEVEL99: lasts for good (99999999 ticks)
         case 514: closing("ring_blue.tga", seed); break; // EF_GI_EXPLOSION (300 ticks)
@@ -876,6 +877,11 @@ void CastRings::swirl(int kind) {
 void CastRings::tick() {
     ++ticks_;
     if (ticks_ > duration_) return;
+    if (twin_)
+        for (int i = 0; i < 2; ++i) {
+            twinPhase_[i] = (twinPhase_[i] + 3) % 360;
+            if (ticks_ > duration_ - 25) twinAlpha_[i] = std::max(0, twinAlpha_[i] - 8);
+        }
     for (Ring& r : rings_) {
         for (int index = 0; index < 4; ++index) {
             Band& b = r.bands[index];
@@ -1022,6 +1028,31 @@ void CastRings::drawFramedBand(QuadBatch& out, const Texture* tex, const Ring& r
     drawBand(out, tex, tintOf(0), b.fullDisplayAngle, b.rotStart, d, b.riseAngle, b.height, b.alphaB, base);
     drawBand(out, tex, tintOf(r.glow), b.fullDisplayAngle, b.rotStart, d, b.riseAngle, b.height,
              std::min(255, b.alphaB * r.glowTimes), base);
+}
+
+void CastRings::drawTwin(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    static const int kTurn[2] = {0, 23};
+    for (int i = 0; i < 2; ++i) {
+        if (twinAlpha_[i] <= 0) continue;
+        // (the client's breath adds its projection's depth numerator, 1, to the sine)
+        const float radius = 24.0f * 0.8f + 2.4f * (sinDeg(static_cast<float>(twinPhase_[i])) + 1.0f);
+        Vec3 c[4];
+        for (int k = 0; k < 4; ++k) {
+            const float a = static_cast<float>((kTurn[i] + k * 90) % 360);
+            const Vec3 w = toWorld(Vec3{cosDeg(a) * radius, -1.0f, sinDeg(a) * radius});
+            c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+        }
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(35, 35, 255, twinAlpha_[i]);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = c[0], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = c[1], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = c[3], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = c[2], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
 }
 
 void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const {

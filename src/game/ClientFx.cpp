@@ -887,6 +887,78 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Arrow Vulcan's streaks -----------------------------------------------------------------------------------------
+
+StreakTrails::StreakTrails(double born, std::uint32_t seed, const Vec3& to) : born_(born) {
+    ClientRand rnd{seed};
+    const float reach = std::sqrt(to.z * to.z + to.x * to.x);
+    const int way = LineStreaks::heading(to.x, to.z);
+    for (int launch = 0; launch <= 8; ++launch)  // its first 9 ticks, all from where the unit stood
+        for (int i = 0; i < 4; ++i) {
+            Trail t;
+            t.process = -30 - rnd.range(110) - launch;  // (launched a tick apart)
+            t.way = way;
+            const float x = rnd.range(100) * 0.08f - 4.0f;
+            const float z = rnd.range(100) * 0.08f - 4.0f;
+            const float behind = rnd.range(100) * 0.15f;
+            t.from = {x - cosDeg(static_cast<float>(way)) * behind, 0.0f, z - sinDeg(static_cast<float>(way)) * behind};
+            t.thickness = rnd.range(11) * 0.008f + 0.02f;
+            t.up = rnd.range(100) * 0.06f + 4.0f;
+            t.length = rnd.range(100) * 0.3f + reach;
+            t.to = t.from;
+            trails_.push_back(t);
+        }
+}
+
+void StreakTrails::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        for (Trail& t : trails_) {
+            if (++t.process <= 0) continue;
+            if (t.process < 6) t.alpha += 8;
+            else t.alpha = std::max(0, t.alpha - 4);
+            t.to.x = t.length * cosDeg(static_cast<float>(t.way)) + t.from.x;
+            t.to.z = t.length * sinDeg(static_cast<float>(t.way)) + t.from.z;
+        }
+        ++ticks_;
+    }
+}
+
+void StreakTrails::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Trail& t : trails_) {
+        if (t.alpha <= 0) continue;
+        const float across = static_cast<float>((t.way + 90) % 360);
+        const float radii[2] = {t.thickness, t.thickness * 2.0f};
+        for (int pass = 0; pass < 2; ++pass) {
+            Vec3 lastBase{}, lastTip{};
+            for (int angle = 0; angle <= 360; angle += 72) {
+                const float side = radii[pass] * cosDeg(static_cast<float>(angle));
+                const float x = side * cosDeg(across), z = side * sinDeg(across);
+                const float y = radii[pass] * sinDeg(static_cast<float>(angle)) - t.up;
+                const Vec3 b{x + t.from.x, y + t.from.y, z + t.from.z}, tip{x + t.to.x, y + t.to.y, z + t.to.z};
+                if (angle > 0) {
+                    // RenderTeiRect(prevBase, base, tip, prevTip): one (0,1), two (1,1), three (1,0), four (0,0)
+                    Quad q;
+                    q.tex = tex;
+                    q.abgr = packColor(255, 89, 182, std::min(255, t.alpha));
+                    q.src = kSrcAlpha, q.dst = pass == 0 ? kInvSrcAlpha : kOne;
+                    q.p[0] = place(lastTip), q.u[0] = 0, q.v[0] = 0;
+                    q.p[1] = place(tip), q.u[1] = 1, q.v[1] = 0;
+                    q.p[2] = place(lastBase), q.u[2] = 0, q.v[2] = 1;
+                    q.p[3] = place(b), q.u[3] = 1, q.v[3] = 1;
+                    out.add(q);
+                }
+                lastBase = b, lastTip = tip;
+            }
+        }
+    }
+}
+
 // ---- Meteor Assault's slashes ---------------------------------------------------------------------------------------
 
 SoulWaves::SoulWaves(double born, std::uint32_t seed) : born_(born) {

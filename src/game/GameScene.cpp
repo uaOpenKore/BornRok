@@ -2441,6 +2441,7 @@ void GameScene::onExit(Application& app) {
     acidWalls_.clear();
     featherRings_.clear();
     soulWaves_.clear();
+    streakTrails_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5122,6 +5123,19 @@ void GameScene::pumpStream(Application& app) {
                         fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, sd.dst * 2654435761u + 377u),
                                              sd.dst, dstPos, time_ + 5 * cfx::kTickSec,
                                              "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav"});
+                    }
+                    // Arrow Vulcan (394, CG_ARROWVULCAN): the client's EF_TRIPLEATTACK3 pink streaks running from about
+                    // the clown/gypsy toward the target, 애로우 발칸.wav at tick 30 (roBrowserLegacy effectId 393,
+                    // Rag/CloudTrail.js); the arrow itself flies below as before
+                    if (haveDst && sd.skillId == 394 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            streakTrails_.push_back({cfx::StreakTrails(time_, sd.src * 2654435761u + 393u,
+                                                                     Vec3{-(dstPos.x - cp.x) / cfx::kWorldPerUnit, 0.0f,
+                                                                          (dstPos.z - cp.z) / cfx::kWorldPerUnit}),
+                                                    cp});
+                        }
                     }
                     // Acid Demonstration (490, CR_ACIDDEMONSTRATION): the client's EF_ACIDDEMON magenta wall of rings
                     // where the one struck stands, EF_FireWall.wav (roBrowserLegacy effectId 537, Rag/AcidDemon.js)
@@ -8894,6 +8908,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     acidWalls_.clear();
     featherRings_.clear();
     soulWaves_.clear();
+    streakTrails_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15775,6 +15790,17 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Arrow Vulcan's streaks (EF_TRIPLEATTACK3), from where the caster stood.
+            if (!streakTrails_.empty()) {
+                std::erase_if(streakTrails_, [&](const StreakTrailsFx& c) { return c.eff.finished(time_); });
+                for (StreakTrailsFx& c : streakTrails_) {
+                    c.eff.advance(time_);
+                    if (!c.sounded && c.eff.soundDue())
+                        c.sounded = true, playWorldSfx(app, "effect/\xbe\xd6\xb7\xce\xbf\xec \xb9\xdf\xc4\xad.wav", c.pos);
+                    c.eff.draw(cfxBatch_, fxTexture(app, "alpha_center.tga"), c.pos);
                 }
                 cfxBatch_.flush(pass);
             }

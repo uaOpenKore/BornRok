@@ -1592,6 +1592,26 @@ private:
     Wave waves_[32];
 };
 
+// Arrow Vulcan's streaks (EF_TRIPLEATTACK3, roBrowserLegacy Rag/CloudTrail.js, CRagEffect AlphaCenterStream's
+// PP_TRIPLEATTACK drawn by RenderPentaRing): on each of the effect's first 9 ticks four thin pink (255,89,182)
+// pentagonal tubes of alpha_center.tga, from near the unit (4 to either side, up to 15 behind, 4 to 10 up), running
+// toward the target as far as it and up to 30 more; each waits 30 to 139 ticks, brightens 8 a tick for 5 ticks and
+// fades 4 a tick; a thin one blended and one twice as wide added. `to`: the target in client units from the unit.
+class StreakTrails {
+public:
+    StreakTrails(double born, std::uint32_t seed, const Vec3& to);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    bool soundDue() const { return ticks_ > 30; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Trail { int process = 0, way = 0, alpha = 0; float thickness = 0, up = 0, length = 0; Vec3 from{}, to{}; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Trail> trails_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

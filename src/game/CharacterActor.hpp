@@ -146,6 +146,8 @@ public:
     int actionFrames(int action) const;
     // The attack's speed factor (the client's SetModifyFactorOfMotionSpeed: attackMT / 432, capped at 1 but for a bow):
     // the attack motion's frames run that much faster. Set before each swing.
+    // ms a frame of `action` (its ACT delay x 25; 150 when absent)
+    double actionDelayMs(int action) const;
     void setAttackSpeedScale(float s) { attackScale_ = s > 0.0f ? s : 1.0f; }
     // Seconds from the start of a swing to its hit, as the client's ProcessHitMessage: the hit frame (a PC's
     // attack motion `pcFrame`, clamped to the action; a monster's frame with the "atk" sound, else its next to

@@ -1084,6 +1084,7 @@ private:
         Vec3 from, to;  // chest-height endpoints (world)
         double born;
         double dur;     // flight time (s)
+        const char* sprite = nullptr;  // a monster's own bullet (rbl AttackEffectTable PROJECTILE); null = the arrow
     };
     std::vector<Arrow> arrows_;
     std::vector<Arrow> boomerangs_;  // CR_SHIELDBOOMERANG (251) flying shields (same from/to/born/dur model)
@@ -1127,7 +1128,7 @@ private:
     // once through (or until `life` ticks from born), `lift` client units up, following `gid`. `facing`: the action
     // by the screen quarter of the way to `toward` (as the Fireball's towardGid; -1 = use `action`).
     struct SpriteFx { const char* sprite = nullptr; u32 gid = 0; Vec3 pos; double born = 0.0; int action = 0;
-                      int animSpeed = 2, start = 0, life = 100; float lift = 0.0f, size = 1.0f;
+                      int animSpeed = 2, start = 0, life = 100; float lift = 0.0f, size = 1.0f;  // animSpeed 0: the ACT's own pace
                       bool loop = false;  // plays its frames over and over for its life
                       float alpha = 1.0f;
                       Vec3 tint{1.0f, 1.0f, 1.0f};  // multiplies the sprite's colours (EF_DARKBREATH: red)

@@ -5138,6 +5138,60 @@ void GameScene::pumpStream(Application& app) {
                         1809, 1830, 1900, 1982, 2042, 2287, 2469, 2720, 2784,
                         2826, 2827, 2899, 3003, 3034, 3130, 3144, 3197, 3435, 3445, 3763, 3900,
                     };
+                    // The other monsters' own bullets (AttackEffectTable PROJECTILE, flown as the arrow) and the
+                    // sprite some play on their target at the hit (SPAWN).
+                    const auto bulletOf = [](u16 c) -> const char* {
+                        switch (c) {
+                            case 1500: case 1555: case 2720: return "parasite_bullet";
+                            case 1495: return "stone_shooter_bullet";
+                            case 1498: return "wootan_shooter_bullet";
+                            case 1410: case 1550: case 2775: return "peach_tree_bullet";
+                            case 1412: case 1531: case 2935: return "ginseng_bullet";
+                            case 1865: return "ragged_zombie_bullet";
+                            case 1664: case 1683: case 1724: return "canon_bullet";
+                            case 1665: return "canon_bullet_1";
+                            case 1666: return "canon_bullet_2";
+                            case 1667: return "canon_bullet_3";
+                            case 1688: case 3288: return "lady_tanee_bullet";
+                            default: return nullptr;
+                        }
+                    };
+                    const auto spawnOf = [](u16 c) -> const char* {
+                        switch (c) {
+                            case 1020: case 1589: case 1859: case 2765: case 3506: return "mandragora_atk";
+                            case 1068: case 1579: case 2081: return "hydra_atk";
+                            case 1704: case 1709: return "tha_odium_ef";
+                            case 1781: case 2844: return "drosera_bullet";
+                            case 1884: case 1886: return "mavka_bullet";
+                            case 1957: case 1958: case 1959: case 1960: case 1961: return "entweihen_bullet";
+                            default: return nullptr;
+                        }
+                    };
+                    if (ad.src != 0 && ad.src != app.session().accountId && isMobActor(ad.src) &&
+                        ad.type != 1 && ad.type != 2 && ad.type != 3 && ad.dst != 0 && ad.dst != ad.src) {
+                        if (auto ita = actors_.find(ad.src); ita != actors_.end()) {
+                            const u16 c = ita->second.info.class_;
+                            Vec3 tp;
+                            bool haveT = false;
+                            if (ad.dst == app.session().accountId) { tp = playerPos_; haveT = true; }
+                            else if (auto itt = actors_.find(ad.dst); itt != actors_.end()) { tp = itt->second.pos; haveT = true; }
+                            if (haveT) {
+                                if (const char* b = bulletOf(c)) {
+                                    const Vec3 ap = ita->second.pos;
+                                    const double flight = arrowFlight(ap, tp);
+                                    Arrow ar{Vec3{ap.x, ap.y + 0.9f, ap.z}, Vec3{tp.x, tp.y + 0.9f, tp.z},
+                                             time_ + std::max(releaseDelay, hitDelay - flight), flight};
+                                    ar.sprite = b;
+                                    arrows_.push_back(ar);
+                                } else if (const char* sp = spawnOf(c)) {
+                                    SpriteFx s;
+                                    s.sprite = sp, s.pos = tp, s.born = time_, s.gid = 0;
+                                    s.start = static_cast<int>(hitDelay / cfx::kTickSec), s.animSpeed = 0, s.life = 100000;
+                                    spriteFxs_.push_back(s);
+                                }
+                            }
+                        }
+                    }
                     if (ad.src != 0 && ad.src != app.session().accountId && isMobActor(ad.src) &&
                         ad.type != 1 && ad.type != 2 && ad.type != 3 && ad.dst != 0 && ad.dst != ad.src) {
                         if (auto ita = actors_.find(ad.src);
@@ -18543,14 +18597,29 @@ void GameScene::render(Application& app) {
                 arrows_.erase(std::remove_if(arrows_.begin(), arrows_.end(),
                                   [&](const Arrow& ar) { return time_ - ar.born >= ar.dur; }),
                               arrows_.end());
-                if (!arrows_.empty()) {
+                // the monsters' own bullets: their sprite flown from the shooter to the target, unturned
+                for (const Arrow& ar : arrows_) {
+                    if (!ar.sprite || time_ < ar.born) continue;
+                    std::unique_ptr<CharacterActor>& actor = spriteFxActors_[ar.sprite];
+                    if (!actor) {
+                        actor = std::make_unique<CharacterActor>();
+                        if (!actor->loadActor(app.vfs(), ar.sprite)) log::warn("bullet: '{}' NOT loadable", ar.sprite);
+                    }
+                    if (!actor->ready()) continue;
+                    const float ft = std::clamp(static_cast<float>((time_ - ar.born) / ar.dur), 0.0f, 1.0f);
+                    const Vec3 p{ar.from.x + (ar.to.x - ar.from.x) * ft, ar.from.y + (ar.to.y - ar.from.y) * ft,
+                                 ar.from.z + (ar.to.z - ar.from.z) * ft};
+                    actor->setFrameInterp(app.fxInterp());
+                    actor->renderWorld(pass, p, 0, Anim::Effect, time_ - ar.born, 0.0, 0.0f, 1.0f, 1.0f, true, false, true, false, 0.0f);
+                }
+                if (std::any_of(arrows_.begin(), arrows_.end(), [](const Arrow& ar) { return !ar.sprite; })) {
                     if (!arrowLoaded_) {
                         arrow_.loadActor(app.vfs(), "skel_archer_arrow");
                         arrowLoaded_ = true;
                     }
                     if (arrow_.ready())
                         for (const Arrow& ar : arrows_) {
-                            if (time_ < ar.born) continue;  // not yet released
+                            if (time_ < ar.born || ar.sprite) continue;  // not yet released / a bullet
                             const float ft =
                                 std::clamp(static_cast<float>((time_ - ar.born) / ar.dur), 0.0f, 1.0f);
                             const Vec3 p{ar.from.x + (ar.to.x - ar.from.x) * ft,
@@ -18606,7 +18675,10 @@ void GameScene::render(Application& app) {
                         const float deg = std::fmod(std::atan2(sy, sx) * 57.29578f + 360.0f, 360.0f);
                         action = s.facing[std::clamp(static_cast<int>(deg / 90.0f), 0, 3)];
                     }
-                    int frame = static_cast<int>((ticks - s.start) / std::max(1, s.animSpeed));
+                    int frame = s.animSpeed > 0
+                                    ? static_cast<int>((ticks - s.start) / s.animSpeed)
+                                    : static_cast<int>((time_ - s.born - s.start * cfx::kTickSec) * 1000.0 /
+                                                       actor->actionDelayMs(action));
                     const int nf = actor->actionFrames(action);
                     if (s.angel >= 0) {  // SuperAngel.js: replay its ticks to its age
                         const int type = s.angel, age = static_cast<int>(ticks);

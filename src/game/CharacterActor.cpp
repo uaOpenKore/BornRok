@@ -1933,6 +1933,12 @@ int CharacterActor::actionFrames(int action) const {
     return static_cast<int>(act_[0]->actions()[action].frames.size());
 }
 
+double CharacterActor::actionDelayMs(int action) const {
+    if (!ready() || action < 0 || action >= static_cast<int>(act_[0]->actions().size())) return 150.0;
+    const float d = act_[0]->actions()[action].delay;
+    return d > 0.0f ? d * 25.0 : 150.0;
+}
+
 double CharacterActor::attackHitSecs(float pcFrame) const {
     if (!ready() || act_[0]->actions().empty()) return 0.0;
     const int action = (isPlayer_ ? attackMotion_ : 2) * 8;

@@ -11762,6 +11762,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 394:  // EF_SPHEREWIND2: the pink rings of ivy round the unit (FeatherRing.js)
             featherRings_.push_back({cfx::FeatherRings(time_, seed), gid, at, time_});
             return true;
+        case 313:  // EF_HEAL2: the ring heal (Heal.js): white rings (tint 9) and flashing bubbles, _heal_effect.wav
+            absorbRings_.push_back({cfx::AbsorbRings(time_, seed, 12, 60, 9), gid, at});
+            healBursts_.push_back({cfx::HealBurst(false, time_, seed + 1u, true), gid, at});
+            playWorldSfx(app, "_heal_effect.wav", at);
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -18034,7 +18039,7 @@ void GameScene::render(Application& app) {
                     else if (auto it = actors_.find(a.gid); it != actors_.end()) a.pos = it->second.pos;
                     else continue;
                     a.eff.advance(time_);
-                    a.eff.draw(cfxBatch_, fxTexture(app, "ring_blue.tga"), a.pos);
+                    a.eff.draw(cfxBatch_, fxTexture(app, a.eff.white() ? "ring_white.tga" : "ring_blue.tga"), a.pos);
                 }
                 cfxBatch_.flush(pass);
             }

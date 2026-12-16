@@ -2876,12 +2876,14 @@ void GroundHalo::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- Absorb Spirits' rings ------------------------------------------------------------------------------------------
 
-AbsorbRings::AbsorbRings(double born, std::uint32_t seed) : born_(born) {
+AbsorbRings::AbsorbRings(double born, std::uint32_t seed, int shortHeight, int fadeAt, int tint)
+    : born_(born), fadeAt_(fadeAt), tint_(tint) {
     ClientRand rnd{seed};
     rings_[0].rotStart = 0, rings_[0].maxHeight = 60, rings_[0].distance = 4.6f;
     rings_[1].rotStart = 180, rings_[1].maxHeight = 60, rings_[1].distance = 5.0f;
-    rings_[2].rotStart = rnd.range(360), rings_[2].maxHeight = 18, rings_[2].distance = 5.0f, rings_[2].riseAngle = 50;
-    rings_[3].rotStart = rnd.range(360), rings_[3].maxHeight = 18, rings_[3].distance = 5.2f, rings_[3].riseAngle = 48;
+    const float sh = static_cast<float>(shortHeight);
+    rings_[2].rotStart = rnd.range(360), rings_[2].maxHeight = sh, rings_[2].distance = 5.0f, rings_[2].riseAngle = 50;
+    rings_[3].rotStart = rnd.range(360), rings_[3].maxHeight = sh, rings_[3].distance = 5.2f, rings_[3].riseAngle = 48;
 }
 
 void AbsorbRings::advance(double now) {
@@ -2890,7 +2892,7 @@ void AbsorbRings::advance(double now) {
         for (int index = 0; index < 4; ++index) {
             Ring& r = rings_[index];
             const int process = ++r.process;
-            if (process < 40) {
+            if (process < fadeAt_) {
                 if (process < 16) r.alphaB += 5;
             } else {
                 r.alphaB = std::max(0, r.alphaB - 2);
@@ -2909,7 +2911,7 @@ void AbsorbRings::advance(double now) {
 
 void AbsorbRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
     if (!tex || ticks_ < 1) return;
-    const Tint t = tintOf(4);
+    const Tint t = tintOf(tint_);
     for (const Ring& r : rings_)
         drawBand(out, tex, t, 360, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
 }
@@ -3059,7 +3061,8 @@ void QuadRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
 
 // ---- Heal ---------------------------------------------------------------------------------------------------------
 
-HealBurst::HealBurst(bool strong, double born, std::uint32_t seed) : strong_(strong), born_(born), rnd_{seed} {
+HealBurst::HealBurst(bool strong, double born, std::uint32_t seed, bool ringBubbles)
+    : strong_(strong), ringBubbles_(ringBubbles), born_(born), rnd_{seed} {
     if (!strong) {  // EF_HEAL: two green columns of alpha_down.tga, 40 tall, fading from their 60th tick
         tint_ = 9;
         for (int i = 0; i < 2; ++i) {
@@ -3112,7 +3115,7 @@ void HealBurst::tick() {
             } else if (b.process <= 10) {
                 b.alpha += 15;
             } else {
-                if (strong_) {  // each flashes at its own two ticks
+                if (strong_ || ringBubbles_) {  // each flashes at its own two ticks
                     const int flash = 36 - 7 * i;
                     b.flash = b.process == flash - 1 || b.process == flash;
                 }
@@ -3128,7 +3131,7 @@ void HealBurst::tick() {
             b.size = static_cast<float>(rnd_.range(10)) * 0.1f + 2.0f;
             b.x = static_cast<float>(rnd_.range(13)) - 6.0f;
             b.z = static_cast<float>(rnd_.range(13)) - 6.0f;
-            b.rise = static_cast<float>(rnd_.range(40)) * 0.01f + (strong_ ? 0.4f : 0.3f);
+            b.rise = static_cast<float>(rnd_.range(40)) * 0.01f + (strong_ || ringBubbles_ ? 0.4f : 0.3f);
         }
         waves_.push_back(w);
     }
@@ -3144,7 +3147,7 @@ bool HealBurst::finished(double now) const { return (now - born_) / kTickSec > k
 void HealBurst::draw(QuadBatch& out, const Texture* column, const Texture* bubble, const Texture* flash,
                      const Vec3& base, const Vec3& camRight, const Vec3& camUp) const {
     if (ticks_ > kLife) return;
-    if (column) {
+    if (column && !ringBubbles_) {
         const Tint t = tintOf(tint_);
         for (const Column& c : cols_)
             drawBand(out, column, t, 360, c.rotStart, c.distance, 90, c.height, c.alphaB, base);

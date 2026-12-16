@@ -467,7 +467,9 @@ private:
 // rising off the ground about the feet. 100 ticks. Follows the character.
 class HealBurst {
 public:
-    HealBurst(bool strong, double born, std::uint32_t seed);
+    // `ringBubbles`: only the bubbles of the ring heal EF_HEAL2 (rising 0.4, flashing, every 6 ticks for 50); its
+    // rings are AbsorbRings(…, 12, 60, 9).
+    HealBurst(bool strong, double born, std::uint32_t seed, bool ringBubbles = false);
     void advance(double now);
     bool finished(double now) const;
     void draw(QuadBatch& out, const Texture* column, const Texture* bubble, const Texture* flash, const Vec3& base,
@@ -489,7 +491,7 @@ private:
         Bubble b[4];
     };
     void tick();
-    bool strong_ = false;
+    bool strong_ = false, ringBubbles_ = false;
     double born_ = 0.0;
     ClientRand rnd_;
     int ticks_ = 0, tint_ = 9;
@@ -1353,9 +1355,11 @@ private:
 // pulse round them as they rise over 90 ticks; they brighten 5 a tick for 15 ticks and fade 2 a tick from their 40th.
 class AbsorbRings {
 public:
-    AbsorbRings(double born, std::uint32_t seed);
+    // The ring heal EF_HEAL2 (Heal.js ringBands(12, 60), tint 9, ring_white.tga): `shortHeight` 12, `fadeAt` 60, `tint` 9.
+    AbsorbRings(double born, std::uint32_t seed, int shortHeight = 18, int fadeAt = 40, int tint = 4);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 100; }
+    bool white() const { return tint_ == 9; }  // drawn with ring_white.tga (else ring_blue.tga)
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
 private:
@@ -1366,6 +1370,7 @@ private:
     };
     double born_ = 0.0;
     long ticks_ = 0;
+    int fadeAt_ = 40, tint_ = 4;
     Ring rings_[4];
 };
 

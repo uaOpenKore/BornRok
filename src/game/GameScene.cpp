@@ -3254,6 +3254,27 @@ void GameScene::updateMapBgm(Application& app) {
 
 // The player's basic-attack swing sound by equipped weapon class (server pc.h W_*). Only weapons
 // with a stock data/wav/_attack_*.wav are special-cased; everything else uses the sword swing.
+// The weapon's swing sound the ACT's "atk" frame plays (rbl DB/Items/WeaponSoundTable.js), by weapon type; a bow's
+// one of two. nullptr: none (the guns).
+static const char* rblWeaponSound(u16 type, u32 pick) {
+    switch (type) {
+        case 0: case 12: case 24: return "attack_fist.wav";
+        case 1: return (pick & 1) ? "attack_short_sword_.wav" : "attack_short_sword.wav";
+        case 2: case 22: return "attack_sword.wav";
+        case 3: return "attack_twohand_sword.wav";
+        case 4: case 5: return "attack_spear.wav";
+        case 6: case 7: return "attack_axe.wav";
+        case 8: case 9: case 13: return "attack_mace.wav";
+        case 10: case 23: return "attack_rod.wav";
+        case 11: return (pick & 1) ? "attack_bow2.wav" : "attack_bow1.wav";
+        case 14: return "attack_whip.wav";
+        case 15: return "attack_book.wav";
+        case 16: return "attack_katar.wav";
+        case 17: case 18: case 19: case 20: case 21: return nullptr;
+        default: return "attack_mace.wav";  // the dual-wield pairs
+    }
+}
+
 static const char* weaponAtkWav(u16 w) {
     switch (w) {
         case 1:  return "_attack_dagger.wav";
@@ -3265,6 +3286,19 @@ static const char* weaponAtkWav(u16 w) {
         case 15: return "_attack_book.wav";
         case 16: return "_attack_katar.wav";
         default: return "_attack_sword.wav";            // fist/sword/knuckle/etc.
+    }
+}
+
+void GameScene::playFrameSounds(Application& app, CharacterActor& sprite, const Vec3& pos, bool pc, u16 weapon) {
+    for (const std::string& name : sprite.takeFrameSounds()) {
+        if (name == "atk") {
+            if (!pc) continue;
+            if (const char* w = rblWeaponSound(weapon, ++dmgSeq_)) playWorldSfx(app, w, pos);
+            continue;
+        }
+        std::string path = name;  // ACT names may use the client's backslashes
+        std::replace(path.begin(), path.end(), '\\', '/');
+        playWorldSfx(app, path, pos);
     }
 }
 
@@ -4563,11 +4597,7 @@ void GameScene::pumpStream(Application& app) {
                             const auto nm = names_.find(gid);
                             mvpDied(it->second.info.class_, nm != names_.end() ? nm->second : std::string());
                         }
-                        // Death SFX: monsters use their per-sprite <name>_die.wav (#103); players
-                        // have no stock death sound, so only mobs play one.
-                        if (isMobActor(gid))
-                            if (const char* sn = actorSpriteName(it->second.info.class_))
-                                playWorldSfx(app, std::string(sn) + "_die.wav", it->second.pos);
+                        // (its death sound comes from the die action's ACT frame sounds, as the client)
                         it->second.move.active = false;  // freeze any glide at the death spot
                         if (gid == attackTarget_) attackTarget_ = 0;
                         if (gid == hoveredGid_) hoveredGid_ = 0;
@@ -5064,8 +5094,7 @@ void GameScene::pumpStream(Application& app) {
                             huntHit(ad.dst, static_cast<i64>(ad.damage) + ad.damage2);
                             playerAttackStart_ = time_;
                             playerAttackUntil_ = time_ + kAttackAnimSecs;
-                            // Weapon swing SFX for our own basic attack (#103).
-                            playWorldSfx(app, weaponAtkWav(app.session().charWeapon), playerPos_);
+                            // (the weapon's swing sound now comes from the body ACT's "atk" frame, as the client)
                             // NOTE: no procedural "swing trail" particles. The real weapon trail is drawn by
                             // the weapon sprite's own attack-motion frames (texture frames) -- S.: an invented
                             // glint/flash over the head "не годится, для следа оружия есть кадры с текстурами и
@@ -5081,9 +5110,7 @@ void GameScene::pumpStream(Application& app) {
                                              : kAttackAnimSecs);
                             // A monster's own swing SFX <sprite>_attack.wav, like the original client
                             // (wolf_attack.wav / spore_attack.wav). Silent no-op if the wav is absent. (S. #103)
-                            if (isMobActor(ad.src))
-                                if (const char* sn = actorSpriteName(it->second.info.class_))
-                                    playWorldSfx(app, std::string(sn) + "_attack.wav", it->second.pos);
+                            // (its attack sound now comes from its ACT's frame sounds, as the client)
                         }
                         // Impact thwack at the victim, played at the START of the strike (S.: "звук
                         // должен идти от начала удара") -- not delayed like the damage number. One of
@@ -18381,6 +18408,7 @@ void GameScene::render(Application& app) {
                                            : a.info.dir);
                 {
                     a.sprite.setFrameInterp(app.animInterp());  // char/mob frame interpolation (S.)
+                    a.sprite.setFrameSounds(!isPetActor(kv.first));
                     a.sprite.renderWorld(pass, drawPos, f, anim, time_, animStart, 0.0f, alpha * bodyAlpha(kv.first),
                                          babyScale(a.info.class_) * bodyScale(kv.first),  // baby classes 0.8x (roBrowser)
                                          false, false, onTop, false, 0.0f,
@@ -18391,7 +18419,8 @@ void GameScene::render(Application& app) {
                                                               return it != unitStatus_.end() && it->second.count(103) != 0; }()),
                                                          [&]{ auto it = unitStatus_.find(kv.first);
                                                               return it != unitStatus_.end() && it->second.count(105) != 0; }()),
-                                                       a.hurtStart, time_));  // shadow dim (#118) + ailment tint + Aura Blade gold + Concentration red + hit flash (#147)
+                                                       a.hurtStart, time_));
+                    playFrameSounds(app, a.sprite, a.pos, a.info.pc, a.info.weapon);  // shadow dim (#118) + ailment tint + Aura Blade gold + Concentration red + hit flash (#147)
                 }
                 if (a.info.pc && cartInFront)
                     drawCart(drawPos, f, anim, animStart, a.info.option, hasCartPc,
@@ -18522,9 +18551,11 @@ void GameScene::render(Application& app) {
                         }
                         meLight = Vec3{meLight.x * 0.55f, meLight.y * 0.40f, meLight.z * 0.45f};  // darken the char
                     }
+                    player_.setFrameSounds(true);
                     player_.renderWorld(pass, meDrawPos, f, anim, time_, animStart, 0.0f, meAlpha,
                                         babyScale(app.session().charClass) * bodyScale(app.session().accountId),  // baby = 0.8x
                                         false, false, meOnTop, false, 0.0f, meLight);
+                    playFrameSounds(app, player_, playerPos_, true, app.session().charWeapon);
                 }
                 if (cartInFront)
                     drawCart(meDrawPos, f, anim, animStart, playerOption_, playerHasCart_, wfaceMe);

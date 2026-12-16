@@ -1087,6 +1087,9 @@ private:
         const char* sprite = nullptr;  // a monster's own bullet (rbl AttackEffectTable PROJECTILE); null = the arrow
     };
     std::vector<Arrow> arrows_;
+    // the ACT frame sounds a unit's body passed this frame (CharacterActor::takeFrameSounds), played at `pos`;
+    // "atk" is the weapon's swing (a PC's; a monster has none)
+    void playFrameSounds(Application& app, CharacterActor& sprite, const Vec3& pos, bool pc, u16 weapon);
     std::vector<Arrow> boomerangs_;  // CR_SHIELDBOOMERANG (251) flying shields (same from/to/born/dur model)
 
     // Magnum Break (7): the original is a 3D translucent hemisphere DOME + a faint ground ring

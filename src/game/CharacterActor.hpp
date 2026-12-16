@@ -146,6 +146,15 @@ public:
     int actionFrames(int action) const;
     // The attack's speed factor (the client's SetModifyFactorOfMotionSpeed: attackMT / 432, capped at 1 but for a bow):
     // the attack motion's frames run that much faster. Set before each swing.
+    // The body ACT's frame sounds (CRenderObject::PlayFrameSounds, rbl EntitySound.playRange): with this on, each
+    // render notes the sound events of the body frames passed since the last one ("atk" included: the attacker's
+    // weapon sound); takeFrameSounds hands them over and clears them.
+    void setFrameSounds(bool on) { frameSounds_ = on; }
+    std::vector<std::string> takeFrameSounds() {
+        std::vector<std::string> out;
+        out.swap(pendingSounds_);
+        return out;
+    }
     // ms a frame of `action` (its ACT delay x 25; 150 when absent)
     double actionDelayMs(int action) const;
     void setAttackSpeedScale(float s) { attackScale_ = s > 0.0f ? s : 1.0f; }
@@ -318,6 +327,10 @@ private:
     int idleMotion_ = 0;     // resting pose: 4 (ready, weapon shown) when armed, else 0
     int attackMotion_ = 5;   // the attack motion whose frames actually carry the weapon
     float attackScale_ = 1.0f;  // setAttackSpeedScale
+    bool frameSounds_ = false;
+    int soundAction_ = -1, soundFrame_ = -1;
+    double soundStart_ = -1.0;
+    std::vector<std::string> pendingSounds_;
     float pickLoY_ = 0.0f, pickHiY_ = 1.4f, pickHalfW_ = 0.5f;  // see pickLoY()/pickHiY()/pickHalfW()
 };
 

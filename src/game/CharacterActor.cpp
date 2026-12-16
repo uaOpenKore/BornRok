@@ -2085,6 +2085,28 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
             if (doInterp && frame < nf - 1) { frac = static_cast<float>(fp - std::floor(fp)); frameNext = frame + 1; }
         }
     }
+    if (frameSounds_ && nf > 0) {
+        // every frame passed since the last render (a frame skipped at a high attack speed still sounds), from the
+        // action's first when it changed; a loop's wrap goes round
+        const auto& events = act_[0]->events();
+        const auto emit = [&](int f) {
+            const int e = aa.frames[static_cast<std::size_t>(f)].eventId;
+            if (e >= 0 && e < static_cast<int>(events.size()) && !events[static_cast<std::size_t>(e)].name.empty() &&
+                pendingSounds_.size() < 8)
+                pendingSounds_.push_back(events[static_cast<std::size_t>(e)].name);
+        };
+        // a once-played pose started again (another swing) counts as a new action
+        if (action != soundAction_ || (!loops && animStart != soundStart_)) {
+            for (int f = 0; f <= frame && f < nf; ++f) emit(f);
+        } else if (frame != soundFrame_ && soundFrame_ >= 0) {
+            if (frame > soundFrame_) for (int f = soundFrame_ + 1; f <= frame; ++f) emit(f);
+            else if (loops) {
+                for (int f = soundFrame_ + 1; f < nf; ++f) emit(f);
+                for (int f = 0; f <= frame; ++f) emit(f);
+            }
+        }
+        soundAction_ = action, soundFrame_ = frame, soundStart_ = animStart;
+    }
     std::vector<ComposedQuad> quads;
     syncNow_ = time, syncStart_ = animStart;
     buildQuads(action, frame, quads, frameNext, frac);

@@ -1677,23 +1677,31 @@ private:
 // within 3 of the way to it; they brighten 15 a tick to 250 by their 20th and after their 140th fade 5 a tick, turning
 // a degree a tick. With no target they steer back to where they began and fade from their 51st. Every 3 ticks each
 // leaves an echo (up to three, 0.8 of the one before). 200 ticks. Sound due at ticks 5, 20, 35, 50, 65.
+// `waves` > 0 (EF_STIN4, Huujin's, TexturedSlashWave / PrimSTIN4: that many, the skill level): green (80,255,80),
+// each square 10 to 15 out and each wave gliding 1 to 3 a tick (at random), heading a random 25 to 45 degrees off
+// the way to the target, brightening 8 a tick to 120 by their 20th and fading from then, or once within 3 degrees of
+// the way to it, or at once with no target; no sounds of their own (풍인.wav at the start, the caller's).
 class HomingBlades {
 public:
-    HomingBlades(double born) : born_(born) {}
+    HomingBlades(double born, std::uint32_t seed = 0, int waves = 0);
     // `target`: where the target stands, in client units from where the blades began; `have`: whether it is there
     void advance(double now, const Vec3& target, bool have);
     bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
-    bool soundDue() { return sounds_ < 5 && ticks_ > 5 + 15 * sounds_ ? (++sounds_, true) : false; }
+    bool soundDue() { return !wave_ && sounds_ < 5 && ticks_ > 5 + 15 * sounds_ ? (++sounds_, true) : false; }
+    bool wave() const { return wave_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
 private:
-    struct Echo { bool life = true; int process = 0, alpha = 0, spin = 0, turn = 0; Vec3 at{0.0f, -10.0f, 0.0f}; };
+    struct Echo { bool life = true; int process = 0, alpha = 0, spin = 0, turn = 0; float size = 25, speed = 2;
+                  Vec3 at{0.0f, -10.0f, 0.0f}; };
     struct Blade { int side = 0, mode = 0; Echo echoes[4]; };
     void steer(Blade& b, const Vec3& point);
     double born_ = 0.0;
+    ClientRand rnd_;
     long ticks_ = 0;
     int sounds_ = 0;
-    Blade blades_[2];
+    bool wave_ = false;
+    std::vector<Blade> blades_;
 };
 
 // The Storm Kicks' stack of rings (EF_STORMKICK, roBrowserLegacy Rag/StormKick.js Rings, CRagEffect TexturedMark's

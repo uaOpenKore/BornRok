@@ -5296,6 +5296,19 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
                         }
                     }
+                    // Huujin (540, NJ_HUUJIN): the client's EF_STIN4, as many green waves as the skill level homing from the
+                    // ninja on the target, 풍인.wav at once (PlaySkillEffect aimed SOURCE towardTargetId count(LEVEL),
+                    // Rag/HomingBlade.js)
+                    if (haveDst && sd.skillId == 540 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            homingBlades_.push_back({cfx::HomingBlades(time_, sd.src * 2654435761u + 559u,
+                                                                       std::clamp<int>(sd.level, 1, 10)),
+                                                     cp, sd.dst, dstPos});
+                            playWorldSfx(app, "effect/\xc7\xb3\xc0\xce.wav", cp);
+                        }
+                    }
                     // Kamaitachi (542, NJ_KAMAITACHI): the client's EF_STIN5, five green squares on end flying from the
                     // ninja (at it and 5 to each side, one a tick) toward the target, t_바람방출.wav at once
                     // (PlaySkillEffect aimed SOURCE toward TARGET, Rag/SlashSpin.js)
@@ -5452,7 +5465,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 530 && sd.skillId != 528 && sd.skillId != 544 && sd.skillId != 515 &&
                                  sd.skillId != 507 && sd.skillId != 512 && sd.skillId != 502 && sd.skillId != 519 &&
                                  sd.skillId != 520 &&  // Ninja / Gunslinger sprites below
-                                 sd.skillId != 542 &&  // Kamaitachi: EF_STIN5 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 542 &&  // Kamaitachi: EF_STIN5 below
+                                 sd.skillId != 540 &&  // Huujin: EF_STIN4 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above

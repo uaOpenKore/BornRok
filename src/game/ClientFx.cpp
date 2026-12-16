@@ -1374,36 +1374,49 @@ namespace {
 int wrapTurn(int degrees) { return degrees < 0 ? degrees + 360 : degrees >= 360 ? degrees - 360 : degrees; }
 }  // namespace
 
+HomingBlades::HomingBlades(double born, std::uint32_t seed, int waves) : born_(born), rnd_{seed}, wave_(waves > 0) {
+    const int count = wave_ ? waves : 2;
+    blades_.resize(count);
+    for (int i = 0; i < count; ++i) {
+        blades_[i].side = i % 2;
+        for (int k = 0; k < 4; ++k) {
+            Echo& e = blades_[i].echoes[k];
+            e.spin = k;
+            if (wave_) {
+                e.size = rnd_.range(11) * 0.5f + 10.0f;
+                e.speed = rnd_.range(21) * 0.1f + 1.0f;
+            }
+        }
+    }
+}
+
 void HomingBlades::steer(Blade& b, const Vec3& point) {
     Echo& e = b.echoes[0];
     const int way = LineStreaks::heading(point.x - e.at.x, point.z - e.at.z);
     if (e.turn < way - 3 || e.turn > way + 3) e.turn = wrapTurn(e.turn + (b.side == 0 ? -5 : 5));
+    else if (wave_) b.mode = 10;
 }
 
 void HomingBlades::advance(double now, const Vec3& target, bool have) {
     constexpr int kHome = 0, kFade = 10, kBack = 20;
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 200) {
-        if (ticks_ == 0)
-            for (int i = 0; i < 2; ++i) {
-                blades_[i].side = i;
-                for (int k = 0; k < 4; ++k) blades_[i].echoes[k].spin = k;
-            }
         for (Blade& b : blades_) {
             Echo& e = b.echoes[0];
             if (!e.life || ++e.process <= 0) continue;
             const int process = e.process;
             if (!have && b.mode < kFade) {
-                b.mode = kBack;
+                b.mode = wave_ ? kFade : kBack;
                 if (process == 1) continue;
             }
             e.spin = wrapTurn(e.spin + 30);
             if (process == 1) {
                 const int way = LineStreaks::heading(target.x, target.z);
-                e.turn = wrapTurn(b.side == 0 ? way + 90 : way - 90);
+                const int off = wave_ ? rnd_.range(21) + 25 : 90;
+                e.turn = wrapTurn(b.side == 0 ? way + off : way - off);
             } else if (process <= 20) {
-                e.alpha = std::min(250, e.alpha + 15);
-            } else if (process > 140) {
+                e.alpha = wave_ ? std::min(120, e.alpha + 8) : std::min(250, e.alpha + 15);
+            } else if (wave_ || process > 140) {
                 b.mode = kFade;
             }
             if (process > 5) {
@@ -1420,8 +1433,8 @@ void HomingBlades::advance(double now, const Vec3& target, bool have) {
                     if (process > 50) b.mode = kFade;
                 }
             }
-            e.at.x += 2.0f * cosDeg(static_cast<float>(e.turn));
-            e.at.z += 2.0f * sinDeg(static_cast<float>(e.turn));
+            e.at.x += e.speed * cosDeg(static_cast<float>(e.turn));
+            e.at.z += e.speed * sinDeg(static_cast<float>(e.turn));
             if (process % 3 == 0)
                 for (int k = 3; k > 0; --k) {
                     b.echoes[k].at = b.echoes[k - 1].at;
@@ -1445,11 +1458,11 @@ void HomingBlades::draw(QuadBatch& out, const Texture* tex, const Vec3& base) co
             Vec3 c[4];  // teiRect's one, two, three, four
             for (int k = 0; k < 4; ++k) {
                 const float angle = static_cast<float>((e.spin + 90 * (k + 1)) % 360);
-                c[k] = {25.0f * cosDeg(angle) + e.at.x, e.at.y, 25.0f * sinDeg(angle) + e.at.z};
+                c[k] = {e.size * cosDeg(angle) + e.at.x, e.at.y, e.size * sinDeg(angle) + e.at.z};
             }
             Quad q;
             q.tex = tex;
-            q.abgr = packColor(80, 80, 255, std::min(255, e.alpha));
+            q.abgr = wave_ ? packColor(80, 255, 80, std::min(255, e.alpha)) : packColor(80, 80, 255, std::min(255, e.alpha));
             q.src = kSrcAlpha, q.dst = kOne;
             q.p[0] = place(c[3]), q.u[0] = 0, q.v[0] = 0;
             q.p[1] = place(c[2]), q.u[1] = 1, q.v[1] = 0;

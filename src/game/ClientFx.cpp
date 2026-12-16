@@ -4146,6 +4146,83 @@ namespace {
 int clientHeading(float x, float y);
 }  // namespace
 
+Confetti::Confetti(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    for (int handful = 0; handful < 50; ++handful)
+        for (int i = 0; i < 4; ++i) {
+            Paper p;
+            p.size = rnd_.range(31) * 0.01f + 0.3f;
+            p.turn = rnd_.range(360);
+            p.r = rnd_.range(360) & 0xff, p.g = rnd_.range(360) & 0xff, p.b = rnd_.range(360) & 0xff;
+            p.tumble = i * 45;
+            p.at.x = static_cast<float>(rnd_.range(101) - 50);
+            p.at.y = static_cast<float>(-110 - rnd_.range(50));
+            p.at.z = static_cast<float>(rnd_.range(101) - 50);
+            p.speed = rnd_.range(26) * 0.01f + 0.25f;
+            papers_.push_back(p);
+        }
+}
+
+bool Confetti::finished(double now) const {
+    if (now < born_) return false;
+    if (ticks_ >= 9999) return true;
+    for (const Paper& p : papers_)
+        if (p.falls < 3) return false;
+    return true;
+}
+
+void Confetti::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 9999) {
+        for (Paper& p : papers_) {
+            if (p.falls >= 3) continue;
+            ++p.age;
+            p.tumble += 2;
+            if (p.tumble >= 360) p.tumble -= 360;
+            p.at.y += p.speed;
+            if (p.at.y > -10.0f) {
+                p.alpha -= 10;
+                if (p.alpha < 0) {
+                    p.alpha = 0;
+                    if (++p.falls < 3) {
+                        p.at.x = static_cast<float>(rnd_.range(101) - 50);
+                        p.at.z = static_cast<float>(rnd_.range(101) - 50);
+                        p.at.y = static_cast<float>(-110 - rnd_.range(50));
+                        p.age = 0;
+                    }
+                }
+            }
+            if (p.age < 60) p.alpha = std::min(250, p.alpha + 5);
+        }
+        ++ticks_;
+    }
+}
+
+void Confetti::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    for (const Paper& p : papers_) {
+        if (p.alpha <= 0 || p.falls >= 3) continue;
+        const float tx = cosDeg(static_cast<float>(p.tumble)), ty = sinDeg(static_cast<float>(p.tumble));
+        Vec3 c[4];
+        for (int k = 0; k < 4; ++k) {
+            int angle = p.turn + k * 90;
+            if (angle >= 360) angle -= 360;
+            // a square in its own plane, tipped over by its tumble
+            const float up = p.size * sinDeg(static_cast<float>(angle));
+            const Vec3 w = toWorld(Vec3{p.size * cosDeg(static_cast<float>(angle)) + p.at.x, up * tx + p.at.y, up * ty + p.at.z});
+            c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+        }
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(p.r, p.g, p.b, p.alpha);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 Fireworks::Fireworks(double born, std::uint32_t seed, const Vec3& player) : origin_(player), born_(born), rnd_{seed} {
     for (Spark& s : sparks_) {
         s.process = -300 - rnd_.range(50);

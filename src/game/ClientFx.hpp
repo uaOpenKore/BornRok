@@ -755,6 +755,31 @@ private:
     Spark sparks_[4];
 };
 
+// The wedding's confetti (EF_COLORPAPER / EF_COLORPAPER2, roBrowserLegacy Rag/Confetti.js, CRagEffect WeddingBurst,
+// PP_COLORPAPER drawn by RenderColorPaper): fifty handfuls of four little squares of white02.bmp (0.3-0.6), each its
+// own colour, added, falling at 0.25-0.5 a tick from 110-160 above a spot up to 50 each way from where it was thrown,
+// tumbling 2 degrees a tick; brightening 5 a tick to 250 over the first 60 ticks of each fall, within 10 of the
+// ground dimming 10 a tick, then falling again from the top, three falls in all. Stays where it was thrown.
+class Confetti {
+public:
+    Confetti(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Paper {
+        float size = 0.3f, speed = 0.25f;
+        int turn = 0, tumble = 0, alpha = 0, age = 0, falls = 0;
+        int r = 255, g = 255, b = 255;
+        Vec3 at;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Paper> papers_;
+};
+
 // Arcing hit streaks (roBrowserLegacy Rag/HitLine.js Streaks, CRagEffect WhiteSparkStreak / White02Burst /
 // WhiteSparkRing, PP_HITLINE3 drawn by RenderHitLine): four a tick over the kind's ticks, each a thin three-sided tube
 // of white02.bmp (added) along its last few places, flying one arc (6 a tick of a half turn) out across the ground and

@@ -566,6 +566,8 @@ private:
     std::vector<FlungShieldsFx> flungShields_;
     struct HitStreaksFx { cfx::HitStreaks eff; u32 gid; Vec3 pos; };
     std::vector<HitStreaksFx> hitStreaks_;  // EF_HITLINE4-7 (the Taekwon kicks)
+    struct ConfettiFx { cfx::Confetti eff; Vec3 pos; };
+    std::vector<ConfettiFx> confetti_;  // EF_COLORPAPER / 2 (the wedding), where it was thrown
     std::vector<cfx::Fireworks> fireworks_;  // EF_POKJUK over the player, until the map changes
     std::vector<double> pokSounds_;          // EF_POKJUK_SOUND: the next time 폭죽.wav is due (every 2002 ticks)  // EF_SHIELDBOOMERANG3 (Shield Chain)  // EF_MAGNUM2 (Spiral Pierce)  // EF_CURSEATTACK's turning card over the unit  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };

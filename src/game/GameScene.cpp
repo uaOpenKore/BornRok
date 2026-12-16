@@ -2607,6 +2607,7 @@ void GameScene::onExit(Application& app) {
     flungShields_.clear();
     hitStreaks_.clear();
     fireworks_.clear();
+    confetti_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -9792,6 +9793,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     flungShields_.clear();
     hitStreaks_.clear();
     fireworks_.clear();
+    confetti_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -12172,6 +12174,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         // Effects the skills already draw, here by id too (scripts' specialeffect, the 0x1f3 / 0x284 packets), on the
         // unit or where it stands; their sounds as the rbl Rag files have them
+        case 347: case 1038:  // EF_COLORPAPER (wedding.wav) / EF_COLORPAPER2 (silent) (Confetti.js)
+            if (confetti_.size() >= 8) confetti_.erase(confetti_.begin());
+            confetti_.push_back({cfx::Confetti(time_, seed), at});
+            if (effectId == 347) playWorldSfx(app, "effect/wedding.wav", at);
+            return true;
         case 297:  // EF_POKJUK (Fireworks.js): over the player whoever it was put on, for good
             if (fireworks_.size() >= 8) fireworks_.erase(fireworks_.begin());  // (a script repeating it: keep 8)
             fireworks_.emplace_back(time_, seed, playerPos_);
@@ -18839,6 +18846,15 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // The wedding's confetti (EF_COLORPAPER), where it was thrown.
+            if (!confetti_.empty()) {
+                std::erase_if(confetti_, [&](const ConfettiFx& c) { return c.eff.finished(time_); });
+                for (ConfettiFx& c : confetti_) {
+                    c.eff.advance(time_);
+                    c.eff.draw(cfxBatch_, fxTexture(app, "white02.bmp"), c.pos);
                 }
                 cfxBatch_.flush(pass);
             }

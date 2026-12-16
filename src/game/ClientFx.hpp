@@ -2114,7 +2114,8 @@ private:
 // over yellow), Bash3D4 (EF_BASH3D4: 6 sets, grey over white).
 class FanBeams {
 public:
-    enum class Kind : std::uint8_t { Bash3D, Bash3D3, Bash3D4, Bash3D2 };
+    // TrueSight (EF_TRUESIGHT: 12 sets 7 degrees apart, white, slow), Bash3D6 (EF_BASH3D6: 8 sets, blue, added)
+    enum class Kind : std::uint8_t { Bash3D, Bash3D3, Bash3D4, Bash3D2, TrueSight, Bash3D6 };
     // `sets`: how many sets of four (-1: the kind's own; Kouenka's EF_BASH3D2-kind beams are 2)
     FanBeams(Kind kind, double born, std::uint32_t seed, int sets = -1);
     void advance(double now);

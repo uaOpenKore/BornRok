@@ -13036,6 +13036,22 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             fanBeams_.push_back({cfx::FanBeams(kind, time_, seed), gid, at, time_ + soundTick * cfx::kTickSec, wav});
             return true;
         }
+        case 386: case 628: case 885: {  // EF_TRUESIGHT / EF_BASH3D5 / EF_BASH3D6 (FanBeam.js), by id
+            using K = cfx::FanBeams::Kind;
+            const K kind = effectId == 386 ? K::TrueSight : effectId == 628 ? K::Bash3D4 : K::Bash3D6;
+            const char* wav = effectId == 386 ? "effect/hunter_detecting.wav"
+                            : effectId == 628 ? "effect/\xb4\xf5\xbd\xba\xc6\xae\xbc\xa6.wav"  // 더스트샷
+                                              : "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav";  // mon_맹룡과강
+            fanBeams_.push_back({cfx::FanBeams(kind, time_, seed), gid, at,
+                                 time_ + (effectId == 885 ? 5 : 0) * cfx::kTickSec, wav});
+            return true;
+        }
+        case 328: case 510: {  // EF_BEGINASURA / 11 by id (Asura.js): its rings and pictures on the unit, 350 ticks
+            rings(350, "effect/ef_beginspell.wav");
+            asuraCasts_.erase(gid);
+            asuraCasts_.emplace(gid, cfx::AsuraCast(time_, effectId == 510, 350));
+            return true;
+        }
         case 408:  // EF_BABY (FeatherRing.js burst): pink ivy rings bursting round the baby, the blessing's sound
             featherRings_.push_back({cfx::FeatherRings(time_, seed, true), gid, at, time_});
             playWorldSfx(app, "effect/ef_blessing.wav", at);

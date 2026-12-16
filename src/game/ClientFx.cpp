@@ -3637,18 +3637,32 @@ const FanKind& fanKind(FanBeams::Kind k) {
     static const FanKind k4{true, 20, 15, 12, {{2, 0, 0, 250, true}, {5, 250, 250, 0, false}}};
     static const FanKind k5{true, 20, 15, 12, {{2, 50, 50, 50, true}, {5, 250, 250, 250, false}}};
     static const FanKind k2{false, 10, 3, 11, {{1, 0, 0, 250, true}, {2, 250, 250, 0, true}}};  // EF_BASH3D2
-    return k == FanBeams::Kind::Bash3D ? k0 : k == FanBeams::Kind::Bash3D3 ? k4 : k == FanBeams::Kind::Bash3D2 ? k2 : k5;
+    static const FanKind k3{false, 6, 1, 11, {{2, 250, 250, 250, true}, {5, 250, 250, 250, false}}};  // EF_TRUESIGHT
+    // EF_BASH3D6 (its fans draw over everything in the client; here depth-tested like the others)
+    static const FanKind k6{false, 10, 3, 11, {{2, 0, 0, 255, true}, {5, 50, 50, 255, true}}};
+    switch (k) {
+        case FanBeams::Kind::Bash3D: return k0;
+        case FanBeams::Kind::Bash3D3: return k4;
+        case FanBeams::Kind::Bash3D2: return k2;
+        case FanBeams::Kind::TrueSight: return k3;
+        case FanBeams::Kind::Bash3D6: return k6;
+        default: return k5;
+    }
 }
 }  // namespace
 
 FanBeams::FanBeams(Kind kind, double born, std::uint32_t seed, int setCount) : kind_(kind), born_(born) {
     ClientRand rnd{seed};
-    const int sets = setCount > 0 ? setCount : kind == Kind::Bash3D ? 5 : kind == Kind::Bash3D2 ? 8 : 6;
+    const int sets = setCount > 0 ? setCount
+                     : kind == Kind::Bash3D ? 5
+                     : kind == Kind::Bash3D2 || kind == Kind::Bash3D6 ? 8
+                     : kind == Kind::TrueSight ? 12 : 6;
+    const int turn = kind == Kind::TrueSight ? 7 : 22;  // the slow kind's sets turn 7 degrees apart
     for (int set = 0; set < sets; ++set)
         for (int i = 0; i < 4; ++i) {
             Beam b;
             b.process = fanKind(kind).wait ? -24 : 0;
-            b.angle = (i * 90 + set * 22) % 360;
+            b.angle = (i * 90 + set * turn) % 360;
             b.tip = rnd.range(360);
             beams_.push_back(b);
         }

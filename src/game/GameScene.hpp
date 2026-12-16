@@ -307,6 +307,8 @@ private:
     void trimStandby(Application& app, const std::string& srv, const std::set<std::string>* touching = nullptr);
     std::set<std::string> drawnTouching_;  // standby maps drawn against the current one (set by placeNeighbors / a warp)
     void noteDrawnTouching();
+    std::unordered_map<std::string, float> liftCache_;                  // "cur|neighbour" -> its level (placeNeighbors)
+    std::unordered_map<std::string, std::vector<u8>> copiesCache_;      // "cur|neighbour|x,z" -> its seam copies left out
     double standbyFreeT_ = 0.0;  // next time pumpStandbyFree may free a map
     void pumpStandbyFree(Application& app);
     bool freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap);

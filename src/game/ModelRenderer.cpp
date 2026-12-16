@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "app/Application.hpp"
+#include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "core/math/Frustum.hpp"
 #include "formats/ImageIO.hpp"
@@ -546,8 +547,9 @@ void ModelRenderer::buildNormals(Application& app) {
     // Optional companion normal map ("<name>_n.png"), one per texture name; invalid = none. With no
     // hand-authored map, derive the relief from the diffuse's own luminance (S.: "bump из яркости") --
     // dark seams become grooves; a real _n.png always wins.
-    // The files are read here (the VFS stays on this thread); the decode / relief / mips run in the background
-    // on all cores, and pumpUploads uploads the result over the next frames (S. 2026-11-30: 1.2 s of the load).
+    // The files are read, decoded, reliefed and mipped in the background (the Vfs is thread-safe: the map prefetch
+    // reads on a worker too), and pumpUploads uploads the result over the next frames (S. 2026-11-30: 1.2 s of the
+    // load; S. 16.12 log: izlude's 214 textures read HERE on the game thread -- 4.2 s frozen while the disk was busy).
     std::vector<std::string> names;
     {
         std::unordered_map<std::string, bool> seen;
@@ -565,6 +567,10 @@ void ModelRenderer::buildNormals(Application& app) {
         std::vector<u8> bytes;
         bool authored = false;
     };
+    const Vfs* vfs = &app.vfs();
+    const int texMax = std::max(0, g_texMaxDim);
+    nrmFuture_ = std::async(std::launch::async, [names = std::move(names), vfs, texMax]() mutable {
+    prof::g_background = true;  // not a frame's work: out of the hitch log
     std::vector<In> in(names.size());
     for (usize i = 0; i < names.size(); ++i) {
         in[i].name = names[i];
@@ -573,17 +579,15 @@ void ModelRenderer::buildNormals(Application& app) {
         // _n.png that only exists as .webp -- or not at all (S.: "в лог не должно писаться, если webp").
         const std::string np = normalMapPath("data/texture/" + names[i]);  // ..._n.png
         std::optional<std::vector<u8>> nb;
-        if (np.size() > 4) nb = app.vfs().readQuiet(np.substr(0, np.size() - 4) + ".webp");
-        if (!nb) nb = app.vfs().readQuiet(np);
+        if (np.size() > 4) nb = vfs->readQuiet(np.substr(0, np.size() - 4) + ".webp");
+        if (!nb) nb = vfs->readQuiet(np);
         if (nb) {
             in[i].bytes = std::move(*nb);
             in[i].authored = true;
-        } else if (auto bytes = app.vfs().readPreferPng("data/texture/" + names[i])) {  // hi-res diffuse -> bump
+        } else if (auto bytes = vfs->readPreferPng("data/texture/" + names[i])) {  // hi-res diffuse -> bump
             in[i].bytes = std::move(*bytes);
         }
     }
-    const int texMax = std::max(0, g_texMaxDim);
-    nrmFuture_ = std::async(std::launch::async, [in = std::move(in), texMax]() mutable {
         std::vector<NrmReady> out(in.size());
         std::atomic<usize> next{0};
         auto work = [&] {

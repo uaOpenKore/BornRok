@@ -8423,6 +8423,7 @@ void GameScene::updatePrefetch(Application& app) {
     auto inStandby = [this](const std::string& n) {
         return std::any_of(standby_.begin(), standby_.end(), [&](const StandbyMap& sm) { return sm.name == n; });
     };
+    bool finishedThisFrame = false;  // one heavy step a frame: a map's GPU part, a free, or a placing
     if (prefetchFut_.valid() && prefetchFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         std::unique_ptr<MapPrep> prep = prefetchFut_.get();
         const std::string name = prefetchName_;
@@ -8447,6 +8448,7 @@ void GameScene::updatePrefetch(Application& app) {
             const double filesMs = prep->msRead, cpuMs = prep->msCpu;
             const auto t0 = std::chrono::steady_clock::now();
             auto r = std::make_unique<MapRenderer>();
+            finishedThisFrame = true;  // the placing next frame, not on top of this (S. 16.12: 150-210 ms frames)
             if (r->finish(app, std::move(prep))) {
                 const double gpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                 log::info("[seamless] '{}' ready in standby: background {:.0f} ms (files {:.0f}, cpu {:.0f}), then {:.0f} ms "
@@ -8490,8 +8492,11 @@ void GameScene::updatePrefetch(Application& app) {
         for (const auto& [d, i] : order)
             if (standby_[i].r->pumpUploads(1)) break;  // a 1-byte budget: exactly one resource
     }
-    pumpStandbyFree(app);  // one far map at a time (S. 16.12)
-    placeNeighbors(app);
+    if (!finishedThisFrame) {
+        const usize before = standby_.size();
+        pumpStandbyFree(app);  // one far map at a time (S. 16.12)
+        if (standby_.size() == before) placeNeighbors(app);  // a free re-places next frame
+    }
     pumpSeams();
 
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
@@ -8687,8 +8692,15 @@ void GameScene::placeNeighbors(Application& app) {
                 byPortal = portal_lift_world(*od.gat, l->tx, l->ty, *nd.gat, l->x, l->y, lift);
         if (!byPortal) {
             const auto tl = std::chrono::steady_clock::now();
-            lift = neighbor_lift_world(od.gnd, renderer_.hasWater(), od.rsw.water().level, nd.gnd, sm.r->hasWater(),
-                                       nd.rsw.water().level);
+            // the same two maps -> the same level: worked out once (S. 16.12 log: up to 63 ms a placing)
+            const std::string lk = srv + "|" + sm.srv;
+            if (auto lc = liftCache_.find(lk); lc != liftCache_.end()) {
+                lift = lc->second;
+            } else {
+                lift = neighbor_lift_world(od.gnd, renderer_.hasWater(), od.rsw.water().level, nd.gnd,
+                                           sm.r->hasWater(), nd.rsw.water().level);
+                liftCache_.emplace(lk, lift);
+            }
             placeMsLift_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tl).count();
             levelBy = "the ground's medians";
         }
@@ -8736,11 +8748,20 @@ void GameScene::placeNeighbors(Application& app) {
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
         // town's own wall drawn beside it -- the neighbour's copy of a file of ours by the seam left out.
         const auto tc = std::chrono::steady_clock::now();
-        if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
         // A field beside a town: the town's own models stay (its wall), the field's painted copies go with its rim
         // (below); the copy test only otherwise (S. 15.12, 0.0.255: Prontera's wall gone, seen from prt_fild08).
-        sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
-                                         static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+        // Same two maps at the same place -> the same copies: worked out once (S. 16.12 log: up to 78 ms a placing).
+        const std::string ck = srv + "|" + sm.srv + "|" + std::to_string(static_cast<int>(t.x)) + "," +
+                               std::to_string(static_cast<int>(t.z));
+        if (auto cc = copiesCache_.find(ck); cc != copiesCache_.end()) {
+            sm.hidden = cc->second;
+        } else {
+            if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
+            sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
+                                             static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+            if (copiesCache_.size() > 256) copiesCache_.clear();
+            copiesCache_.emplace(ck, sm.hidden);
+        }
         const auto tm0 = std::chrono::steady_clock::now();
         placeMsCopies_ += std::chrono::duration<double, std::milli>(tm0 - tc).count();
         // Docked, its rim lies under our walkable ground: its models standing there go (ours never: the current map

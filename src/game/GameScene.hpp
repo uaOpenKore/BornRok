@@ -1791,6 +1791,14 @@ private:
 
     std::string status_;
     double time_ = 0.0;
+    // Screen quake (rbl Camera.setQuake / processQuake, the client's CView shake): shakes waiting for their start, the
+    // one running, and the amplitudes whose signs flip each drawn frame (the client's function statics).
+    struct Quake { double start, end; };
+    std::vector<Quake> quakes_;
+    double quakeEnd_ = -1.0;
+    float quakeSide_ = 1.0f, quakeDist_ = 0.24f, quakePitch_ = 0.2f;
+    u32 quakeRand_ = 12345u;
+    void quake(double start, double ms = 650.0) { quakes_.push_back({start, start + ms / 1000.0}); }
     double lastPing_ = 0.0;
     double pingSentAt_ = 0.0;
     std::string dcReason_;      // why the map connection ended (under "Connection lost")

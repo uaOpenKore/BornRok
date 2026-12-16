@@ -2581,6 +2581,7 @@ void GameScene::onExit(Application& app) {
     screenRings_.clear();
     hasteUps_.clear();
     bashFlashes_.clear();
+    quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
     hitPlates_.clear();
@@ -5523,6 +5524,8 @@ void GameScene::pumpStream(Application& app) {
                                     spriteFxs_.push_back(s);
                                 }
                                 playWorldSfx(app, "effect/earth_quake.wav", cp);
+                                // the screen shakes on its 1st, 36th and 71st ticks (rbl SpriteEffect.js)
+                                for (int qt : {1, 36, 71}) quake(time_ + qt * cfx::kTickSec);
                                 break;
                             case 668: playWorldSfx(app, "effect/widesleep.wav", cp); break;
                             case 654: playWorldSfx(app, "effect/ef_firewall.wav", cp); break;
@@ -9599,6 +9602,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     screenRings_.clear();
     hasteUps_.clear();
     bashFlashes_.clear();
+    quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
     hitPlates_.clear();
@@ -11689,6 +11693,7 @@ void GameScene::playEffectSeq(Application& app, u16 effectId, const Vec3& at) {
         skillFx_.push_back({at, time_, seq->frames[pick]});
         if (effectId == 49) wave = rnd.range(2) ? "_enemy_hit_fire2.wav" : "_enemy_hit_fire1.wav";
         if (wave) playWorldSfx(app, wave, at);
+        if (effectId == 92) quake(time_ + 40 * cfx::kTickSec);  // the meteor shakes the screen at its 40th tick
         return;
     }
     double t = time_;
@@ -12044,6 +12049,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (kind == K::Flasher) playWorldSfx(app, "effect/hunter_flasher.wav", at);
             return true;
         }
+        case 563:  // EF_SCREEN_QUAKE (Body.js): a screen quake every 5 ticks for its first 100
+            for (int qt = 0; qt < 100; qt += 5) quake(time_ + qt * cfx::kTickSec);
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -16432,8 +16440,27 @@ void GameScene::render(Application& app) {
         // player-adjustable (set to close/low defaults when the lock first engaged).
         const bool camLock = app.cameraLockActive() && camLockInit_;  // CamLock toggle / setting / gamepad
         const float camAz = camLock ? camLockAz_ : azimuth_;
-        const float R = 25.0f * zoom_;  // half the old distance — closer cam
-        const float phi = std::clamp(radians(50.0f) + pitch_, radians(8.0f), radians(85.0f));
+        float R = 25.0f * zoom_;  // half the old distance — closer cam
+        float phi = std::clamp(radians(50.0f) + pitch_, radians(8.0f), radians(85.0f));
+        // Screen quake (rbl Camera.processQuake): each drawn frame the target moves sideways by (amp + jitter) / 5
+        // client units (0.1 world each), the distance by (amp + jitter) * 0.4 and the pitch by amp + jitter degrees,
+        // every amplitude's sign flipping each frame; jitter = (rand % 5 - 2) / 10 (/ 15 for the pitch).
+        for (usize i = 0; i < quakes_.size();)
+            if (quakes_[i].start <= time_) quakeEnd_ = quakes_[i].end, quakes_.erase(quakes_.begin() + static_cast<long>(i));
+            else ++i;
+        if (time_ < quakeEnd_) {
+            const auto jitter = [&](float div) {
+                quakeRand_ = quakeRand_ * 1103515245u + 12345u;
+                return static_cast<float>(static_cast<int>((quakeRand_ >> 16) % 5u) - 2) / div;
+            };
+            const float side = (jitter(10.0f) + quakeSide_) / 5.0f * 0.1f;
+            target.x += std::cos(camAz) * side, target.z -= std::sin(camAz) * side;  // along the screen's right
+            quakeSide_ = -quakeSide_;
+            R += (jitter(10.0f) + quakeDist_) * 0.4f * 0.1f;
+            quakeDist_ = -quakeDist_;
+            phi -= radians(jitter(15.0f) + quakePitch_);
+            quakePitch_ = -quakePitch_;
+        }
         const float cphi = std::cos(phi), sphi = std::sin(phi);
         const Vec3 eye{target.x + std::sin(camAz) * cphi * R, target.y + sphi * R,
                        target.z + std::cos(camAz) * cphi * R};

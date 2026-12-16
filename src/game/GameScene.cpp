@@ -2413,6 +2413,7 @@ void GameScene::onExit(Application& app) {
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
+    coldHits_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5102,7 +5103,7 @@ void GameScene::pumpStream(Application& app) {
                     // sparks) and EF_HIT2 (the screen burst), on each of the packet's hits 0.2 s apart (the
                     // first hit only for firstHit), as the blow lands.
                     if (haveDst && sd.damage > 0 && sd.src != sd.dst) {
-                        struct HitFx { u16 skill; u8 each, first; };  // bit 0 EF_HIT1, bit 1 EF_HIT2, bit 2 EF_HIT4, bit 3 EF_SONICBLOWHIT
+                        struct HitFx { u16 skill; u8 each, first; };  // bit 0 EF_HIT1, bit 1 EF_HIT2, bit 2 EF_HIT4, bit 3 EF_SONICBLOWHIT, bit 4 EF_COLDHIT
                         static constexpr HitFx kHitFx[] = {
                             {5, 3, 0},    // SM_BASH
                             {11, 3, 0},   // MG_NAPALMBEAT
@@ -5116,6 +5117,10 @@ void GameScene::pumpStream(Application& app) {
                             {267, 2, 0},  // MO_FINGEROFFENSIVE
                             {151, 4, 0},  // KN_SPEARBOOMERANG: EF_HIT4 (with its spears, EF_SPEARBMR)
                             {136, 8, 0},  // AS_SONICBLOW: EF_SONICBLOWHIT, a red band each hit
+                            {14, 16, 0},  // MG_COLDBOLT: EF_COLDHIT, ice shards and smoke each hit
+                            {15, 16, 0},  // MG_FROSTDIVER
+                            {88, 16, 0},  // WZ_FROSTNOVA
+                            {89, 16, 0},  // WZ_STORMGUST
                         };
                         for (const HitFx& h : kHitFx) {
                             if (h.skill != sd.skillId) continue;
@@ -5138,6 +5143,7 @@ void GameScene::pumpStream(Application& app) {
                                 if (fx & 8)
                                     meleeHits_.push_back({cfx::MeleeHit(at, ++seed, facing, cfx::MeleeHit::Kind::SonicBlow),
                                                           sd.dst, dstPos});
+                                if (fx & 16) coldHits_.push_back({cfx::ColdHit(at, ++seed), sd.dst, dstPos});
                             }
                             if (h.each & 4) playWorldSfx(app, "effect/ef_hit4.wav", dstPos);
                             break;
@@ -8602,6 +8608,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
+    coldHits_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16274,6 +16281,21 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(e.gid); a != actors_.end()) e.pos = a->second.pos;
                     e.eff.advance(time_);
                     e.eff.draw(cfxBatch_, sign, streak, e.pos, pass.right, pass.up, CharacterActor::worldPerPx());
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Cold hits (EF_COLDHIT): ice shards and smoke on the screen, following the hit one.
+            if (!coldHits_.empty()) {
+                coldHits_.erase(std::remove_if(coldHits_.begin(), coldHits_.end(),
+                                               [&](const ColdHitFx& c) { return c.eff.finished(time_); }),
+                                coldHits_.end());
+                const Texture* ice = fxTexture(app, "ice.tga");
+                const Texture* smoke = fxTexture(app, "smoke.tga");
+                for (ColdHitFx& c : coldHits_) {
+                    if (c.gid == app.session().accountId) c.pos = playerPos_;
+                    else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
+                    c.eff.advance(time_);
+                    c.eff.draw(cfxBatch_, ice, smoke, c.pos, pass.right, pass.up, CharacterActor::worldPerPx());
                 }
                 cfxBatch_.flush(pass);
             }

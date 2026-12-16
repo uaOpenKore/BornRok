@@ -2184,6 +2184,105 @@ void RemoveTrap::advance(double now) {
     }
 }
 
+// ---- The cold hit ---------------------------------------------------------------------------------------------------
+
+bool ColdHit::Pic::step() {
+    if (tick > duration) return false;
+    if (!shard && tick == 10) widthSpeed = heightSpeed = 0.5f;
+    speed += accel;
+    width += widthSpeed, height += heightSpeed;
+    movedX += sinDeg(static_cast<float>(static_cast<int>(heading))) * speed;
+    movedY -= cosDeg(static_cast<float>(static_cast<int>(heading))) * speed;
+    if (tick == fadeOut) alphaSpeed = -alpha / static_cast<float>(duration - tick);
+    alpha = std::clamp(alpha + alphaSpeed, 0.0f, 254.0f);
+    ++tick;
+    return true;
+}
+
+ColdHit::ColdHit(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+
+void ColdHit::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 50) {
+        const int t = ticks_++;
+        if (t == 0)
+            for (int i = 0; i < 9; ++i) {
+                Pic s;
+                s.shard = true;
+                s.duration = 15;
+                const float degree = static_cast<float>(i * 40);
+                s.heading = degree - 15.0f + static_cast<float>(rnd_.range(60));
+                if (i % 3 == 0) {
+                    s.height = static_cast<float>(rnd_.range(10) + 100), s.width = 10;
+                    s.speed = static_cast<float>(rnd_.range(45) / 10) + 12.8f;
+                } else {
+                    s.height = static_cast<float>(rnd_.range(5) + 45), s.width = 4;
+                    s.speed = static_cast<float>(rnd_.range(45) / 10) + 4.8f;
+                }
+                s.accel = -(s.speed / 15.0f) / 1.5f;
+                const float spread = static_cast<float>(rnd_.range(5));
+                s.x = sinDeg(degree) * spread;
+                s.y = cosDeg(degree) * -spread - 20.0f;
+                s.alpha = 200;
+                s.fadeOut = 5;
+                pics_.push_back(s);
+            }
+        if (t == 0 || t == 7) {
+            Pic p;
+            p.duration = 25;
+            p.speed = 0.85f;
+            p.heading = static_cast<float>(rnd_.range(40) - 20);
+            p.width = p.height = 1;
+            p.widthSpeed = p.heightSpeed = 6;
+            p.fadeOut = 25 - 25 / 3;
+            pics_.push_back(p);
+        }
+        for (Pic& p : pics_) p.step();
+        pics_.erase(std::remove_if(pics_.begin(), pics_.end(), [](const Pic& p) { return p.tick > p.duration; }),
+                    pics_.end());
+    }
+}
+
+void ColdHit::draw(QuadBatch& out, const Texture* ice, const Texture* smoke, const Vec3& base, const Vec3& camRight,
+                   const Vec3& camUp, float k) const {
+    for (const Pic& p : pics_) {
+        const Texture* tex = p.shard ? ice : smoke;
+        if (!tex || p.tick < 1 || p.alpha <= 0) continue;
+        const float cx = p.x + p.movedX, cy = p.y + p.movedY;
+        const float sn = p.shard ? sinDeg(static_cast<float>(static_cast<int>(p.heading))) : 0.0f;
+        const float cs = p.shard ? cosDeg(static_cast<float>(static_cast<int>(p.heading))) : 1.0f;
+        // a point (px, py) on the screen about the picture's middle, turned by its roll (screen y down)
+        const auto at = [&](float px, float py) {
+            const float sx = (cx + px * cs - py * sn) * k, sy = -(cy + py * cs + px * sn) * k;
+            return Vec3{base.x + camRight.x * sx + camUp.x * sy, base.y + camRight.y * sx + camUp.y * sy,
+                        base.z + camRight.z * sx + camUp.z * sy};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(p.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        if (p.shard) {
+            // a diamond: each half a triangle from its side corner to the middle edge (tip to tip)
+            const float hh = p.height * 0.5f, hw = p.width * 0.5f, notch = hh / 1.2f;
+            for (int side = 0; side < 2; ++side) {
+                const float x = side ? hw : -hw, y = side ? hh - notch : notch - hh;
+                q.p[0] = at(0, -hh), q.u[0] = 0.5f, q.v[0] = 0;
+                q.p[1] = at(x, y), q.u[1] = side ? 1.0f : 0.0f, q.v[1] = 0.5f;
+                q.p[2] = at(0, hh), q.u[2] = 0.5f, q.v[2] = 1;
+                q.p[3] = q.p[2], q.u[3] = q.u[2], q.v[3] = q.v[2];
+                out.add(q);
+            }
+        } else {
+            const float w = p.width, foot = p.height, head = -p.height;
+            q.p[0] = at(-w, head), q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = at(w, head), q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = at(-w, foot), q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = at(w, foot), q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

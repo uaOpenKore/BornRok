@@ -445,6 +445,8 @@ private:
     u16 lastBlastSkill_ = 0;
     double lastBlastAt_ = -1.0;  // one Cart Revolution blast per cast (one 0x1de per victim)
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
+    struct ColdHitFx { cfx::ColdHit eff; u32 gid = 0; Vec3 pos; };
+    std::vector<ColdHitFx> coldHits_;  // the cold hit (EF_COLDHIT)
     std::vector<EndureFx> endures_;  // Endure (EF_ENDURE)
     struct PoisonFx { cfx::PoisonPuffs eff; bool detox = false; Vec3 pos; };
     std::vector<PoisonFx> poisonPuffs_;  // poison puffs (EF_PATTACK, EF_DETOXICATION)

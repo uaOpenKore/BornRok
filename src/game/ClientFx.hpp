@@ -979,6 +979,36 @@ private:
     std::vector<Orbit> orbits_;
 };
 
+// The cold hit (EF_COLDHIT, roBrowserLegacy Rag/ColdHit.js, CRagEffect ColdHit): flat on the screen over the hit one
+// (following it), 50 ticks: nine shards of ice.tga flying out every 40 degrees (each up to 15 back and 44 on),
+// starting 0 to 4 px out and 20 up; every third long (100 to 109 by 10 px) and fast (12.8 to 16.8 px a tick), the rest
+// 45 to 49 by 4 and 4.8 to 8.8; each a diamond turned along its heading, slowing to two thirds of its speed over its
+// 15 ticks, at alpha 200 fading over the last 10. A puff of smoke.tga rises (up to 20 degrees off) at 0.85 px a tick
+// at once and again 7 ticks on, growing 6 px a tick each way, from its 10th tick 0.5, for 25 ticks, fading over its
+// last 8.
+class ColdHit {
+public:
+    ColdHit(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 50; }
+    // `ice`: ice.tga, `smoke`: smoke.tga; `k`: world units per screen px at the unit
+    void draw(QuadBatch& out, const Texture* ice, const Texture* smoke, const Vec3& base, const Vec3& camRight,
+              const Vec3& camUp, float k) const;
+
+private:
+    struct Pic {
+        float x = 0, y = 0, movedX = 0, movedY = 0, heading = 0, speed = 0, accel = 0;
+        float width = 0, height = 0, widthSpeed = 0, heightSpeed = 0, alpha = 254, alphaSpeed = 0;
+        int duration = 0, fadeOut = 0, tick = 0;
+        bool shard = false;
+        bool step();
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    std::vector<Pic> pics_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

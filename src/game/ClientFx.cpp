@@ -1358,6 +1358,97 @@ void Comet::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& base, 
     }
 }
 
+// ---- Esma's homing blades ------------------------------------------------------------------------------------------
+
+namespace {
+int wrapTurn(int degrees) { return degrees < 0 ? degrees + 360 : degrees >= 360 ? degrees - 360 : degrees; }
+}  // namespace
+
+void HomingBlades::steer(Blade& b, const Vec3& point) {
+    Echo& e = b.echoes[0];
+    const int way = LineStreaks::heading(point.x - e.at.x, point.z - e.at.z);
+    if (e.turn < way - 3 || e.turn > way + 3) e.turn = wrapTurn(e.turn + (b.side == 0 ? -5 : 5));
+}
+
+void HomingBlades::advance(double now, const Vec3& target, bool have) {
+    constexpr int kHome = 0, kFade = 10, kBack = 20;
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        if (ticks_ == 0)
+            for (int i = 0; i < 2; ++i) {
+                blades_[i].side = i;
+                for (int k = 0; k < 4; ++k) blades_[i].echoes[k].spin = k;
+            }
+        for (Blade& b : blades_) {
+            Echo& e = b.echoes[0];
+            if (!e.life || ++e.process <= 0) continue;
+            const int process = e.process;
+            if (!have && b.mode < kFade) {
+                b.mode = kBack;
+                if (process == 1) continue;
+            }
+            e.spin = wrapTurn(e.spin + 30);
+            if (process == 1) {
+                const int way = LineStreaks::heading(target.x, target.z);
+                e.turn = wrapTurn(b.side == 0 ? way + 90 : way - 90);
+            } else if (process <= 20) {
+                e.alpha = std::min(250, e.alpha + 15);
+            } else if (process > 140) {
+                b.mode = kFade;
+            }
+            if (process > 5) {
+                if (b.mode == kHome) {
+                    steer(b, target);
+                } else if (b.mode == kFade) {
+                    for (Echo& each : b.echoes) {
+                        each.alpha -= 5;
+                        if (each.alpha < 0) each.alpha = 0, each.life = false;
+                    }
+                    e.turn = wrapTurn(e.turn + (b.side == 0 ? -1 : 1));
+                } else {
+                    steer(b, Vec3{0.0f, 0.0f, 0.0f});
+                    if (process > 50) b.mode = kFade;
+                }
+            }
+            e.at.x += 2.0f * cosDeg(static_cast<float>(e.turn));
+            e.at.z += 2.0f * sinDeg(static_cast<float>(e.turn));
+            if (process % 3 == 0)
+                for (int k = 3; k > 0; --k) {
+                    b.echoes[k].at = b.echoes[k - 1].at;
+                    b.echoes[k].alpha = static_cast<int>(b.echoes[k - 1].alpha * 0.8f);
+                    b.echoes[k].spin = b.echoes[k - 1].spin;
+                }
+        }
+        ++ticks_;
+    }
+}
+
+void HomingBlades::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Blade& b : blades_)
+        for (const Echo& e : b.echoes) {
+            if (!e.life || e.alpha <= 0) continue;
+            Vec3 c[4];  // teiRect's one, two, three, four
+            for (int k = 0; k < 4; ++k) {
+                const float angle = static_cast<float>((e.spin + 90 * (k + 1)) % 360);
+                c[k] = {25.0f * cosDeg(angle) + e.at.x, e.at.y, 25.0f * sinDeg(angle) + e.at.z};
+            }
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(80, 80, 255, std::min(255, e.alpha));
+            q.src = kSrcAlpha, q.dst = kOne;
+            q.p[0] = place(c[3]), q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = place(c[2]), q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = place(c[0]), q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = place(c[1]), q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+}
+
 // ---- Meteor Assault's slashes ---------------------------------------------------------------------------------------
 
 SoulWaves::SoulWaves(double born, std::uint32_t seed) : born_(born) {

@@ -2467,6 +2467,7 @@ void GameScene::onExit(Application& app) {
     streakTrails_.clear();
     slashSpins_.clear();
     comets_.clear();
+    homingBlades_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
     blackDevils_.clear();
@@ -5365,7 +5366,7 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 84 && sd.skillId != 86 &&  // Jupitel Thunder / Water Ball: dedicated caster->target bolt branches below
                                  sd.skillId != 90 && sd.skillId != 81 &&  // Earth Spike / Sight Rasher: dedicated doc16 branches below
                                  sd.skillId != 212 && sd.skillId != 219 && sd.skillId != 120 &&  // Back Stab / Intimidate / Flasher: dedicated doc16 branches below
-                                 sd.skillId != 467 && sd.skillId != 468 && sd.skillId != 469 &&  // Soul Linker Estin/Estun/Esma soul bolts: dedicated branch below
+                                 sd.skillId != 467 && sd.skillId != 468 && sd.skillId != 469 &&  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -5813,34 +5814,13 @@ void GameScene::pumpStream(Application& app) {
                             playWorldSfx(app, "effect/t_\xbf\xa1\xb3\xca\xc1\xf6\xb9\xe6\xc3\xe2.wav", cp);
                         }
                     }
-                    // Esma (469): still the old coded soul bolt until the client's EF_STIN2 (HomingBlade.js) is ported.
-                    if (haveDst && sd.skillId == 469 &&
-                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
-                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
-                        auto hh = [](int i) { const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f; return s - std::floor(s); };
-                        const int glow = codedFxTexId(app, "alpha_center.tga");
-                        const Vec3 tgt{dstPos.x, dstPos.y + 0.9f, dstPos.z};
+                    // Esma (469, SL_SMA): as the client's PlaySkillEffect, EF_STIN2's two blades homing from the caster
+                    // on the target with t_날라차기.wav (EF_4WAYBODY / EF_HITLINE6 / EF_HITTEXTURE on the target: still to port)
+                    if (haveDst && sd.skillId == 469 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         Vec3 cp;
-                        if (posOf(sd.src, cp)) {  // soul bolt caster -> target
-                            const Vec3 a{cp.x, cp.y + 0.9f, cp.z};
-                            const int steps = 18;
-                            for (int i = 0; i < steps; ++i) {
-                                const float t = static_cast<float>(i) / (steps - 1);
-                                skillParticles_.setEmitter(Vec3{a.x + (tgt.x - a.x) * t, a.y + (tgt.y - a.y) * t + std::sin(t * 3.14159f) * 0.4f, a.z + (tgt.z - a.z) * t});
-                                Particle p;
-                                p.r = 0.8f; p.g = 0.85f; p.b = 1.0f; p.a = 0.9f; p.da = -2.6f;  // pale soul
-                                p.size = 0.11f; p.growth = -0.02f; p.life = 0.32f; p.fxTex = glow;
-                                skillParticles_.emit(p);
-                            }
-                        }
-                        for (int i = 0; i < 12; ++i) {  // soul burst on impact
-                            const float ang = static_cast<float>(i) / 12 * 6.2831853f;
-                            skillParticles_.setEmitter(tgt);
-                            Particle p;
-                            p.vel = Vec3{std::cos(ang) * (0.8f + hh(i) * 0.6f), 0.6f + hh(i + 20) * 0.5f, std::sin(ang) * (0.8f + hh(i) * 0.6f)};
-                            p.r = 0.82f; p.g = 0.86f; p.b = 1.0f; p.a = 0.9f; p.da = -2.0f;
-                            p.size = 0.1f; p.growth = -0.01f; p.life = 0.4f; p.fxTex = glow;
-                            skillParticles_.emit(p);
+                        if (posOf(sd.src, cp)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            homingBlades_.push_back({cfx::HomingBlades(time_), cp, sd.dst, dstPos});
                         }
                     }
                     // Fire Ball (17): one big 이펙트\fireball.spr ball FALLING from above onto the target, ball
@@ -9037,6 +9017,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     streakTrails_.clear();
     slashSpins_.clear();
     comets_.clear();
+    homingBlades_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
     blackDevils_.clear();
@@ -16034,6 +16015,21 @@ void GameScene::render(Application& app) {
                 for (CometFx& c : comets_) {
                     c.eff.advance(time_);
                     c.eff.draw(cfxBatch_, tex, c.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Esma's homing blades (EF_STIN2), from where the caster stood, homing on the target.
+            if (!homingBlades_.empty()) {
+                std::erase_if(homingBlades_, [&](const HomingBladesFx& h) { return h.eff.finished(time_); });
+                for (HomingBladesFx& h : homingBlades_) {
+                    bool have = true;
+                    if (h.target == app.session().accountId) h.lastTarget = playerPos_;
+                    else if (auto a = actors_.find(h.target); a != actors_.end()) h.lastTarget = a->second.pos;
+                    else have = false;
+                    h.eff.advance(time_, Vec3{-(h.lastTarget.x - h.pos.x) / cfx::kWorldPerUnit, 0.0f,
+                                              (h.lastTarget.z - h.pos.z) / cfx::kWorldPerUnit}, have);
+                    if (h.eff.soundDue()) playWorldSfx(app, "effect/t_\xb3\xaf\xb6\xf3\xc2\xf7\xb1\xe2.wav", h.pos);
+                    h.eff.draw(cfxBatch_, fxTexture(app, "270\xb9\xd9\xb6\xf7.tga"), h.pos);  // 270바람
                 }
                 cfxBatch_.flush(pass);
             }

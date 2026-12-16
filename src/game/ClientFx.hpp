@@ -1665,6 +1665,32 @@ private:
     std::vector<Orb> orbs_;
 };
 
+// Esma's homing blades (EF_STIN2, roBrowserLegacy Rag/HomingBlade.js, CRagEffect TexturedSlashLevel's PP_STIN2 moved
+// by PrimSTIN3, drawn by RenderFloorSquare2): two flat squares of 270바람.tga (25 out), blue (80,80,255), added,
+// 10 up where the unit stood, spinning 30 degrees a tick and gliding 2 a tick. At their first tick they head a quarter
+// turn off the way to the target, one to each side; from their 6th they turn 5 degrees a tick (each its own way) until
+// within 3 of the way to it; they brighten 15 a tick to 250 by their 20th and after their 140th fade 5 a tick, turning
+// a degree a tick. With no target they steer back to where they began and fade from their 51st. Every 3 ticks each
+// leaves an echo (up to three, 0.8 of the one before). 200 ticks. Sound due at ticks 5, 20, 35, 50, 65.
+class HomingBlades {
+public:
+    HomingBlades(double born) : born_(born) {}
+    // `target`: where the target stands, in client units from where the blades began; `have`: whether it is there
+    void advance(double now, const Vec3& target, bool have);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    bool soundDue() { return sounds_ < 5 && ticks_ > 5 + 15 * sounds_ ? (++sounds_, true) : false; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Echo { bool life = true; int process = 0, alpha = 0, spin = 0, turn = 0; Vec3 at{0.0f, -10.0f, 0.0f}; };
+    struct Blade { int side = 0, mode = 0; Echo echoes[4]; };
+    void steer(Blade& b, const Vec3& point);
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int sounds_ = 0;
+    Blade blades_[2];
+};
+
 // The Storm Kicks' stack of rings (EF_STORMKICK, roBrowserLegacy Rag/StormKick.js Rings, CRagEffect TexturedMark's
 // PP_STORMKICK moved by PrimSpinFade, drawn by RenderStackedRings): ten squares of storm2.tga stacked from 50 up to 5
 // up, 40 out and each narrower, each turned 45 degrees on from the one under it, all turning 3 to 5 degrees a tick;

@@ -1065,13 +1065,23 @@ MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing, Kind kind)
     if (kind == Kind::Hit4) {
         bandDur_ = 15, inner_ = 0.5f, outer_ = 4.0f, height_ = 0.0f, growth_ = 0.25f, faster_ = 0.15f;
         sparkCount_ = 5;
+    } else if (kind == Kind::SonicBlow) {
+        bandDur_ = 12, inner_ = 4.0f, outer_ = 7.0f, height_ = 3.5f, rise_ = 0.4f;
+        sparkCount_ = 0;
     }
     // the band: turned -90 about x (lying along the way), then `facing` about up; 10 up
-    riseAccel_ = -(0.7f / static_cast<float>(bandDur_)) * 0.5f;
+    riseAccel_ = -(rise_ / static_cast<float>(bandDur_)) * 0.5f;
     const float cy = cosDeg(static_cast<float>(facing)), sy = sinDeg(static_cast<float>(facing));
     const float t[3][3] = {{cy, 0, -sy}, {-sy, 0, -cy}, {0, 1, 0}};
     std::copy(&t[0][0], &t[0][0] + 9, &turn_[0][0]);
     bandAt_ = {0, -10, 0};
+    if (kind == Kind::SonicBlow) {
+        const int across = rnd_.range(10), up = rnd_.range(20);
+        rnd_.range(1);
+        // its lift, and 2 on along the way: (0, -2, 0) turned
+        bandAt_ = {static_cast<float>((across + 1) / 4) - 2.0f * turn_[1][0],
+                   static_cast<float>((up + 1) / 2 - 11) - 2.0f * turn_[1][1], -2.0f * turn_[1][2]};
+    }
     for (int k = 0; k < sparkCount_; ++k) {
         Spark& s = sparks_[k];
         s.falls = kind == Kind::Hit1 && k >= 2;
@@ -1113,7 +1123,8 @@ void MeleeHit::tick() {
         // (0, -rise, 0) turned: along the way
         bandAt_ = {bandAt_.x - rise_ * turn_[1][0], bandAt_.y - rise_ * turn_[1][1], bandAt_.z - rise_ * turn_[1][2]};
         height_ += growth_;
-        if (t == bandDur_ - 5) bandFade_ = -bandAlpha_ / 5.0f;
+        const int fadeFor = kind_ == Kind::SonicBlow ? 6 : 5;  // its last ticks
+        if (t == bandDur_ - fadeFor) bandFade_ = -bandAlpha_ / static_cast<float>(fadeFor);
         bandAlpha_ = std::clamp(bandAlpha_ + bandFade_, 0.0f, 254.0f);
     }
     for (int k = 0; k < sparkCount_; ++k) {
@@ -1505,6 +1516,52 @@ void Scatter::advance(double now) {
         }
         sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [](const Spark& s) { return s.tick > s.duration; }),
                       sparks_.end());
+    }
+}
+
+// ---- Screen ring -------------------------------------------------------------------------------------------------
+
+ScreenRing::ScreenRing(double born, int duration) : born_(born), duration_(duration) {
+    const float slowing = -(7.0f / static_cast<float>(duration + 40));
+    accel_ = slowing + slowing;
+}
+
+void ScreenRing::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= duration_) {
+        speed_ += accel_;
+        radius_ += speed_;
+        size_ = radius_ < 10.0f ? radius_ : 10.0f;
+        if (ticks_ == 0) alphaSpeed_ = -alpha_ / static_cast<float>(duration_);  // fades out over all its ticks
+        alpha_ = std::clamp(alpha_ + alphaSpeed_, 0.0f, 254.0f);
+        ++ticks_;
+    }
+}
+
+void ScreenRing::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp,
+                      float k) const {
+    if (!tex || ticks_ < 1 || ticks_ > duration_ || alpha_ <= 0.0f || radius_ <= 0.0f) return;
+    // its middle: 20 px above the feet on the screen (screen y runs down; up is camUp)
+    const Vec3 c{base.x + camUp.x * 20.0f * k, base.y + camUp.y * 20.0f * k, base.z + camUp.z * 20.0f * k};
+    const float inner = radius_ - size_;
+    const auto at = [&](float r, float deg) {
+        const float x = r * cosDeg(deg) * k, y = r * sinDeg(deg) * k;
+        return Vec3{c.x + camRight.x * x + camUp.x * y, c.y + camRight.y * x + camUp.y * y,
+                    c.z + camRight.z * x + camUp.z * y};
+    };
+    float u = 0.0f;
+    for (int a = 0; a <= 350; a += 10) {
+        const float from = static_cast<float>(a), to = static_cast<float>(a + 10), across = u + 0.25f;
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(alpha_));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = at(radius_, from), q.u[0] = u, q.v[0] = 0;
+        q.p[1] = at(radius_, to), q.u[1] = across, q.v[1] = 0;
+        q.p[2] = at(inner, from), q.u[2] = u, q.v[2] = 1;
+        q.p[3] = at(inner, to), q.u[3] = across, q.v[3] = 1;
+        out.add(q);
+        u = across >= 1.0f ? 0.0f : across;
     }
 }
 

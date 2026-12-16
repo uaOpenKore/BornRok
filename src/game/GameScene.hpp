@@ -400,6 +400,10 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    struct ScreenRingFx { cfx::ScreenRing eff; u32 gid; Vec3 pos; };
+    std::vector<ScreenRingFx> screenRings_;  // EF_SONICBLOW / EF_OVERTHRUST rings on the screen
+    u16 lastRingSkill_ = 0;
+    double lastRingAt_ = -1.0;
     u16 lastGrimSkill_ = 0;
     double lastGrimAt_ = -1.0;  // one Grimtooth trail per cast (one 0x1de per victim)
     struct SightFx { double born = 0.0, end = 0.0; };

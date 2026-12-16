@@ -469,9 +469,12 @@ private:
 // Kind::Hit4 (EF_HIT4, Spear Boomerang's hit): instead a cone of lens2.tga, 4 across where it starts and 0.5 where
 // it ends, growing 0.25 longer a tick and that 0.15 more each tick, thrown that way for 15 ticks fading over its last
 // 5; and five sparks flying that way, shrinking to nothing.
+// Kind::SonicBlow (EF_SONICBLOWHIT, roBrowserLegacy Rag/Cylinder.js): a band of magic_red.tga alone, 7 across where
+// it starts and 4 where it ends, 3.5 long, from somewhere about the hit one's middle (0 to 2 aside, 1 to 11 up), 2
+// on that way, thrown at 0.4 a tick slowing to half over its 12 ticks, fading over its last 6.
 class MeleeHit {
 public:
-    enum class Kind { Hit1, Hit4 };
+    enum class Kind { Hit1, Hit4, SonicBlow };
     MeleeHit(double born, std::uint32_t seed, int facing, Kind kind = Kind::Hit1);
     Kind kind() const { return kind_; }
     void advance(double now);
@@ -685,6 +688,25 @@ private:
     int ticks_ = 0;
     bool launched_ = false;
     std::vector<Spark> sparks_;
+};
+
+// A ring on the screen over a unit (roBrowserLegacy Rag/ScreenFlash.js ScreenRing, the client's PP_2DCIRCLE drawn by
+// Render2DCircle; StoneCurseRing): Sonic Blow's on the caster (EF_SONICBLOW, 40 ticks) and Over Thrust's (EF_OVERTHRUST,
+// 40 ticks): alpha_center.tga, 20 px above the unit's feet on the screen, a piece every 10 degrees, growing from
+// nothing by 7 px a tick, slowing to stop 40 ticks after its end, 10 px wide (a disc while smaller), fading out over
+// all its ticks. Drawn in screen px: `k` world units a pixel.
+class ScreenRing {
+public:
+    ScreenRing(double born, int duration);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > duration_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp,
+              float k) const;
+
+private:
+    double born_ = 0.0;
+    int duration_ = 40, ticks_ = 0;
+    float radius_ = 0, speed_ = 7, accel_ = 0, size_ = 0, alpha_ = 254, alphaSpeed_ = 0;
 };
 
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,

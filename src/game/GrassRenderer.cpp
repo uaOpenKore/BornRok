@@ -25,7 +25,7 @@ struct GVertex {
 // Tuft height and (half-)width are independent fractions of the Normals level (x1 = 0.20, x1.5 = 0.30,
 // x2 = 0.40). Height was reduced 1.5x from the earlier 2.0 base (S.: "высоту уменьшить в 1.5 раза");
 // width kept where it was. Decoupled so height/width tune separately.
-constexpr float kHeightBase = 2.0f / 1.5f * 0.7f;  // ~0.933 (2.0 base, -1.5x, then -30% height)
+constexpr float kHeightBase = 2.0f / 1.5f * 0.7f * 0.7f;  // ~0.653 (2.0 base, -1.5x, -30%, then -30% again, S. 16.12)
 constexpr float kWidthBase = 0.9f;          // unchanged half-width (= old 0.45 * 2.0)
 constexpr u32 kMaxClumps = 500000;  // cap the scatter so a huge field can't flood the frame pool
 constexpr float kChunkSize = 16.0f;  // grass spatial chunk = 16x16 world units, for LOD-radius culling

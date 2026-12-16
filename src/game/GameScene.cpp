@@ -8946,27 +8946,42 @@ void GameScene::startSeams() {
             cells[a] += n;
             cells[b] += n;
         }
-        for (usize i = 0; i < jobs.size(); ++i) {
-            SeamGround g;
-            g.name = jobs[i].name;
-            g.sig = jobs[i].sig;
-            if (jobs[i].skip) {
-                g.skip = true;
-                out.push_back(std::move(g));
-                continue;
+        // Each map's mesh, lightmap and grass on its own thread (S. 16.12: «после перехода, на новой основной карте
+        // подгрузка земли происходит долго» -- 8 maps one after another took the worker 2.4 s); the current map first
+        // in the list, so it is applied first.
+        out.resize(jobs.size());
+        std::atomic<usize> next{0};
+        const auto work = [&] {
+            for (usize i; (i = next.fetch_add(1)) < jobs.size();) {
+                SeamGround& g = out[i];
+                g.name = jobs[i].name;
+                g.sig = jobs[i].sig;
+                if (jobs[i].skip) {
+                    g.skip = true;
+                    continue;
+                }
+                g.mesh = GroundMesh::build(jobs[i].gnd);
+                g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
+                if (jobs[i].grass) {
+                    GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);
+                    g.grass = std::move(jobs[i].grass);
+                }
+                g.cubes = std::move(jobs[i].gnd.cubesMutable());
+                g.surfaces = std::move(jobs[i].gnd.surfacesMutable());
+                g.blended = cells[i] > 0;
+                g.cells = cells[i];
             }
-            g.mesh = GroundMesh::build(jobs[i].gnd);
-            g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
-            if (jobs[i].grass) {
-                GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);
-                g.grass = std::move(jobs[i].grass);
-            }
-            g.cubes = std::move(jobs[i].gnd.cubesMutable());
-            g.surfaces = std::move(jobs[i].gnd.surfacesMutable());
-            g.blended = cells[i] > 0;
-            g.cells = cells[i];
-            out.push_back(std::move(g));
-        }
+        };
+        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 4u);
+        std::vector<std::thread> pool;
+        for (unsigned t = 1; t < nThreads && t < jobs.size(); ++t)
+            pool.emplace_back([&] {
+                prof::g_background = true;
+                configureCurrentThread(ThreadRole::Background, "map seams");
+                work();
+            });
+        work();
+        for (auto& t : pool) t.join();
         return out;
     });
 }

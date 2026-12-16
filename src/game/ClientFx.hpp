@@ -1316,6 +1316,23 @@ private:
     std::vector<Square> squares_;
 };
 
+// Chemical Protection's rays (EF_CHEMICALPROTECTION, roBrowserLegacy Rag/ShockwaveRing.js, CRagEffect
+// ShockwaveRing): eight rays from the unit's feet in the camera's plane, at 30 degrees and every 30 on, each 100
+// long: a narrow wedge (3 degrees to a side) of shockwave_c.bmp added in white at half its brightness over a wider
+// one (5) in blue (130,130,255). They brighten 18 a tick for 10 ticks, hold, and from the 21st fade 15 a tick.
+class ChemRays {
+public:
+    explicit ChemRays(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 20 && alpha_ <= 0; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int alpha_ = 0;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick
@@ -1343,11 +1360,15 @@ private:
 // a small square of the item's picture facing the camera and turning, from 8 above the thrower's feet, along a half
 // sine, drifting to the target's height; every other tick it leaves its place behind for a trail of three, dimmer
 // and dimmer; once there it fades by 20 a tick. Alpha blended. Client units from the thrower's feet; `to` the
-// target's place from there. Kinds: Stone (EF_THROWITEM3, Stone Fling: 돌.bmp, 2 big, 2 a tick, 10 high, white).
+// target's place from there. Kinds: Stone (EF_THROWITEM3, Stone Fling: 돌.bmp, 2 big, 2 a tick, 10 high, white);
+// Bottle (EF_THROWITEM, Acid Terror: 빈병.bmp, 3 big, a 25th of the way a tick, 30 high, green 135,255,135); Potion
+// (EF_THROWITEM2, Aid Potion: 빈포션병.bmp, as the bottle, tinted by `count` (the skill level): 1 red, 2 orange,
+// 3 yellow, 4 white, 5 blue; none past 5).
 class ThrownItem {
 public:
-    enum class Kind { Stone };
-    ThrownItem(Kind kind, double born, const Vec3& to);
+    enum class Kind { Stone, Bottle, Potion };
+    ThrownItem(Kind kind, double born, const Vec3& to, int count = 0);
+    Kind kind() const { return kind_; }
     void advance(double now);
     bool finished(double now) const { return now >= born_ && process_ > 0 && places_[0].alpha <= 0 && places_[1].alpha <= 0 &&
                                              places_[2].alpha <= 0 && places_[3].alpha <= 0; }
@@ -1355,6 +1376,7 @@ public:
 
 private:
     struct Place { Vec3 at{}; int turn = 0, alpha = 0; };
+    Kind kind_ = Kind::Stone;
     double born_ = 0.0;
     float size_ = 2, step_ = 2, arc_ = 10, height_ = -8, rise_ = 0;
     int turnSpeed_ = 10, steps_ = 0, process_ = 0;

@@ -882,6 +882,45 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Chemical Protection's rays ------------------------------------------------------------------------------------
+
+void ChemRays::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        ++ticks_;
+        if (ticks_ <= 10) alpha_ += 18;
+        else if (ticks_ > 20) alpha_ = std::max(0, alpha_ - 15);
+    }
+}
+
+void ChemRays::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                    const Vec3& camUp) const {
+    if (!tex || alpha_ <= 0) return;
+    const float len = 100.0f * kWorldPerUnit;
+    const auto edge = [&](int angle) {
+        const float x = cosDeg(static_cast<float>(angle % 360)) * len, y = sinDeg(static_cast<float>(angle % 360)) * len;
+        return Vec3{base.x + camRight.x * x + camUp.x * y, base.y + camRight.y * x + camUp.y * y,
+                    base.z + camRight.z * x + camUp.z * y};
+    };
+    for (int first : {30, 60})
+        for (int i = 0; i < 4; ++i) {
+            const int angle = i * 90 + first + 360;
+            for (int wedge = 0; wedge < 2; ++wedge) {
+                const int spread = wedge == 0 ? 3 : 5;
+                Quad q;
+                q.tex = tex;
+                q.abgr = wedge == 0 ? packColor(255, 255, 255, alpha_ / 2) : packColor(130, 130, 255, std::min(255, alpha_));
+                q.src = kSrcAlpha, q.dst = kOne;
+                // RenderTeiRect(middle, edge-, edge+, middle): one (0,1), two (1,1), three (1,0), four (0,0)
+                q.p[0] = base, q.u[0] = 0, q.v[0] = 0;
+                q.p[1] = edge(angle + spread), q.u[1] = 1, q.v[1] = 0;
+                q.p[2] = base, q.u[2] = 0, q.v[2] = 1;
+                q.p[3] = edge(angle - spread), q.u[3] = 1, q.v[3] = 1;
+                out.add(q);
+            }
+        }
+}
+
 // ---- Back Stab's sparks, Intimidate's / Mug's sprays ----------------------------------------------------------
 
 TeiSparks::TeiSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
@@ -2977,9 +3016,20 @@ void SandSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, cons
 
 // ---- Thrown item --------------------------------------------------------------------------------------------------
 
-ThrownItem::ThrownItem(Kind, double born, const Vec3& to) : born_(born) {
+ThrownItem::ThrownItem(Kind kind, double born, const Vec3& to, int count) : kind_(kind), born_(born) {
     const float length = std::sqrt(to.x * to.x + to.z * to.z);
     places_[0].alpha = 255;
+    if (kind != Kind::Stone) {
+        size_ = 3, arc_ = 30, step_ = length > 0.0f ? length / 25.0f : 1.0f;
+        if (kind == Kind::Bottle) {
+            r_ = 135, g_ = 255, b_ = 135;
+        } else {
+            static constexpr int kTints[6][3] = {{255, 135, 135}, {255, 205, 135}, {255, 255, 135},
+                                                 {255, 255, 255}, {135, 135, 255}, {255, 255, 255}};
+            if (count < 1 || count > 5) places_[0].alpha = 0;  // none past 5 (6, flashed, is not a level here)
+            else r_ = kTints[count - 1][0], g_ = kTints[count - 1][1], b_ = kTints[count - 1][2];
+        }
+    }
     if (length > 0.0f) dir_ = {to.x / length, 0.0f, to.z / length};
     rise_ = length > 0.0f ? step_ / length * to.y : 0.0f;
     steps_ = 1;

@@ -459,6 +459,8 @@ private:
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     struct FacingSheetsFx { cfx::FacingSheets eff; u32 gid = 0; Vec3 pos; };  // gid 0: stays put
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
+    struct ChemRaysFx { cfx::ChemRays eff; u32 gid = 0; Vec3 pos; };
+    std::vector<ChemRaysFx> chemRays_;  // Chemical Protection's rays (EF_CHEMICALPROTECTION)
     struct TeiSparksFx { cfx::TeiSparks eff; u32 gid = 0; Vec3 pos; bool sounded = false; };
     std::vector<TeiSparksFx> teiSparks_;  // Back Stab's sparks (EF_BACKSTAP)
     struct SprayFx { cfx::Spray eff; u32 gid = 0; Vec3 pos; };

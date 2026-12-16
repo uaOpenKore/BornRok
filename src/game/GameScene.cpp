@@ -2427,6 +2427,7 @@ void GameScene::onExit(Application& app) {
     absorbRings_.clear();
     spinCrosses_.clear();
     teiSparks_.clear();
+    chemRays_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5092,6 +5093,16 @@ void GameScene::pumpStream(Application& app) {
                         blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 7 * cfx::kTickSec), dstPos});
                         blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 20 * cfx::kTickSec), dstPos});
                     }
+                    // Acid Terror (230, AM_ACIDTERROR): the client's EF_THROWITEM bottle thrown at the target
+                    // (roBrowserLegacy beforeHitEffectId 298, Rag/ThrowItem.js)
+                    if (haveDst && sd.skillId == 230) {
+                        Vec3 from = dstPos;
+                        if (posOf(sd.src, from)) {
+                            const Vec3 to{-(dstPos.x - from.x) / cfx::kWorldPerUnit, -(dstPos.y - from.y) / cfx::kWorldPerUnit,
+                                          (dstPos.z - from.z) / cfx::kWorldPerUnit};
+                            thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Bottle, time_, to), from});
+                        }
+                    }
                     // Stone Fling (EF_THROWITEM3): the client's stone thrown from the caster to the target
                     if (haveDst && sd.skillId == 152) {
                         Vec3 from = dstPos;
@@ -5800,6 +5811,19 @@ void GameScene::pumpStream(Application& app) {
                             grandCrosses_.push_back({cfx::GrandCross(time_), sn.src, cp, cp});
                         }
                     }
+                    // Chemical Protection (234-237, AM_CP_*): the client's EF_CHEMICALPROTECTION rays on the target with
+                    // apocalips_attack.wav (roBrowserLegacy effectId 300, Rag/ShockwaveRing.js)
+                    if (sn.skillId >= 234 && sn.skillId <= 237) {
+                        Vec3 vp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) vp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) vp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            chemRays_.push_back({cfx::ChemRays(time_), sn.dst, vp});
+                            playWorldSfx(app, "apocalips_attack.wav", vp);
+                        }
+                    }
                     // Sightless Mind (214, RG_RAID): the client's EF_TEIHIT3 light-blue plates bursting from the rogue
                     // (roBrowserLegacy effectIdOnCaster 276, Rag/HitPlates.js)
                     if (sn.skillId == 214) {
@@ -5873,41 +5897,19 @@ void GameScene::pumpStream(Application& app) {
                         logSkillCastFx(sn.skillId, "0x11a");  // #144 report wiring gaps
                         playSkillCastSfx(app, sn.skillId, tp);  // #144 native cast sound
                         if (!castBars_.count(sn.src)) noteSkillShout(sn.src, sn.skillId);  // instant-skill yell
-                        // Potion Pitcher (231, AM_POTIONPITCHER): doc16 -> a thrown bottle flies from the
-                        // caster to the ally then a heal splash (0x12a). Coded as a parabolic arc of green
-                        // potion motes caster->target + a green splash burst on the target.
-                        if (sn.skillId == 231 && haveT &&
-                            (sn.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
-                            lastFxSkill_ = 231; lastBurstAt_ = time_;
-                            auto hh = [](int i) { const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f; return s - std::floor(s); };
-                            const int glow = codedFxTexId(app, "alpha_center.tga");
-                            Vec3 cp = playerPos_;  // caster pos (posOf is a 0x1de-scope lambda; resolve manually here)
-                            bool haveC = (sn.src == app.session().accountId);
-                            if (!haveC)
-                                if (auto ci = actors_.find(sn.src); ci != actors_.end()) { cp = ci->second.pos; haveC = true; }
-                            if (haveC) {  // parabolic bottle arc caster -> ally
-                                const Vec3 a{cp.x, cp.y + 0.9f, cp.z};
-                                const Vec3 b{tp.x, tp.y + 0.5f, tp.z};
-                                const int steps = 16;
-                                for (int i = 0; i < steps; ++i) {
-                                    const float t = static_cast<float>(i) / (steps - 1);
-                                    const float arc = 4.0f * t * (1.0f - t);  // parabola peak at mid-flight
-                                    skillParticles_.setEmitter(Vec3{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + arc * 1.3f, a.z + (b.z - a.z) * t});
-                                    Particle p;
-                                    p.r = 0.4f; p.g = 0.9f; p.b = 0.5f; p.a = 0.9f; p.da = -2.2f;  // green potion
-                                    p.size = 0.1f; p.growth = -0.01f; p.life = 0.4f; p.fxTex = glow;
-                                    skillParticles_.emit(p);
-                                }
-                            }
-                            for (int i = 0; i < 14; ++i) {  // green heal splash on the ally
-                                const float a = static_cast<float>(i) / 14 * 6.2831853f;
-                                skillParticles_.setEmitter(Vec3{tp.x, tp.y + 0.3f, tp.z});
-                                Particle p;
-                                p.vel = Vec3{std::cos(a) * (0.8f + hh(i) * 0.6f), 0.9f + hh(i + 20) * 0.5f, std::sin(a) * (0.8f + hh(i) * 0.6f)};
-                                p.accel = Vec3{0.0f, -1.6f, 0.0f};
-                                p.r = 0.45f; p.g = 1.0f; p.b = 0.5f; p.a = 0.9f; p.da = -1.7f;
-                                p.size = 0.09f; p.growth = -0.01f; p.life = 0.5f; p.fxTex = glow;
-                                skillParticles_.emit(p);
+                        // Aid Potion (231, AM_POTIONPITCHER): the client's EF_THROWITEM2 potion thrown from the alchemist
+                        // to the target, tinted by the skill level (the packet's heal field; roBrowserLegacy effectId 299,
+                        // Rag/ThrowItem.js)
+                        if (sn.skillId == 231 && haveT) {
+                            Vec3 cp;
+                            bool haveC = true;
+                            if (sn.src == app.session().accountId) cp = playerPos_;
+                            else if (auto ci = actors_.find(sn.src); ci != actors_.end()) cp = ci->second.pos;
+                            else haveC = false;
+                            if (haveC) {
+                                const Vec3 to{-(tp.x - cp.x) / cfx::kWorldPerUnit, -(tp.y - cp.y) / cfx::kWorldPerUnit,
+                                              (tp.z - cp.z) / cfx::kWorldPerUnit};
+                                thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Potion, time_, to, sn.heal), cp});
                             }
                         }
                         // Expanded classes (Soul Linker / Star Gladiator) buffs — data-driven in the
@@ -8711,6 +8713,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     absorbRings_.clear();
     spinCrosses_.clear();
     teiSparks_.clear();
+    chemRays_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15558,6 +15561,17 @@ void GameScene::render(Application& app) {
                 }
             }
             cfxBatch_.flush(pass);
+            // Chemical Protection's rays (EF_CHEMICALPROTECTION), following the unit.
+            if (!chemRays_.empty()) {
+                std::erase_if(chemRays_, [&](const ChemRaysFx& c) { return c.eff.finished(time_); });
+                for (ChemRaysFx& c : chemRays_) {
+                    if (c.gid == app.session().accountId) c.pos = playerPos_;
+                    else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
+                    c.eff.advance(time_);
+                    c.eff.draw(cfxBatch_, fxTexture(app, "shockwave_c.bmp"), c.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
             // Back Stab's sparks (EF_BACKSTAP), following the victim, its sound at tick 20.
             if (!teiSparks_.empty()) {
                 std::erase_if(teiSparks_, [&](const TeiSparksFx& t) { return t.eff.finished(time_); });
@@ -16609,11 +16623,14 @@ void GameScene::render(Application& app) {
                 thrown_.erase(std::remove_if(thrown_.begin(), thrown_.end(),
                                              [&](const ThrownFx& t) { return t.eff.finished(time_); }),
                               thrown_.end());
-                // data/texture/유저인터페이스/item/돌.bmp
-                const Texture* stone = fxTexture(app, "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/\xb5\xb9.bmp");
+                // data/texture/유저인터페이스/item/ 돌.bmp, 빈병.bmp, 빈포션병.bmp
+                static const std::string kItems = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/";
                 for (ThrownFx& t : thrown_) {
                     t.eff.advance(time_);
-                    t.eff.draw(cfxBatch_, stone, t.from, pass.right, pass.up);
+                    const char* pic = t.eff.kind() == cfx::ThrownItem::Kind::Bottle   ? "\xba\xf3\xba\xb4.bmp"
+                                    : t.eff.kind() == cfx::ThrownItem::Kind::Potion ? "\xba\xf3\xc6\xf7\xbc\xc7\xba\xb4.bmp"
+                                                                                     : "\xb5\xb9.bmp";
+                    t.eff.draw(cfxBatch_, fxTexture(app, kItems + pic), t.from, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

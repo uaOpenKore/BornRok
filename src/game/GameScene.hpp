@@ -976,6 +976,8 @@ private:
                       int animSpeed = 2, start = 0, life = 100; float lift = 0.0f;
                       std::array<int, 4> facing{-1, -1, -1, -1}; u32 toward = 0; };
     std::vector<SpriteFx> spriteFxs_;
+    struct KouenkaFx { cfx::Kouenka eff; Vec3 pos; };
+    std::vector<KouenkaFx> kouenkas_;  // Kouenka's burning petals (EF_KOUENKA)
     std::unordered_map<std::string, std::unique_ptr<CharacterActor>> spriteFxActors_;
     CharacterActor fireball_;
     std::string fireballSprite_;  // sprite currently loaded into fireball_ ("" = none)

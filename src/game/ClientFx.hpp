@@ -1379,7 +1379,8 @@ private:
 class FanBeams {
 public:
     enum class Kind : std::uint8_t { Bash3D, Bash3D3, Bash3D4, Bash3D2 };
-    FanBeams(Kind kind, double born, std::uint32_t seed);
+    // `sets`: how many sets of four (-1: the kind's own; Kouenka's EF_BASH3D2-kind beams are 2)
+    FanBeams(Kind kind, double born, std::uint32_t seed, int sets = -1);
     void advance(double now);
     bool finished(double now) const;
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -1713,6 +1714,28 @@ private:
     int sounds_ = 0;
     bool wave_ = false;
     std::vector<Blade> blades_;
+};
+
+// Kouenka's burning petals (EF_KOUENKA, roBrowserLegacy Rag/Kouenka.js, CRagEffect SakuraFireArrow's PP_KOUENKA
+// moved by PrimKouenka): for its first 20 ticks a petal a tick, 8 out from where the unit stood at a random way, the
+// cherry blossom sprite (이팩트/sakura01, one of its three actions, a frame every 4 ticks, looping) 0.31 to 0.39 its
+// size, rising 0.3 to 0.6 a tick and wandering 0.15 a tick each way (Maple.js' drifting angles), from 250 dimming
+// 3 a tick (and fading over what is left of the effect's 300 ticks). The caller draws the petals (sprite) and the
+// two sets of EF_BASH3D2-kind beams and plays the fire arrow sounds on ticks 12 to 15.
+class Kouenka {
+public:
+    struct Petal { Vec3 at{}; float rise = 0, size = 0, alpha = 250, fade = 0; int action = 0, process = 0; float angles[4] = {}; };
+    Kouenka(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void advance(double now);
+    bool finished(double now) const;
+    const std::vector<Petal>& petals() const { return petals_; }
+
+private:
+    void drift(float* angles, int at);
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Petal> petals_;
 };
 
 // The Storm Kicks' stack of rings (EF_STORMKICK, roBrowserLegacy Rag/StormKick.js Rings, CRagEffect TexturedMark's

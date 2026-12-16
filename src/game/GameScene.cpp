@@ -2465,6 +2465,7 @@ void GameScene::onExit(Application& app) {
     fanBeams_.clear();
     timedSfx_.clear();
     spriteFxs_.clear();
+    kouenkas_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -5296,6 +5297,19 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
                         }
                     }
+                    // Kouenka (534, NJ_KOUENKA): the client's EF_KOUENKA on the target, burning petals rising round it
+                    // and two sets of EF_BASH3D2-kind beams, a fire arrow sound on each of ticks 12 to 15
+                    // (PlaySkillEffect on TARGET, Rag/Kouenka.js)
+                    if (haveDst && sd.skillId == 534 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        const u32 seed = sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0);
+                        kouenkas_.push_back({cfx::Kouenka(time_, seed + 618u), dstPos});
+                        fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, seed + 619u, 2), sd.dst, dstPos});
+                        static const char* const kFireArrow[3] = {"effect/ef_firearrow1.wav", "effect/ef_firearrow2.wav",
+                                                                  "effect/ef_firearrow3.wav"};
+                        for (int t = 12; t <= 15; ++t)
+                            timedSfx_.push_back({time_ + t * cfx::kTickSec, kFireArrow[(seed >> (t * 2)) % 3], sd.dst, dstPos});
+                    }
                     // Piercing Shot (514, GS_PIERCINGSHOT): the client's EF_CHEMICAL4, green streaks racing along the
                     // ground from the gunslinger toward the target, 피어싱샷.wav at its tick 28 (PlaySkillEffect aimed
                     // SOURCE toward TARGET, Rag/LineStreak.js layered kinds 20/21)
@@ -5489,7 +5503,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 542 &&  // Kamaitachi: EF_STIN5 below
                                  sd.skillId != 540 &&  // Huujin: EF_STIN4 below
                                  sd.skillId != 518 &&  // Dust: EF_BASH3D5 below
-                                 sd.skillId != 514 &&  // Piercing Shot: EF_CHEMICAL4 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 514 &&  // Piercing Shot: EF_CHEMICAL4 below
+                                 sd.skillId != 534 &&  // Kouenka: EF_KOUENKA below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -9188,6 +9203,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     fanBeams_.clear();
     timedSfx_.clear();
     spriteFxs_.clear();
+    kouenkas_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -16901,6 +16917,31 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f);
                     return false;
                 });
+            }
+            // Kouenka's burning petals (EF_KOUENKA): the cherry blossom sprite, where the target stood.
+            if (!kouenkas_.empty()) {
+                std::erase_if(kouenkas_, [&](const KouenkaFx& k) { return k.eff.finished(time_); });
+                std::unique_ptr<CharacterActor>& petal = spriteFxActors_["sakura01"];
+                if (!petal) {
+                    petal = std::make_unique<CharacterActor>();
+                    if (!petal->loadActor(app.vfs(), "sakura01"))
+                        log::warn("kouenka: 'sakura01' NOT loadable -> {}", CharacterActor::probeSpriteFiles(app.vfs(), "sakura01"));
+                }
+                if (petal->ready())
+                    for (KouenkaFx& k : kouenkas_) {
+                        k.eff.advance(time_);
+                        for (const cfx::Kouenka::Petal& p : k.eff.petals()) {
+                            if (p.alpha <= 0.0f) continue;
+                            const int nf = petal->actionFrames(p.action);
+                            if (nf <= 0) continue;
+                            const Vec3 w = cfx::toWorld(p.at);
+                            petal->setFrameInterp(false);
+                            petal->renderWorld(pass, Vec3{k.pos.x + w.x, k.pos.y + w.y, k.pos.z + w.z},
+                                               static_cast<u8>(p.action), Anim::Effect,
+                                               petal->effectFrameTime(p.action, (p.process / 4) % nf), 0.0, 0.0f,
+                                               p.alpha / 255.0f, p.size, true, false, true, false, 0.0f);
+                        }
+                    }
             }
             if (!fireballs_.empty()) {
                 fireballs_.erase(std::remove_if(fireballs_.begin(), fireballs_.end(),

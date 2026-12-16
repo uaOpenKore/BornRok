@@ -1297,6 +1297,64 @@ void SlashSpin::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
     }
 }
 
+// ---- Kouenka's burning petals -----------------------------------------------------------------------------------------
+
+void Kouenka::drift(float* angles, int at) {
+    if (angles[at + 1] > angles[at]) {
+        angles[at] = std::min(359.0f, angles[at] + 3.0f);
+        if (angles[at] > angles[at + 1]) {
+            const int r = static_cast<int>(angles[at]);
+            angles[at + 1] = static_cast<float>(r == 0 ? 0 : rnd_.range(r));
+        }
+    } else {
+        angles[at] = std::max(0.0f, angles[at] - 2.0f);
+        if (angles[at] <= angles[at + 1]) {
+            const int r = static_cast<int>(angles[at]);
+            angles[at + 1] = 359.0f - static_cast<float>(r == 0 ? 0 : rnd_.range(r));
+        }
+    }
+}
+
+bool Kouenka::finished(double now) const {
+    if (now < born_) return false;
+    if (ticks_ >= 300) return true;
+    if (ticks_ < 20) return false;
+    for (const Petal& p : petals_)
+        if (p.alpha > 0.0f) return false;
+    return true;
+}
+
+void Kouenka::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        for (Petal& p : petals_) {
+            drift(p.angles, 0);
+            drift(p.angles, 2);
+            p.at.y -= p.rise;
+            p.alpha -= 3.0f;
+            if (p.alpha < 3.0f) p.alpha = 0.0f;
+            p.at.x += 0.15f * sinDeg(static_cast<float>(static_cast<int>(p.angles[0])));
+            p.at.z += 0.15f * sinDeg(static_cast<float>(static_cast<int>(p.angles[2])));
+            if (p.process == 0 && p.fade != 0.0f) p.fade = -p.alpha / p.fade;  // (fade held the time left)
+            p.alpha = std::clamp(p.alpha + p.fade, 0.0f, 254.0f);
+            ++p.process;
+        }
+        if (ticks_ < 20) {
+            Petal p;
+            p.rise = static_cast<float>(rnd_.range(3) + 2) * 0.15f;
+            p.size = static_cast<float>(rnd_.range(6) + 22) / 70.0f;
+            const int way = rnd_.range(360);
+            p.at = {cosDeg(static_cast<float>(way)) * 8.0f, 0.0f, sinDeg(static_cast<float>(way)) * 8.0f};
+            for (float& a : p.angles) a = static_cast<float>(rnd_.range(360));
+            p.action = rnd_.range(3);
+            // it would outlast the effect: it fades over the effect's time left (Leaf.fadeOut), from its first tick
+            if (ticks_ >= 1) p.fade = static_cast<float>(299 - ticks_);
+            petals_.push_back(p);
+        }
+        ++ticks_;
+    }
+}
+
 // ---- Estun's comet ---------------------------------------------------------------------------------------------------
 
 Comet::Comet(double born, std::uint32_t seed, const Vec3& to) : born_(born), rnd_{seed}, to_(to) {
@@ -2159,9 +2217,9 @@ const FanKind& fanKind(FanBeams::Kind k) {
 }
 }  // namespace
 
-FanBeams::FanBeams(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
+FanBeams::FanBeams(Kind kind, double born, std::uint32_t seed, int setCount) : kind_(kind), born_(born) {
     ClientRand rnd{seed};
-    const int sets = kind == Kind::Bash3D ? 5 : kind == Kind::Bash3D2 ? 8 : 6;
+    const int sets = setCount > 0 ? setCount : kind == Kind::Bash3D ? 5 : kind == Kind::Bash3D2 ? 8 : 6;
     for (int set = 0; set < sets; ++set)
         for (int i = 0; i < 4; ++i) {
             Beam b;

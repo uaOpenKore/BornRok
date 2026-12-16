@@ -1355,6 +1355,41 @@ private:
     std::vector<Beam> beams_;
 };
 
+// Soul Drain's particles (EF_ENERGYDRAIN, roBrowserLegacy Rag/EnergyDrain.js + SplineParticle.js, CRagEffect
+// EnergyDrain2's PP_3DPARTICLESPLINE): three 이펙트\particle1 sprites, blue (100,100,250), 1.7 big, set off 10 above
+// the unit toward its target (`to`, client units from the unit) to cover the way in half of their 60 ticks, less a
+// fall that slows to none; lifted along an axis turned about their heading by -90, 0 and 90 degrees (one curling
+// each way, one straight up), the lift itself slowing. Each trails its last 7 places, dimmer and smaller.
+class SplineDrain {
+public:
+    SplineDrain(double born, const Vec3& to);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 60; }
+    // each place drawn: its world place, size, alpha (0..1) and roll (degrees)
+    template <class Fn>
+    void each(const Vec3& base, Fn&& fn) const {
+        if (ticks_ < 1) return;
+        for (const Particle& p : parts_)
+            for (int i = 0; i < 7; ++i) {
+                const Vec3 w = toWorld(p.trail[i]);
+                const float alpha = (254.0f - i * (254.0f / 7.0f)) / 255.0f;
+                const float size = 1.7f - i * (1.7f / 7.0f) / 2.0f;
+                fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, size, alpha, p.roll);
+            }
+    }
+
+private:
+    struct Particle {
+        float roll = 0, fall = 2, slowing = 0, lift = 0, lifting = -2, liftSlowing = 0;
+        Vec3 drift{}, trail[7];
+    };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    float speed_ = 0;
+    Vec3 dir_{}, axis_{};
+    Particle parts_[3];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

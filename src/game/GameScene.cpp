@@ -2429,6 +2429,7 @@ void GameScene::onExit(Application& app) {
     teiSparks_.clear();
     chemRays_.clear();
     fanBeams_.clear();
+    splineDrains_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5820,6 +5821,22 @@ void GameScene::pumpStream(Application& app) {
                             grandCrosses_.push_back({cfx::GrandCross(time_), sn.src, cp, cp});
                         }
                     }
+                    // Soul Drain (364, HW_SOULDRAIN, on a kill): the client's EF_ENERGYDRAIN blue particles flung from
+                    // the high wizard toward the one drained (roBrowserLegacy effectIdOnCaster 217, Rag/EnergyDrain.js)
+                    if (sn.skillId == 364) {
+                        Vec3 cp, tp2;
+                        bool haveC = true, haveV = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else haveC = false;
+                        if (sn.dst == app.session().accountId) tp2 = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp2 = a->second.pos;
+                        else haveV = false;
+                        if (haveC && haveV)
+                            splineDrains_.push_back({cfx::SplineDrain(time_, Vec3{-(tp2.x - cp.x) / cfx::kWorldPerUnit, 0.0f,
+                                                                                  (tp2.z - cp.z) / cfx::kWorldPerUnit}),
+                                                     sn.src, cp});
+                    }
                     // Aura Blade (355, LK_AURABLADE): the client's EF_AURABLADE gathering rings on the lord knight
                     // (roBrowserLegacy effectId 367, Rag/CastRing.js gather, 60 ticks)
                     if (sn.skillId == 355) {
@@ -8731,6 +8748,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     teiSparks_.clear();
     chemRays_.clear();
     fanBeams_.clear();
+    splineDrains_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15595,6 +15613,24 @@ void GameScene::render(Application& app) {
                 }
             }
             cfxBatch_.flush(pass);
+            // Soul Drain's particles (EF_ENERGYDRAIN), from the high wizard.
+            if (!splineDrains_.empty()) {
+                std::erase_if(splineDrains_, [&](const SplineDrainFx& d) { return d.eff.finished(time_); });
+                if (!soulSpriteTried_) {
+                    soulSpriteTried_ = true;
+                    soulSprite_.loadActor(app.vfs(), "particle1");
+                }
+                for (SplineDrainFx& d : splineDrains_) {
+                    if (d.gid == app.session().accountId) d.pos = playerPos_;
+                    else if (auto a = actors_.find(d.gid); a != actors_.end()) d.pos = a->second.pos;
+                    d.eff.advance(time_);
+                    if (soulSprite_.ready())
+                        d.eff.each(d.pos, [&](const Vec3& p, float size, float alpha, float roll) {
+                            soulSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, 0.0, 0.0f, alpha, size, true, true,
+                                                    false, false, roll, Vec3{100.0f / 255.0f, 100.0f / 255.0f, 250.0f / 255.0f});
+                        });
+                }
+            }
             // The bash bursts' beams (EF_BASH3D...), following the unit, each with its sound in time.
             if (!fanBeams_.empty()) {
                 std::erase_if(fanBeams_, [&](const FanBeamsFx& b) { return b.eff.finished(time_); });

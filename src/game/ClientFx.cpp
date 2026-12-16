@@ -887,6 +887,42 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Soul Drain's spline particles ----------------------------------------------------------------------------------
+
+SplineDrain::SplineDrain(double born, const Vec3& to) : born_(born) {
+    const float radius = std::sqrt(to.x * to.x + to.z * to.z);
+    speed_ = 2.0f * radius / 60.0f;  // the way in half its time
+    if (radius > 0.0f) dir_ = {to.x / radius, 0.0f, to.z / radius};
+    axis_ = {-dir_.x, 0.0f, -dir_.z};  // the heading's "ahead" the client turns the lift about
+    static constexpr float kRolls[3] = {-90.0f, 0.0f, 90.0f};
+    for (int i = 0; i < 3; ++i) {
+        Particle& p = parts_[i];
+        p.roll = kRolls[i];
+        p.slowing = 2.0f * -(2.0f / 60.0f);
+        p.liftSlowing = 2.0f * -(-2.0f / 60.0f);
+        for (Vec3& t : p.trail) t = Vec3{0.0f, -10.0f, 0.0f};
+    }
+}
+
+void SplineDrain::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 60) {
+        for (Particle& p : parts_) {
+            p.lift += p.lifting;
+            p.lifting += p.liftSlowing;
+            p.fall += p.slowing;
+            const float step = speed_ - p.fall;
+            p.drift = {p.drift.x + dir_.x * step, p.drift.y, p.drift.z + dir_.z * step};
+            // (0, lift, 0) turned about the heading's axis by the roll (Rodrigues; the axis is level)
+            const float c = cosDeg(p.roll), s = sinDeg(p.roll);
+            const Vec3 lifted{-axis_.z * p.lift * s, p.lift * c, axis_.x * p.lift * s};
+            for (int i = 6; i > 0; --i) p.trail[i] = p.trail[i - 1];
+            p.trail[0] = {p.drift.x + lifted.x, -10.0f + p.drift.y + lifted.y, p.drift.z + lifted.z};
+        }
+        ++ticks_;
+    }
+}
+
 // ---- Fan beams (the bash bursts) -----------------------------------------------------------------------------------
 
 namespace {

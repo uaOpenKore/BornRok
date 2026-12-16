@@ -1905,6 +1905,34 @@ void HitLineSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) c
     }
 }
 
+// ---- Venom Dust's sparks -------------------------------------------------------------------------------------------
+
+void VenomSparks::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 30) ticks_ = due - 30;  // (a cell can stand a while: only the last few sparks matter)
+    while (ticks_ < due) {
+        if (ticks_ % 5 == 0) {
+            rnd_.range(360);  // (the client draws a heading, then sets it upright over it)
+            Spark s;
+            s.speed = static_cast<float>(rnd_.range(20) + 20) / 80.0f;
+            s.accel = -(s.speed / 10.0f) * 0.5f;
+            s.born = born_ + static_cast<double>(ticks_) * kTickSec;
+            sparks_.push_back(s);
+        }
+        for (Spark& s : sparks_) {
+            s.speed += s.accel;
+            s.y -= s.speed;  // up
+            s.roll += 3.0f;
+            if (s.cnt == 8) s.alphaSpeed = -s.alpha / 2.0f;
+            s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, 254.0f);
+            ++s.cnt;
+        }
+        sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [](const Spark& s) { return s.cnt > 10; }),
+                      sparks_.end());
+        ++ticks_;
+    }
+}
+
 // ---- Pulse walls ----------------------------------------------------------------------------------------------------
 
 PulseWall::PulseWall(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {

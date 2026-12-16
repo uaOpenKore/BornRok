@@ -7901,6 +7901,7 @@ void GameScene::pumpStream(Application& app) {
                             if (cfx::SongMark::specFor(e.unitId, rnd, spec)) gu.song.emplace(spec, time_, rnd.next() + 1u);
                         }
                         if (e.unitId == 0x87) gu.rings.emplace(time_);  // Fire Pillar's rings (EF_FIREPILLARON)
+                        if (e.unitId == 0x92) gu.venom.emplace(time_, e.gid * 2654435761u + 0x92u);  // Venom Dust (EF_VENOMDUST2)
                         if (e.unitId == 0x83 || e.unitId == 0x84)  // Sanctuary / Magnus Exorcismus cells
                             gu.wall.emplace(e.unitId == 0x84 ? cfx::PulseWall::Kind::Magnus : cfx::PulseWall::Kind::Sanctuary,
                                             time_, e.gid * 2654435761u + 0x83u);
@@ -15450,6 +15451,27 @@ void GameScene::render(Application& app) {
             // ground .str at the cell for the unit's lifetime. unitId -> skillId -> skillFxDef .str;
             // units without a mapped ground effect (traps/songs) draw nothing yet (need sprites).
             // The songs' ground marks (the client's CRagEffect Bottom_Music / Bottom_Out / color planes / glow).
+            // Venom Dust's rising sparks on its cells (EF_VENOMDUST2).
+            {
+                bool any = false;
+                for (auto& kv : groundUnits_) any = any || kv.second.venom.has_value();
+                if (any) {
+                    if (!venomSprTried_) {
+                        venomSprTried_ = true;
+                        venomSpr_.loadActor(app.vfs(), "particle3");
+                    }
+                    for (auto& kv : groundUnits_) {
+                        if (!kv.second.venom) continue;
+                        kv.second.venom->advance(time_);
+                        if (venomSpr_.ready())
+                            kv.second.venom->each(kv.second.pos, [&](const Vec3& p, float size, float alpha, float roll,
+                                                                     double start) {
+                                venomSpr_.renderWorld(pass, p, 0, Anim::Effect, time_, start, 0.0f, alpha, size, true,
+                                                      true, false, false, roll);
+                            });
+                    }
+                }
+            }
             // Fire Pillar's turning red rings on its waiting cell (EF_FIREPILLARON).
             for (auto& kv : groundUnits_) {
                 if (!kv.second.rings) continue;

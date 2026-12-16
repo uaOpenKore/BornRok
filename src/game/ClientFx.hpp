@@ -174,6 +174,35 @@ private:
     float height_ = 0.0f;
 };
 
+// Venom Dust's sparks (EF_VENOMDUST2, roBrowserLegacy Rag/DriftParticle.js) on each of its cells, for as long as it
+// stands: every 5 ticks a spark (sprite particle3, 0.8 big) rolling 3 degrees a tick, shooting up at 0.25 to 0.49 a
+// tick and slowing by half over its 10 ticks, from 70 bright brightening 25.4 a tick, fading over its last 2.
+class VenomSparks {
+public:
+    VenomSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void advance(double now);
+    // each spark: its world place, size, alpha (0..1), roll (degrees) and the scene time it began
+    template <class Fn>
+    void each(const Vec3& base, Fn&& fn) const {
+        for (const Spark& s : sparks_) {
+            if (s.cnt < 1 || s.alpha <= 0.0f) continue;
+            const Vec3 w = toWorld(Vec3{0.0f, s.y, 0.0f});
+            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, 0.8f, s.alpha / 255.0f, s.roll, s.born);
+        }
+    }
+
+private:
+    struct Spark {
+        int cnt = 0;
+        float y = 0, speed = 0, accel = 0, roll = 0, alpha = 70, alphaSpeed = 25.4f;
+        double born = 0.0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Spark> sparks_;
+};
+
 class SongMark {
 public:
     enum Mode : std::uint8_t { kBottom, kBottomOut, kColorPlane, kGlow };

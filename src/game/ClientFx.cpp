@@ -882,6 +882,88 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Fan beams (the bash bursts) -----------------------------------------------------------------------------------
+
+namespace {
+struct FanKind {
+    bool wait;
+    int brighten, fade, fadeAfter;
+    struct Fan { int half, r, g, b; bool added; } fans[2];
+};
+const FanKind& fanKind(FanBeams::Kind k) {
+    static const FanKind k0{true, 20, 15, 12, {{2, 0, 250, 250, true}, {5, 250, 0, 0, true}}};
+    static const FanKind k4{true, 20, 15, 12, {{2, 0, 0, 250, true}, {5, 250, 250, 0, false}}};
+    static const FanKind k5{true, 20, 15, 12, {{2, 50, 50, 50, true}, {5, 250, 250, 250, false}}};
+    return k == FanBeams::Kind::Bash3D ? k0 : k == FanBeams::Kind::Bash3D3 ? k4 : k5;
+}
+}  // namespace
+
+FanBeams::FanBeams(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
+    ClientRand rnd{seed};
+    const int sets = kind == Kind::Bash3D ? 5 : 6;
+    for (int set = 0; set < sets; ++set)
+        for (int i = 0; i < 4; ++i) {
+            Beam b;
+            b.process = fanKind(kind).wait ? -24 : 0;
+            b.angle = (i * 90 + set * 22) % 360;
+            b.tip = rnd.range(360);
+            beams_.push_back(b);
+        }
+}
+
+bool FanBeams::finished(double now) const {
+    if (now < born_) return false;
+    if (ticks_ >= 200) return true;
+    for (const Beam& b : beams_)
+        if (b.process <= 10 || b.alpha > 0) return false;
+    return true;
+}
+
+void FanBeams::advance(double now) {
+    const FanKind& k = fanKind(kind_);
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        for (Beam& b : beams_) {
+            if (++b.process <= 0) continue;
+            if (b.process <= 10) b.alpha += k.brighten;
+            else if (b.process > k.fadeAfter) b.alpha = std::max(0, b.alpha - k.fade);
+            b.length = k.wait ? b.length * 1.15f : b.length + 3.0f;
+        }
+        ++ticks_;
+    }
+}
+
+void FanBeams::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const FanKind& k = fanKind(kind_);
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    const Vec3 origin = place(Vec3{0.0f, -12.0f, 0.0f});
+    for (const Beam& b : beams_) {
+        if (b.alpha <= 0) continue;
+        const float tc = cosDeg(static_cast<float>(b.tip)), ts = sinDeg(static_cast<float>(b.tip));
+        const auto edge = [&](int angle) {
+            const float across = cosDeg(static_cast<float>(angle)) * b.length;
+            return place(Vec3{tc * across, ts * across - 12.0f, sinDeg(static_cast<float>(angle)) * b.length});
+        };
+        for (const FanKind::Fan& fan : k.fans) {
+            const int left = (b.angle - fan.half + 360) % 360, right = (b.angle + fan.half) % 360;
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(fan.r, fan.g, fan.b, std::min(255, b.alpha));
+            q.src = kSrcAlpha, q.dst = fan.added ? kOne : kInvSrcAlpha;
+            // RenderTeiRect(edge left, edge right, origin, origin): one (0,1), two (1,1), three (1,0), four (0,0)
+            q.p[0] = origin, q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = origin, q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = edge(left), q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = edge(right), q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+    }
+}
+
 // ---- Chemical Protection's rays ------------------------------------------------------------------------------------
 
 void ChemRays::advance(double now) {

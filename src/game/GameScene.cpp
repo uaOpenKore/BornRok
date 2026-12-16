@@ -2428,6 +2428,7 @@ void GameScene::onExit(Application& app) {
     spinCrosses_.clear();
     teiSparks_.clear();
     chemRays_.clear();
+    fanBeams_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5092,6 +5093,14 @@ void GameScene::pumpStream(Application& app) {
                         lastBlastSkill_ = sd.skillId, lastBlastAt_ = time_;
                         blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 7 * cfx::kTickSec), dstPos});
                         blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 20 * cfx::kTickSec), dstPos});
+                    }
+                    // Martyr's Reckoning (368, PA_SACRIFICE, an attack here): the client's EF_BASH3D beams on the one
+                    // struck, its sound (세크리파이스.wav) at tick 22 (roBrowserLegacy effectId 366, Rag/FanBeam.js)
+                    if (haveDst && sd.skillId == 368 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D, time_, sd.dst * 2654435761u + 368u),
+                                             sd.dst, dstPos, time_ + 22 * cfx::kTickSec,
+                                             "effect/\xbc\xbc\xc5\xa9\xb8\xae\xc6\xc4\xc0\xcc\xbd\xba.wav"});
                     }
                     // Acid Terror (230, AM_ACIDTERROR): the client's EF_THROWITEM bottle thrown at the target
                     // (roBrowserLegacy beforeHitEffectId 298, Rag/ThrowItem.js)
@@ -8715,6 +8724,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     spinCrosses_.clear();
     teiSparks_.clear();
     chemRays_.clear();
+    fanBeams_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15579,6 +15589,18 @@ void GameScene::render(Application& app) {
                 }
             }
             cfxBatch_.flush(pass);
+            // The bash bursts' beams (EF_BASH3D...), following the unit, each with its sound in time.
+            if (!fanBeams_.empty()) {
+                std::erase_if(fanBeams_, [&](const FanBeamsFx& b) { return b.eff.finished(time_); });
+                for (FanBeamsFx& b : fanBeams_) {
+                    if (b.gid == app.session().accountId) b.pos = playerPos_;
+                    else if (auto a = actors_.find(b.gid); a != actors_.end()) b.pos = a->second.pos;
+                    if (b.sound && time_ >= b.soundAt) playWorldSfx(app, b.sound, b.pos), b.sound = nullptr;
+                    b.eff.advance(time_);
+                    b.eff.draw(cfxBatch_, fxTexture(app, "alpha_center.tga"), b.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
             // Chemical Protection's rays (EF_CHEMICALPROTECTION), following the unit.
             if (!chemRays_.empty()) {
                 std::erase_if(chemRays_, [&](const ChemRaysFx& c) { return c.eff.finished(time_); });

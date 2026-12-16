@@ -1333,6 +1333,28 @@ private:
     int alpha_ = 0;
 };
 
+// Beams of light bursting out from a unit (roBrowserLegacy Rag/FanBeam.js, CRagEffect TexturedQuadSpin, drawn by
+// RenderFanBeam): sets of four beams of alpha_center.tga from 12 up, a quarter turn apart and 22 degrees further each
+// set, each beam's plane tipped at random; a beam is a narrow fan and round it a wider one in the kind's two colours.
+// They brighten for 10 ticks, then fade as they lengthen (times 1.15 a tick after a 24 tick wait, or 3 a tick).
+// Kinds: Bash3D (EF_BASH3D, Martyr's Reckoning: 5 sets, cyan over red, added), Bash3D3 (EF_BASH3D3: 6 sets, blue
+// over yellow), Bash3D4 (EF_BASH3D4: 6 sets, grey over white).
+class FanBeams {
+public:
+    enum class Kind : std::uint8_t { Bash3D, Bash3D3, Bash3D4 };
+    FanBeams(Kind kind, double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Beam { int process = 0, angle = 0, tip = 0, alpha = 0; float length = 2; };
+    Kind kind_;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Beam> beams_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

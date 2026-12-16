@@ -4743,13 +4743,55 @@ IceSpikes IceSpikes::grimClaws(double born) {
     return e;
 }
 
+IceSpikes IceSpikes::iceSpike(double born, std::uint32_t seed) {
+    IceSpikes e(born, seed);
+    e.done_ = true;
+    e.masterDur_ = 250;
+    e.rnd_.range(3);    // the sound the client picks (EF_IceArrow1-3; the caller's)
+    e.rnd_.range(360);  // a heading the client draws and does not use
+    e.rnd_.range(1);
+    Spike big;
+    big.duration = 240;
+    big.lift[0] = 0, big.lift[1] = 10.0f, big.lift[2] = 0;
+    big.size = static_cast<float>(e.rnd_.range(50) + 300) / 100.0f;
+    big.height = 18.0f;
+    const int lon = e.rnd_.range(360);
+    tilt(big, e.rnd_.range(20) + 80, lon);
+    big.speed = 1.0f, big.accel = 0.01f;
+    big.stopAt = 15, big.changeAt = 12, big.changeSpeed = -1.2f, big.changeAccel = 0.0f;
+    big.fadeAt = -1, big.sinks = true;
+    e.spikes_.push_back(big);
+    for (int step = 60; step < 420; step += 60) {
+        const int offset = e.rnd_.range(step);
+        const int angle = e.rnd_.range(360);
+        e.rnd_.range(1);
+        Spike s;
+        s.duration = 240;
+        s.lift[0] = sinDeg(static_cast<float>(angle)) * 3.5f, s.lift[1] = 20.0f, s.lift[2] = cosDeg(static_cast<float>(angle)) * -3.5f;
+        s.size = static_cast<float>(e.rnd_.range(100) + 400) / 100.0f;
+        s.height = 20.0f;
+        tilt(s, 100, std::min(offset + step - 60, 360));
+        s.speed = 1.5f, s.accel = 0.0f;
+        s.alpha = 250.0f;
+        s.stopAt = 2, s.fadeAt = 230;
+        e.spikes_.push_back(s);
+    }
+    return e;
+}
+
 void IceSpikes::tick() {
     const long t = ticks_++;
     for (Spike& s : spikes_) {
         if (s.tick > s.duration) continue;
+        if (s.tick == s.changeAt) s.speed = s.changeSpeed, s.accel = s.changeAccel;
         s.speed += s.accel;
         for (int k = 0; k < 3; ++k) s.moved[k] += s.speed * s.row[2][k];  // along its own axis
         if (s.tick == s.stopAt) s.speed = s.accel = 0.0f;
+        if (s.sinks) {
+            if (s.tick == s.duration - 30) s.speed = s.accel = 0.0f;
+            ++s.tick;
+            continue;
+        }
         // one that would outlive the effect fades out with it
         const long left = masterDur_ - t;
         if (masterDur_ > 0 && !s.vanishing && left > 0 && s.duration - s.tick > left + 1) {

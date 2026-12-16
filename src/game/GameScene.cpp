@@ -5297,6 +5297,17 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
                         }
                     }
+                    // Hyousensou (537, NJ_HYOUSENSOU): the client's EF_HYOUSENSOU on the target, a big ice spike and six
+                    // leaning out round it, EF_IceArrow1-3.wav (PlaySkillEffect aimed TARGET, Rag/Spike.js earthSpike ice;
+                    // its quake and red screen flash: the screen block)
+                    if (haveDst && sd.skillId == 537 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        const u32 seed = sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0) + 619u;
+                        iceFx_.push_back({cfx::IceSpikes::iceSpike(time_, seed), sd.dst, dstPos});
+                        static const char* const kIceArrow[3] = {"effect/ef_icearrow1.wav", "effect/ef_icearrow2.wav",
+                                                                 "effect/ef_icearrow3.wav"};
+                        playWorldSfx(app, kIceArrow[cfx::ClientRand{seed}.range(3)], dstPos);
+                    }
                     // Kouenka (534, NJ_KOUENKA): the client's EF_KOUENKA on the target, burning petals rising round it
                     // and two sets of EF_BASH3D2-kind beams, a fire arrow sound on each of ticks 12 to 15
                     // (PlaySkillEffect on TARGET, Rag/Kouenka.js)
@@ -5504,7 +5515,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 540 &&  // Huujin: EF_STIN4 below
                                  sd.skillId != 518 &&  // Dust: EF_BASH3D5 below
                                  sd.skillId != 514 &&  // Piercing Shot: EF_CHEMICAL4 below
-                                 sd.skillId != 534 &&  // Kouenka: EF_KOUENKA below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 534 &&  // Kouenka: EF_KOUENKA below
+                                 sd.skillId != 537 &&  // Hyousensou: EF_HYOUSENSOU below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above

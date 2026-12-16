@@ -420,6 +420,12 @@ public:
     // down round the hit one, 12 out, leaning in, 3.5 a tick for 10 ticks, standing for the effect's 1000 ticks.
     static IceSpikes grimTrail(double born, std::uint32_t seed, float targetX, float targetZ);
     static IceSpikes grimClaws(double born);
+    // Hyousensou's (EF_HYOUSENSOU 619, CRagEffect StoneSpike in ice): one big ice spike 3 to 3.49 wide and 18 long
+    // rising from 10 down, leaning 80 to 99 degrees from flat, 1 a tick gaining 0.01, back at 1.2 a tick from its 12th
+    // and still from its 15th, standing its 240 ticks; and six leaning out round it (each a sixth of a turn on, give or
+    // take), 3.5 off, 4 to 4.99 wide and 20 long, from 20 down, 1.5 a tick until their 2nd, fading from their 230th.
+    // The effect lasts 250 ticks. The caller plays EF_IceArrow1-3.wav.
+    static IceSpikes iceSpike(double born, std::uint32_t seed);
     bool stone() const { return stone_; }
     void advance(double now);
     bool finished(double now) const;
@@ -434,9 +440,9 @@ public:
 private:
     struct Spike {
         float lift[3] = {}, moved[3] = {}, row[3][3] = {};
-        float size = 0, height = 0, speed = 3, accel = 0, alpha = 254, alphaSpeed = 0;
-        int tick = 0, duration = 40, stopAt = 20, fadeAt = 30;
-        bool vanishing = false;
+        float size = 0, height = 0, speed = 3, accel = 0, alpha = 254, alphaSpeed = 0, changeSpeed = 0, changeAccel = 0;
+        int tick = 0, duration = 40, stopAt = 20, fadeAt = 30, changeAt = -1;
+        bool vanishing = false, sinks = false;  // sinks: no fading (its sink speed is none: it stands to its end)
     };
     static void tilt(Spike& s, int lat, int lon);
     IceSpikes(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}

@@ -2158,6 +2158,32 @@ void BlitzBeat::drawStreaks(QuadBatch& out, const Texture* tex, const Vec3& base
     }
 }
 
+// ---- Remove Trap ----------------------------------------------------------------------------------------------------
+
+void RemoveTrap::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 70) {
+        if (ticks_ == 0 || ticks_ == 7)
+            for (int i = 0; i < 12; ++i) {
+                rnd_.next();
+                Orbit o;
+                o.falling = static_cast<float>(rnd_.range(10)) / 1000.0f + 0.08f;
+                o.heading = static_cast<float>(rnd_.range(360));
+                orbits_.push_back(o);
+            }
+        for (Orbit& o : orbits_) {
+            if (o.cnt > 50) continue;
+            o.rise += o.falling;
+            o.radius += 0.2f;
+            o.y += o.rise;
+            if (o.cnt == 35) o.alphaSpeed = -o.alpha / 15.0f;
+            o.alpha = std::clamp(o.alpha + o.alphaSpeed, 0.0f, 254.0f);
+            ++o.cnt;
+        }
+        ++ticks_;
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

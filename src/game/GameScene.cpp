@@ -2412,6 +2412,7 @@ void GameScene::onExit(Application& app) {
     revives_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
+    removeTraps_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5764,6 +5765,11 @@ void GameScene::pumpStream(Application& app) {
                             it->second.attackUntil = time_ + kSkillAnimSecs;
                         }
                     }
+                    // Remove Trap (124, HT_REMOVETRAP): the client's EF_REMOVETRAP sparkles where the trap (a ground
+                    // unit, its target) was
+                    if (sn.skillId == 124)
+                        if (auto gu = groundUnits_.find(sn.dst); gu != groundUnits_.end())
+                            removeTraps_.push_back({cfx::RemoveTrap(time_, sn.dst * 2654435761u + 124u), gu->second.pos});
                     Vec3 tp;
                     bool haveT = false;
                     if (sn.dst == app.session().accountId) {
@@ -8595,6 +8601,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     revives_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
+    removeTraps_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16193,6 +16200,25 @@ void GameScene::render(Application& app) {
                             soulSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, h.eff.born(), 0.0f, alpha, size,
                                                     true, true, true);
                         });
+            }
+            // Remove Trap's sparkles (EF_REMOVETRAP), where the trap was.
+            if (!removeTraps_.empty()) {
+                removeTraps_.erase(std::remove_if(removeTraps_.begin(), removeTraps_.end(),
+                                                  [&](const RemoveTrapFx& r) { return r.eff.finished(time_); }),
+                                   removeTraps_.end());
+                if (!soulSpriteTried_) {
+                    soulSpriteTried_ = true;
+                    soulSprite_.loadActor(app.vfs(), "particle1");
+                }
+                for (RemoveTrapFx& r : removeTraps_) {
+                    r.eff.advance(time_);
+                    if (soulSprite_.ready())
+                        r.eff.eachSparkle(r.pos, [&](const Vec3& p, float size, float alpha) {
+                            soulSprite_.setFrameInterp(app.fxInterp());
+                            soulSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, r.eff.born(), 0.0f, alpha, size,
+                                                    true, true, true);
+                        });
+                }
             }
             // Screen rings (Sonic Blow's EF_SONICBLOW, Over Thrust's EF_OVERTHRUST), following the unit.
             if (!screenRings_.empty()) {

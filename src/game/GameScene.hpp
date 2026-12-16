@@ -401,6 +401,8 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    struct RemoveTrapFx { cfx::RemoveTrap eff; Vec3 pos; };
+    std::vector<RemoveTrapFx> removeTraps_;  // Remove Trap's sparkles (EF_REMOVETRAP)
     struct BlitzBeatFx { cfx::BlitzBeat eff; u32 src; Vec3 pos; };
     std::vector<BlitzBeatFx> blitzBeats_;  // Blitz Beat's streaks and rings (EF_BLITZBEAT)
     u16 lastBlitzFxSkill_ = 0;

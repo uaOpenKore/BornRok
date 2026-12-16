@@ -948,6 +948,37 @@ private:
     std::vector<Band> bands_;
 };
 
+// Remove Trap (EF_REMOVETRAP, roBrowserLegacy Rag/OrbitParticle.js, CRagEffect RemoveTrap), 70 ticks where the trap
+// was: at once and 7 ticks on, twelve sparkles (particle1 sprite, 0.8 big) flung up at 2 a tick, each along its own
+// heading, falling back ever faster (by 0.08 to 0.089 more a tick) and moving out by 0.2 a tick, fading over their
+// last 15 of 50 ticks.
+class RemoveTrap {
+public:
+    RemoveTrap(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 70; }
+    double born() const { return born_; }
+    // each sparkle: its world place, size and alpha (0..1)
+    template <class Fn>
+    void eachSparkle(const Vec3& base, Fn&& fn) const {
+        for (const Orbit& o : orbits_) {
+            if (o.cnt < 1 || o.cnt > 50 || o.alpha <= 0.0f) continue;
+            const Vec3 w = toWorld(Vec3{sinDeg(o.heading) * o.radius, o.y, cosDeg(o.heading) * o.radius});
+            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, 0.8f, o.alpha / 255.0f);
+        }
+    }
+
+private:
+    struct Orbit {
+        int cnt = 0;
+        float heading = 0, radius = 0, y = 0, rise = -2.0f, falling = 0.08f, alpha = 254, alphaSpeed = 0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Orbit> orbits_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

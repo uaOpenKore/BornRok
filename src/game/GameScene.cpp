@@ -40,16 +40,12 @@
 #include "formats/ImageIO.hpp"  // decodeImage: hi-res PNG over BMP/TGA for icons/minimap/cutin (S.)
 #include <bx/allocator.h>
 #include <bimg/bimg.h>
-#include "formats/UnityTexture.hpp"
-#include "formats/UnitySerialized.hpp"
-#include "formats/UnityFs.hpp"
 #include "formats/Spr.hpp"
 #include "formats/Tga.hpp"
 #include "core/Lang.hpp"
 #include "core/text/Bidi.hpp"
 #include "game/ActorSprites.hpp"
 #include "game/EffectFx.hpp"
-#include "game/RomBindings.hpp"
 #include "net/JobNames.hpp"
 #include "net/SkillCastDelay.hpp"
 #include "net/SkillNames.hpp"
@@ -915,14 +911,13 @@ const char* elementFxTex(u8 el, float& r, float& g, float& b) {
 // Diagnostic (S.: "подключай все скиллы, будем получать от тестеров инфу что не так"): log the
 // visual mapping the first time each skill id is cast, so a tester's "skill X shows nothing" maps
 // straight to a wiring gap. Prints the skill id + whether a classic .str effect is bound (or NONE)
-// + a RoM binding flag. One line per distinct skill id per session. `where` names the packet path.
-void logSkillCastFx(u16 id, bool romBound, const char* where) {
+// One line per distinct skill id per session. `where` names the packet path.
+void logSkillCastFx(u16 id, const char* where) {
     static std::unordered_set<u16> seen;
     if (!seen.insert(id).second) return;
     const SkillFxDef fx = skillFxDef(id);
     const char* str = fx.str ? fx.str : "-";
-    log::info("skill-fx: id={} chan={} str={} ground={} rom={}", id, where, str,
-              fx.ground ? 1 : 0, romBound ? 1 : 0);
+    log::info("skill-fx: id={} chan={} str={} ground={}", id, where, str, fx.ground ? 1 : 0);
 }
 // EFFECTID -> .str effect, extracted from the original uaRO.exe CEffect::Initialize dispatch
 // (0x5c2630; see Client/docs/effect-ids-from-exe.md). The server plays these via
@@ -2242,9 +2237,6 @@ void GameScene::applySkyColor(Application& app) {
 }
 
 void GameScene::onEnter(Application& app) {
-    loadRomItemRects();
-    loadSkillFxBindings();
-    loadItemFxBindings();
     auto& s = app.session();
     mapBase_ = renderMapName(app.vfs(), stripExt(s.mapName));  // y_airport/airplane_01 render as their clone map
     phase_ = Phase::Connecting;
@@ -2425,8 +2417,6 @@ void GameScene::destroySpritePass() {
     for (auto& [gid, q] : emoteQuery_)
         if (bgfx::isValid(q)) bgfx::destroy(q);
     emoteQuery_.clear();
-    romCache_.clear();          // free RoM mob GPU buffers before the shared program
-    RomActor::shutdownShared();
     gr2Models_.destroy();       // free Granny 3D model buffers + program
     if (bgfx::isValid(spriteProg_)) bgfx::destroy(spriteProg_);
     if (bgfx::isValid(spriteLitProg_)) bgfx::destroy(spriteLitProg_);
@@ -2436,9 +2426,9 @@ void GameScene::destroySpritePass() {
     if (bgfx::isValid(spriteBias_)) bgfx::destroy(spriteBias_);
     if (bgfx::isValid(spriteFade_)) bgfx::destroy(spriteFade_);
     if (bgfx::isValid(particleTex_)) bgfx::destroy(particleTex_);  // coded skill-effect glow texture
-    for (bgfx::TextureHandle t : romFxTextures_)  // resolved RoM effect sprites (#132)
+    for (bgfx::TextureHandle t : fxTextures_)  // coded-effect textures (Particle.fxTex)
         if (bgfx::isValid(t)) bgfx::destroy(t);
-    romFxTextures_.clear();
+    fxTextures_.clear();
     spriteProg_ = BGFX_INVALID_HANDLE;
     spriteLitProg_ = BGFX_INVALID_HANDLE;
     spriteNrmSampler_ = BGFX_INVALID_HANDLE;
@@ -2554,13 +2544,6 @@ u32 GameScene::pickActor(int mx, int my, float mag) const {
         float emag = (mag > 1.0f && (isNpcActor(kv.first) || isWarpActor(kv.first)))
                          ? mag * 0.5f
                          : mag;
-        // 3D-model mobs: the box still comes from the SPRITE metrics, which are wider than the
-        // model — the magnet felt far too sticky there (S.: "уменьшить на 30-50%"). -40%.
-        if (emag > 1.0f && !a.romName.empty()) {
-            auto rit = romCache_.find(a.romName);
-            if (rit != romCache_.end() && rit->second && rit->second->ready())
-                emag = 1.0f + (emag - 1.0f) * 0.5f;  // S.: ещё на 10-20% меньше
-        }
         // The TIGHT box (mag 1 -- the hover/click + attack-cursor target) gets a 14px floor so a unit
         // stays grabbable when zoomed far out (the sprite shrinks to a few px and the old 6px floor
         // let it miss -> cursor stuck but no attack cursor, S.). The WIDE magnet box keeps the plain
@@ -3877,9 +3860,6 @@ void GameScene::pumpAuth(Application& app) {
             inGameSince_ = time_;  // the auto-reconnect tries count resets after 2 minutes in game
             status_ = trf("st.in_game", {app.session().charName});
             log::info("game: authok, entered map '{}'", mapBase_);
-            // Prefetch the RoM effect-texture index now (once, behind the load) so the first skill
-            // cast doesn't hitch mid-combat. No-op after the first map (guarded).
-            buildRomCabIndex(app);
             return;
         }
         if (id == net::PKT_AC_REFUSE_LOGIN) {  // 0x6a — version/auth rejected by map-server
@@ -4027,29 +4007,6 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
                 const auto t0 = std::chrono::steady_clock::now();
                 a.sprite.loadActor(app.vfs(), npcName, e.class_);  // class picks 몬스터 vs npc folder
                 spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            }
-            // ROeM mobs/NPC (feat/content-sources): remember the model name; the draw loop
-            // swaps the billboard for the 3D model when the category is ROeM and RoM.zip has
-            // it. NPC sprite names carry a "<n>_<m|f|etc>_" prefix (4_f_kafra1) that RoM
-            // bundle names drop (kafra1) — strip it for the lookup.
-            {
-                std::string rn = npcName;
-                for (char& c : rn)
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                if (e.class_ < 1000 || e.class_ >= 4000) {
-                    const usize us = rn.find('_');
-                    if (us != std::string::npos && us > 0 &&
-                        rn.find_first_not_of("0123456789", 0) == us) {
-                        std::string rest = rn.substr(us + 1);
-                        for (const char* g : {"m_", "f_", "etc_"})
-                            if (rest.rfind(g, 0) == 0) {
-                                rest = rest.substr(std::strlen(g));
-                                break;
-                            }
-                        rn = rest;
-                    }
-                }
-                a.romName = std::move(rn);
             }
         }
         else if (!hiddenView && e.pc && spawnLoadMs_ < kSpawnLoadBudgetMs) {  // over budget: loaded by the retry
@@ -4330,10 +4287,6 @@ void GameScene::pumpStream(Application& app) {
                                 a.spriteTried = true;
                             } else if (const char* sn = actorSpriteName(newClass)) {
                                 a.sprite.loadActor(app.vfs(), sn, newClass);  // reload with the new mob sprite
-                                std::string rn = sn;  // refresh the ROeM 3D-model lookup name (mobs: no prefix)
-                                for (char& c : rn)
-                                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                                a.romName = std::move(rn);
                                 a.spriteTried = a.sprite.ready();
                             } else {
                                 log::warn("game: class-change to view {} has no sprite name", newClass);
@@ -5022,28 +4975,17 @@ void GameScene::pumpStream(Application& app) {
                     // level-up StrEffect renderer. Keyed by the packet's numeric skill id. Skip ground
                     // AoE (fx.ground) -- those play once at the cell (ZC_NOTIFY_GROUNDSKILL), not
                     // duplicated over every unit the splash damages.
-                    // Prefer the RoM 3D effect (#132) when this skill is bound; it plays at the target
-                    // and replaces the .str/coded look. One 0x1de arrives per victim, so debounce a
-                    // single spawn per cast (per skill id).
-                    bool romFx = false;
-                    if (haveDst && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
-                        if (emitRomEffect(app, sd.skillId, dstPos)) {
-                            romFx = true;
-                            lastBurstAt_ = time_;
-                            lastFxSkill_ = sd.skillId;
-                        }
-                    }
                     // PR_TURNUNDEAD (77): dedicated coded burst at the target (nostalre port) -- halo
                     // disc + 5 shrinking flash rays + expanding ground ring. One 0x1de per victim, so
                     // debounce a single spawn per cast.
-                    if (!romFx && haveDst && sd.skillId == 77 &&
+                    if (haveDst && sd.skillId == 77 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         ensureTurnUndeadFx(app);
                         if (tuTexReady_)
                             turnUndeadFx_.push_back({TurnUndeadEffect(dstPos, time_), sd.dst, dstPos});
                         lastFxSkill_ = sd.skillId; lastBurstAt_ = time_;
                     }
-                    if (!romFx && haveDst) {
+                    if (haveDst) {
                         const SkillFxDef fx = skillFxDef(sd.skillId);
                         if (fx.str && !fx.ground)
                             skillFx_.push_back({dstPos, time_, fx.str, sd.dst});  // follow the target
@@ -5085,7 +5027,7 @@ void GameScene::pumpStream(Application& app) {
                         boomerangs_.push_back({Vec3{casterP.x, casterP.y + 0.9f, casterP.z},
                                                Vec3{dstPos.x, dstPos.y + 0.9f, dstPos.z}, time_, 0.35});
                     }
-                    logSkillCastFx(sd.skillId, romFx, "0x1de");  // #144 report wiring gaps to testers
+                    logSkillCastFx(sd.skillId, "0x1de");  // #144 report wiring gaps to testers
                     if (haveDst) playSkillCastSfx(app, sd.skillId, dstPos);  // #144 native cast sound
                     if (!castBars_.count(sd.src)) noteSkillShout(sd.src, sd.skillId);  // instant-skill yell (cast skills yell at 0x13e)
                     // AL_HOLYLIGHT (156): white flower on the CASTER + a separate white glow on the
@@ -5169,7 +5111,7 @@ void GameScene::pumpStream(Application& app) {
                     // (0x5c8040) -- a ring of effect\ring_yellow.tga flames expanding + swirling in 3D
                     // + a central 대폭발 blast. Real textures + structure from the disasm; curves tuned
                     // by eye (see emitSkillBurst). One 0x1de per victim -> debounce per cast.
-                    if (!romFx && sd.skillId == 7 && time_ - lastBurstAt_ > 0.3) {
+                    if (sd.skillId == 7 && time_ - lastBurstAt_ > 0.3) {
                         lastBurstAt_ = time_;
                         Vec3 cp = playerPos_;
                         if (sd.src != app.session().accountId)
@@ -5186,7 +5128,7 @@ void GameScene::pumpStream(Application& app) {
                     // the shared fx debounce (that collision was eating BOTH the sprite and the numbers,
                     // and the aggregate number at the top is skipped for 14/19 on purpose).
                     const bool isBolt = sd.skillId == 14;  // Cold Bolt: falling ice shards (Fire Bolt now flies horizontally, below)
-                    if (!romFx && haveDst && isBolt &&
+                    if (haveDst && isBolt &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_;
                         lastFxSkill_ = sd.skillId;
@@ -5221,7 +5163,7 @@ void GameScene::pumpStream(Application& app) {
                     // Fire Bolt (19, MG_FIREBOLT): doc16 -> a fireball projectile that FLIES from the
                     // caster to the target (horizontal), one per cast level, NOT falling from the sky.
                     // (S.: "падает с неба, хотя должен лететь от чара к мобу".)
-                    if (!romFx && haveDst && sd.skillId == 19 &&
+                    if (haveDst && sd.skillId == 19 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         Vec3 cp;
@@ -5238,7 +5180,7 @@ void GameScene::pumpStream(Application& app) {
                     // 6-frame bolt (thunder_center + thunder_ball_a..f) down onto the target over ~250ms.
                     // Coded on the particle engine: a bright jagged white-blue column that snaps down from
                     // the sky to the target + a flash at the base. (S.: "делай скиллы по оригиналу".)
-                    if (!romFx && haveDst && sd.skillId == 20 &&
+                    if (haveDst && sd.skillId == 20 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         auto hh = [](int i) {
@@ -5280,7 +5222,7 @@ void GameScene::pumpStream(Application& app) {
                     // one per frame, each cycling the 8 explosion frames). Replaces the exe particle-
                     // scatter; both use the SAME explosion art, this is the faithful cluster from nostalre
                     // napalmbeat.rs. Safe no-op if the explosion textures are absent (napalmTexReady_).
-                    if (!romFx && haveDst && sd.skillId == 11 &&
+                    if (haveDst && sd.skillId == 11 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         ensureNapalmFx(app);
@@ -5290,7 +5232,7 @@ void GameScene::pumpStream(Application& app) {
                     // Soul Strike (13, MG_SOULSTRIKE): doc16/FUN_005c7920 -> rising soul billboards that
                     // converge onto the target, one per cast level (curved accelerating vertical path).
                     // Coded as N pale white-blue "souls" rising past the target, N = clamp(div) = level.
-                    if (!romFx && haveDst && sd.skillId == 13 &&
+                    if (haveDst && sd.skillId == 13 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         // FAITHFUL to FUN_005c7920: the REAL 이팩트\particle1.spr soul sprite rises at the
@@ -5317,7 +5259,7 @@ void GameScene::pumpStream(Application& app) {
                     // Frost Diver (15, MG_FROSTDIVER): coded 8-crystal ice shatter on the frozen target
                     // (ice.tga). [nostalre QuadHorn ice-blade port reverted 2026-11-13 — it rendered as
                     // thin strips: QuadHorn needs a spike-shaped texture, our ice.tga is a solid tile.]
-                    if (!romFx && haveDst && sd.skillId == 15 &&
+                    if (haveDst && sd.skillId == 15 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         const Vec3 c{dstPos.x, dstPos.y + 0.5f, dstPos.z};
@@ -5349,7 +5291,7 @@ void GameScene::pumpStream(Application& app) {
                     // (thunder_center.bmp) + an animated 6-frame thunder ball (thunder_ball_a-f.bmp)
                     // flying from the caster to the target over 20 frames. Replaces the coded thunder-mote
                     // cluster + impact burst. Safe no-op if the thunder textures are absent.
-                    if (!romFx && haveDst && sd.skillId == 84 &&
+                    if (haveDst && sd.skillId == 84 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         ensureJupitelFx(app);
@@ -5360,7 +5302,7 @@ void GameScene::pumpStream(Application& app) {
                     // Water Ball (86, WZ_WATERBALL): doc16 -> a water bolt flies caster->target + a splash
                     // ring on the target (water_out_a/b/c). Coded as a blue water stream caster->target and
                     // a flat splash ring on the ground at the target.
-                    if (!romFx && haveDst && sd.skillId == 86 &&
+                    if (haveDst && sd.skillId == 86 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         const int glow = codedFxTexId(app, "water_out_a.tga");
@@ -5390,7 +5332,7 @@ void GameScene::pumpStream(Application& app) {
                     // Sight Rasher (81, WZ_SIGHTRASHER): doc16/FUN_005ce790 -> 16 radial shards fired
                     // outward from the CASTER + a ground ring (ring_yellow). Coded as 16 bright shards
                     // shooting out from the caster along the ground + a flat yellow ring.
-                    if (!romFx && sd.skillId == 81 &&
+                    if (sd.skillId == 81 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         Vec3 cp;
@@ -5421,7 +5363,7 @@ void GameScene::pumpStream(Application& app) {
                     // Back Stab (212, RG_BACKSTAP) / Flasher trap (120, HT_FLASHER): doc16 -> a white flash
                     // burst on the target (thunder_center.bmp) + spark streaks, sound @ f20. Coded as a
                     // bright white radial flash at the target.
-                    if (!romFx && haveDst && (sd.skillId == 212 || sd.skillId == 120) &&
+                    if (haveDst && (sd.skillId == 212 || sd.skillId == 120) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         auto hh = [](int i) { const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f; return s - std::floor(s); };
@@ -5446,7 +5388,7 @@ void GameScene::pumpStream(Application& app) {
                     }
                     // Intimidate (219, RG_INTIMIDATE): doc16 -> 20 white streaks fanning out along the
                     // ground from the CASTER's feet (white01.bmp). Coded as 20 flat white ground streaks.
-                    if (!romFx && sd.skillId == 219 &&
+                    if (sd.skillId == 219 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         Vec3 cp;
@@ -5467,7 +5409,7 @@ void GameScene::pumpStream(Application& app) {
                     // Soul Linker soul attacks — Estin (467) / Estun (468) / Esma (469): data-driven in
                     // the original (no .str). Coded as a pale soul bolt streaming from the caster to the
                     // target + a soul burst on impact (like Soul Strike). Ghost element.
-                    if (!romFx && haveDst && (sd.skillId == 467 || sd.skillId == 468 || sd.skillId == 469) &&
+                    if (haveDst && (sd.skillId == 467 || sd.skillId == 468 || sd.skillId == 469) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         auto hh = [](int i) { const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f; return s - std::floor(s); };
@@ -5502,7 +5444,7 @@ void GameScene::pumpStream(Application& app) {
                     // цель" -- it used to sit in place at the target (from == to) drawn tail-down. The exe
                     // (FUN_005cab90) gives the ball a heading (+0x38) and a speed of -distance/life
                     // (+0x240), so it moves there too. Same height/arc as Cold Bolt's fall.
-                    if (!romFx && haveDst && sd.skillId == 17 &&
+                    if (haveDst && sd.skillId == 17 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_;
                         lastFxSkill_ = sd.skillId;
@@ -5630,13 +5572,12 @@ void GameScene::pumpStream(Application& app) {
                         haveT = true;
                     }
                     if (haveT) {
-                        const bool rom = emitRomEffect(app, sn.skillId, tp);  // #132 RoM effect first
-                        if (!rom) {
+                        {
                             const SkillFxDef fx = skillFxDef(sn.skillId);
                             if (fx.str && !fx.ground)
                                 skillFx_.push_back({tp, time_, fx.str, sn.dst});  // follow the target
                         }
-                        logSkillCastFx(sn.skillId, rom, "0x11a");  // #144 report wiring gaps
+                        logSkillCastFx(sn.skillId, "0x11a");  // #144 report wiring gaps
                         playSkillCastSfx(app, sn.skillId, tp);  // #144 native cast sound
                         if (!castBars_.count(sn.src)) noteSkillShout(sn.src, sn.skillId);  // instant-skill yell
                         // Potion Pitcher (231, AM_POTIONPITCHER): doc16 -> a thrown bottle flies from the
@@ -5682,7 +5623,7 @@ void GameScene::pumpStream(Application& app) {
                         // (445-461,494) + Kaizel/Kaahi/Kaupe/Kaite/Kaina (462-466); Star Gladiator
                         // warmth/comfort/anger/bless (428-440, by Sun/Moon/Star). (S.: Soul Linker / Star
                         // Gladiator / Taekwon.)
-                        if (!rom && haveT &&
+                        if (haveT &&
                             ((sn.skillId >= 445 && sn.skillId <= 461) || sn.skillId == 494 ||
                              (sn.skillId >= 462 && sn.skillId <= 466) ||
                              (sn.skillId >= 428 && sn.skillId <= 440)) &&
@@ -5837,8 +5778,7 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeGroundSkill(rx.data(), rx.size(), gs) != 0) {
                     groundSkillByCaster_[gs.src] = gs.skillId;  // remember the real skill for the shared 0x86 unit
                     const Vec3 cell = cellToWorld(gs.x, gs.y);
-                    const bool rom = emitRomEffect(app, gs.skillId, cell);  // #132 RoM effect first
-                    if (!rom) {
+                    {
                         const SkillFxDef fx = skillFxDef(gs.skillId);
                         if (fx.str)
                             skillFx_.push_back({cell, time_, fx.str});
@@ -5910,7 +5850,7 @@ void GameScene::pumpStream(Application& app) {
                         arrows_.push_back({Vec3{sp.x, sp.y + 0.9f, sp.z}, Vec3{cell.x, cell.y + 0.9f, cell.z},
                                            time_, adur});
                     }
-                    logSkillCastFx(gs.skillId, rom, "groundskill");  // #144 report wiring gaps
+                    logSkillCastFx(gs.skillId, "groundskill");  // #144 report wiring gaps
                     playSkillCastSfx(app, gs.skillId, cell);  // #144 native cast sound
                     if (!castBars_.count(gs.src)) noteSkillShout(gs.src, gs.skillId);  // instant ground-skill yell
                 }
@@ -7137,15 +7077,12 @@ void GameScene::pumpStream(Application& app) {
                             if (remain == 0) inventory_.erase(it);
                             else it->second.amount = remain;
                         }
-                        // Play the item's RoM effect at our feet, if one is bound (#132 item effects, S.).
                         const u16 nameid = static_cast<u16>(p[4] | (p[5] << 8));
-                        if (const auto fit = itemFxNames_.find(nameid); fit != itemFxNames_.end())
-                            emitRomEffectByName(app, fit->second, playerPos_);
                         // The ORIGINAL client plays a per-POTION effect on use (S.: "в ехе другой
                         // спецэффект рисуется") -- EFFECTID 204..209 = 빨간/주홍/노란/하얀/파란/초록포션
                         // (red/orange/yellow/white/blue/green potion .str). Map the item nameid to its EF
                         // and play that .str at the player, plus the heal sound. (S.)
-                        else if (itype == 0 || nameid == 645 || nameid == 656 || nameid == 657) {
+                        if (itype == 0 || nameid == 645 || nameid == 656 || nameid == 657) {
                             u16 ef = 0;
                             switch (nameid) {  // colour-matched potion/herb/food effect (S.)
                                 case 645: ef = 206; break;  // Concentration Potion -> yellow (S.)
@@ -9056,46 +8993,6 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
     if (msg.empty() || msg[0] != '/') return false;
     std::string cmd = msg.substr(0, msg.find(' '));
     for (char& c : cmd) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (cmd == "/fx") {  // #132 preview: play any RoM effect bundle by name at the player, to tune it
-        const usize sp = msg.find(' ');
-        std::string name = (sp == std::string::npos) ? "" : msg.substr(sp + 1);
-        while (!name.empty() && static_cast<unsigned char>(name.back()) <= ' ') name.pop_back();
-        while (!name.empty() && name.front() == ' ') name.erase(name.begin());
-        if (name.rfind("list ", 0) == 0 || name == "list") {  // /fx list <substr> -> matching names
-            std::string q = name.size() > 4 ? name.substr(5) : "";
-            for (char& c : q) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            int shown = 0;
-            std::string row;
-            for (const std::string& v :
-                 app.vfs().listFrom(ContentSource::Rom, "android/resources/public/effect/skill/")) {
-                std::string base = v.substr(v.rfind('/') + 1);
-                if (base.size() > 8) base.resize(base.size() - 8);  // strip .unity3d
-                if (base.size() > 5 && base.compare(base.size() - 5, 5, "_lod1") == 0) continue;
-                if (base.size() > 5 && base.compare(base.size() - 5, 5, "_lod2") == 0) continue;
-                if (!q.empty() && base.find(q) == std::string::npos) continue;
-                row += base + "  ";
-                if (++shown % 6 == 0) {
-                    chatLog_.push_back({row, kChatServer});
-                    row.clear();
-                }
-                if (shown >= 60) break;
-            }
-            if (!row.empty()) chatLog_.push_back({row, kChatServer});
-            chatLog_.push_back({"fx: " + std::to_string(shown) + " match(es) (max 60) for '" + q + "'",
-                                kChatServer});
-            while (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
-            return true;
-        }
-        if (name.empty())
-            chatLog_.push_back({"fx: /fx <name> to play, /fx list <substr> to search", kChatServer});
-        else if (emitRomEffectByName(app, name, playerPos_))
-            chatLog_.push_back({"fx: playing '" + name + "'", kChatServer});
-        else
-            chatLog_.push_back({"fx: '" + name + "' not found or has no parseable ParticleSystem",
-                                kChatServer});
-        while (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
-        return true;
-    }
     if (cmd == "/sit" || cmd == "/stand" || cmd == "/sitstand") {
         const bool wantSit = (cmd == "/sit") ? true : (cmd == "/stand") ? false : !sitting_;
         if (wantSit != sitting_) {
@@ -9116,7 +9013,6 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
         chatLog_.push_back({"/where - show your current map and cell. /memo - save a Warp Portal point.", kChatServer});
         chatLog_.push_back({"/hunt - the Hunt panel: damage per second, exp and zeny per hour, kills.", kChatServer});
         chatLog_.push_back({"/invite <name> - invite a player to your party.", kChatServer});
-        chatLog_.push_back({"/fx <name> - preview a RoM effect at your feet (for tuning).", kChatServer});
         chatLog_.push_back({"Right-click a player: deal / 1:1 chat / add friend / reject whispers.", kChatServer});
         while (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
         return true;
@@ -9259,102 +9155,9 @@ void GameScene::loadDmgDigits(Application& app) {
     loadFrame("msg.spr", 5, dmgLucky_);    // "LUCKY!!"
 }
 
-void GameScene::loadRomItemRects() {
-    romItemRects_.clear();
-    std::ifstream in("viewer-item-rects.txt");
-    std::string line;
-    while (std::getline(in, line)) {
-        int page, x, y, w, h;
-        char id[64] = {0};
-        // "page x y w h id" (only rows that carry an id are usable bindings)
-        if (std::sscanf(line.c_str(), "%d %d %d %d %d %63s", &page, &x, &y, &w, &h, id) == 6) {
-            char* end = nullptr;
-            const unsigned long v = std::strtoul(id, &end, 10);
-            if (end && *end == '\0' && v > 0)
-                romItemRects_[static_cast<u32>(v)] = {page, x, y, w, h};
-        }
-    }
-    if (!romItemRects_.empty())
-        log::info("RoM item icons: {} bindings from viewer-item-rects.txt", romItemRects_.size());
-}
-
-const std::vector<u8>* GameScene::romAtlasPage(Application& app, int page) {
-    if (auto it = romAtlasRgba_.find(page); it != romAtlasRgba_.end())
-        return it->second.empty() ? nullptr : &it->second;
-    std::vector<u8>& slot = romAtlasRgba_[page];
-    const std::string path =
-        "Android/resources/gui/atlas/picture/item_" + std::to_string(page) + ".unity3d";
-    auto bytes = app.vfs().readFrom(ContentSource::Rom, path);
-    if (!bytes) return nullptr;
-    UnityFsBundle bundle;
-    if (!bundle.parse(*bytes)) return nullptr;
-    auto resRead = [&](const std::string& p, u64 off,
-                       u32 size) -> std::optional<std::vector<u8>> {
-        for (usize i = 0; i < bundle.nodes().size(); ++i)
-            if (bundle.nodes()[i].path == p) {
-                auto d = bundle.nodeData(i);
-                if (!d || off + size > d->size()) return std::nullopt;
-                return std::vector<u8>(d->begin() + static_cast<std::ptrdiff_t>(off),
-                                       d->begin() + static_cast<std::ptrdiff_t>(off + size));
-            }
-        return std::nullopt;
-    };
-    for (usize ni = 0; ni < bundle.nodes().size(); ++ni) {
-        if (!(bundle.nodes()[ni].flags & 4)) continue;
-        auto d = bundle.nodeData(ni);
-        UnitySerializedFile sf;
-        if (!d || !sf.parse(*d)) continue;
-        for (usize oi = 0; oi < sf.objects().size(); ++oi) {
-            if (sf.objects()[oi].classId != 28) continue;
-            auto od = sf.objectData(oi);
-            if (!od) continue;
-            auto tex = parseUnityTexture2D(*od, resRead);
-            if (!tex || tex->data.empty()) continue;
-            static bx::DefaultAllocator alloc;
-            const u32 w = static_cast<u32>(tex->width), h = static_cast<u32>(tex->height);
-            slot.assign(static_cast<usize>(w) * h * 4, 0);
-            bimg::imageDecodeToRgba8(&alloc, slot.data(), tex->data.data(), w, h, w * 4,
-                                     bimg::TextureFormat::ASTC4x4);
-            // Unity textures are bottom-up: flip so the atlas matches the viewer's coords.
-            const usize row = static_cast<usize>(w) * 4;
-            std::vector<u8> tmp(row);
-            for (u32 y = 0; y < h / 2; ++y) {
-                u8* a = slot.data() + static_cast<usize>(y) * row;
-                u8* b = slot.data() + static_cast<usize>(h - 1 - y) * row;
-                std::memcpy(tmp.data(), a, row);
-                std::memcpy(a, b, row);
-                std::memcpy(b, tmp.data(), row);
-            }
-            return &slot;
-        }
-    }
-    return nullptr;
-}
-
 const ui::UiImage* GameScene::itemIcon(Application& app, u32 nameid) {
     if (auto it = itemIcons_.find(nameid); it != itemIcons_.end())
         return it->second.valid() ? &it->second : nullptr;  // cached (incl. a negative result)
-    // RoM icon binding (#133): crop the pixel rect out of the decoded RoM atlas.
-    if (auto rit = romItemRects_.find(nameid); rit != romItemRects_.end()) {
-        const RomIconRect& r = rit->second;
-        ui::UiImage img;
-        if (const std::vector<u8>* atlas = romAtlasPage(app, r.page)) {
-            const int W = 1024;
-            const int cw = std::clamp(r.w, 1, W - r.x), ch = std::clamp(r.h, 1, W - r.y);
-            std::vector<u8> crop(static_cast<usize>(cw) * ch * 4);
-            for (int yy = 0; yy < ch; ++yy)
-                std::memcpy(&crop[static_cast<usize>(yy) * cw * 4],
-                            &(*atlas)[(static_cast<usize>(r.y + yy) * W + r.x) * 4],
-                            static_cast<usize>(cw) * 4);
-            img.w = cw;
-            img.h = ch;
-            img.tex.create(static_cast<u16>(cw), static_cast<u16>(ch), crop.data(), true);
-        }
-        ui::UiImage& slot = itemIcons_.emplace(nameid, std::move(img)).first->second;
-        if (slot.valid()) return &slot;
-        // fall through to GRF if the crop failed
-        itemIcons_.erase(nameid);
-    }
     ui::UiImage img;  // invalid by default
     const std::string path = app.itemDb().iconPath(nameid);
     if (!path.empty())
@@ -9483,7 +9286,7 @@ int GameScene::codedFxTexId(Application& app, const char* effName, bool flipV, b
                 static_cast<u16>(dec->width), static_cast<u16>(dec->height), false, 1,
                 bgfx::TextureFormat::RGBA8, flags,
                 bgfx::copy(dec->rgba.data(), static_cast<u32>(dec->rgba.size())));
-            if (bgfx::isValid(h)) { romFxTextures_.push_back(h); idx = static_cast<int>(romFxTextures_.size()) - 1; }
+            if (bgfx::isValid(h)) { fxTextures_.push_back(h); idx = static_cast<int>(fxTextures_.size()) - 1; }
         }
     codedFxTex_[effName] = idx;
     return idx;
@@ -9942,378 +9745,6 @@ void GameScene::emitSkillBurst(Application& app, u16 skillId, const Vec3& at, in
     }
 }
 
-// #132 RoM effects: bind RO skillIds to RoM Unity ParticleSystem bundles and drive our CPU engine
-// from the parsed descriptor. Built-in starter table (verified to exist in the archive) plus an
-// optional rom-skill-effects.txt the content manager can extend ("<skillId> = <effectBaseName>").
-void GameScene::loadSkillFxBindings() {
-    skillFxNames_.clear();
-    // Auto-generated by exact-name match of roBrowser skill internal names to RoM effect bundle
-    // base names (with _attack/_atk/_hit suffix tolerance); every entry verified present in the
-    // archive. rom-skill-effects.txt extends/overrides this at runtime.
-    static const struct {
-        u16 id;
-        const char* name;
-    } kBuiltin[] = {
-        {6, "provoke"}, {7, "magnumbreak_attack"}, {11, "napalmbeat_atk"},
-        {12, "safetywall"}, {13, "soulstrike"}, {14, "coldbolt"},
-        {15, "frostdiver"}, {16, "stonecurse"}, {17, "fireball"},
-        {18, "firewall"}, {21, "thunderstorm"}, {26, "teleport"},
-        {28, "heal"}, {33, "angelus"}, {34, "blessing"},
-        {42, "mammonite_hit"}, {53, "detoxify"}, {54, "resurrection"},
-        {56, "pierce"}, {59, "spearboomerang"}, {62, "bowlingbash_attack"},
-        {67, "suffragium"}, {68, "aspersio"}, {70, "sanctuary"},
-        {73, "kyrieeleison"}, {74, "magnificat"}, {76, "lexdivina"},
-        {77, "turnundead"}, {78, "lexaeterna"}, {79, "magnusexorcismus"},
-        {80, "firepillar"}, {84, "jupitelthunder"}, {87, "icewall_atk"},
-        {89, "stormgust"}, {110, "hammerfall"}, {116, "landmine"},
-        {117, "anklesnare"}, {119, "sandman"}, {123, "claymoretrap"},
-        {124, "removetrap"}, {135, "cloaking"}, {136, "sonicblow"},
-        {137, "grimtooth"}, {140, "venomdust"}, {153, "cartrevolution_attack"},
-        {156, "holylight"}, {157, "energycoat"}, {230, "acidterror"},
-        {251, "shieldboomerang"}, {253, "holycross_hit"}, {254, "grandcross"},
-        {258, "spearquicken"}, {275, "castcancel_attack"}, {276, "magicrod_attack"},
-        {277, "spellbreaker_attack"}, {285, "volcano_attack"}, {286, "deluge_attack"},
-        {289, "dispell_attack"}, {306, "lullaby_atk"}, {311, "rokisweil_atk"},
-        {313, "siegfried_atk"}, {319, "whistle_atk"}, {325, "uglydance_atk"},
-        {327, "humming_atk"}, {361, "assumptio"}, {362, "basilica"},
-        {364, "souldrain"}, {368, "sacrifice"}, {387, "cartboost_attack"},
-        {394, "arrowvulcan_atk"}, {404, "fogwall_attack"}, {406, "meteorassault"},
-        {419, "counterattack"}, {595, "rebirth_atk"}, {653, "earthquake"},
-        {688, "sandman"}, {1001, "charge_atk"}, {1004, "venomknife_hit"},
-        {2008, "dragonbreath_attack"}, {2009, "dragonhowling_attack"}, {2034, "phantommenace"},
-        {2035, "hallucinationwalk"}, {2036, "rollingcutter"}, {2038, "judex"},
-        {2044, "epiclesis"}, {2050, "renovatio"}, {2201, "whiteimprison"},
-        {2203, "frostmisty"}, {2211, "crimsonrock"}, {2237, "detonator"},
-        {2272, "magneticfield_attack"}, {2288, "triangleshot_attack"}, {2323, "earthdrive_attack"},
-        {2492, "mandragora_hit"}, {8008, "bloodlust_hit"}, {8402, "firecloak_atk"},
-        {8425, "firearrow_atk"}, {8430, "iceneedle_atk"}, {8439, "stonehammer_atk"},
-        {8, "endure_cast"}, {375, "soulburn_buff"}, {452, "knight_buff"},
-        {1005, "closeconfine_buff"}, {2267, "selfdestruction_buff"}, {2301, "chaospanic_buff"},
-        {8435, "hurricane_buff"},
-        // Curated non-exact matches (variant effect names), each hand-verified as the right skill:
-        {19, "firebolt_1"},   // MG_FIREBOLT (the plain "firebolt" name doesn't exist; _1 is it)
-        {359, "berserker"},   // LK_BERSERK
-        {383, "windwalker"},  // SN_WINDWALK
-        {484, "gravitationalfield"},  // HW_GRAVITATION
-    };
-    for (const auto& b : kBuiltin) skillFxNames_[b.id] = b.name;
-    std::ifstream in("rom-skill-effects.txt");
-    std::string line;
-    int loaded = 0;
-    while (std::getline(in, line)) {
-        if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
-        int id = 0;
-        char name[128] = {0};
-        if (std::sscanf(line.c_str(), " %d = %127s", &id, name) == 2 && id > 0 && name[0]) {
-            skillFxNames_[static_cast<u16>(id)] = name;
-            ++loaded;
-        }
-    }
-    log::info("RoM skill effects: {} bindings ({} from rom-skill-effects.txt)", skillFxNames_.size(),
-              loaded);
-}
-
-void GameScene::loadItemFxBindings() {
-    // Optional item -> RoM effect table (S.: эффекты на итемы). Format mirrors rom-skill-effects.txt:
-    // "<itemId> = <effect_bundle_name>". Played at the user's feet when an item use succeeds (0x1c8).
-    itemFxNames_.clear();
-    std::ifstream in("rom-item-effects.txt");
-    std::string line;
-    int loaded = 0;
-    while (std::getline(in, line)) {
-        if (const auto h = line.find('#'); h != std::string::npos) line.resize(h);
-        int id = 0;
-        char name[128] = {0};
-        if (std::sscanf(line.c_str(), " %d = %127s", &id, name) == 2 && id > 0 && name[0]) {
-            itemFxNames_[static_cast<u16>(id)] = name;
-            ++loaded;
-        }
-    }
-    log::info("RoM item effects: {} bindings from rom-item-effects.txt", loaded);
-}
-
-const UnityParticleDesc* GameScene::loadRomFxDesc(Application& app, const std::string& name) {
-    if (auto it = romFxDescs_.find(name); it != romFxDescs_.end())
-        return it->second.ok ? &it->second : nullptr;
-    UnityParticleDesc& d = romFxDescs_[name];  // default (ok=false) doubles as the negative-cache entry
-    auto bytes = app.vfs().readFrom(ContentSource::Rom,
-                                    "Android/resources/public/effect/skill/" + name + ".unity3d");
-    if (!bytes) return nullptr;
-    UnityFsBundle bundle;
-    if (!bundle.parse(*bytes)) return nullptr;
-    for (usize ni = 0; ni < bundle.nodes().size(); ++ni) {
-        if (!(bundle.nodes()[ni].flags & 4)) continue;
-        auto nd = bundle.nodeData(ni);
-        UnitySerializedFile sf;
-        if (!nd || !sf.parse(*nd)) continue;
-        for (usize oi = 0; oi < sf.objects().size(); ++oi) {
-            if (sf.objects()[oi].classId != 198) continue;  // ParticleSystem
-            auto od = sf.objectData(oi);
-            if (od && parseUnityParticleSystem(od->data(), od->size(), sf.unityVersion(), d))
-                return &d;
-        }
-    }
-    return d.ok ? &d : nullptr;
-}
-
-// Build a CAB-node -> bundle-path index over the fx material/texture bundles so an effect's
-// external material/texture references (fileID PPtrs into "archive:/CAB-.../CAB-...") can be
-// resolved to real bundles. ~16k bundles, ~0.5s, done once lazily on first effect that needs a
-// texture. The node CAB name is read cheaply from each bundle's directory.
-void GameScene::buildRomCabIndex(Application& app) {
-    if (romCabIndexBuilt_) return;
-    romCabIndexBuilt_ = true;
-    int n = 0;
-    for (const char* prefix :
-         {"android/art/fx/mat/", "android/art/fx/tex/", "android/art/public/texture/effect/"}) {
-        for (const std::string& vpath : app.vfs().listFrom(ContentSource::Rom, prefix)) {
-            auto b = app.vfs().readFrom(ContentSource::Rom, vpath);
-            if (!b) continue;
-            UnityFsBundle bundle;
-            if (!bundle.parse(*b)) continue;
-            for (const auto& node : bundle.nodes()) romCabIndex_[node.path] = vpath;
-            ++n;
-        }
-    }
-    log::info("RoM fx CAB index: {} bundles -> {} CABs", n, romCabIndex_.size());
-}
-
-namespace {
-// "archive:/CAB-x/CAB-x" -> "CAB-x"
-std::string cabOf(const std::string& ext) {
-    const auto p = ext.rfind('/');
-    return p == std::string::npos ? ext : ext.substr(p + 1);
-}
-// Load a fx texture bundle and decode its Texture2D (ASTC) into an RGBA bgfx texture, upright.
-bgfx::TextureHandle decodeRomFxTexture(Application& app, const std::string& vpath) {
-    auto bytes = app.vfs().readFrom(ContentSource::Rom, vpath);
-    if (!bytes) return BGFX_INVALID_HANDLE;
-    UnityFsBundle bundle;
-    if (!bundle.parse(*bytes)) return BGFX_INVALID_HANDLE;
-    auto resRead = [&](const std::string& p, u64 off, u32 size) -> std::optional<std::vector<u8>> {
-        for (usize i = 0; i < bundle.nodes().size(); ++i)
-            if (bundle.nodes()[i].path == p) {
-                auto d = bundle.nodeData(i);
-                if (!d || off + size > d->size()) return std::nullopt;
-                return std::vector<u8>(d->begin() + static_cast<std::ptrdiff_t>(off),
-                                       d->begin() + static_cast<std::ptrdiff_t>(off + size));
-            }
-        return std::nullopt;
-    };
-    for (usize ni = 0; ni < bundle.nodes().size(); ++ni) {
-        if (!(bundle.nodes()[ni].flags & 4)) continue;
-        auto d = bundle.nodeData(ni);
-        UnitySerializedFile sf;
-        if (!d || !sf.parse(*d)) continue;
-        for (usize oi = 0; oi < sf.objects().size(); ++oi) {
-            if (sf.objects()[oi].classId != 28) continue;  // Texture2D
-            auto od = sf.objectData(oi);
-            if (!od) continue;
-            auto tex = parseUnityTexture2D(*od, resRead);
-            if (!tex || tex->data.empty()) continue;
-            bimg::TextureFormat::Enum bf;
-            switch (tex->format) {
-                case UnityTexture2D::kASTC_4x4:
-                case UnityTexture2D::kASTC_RGBA_4x4: bf = bimg::TextureFormat::ASTC4x4; break;
-                case UnityTexture2D::kASTC_5x5:
-                case UnityTexture2D::kASTC_RGBA_5x5: bf = bimg::TextureFormat::ASTC5x5; break;
-                case UnityTexture2D::kASTC_6x6:
-                case UnityTexture2D::kASTC_RGBA_6x6: bf = bimg::TextureFormat::ASTC6x6; break;
-                case UnityTexture2D::kASTC_8x8:
-                case UnityTexture2D::kASTC_RGBA_8x8: bf = bimg::TextureFormat::ASTC8x8; break;
-                default: continue;  // unsupported format -> fall back to glow
-            }
-            static bx::DefaultAllocator alloc;
-            const u32 w = static_cast<u32>(tex->width), h = static_cast<u32>(tex->height);
-            std::vector<u8> rgba(static_cast<usize>(w) * h * 4, 0);
-            bimg::imageDecodeToRgba8(&alloc, rgba.data(), tex->data.data(), w, h, w * 4, bf);
-            const usize row = static_cast<usize>(w) * 4;
-            std::vector<u8> tmp(row);
-            for (u32 y = 0; y < h / 2; ++y) {  // Unity is bottom-up
-                u8* a = rgba.data() + static_cast<usize>(y) * row;
-                u8* b = rgba.data() + static_cast<usize>(h - 1 - y) * row;
-                std::memcpy(tmp.data(), a, row);
-                std::memcpy(a, b, row);
-                std::memcpy(b, tmp.data(), row);
-            }
-            return bgfx::createTexture2D(static_cast<u16>(w), static_cast<u16>(h), false, 1,
-                                         bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_NONE,
-                                         bgfx::copy(rgba.data(), static_cast<u32>(rgba.size())));
-        }
-    }
-    return BGFX_INVALID_HANDLE;
-}
-}  // namespace
-
-// Resolve an effect's real texture: effect bundle -> external material (art/fx/mat) -> that
-// material's external texture (art/fx/tex) -> decode. Returns a registry index (Particle.fxTex)
-// or -1 (use the soft glow). Cached per effect (incl. negative results).
-int GameScene::romEffectTexId(Application& app, const std::string& effectName) {
-    if (auto it = romEffectTexId_.find(effectName); it != romEffectTexId_.end()) return it->second;
-    buildRomCabIndex(app);
-    int result = -1;
-    auto eb = app.vfs().readFrom(ContentSource::Rom,
-                                 "Android/resources/public/effect/skill/" + effectName + ".unity3d");
-    auto isTex = [](const std::string& v) {
-        return v.find("/tex/") != std::string::npos || v.find("/texture/effect/") != std::string::npos;
-    };
-    auto tryTexture = [&](const std::string& vpath) {
-        bgfx::TextureHandle h = decodeRomFxTexture(app, vpath);
-        if (bgfx::isValid(h)) {
-            romFxTextures_.push_back(h);
-            result = static_cast<int>(romFxTextures_.size()) - 1;
-            // Elongated sprites (ray/lightning/line/trail/sword/laser) read better stretched
-            // along the particle's velocity than as round billboards.
-            for (const char* kw : {"ray", "lightning", "line", "trail", "sword", "laser", "beam"})
-                if (vpath.find(kw) != std::string::npos) {
-                    romEffectBeam_[effectName] = true;
-                    break;
-                }
-        }
-    };
-    UnityFsBundle ebun;
-    if (eb && ebun.parse(*eb)) {
-        for (usize ni = 0; ni < ebun.nodes().size() && result < 0; ++ni) {
-            if (!(ebun.nodes()[ni].flags & 4)) continue;
-            auto d = ebun.nodeData(ni);
-            UnitySerializedFile sf;
-            if (!d || !sf.parse(*d)) continue;
-            for (const std::string& ext : sf.externals()) {
-                auto eit = romCabIndex_.find(cabOf(ext));
-                if (eit == romCabIndex_.end()) continue;
-                if (isTex(eit->second)) {  // effect references a texture directly (e.g. cold bolt)
-                    tryTexture(eit->second);
-                } else if (eit->second.find("/mat/") != std::string::npos) {  // via a material
-                    auto mb = app.vfs().readFrom(ContentSource::Rom, eit->second);
-                    UnityFsBundle mbun;
-                    if (!mb || !mbun.parse(*mb)) continue;
-                    for (usize mni = 0; mni < mbun.nodes().size() && result < 0; ++mni) {
-                        if (!(mbun.nodes()[mni].flags & 4)) continue;
-                        auto md = mbun.nodeData(mni);
-                        UnitySerializedFile msf;
-                        if (!md || !msf.parse(*md)) continue;
-                        for (const std::string& mext : msf.externals()) {
-                            auto tit = romCabIndex_.find(cabOf(mext));
-                            if (tit != romCabIndex_.end() && isTex(tit->second)) {
-                                tryTexture(tit->second);
-                                if (result >= 0) break;
-                            }
-                        }
-                    }
-                }
-                if (result >= 0) break;
-            }
-        }
-    }
-    romEffectTexId_[effectName] = result;
-    return result;
-}
-
-bool GameScene::emitRomEffectByName(Application& app, const std::string& name, const Vec3& at) {
-    // S. 2026-07-16: "отключи все ром-эффекты" — RoM (#132) skill/item effects OFF. Every path funnels
-    // through here, so returning false disables them all while callers fall back to the .str/coded fx
-    // (they do `if (!emitRomEffect(...)) { play .str }`). Re-enable by removing this early return.
-    (void)app; (void)name; (void)at;
-    return false;
-    const UnityParticleDesc* d = loadRomFxDesc(app, name);
-    if (!d) return false;
-    const int tex = romEffectTexId(app, name);
-    const bool beam = romEffectBeam_.count(name) != 0;
-    activeRomFx_.push_back({d, at, 0.0f, 0.0f, tex, beam});
-    return true;
-}
-
-bool GameScene::emitRomEffect(Application& app, u16 skillId, const Vec3& at) {
-    const auto it = skillFxNames_.find(skillId);
-    if (it == skillFxNames_.end()) return false;
-    return emitRomEffectByName(app, it->second, at);
-}
-
-void GameScene::updateRomFx(Application& app, float dt) {
-    (void)app;
-    if (activeRomFx_.empty()) return;
-    auto h = [](int i) {
-        const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f;
-        return s - std::floor(s);
-    };
-    static int seed = 1;
-    for (ActiveRomFx& fx : activeRomFx_) {
-        const UnityParticleDesc& d = *fx.desc;
-        const float dur = std::clamp(d.duration, 0.1f, 6.0f);
-        // Buffs/auras (looping or long + slow) drift up around the target; hits/bolts burst outward.
-        const bool aura = d.looping || (d.duration >= 2.0f && d.startSpeed.hi < 1.0f);
-        const int budget = std::clamp(d.maxParticles, aura ? 8 : 12, aura ? 40 : 80);
-        // Hits emit in a short window even when the authored duration is long (e.g. cannon is 5s but
-        // fires once) — otherwise they drizzle for seconds. Auras stream for their whole duration.
-        const float emitWindow = aura ? dur : std::min(dur, 1.0f);
-        const float rate = static_cast<float>(budget) / emitWindow;
-        int n = (!aura && fx.t == 0.0f) ? std::min(budget, 24) : 0;  // a stronger pop at t=0 for hits
-        if (fx.t < emitWindow) {
-            fx.acc += rate * dt;
-            while (fx.acc >= 1.0f) {
-                ++n;
-                fx.acc -= 1.0f;
-            }
-        }
-        for (int k = 0; k < n; ++k) {
-            const int s = seed++;
-            const float ang = h(s) * 6.2831853f;
-            const float sp = d.startSpeed.at(h(s + 2));
-            Particle p;
-            // Effect envelope multipliers (S.: "по высоте раза в 5 выше, по ширине радиус в 2 раза"):
-            // taller vertical travel + wider horizontal spread, applied to emission radius + velocity.
-            constexpr float kFxHeightMul = 5.0f;
-            constexpr float kFxRadiusMul = 2.0f;
-            if (aura) {  // rise in a disc around the target, slow, long-lived
-                const float rad = std::sqrt(h(s + 6)) * 0.7f * kFxRadiusMul;
-                skillParticles_.setEmitter(Vec3{fx.at.x + std::cos(ang) * rad, fx.at.y + 0.1f,
-                                                fx.at.z + std::sin(ang) * rad});
-                const float rise = (0.5f + h(s + 1) * 0.9f + (sp > 0.05f ? sp * 0.4f : 0.0f)) * kFxHeightMul;
-                p.vel = Vec3{(h(s + 7) - 0.5f) * 0.3f * kFxRadiusMul, rise,
-                             (h(s + 8) - 0.5f) * 0.3f * kFxRadiusMul};
-            } else {  // explode outward + up from the cell
-                skillParticles_.setEmitter(fx.at);
-                const float up = 0.3f + h(s + 1) * 0.9f;
-                const float base = sp > 0.05f ? sp : 1.2f;  // motion even when authored speed=0
-                p.vel = Vec3{std::cos(ang) * base * 0.6f * kFxRadiusMul, up * base * kFxHeightMul,
-                             std::sin(ang) * base * 0.6f * kFxRadiusMul};
-            }
-            p.accel = Vec3{0.0f, -9.81f * d.gravityModifier, 0.0f};
-            // Additive blend makes near-black colours invisible; lift the brightest channel to a
-            // floor so dark-tinted effects (e.g. Napalm Beat) still read, keeping the hue.
-            float cr = d.startColor[0], cg = d.startColor[1], cb = d.startColor[2];
-            const float peak = std::max({cr, cg, cb});
-            if (peak > 0.001f && peak < 0.4f) {
-                const float kb = 0.4f / peak;
-                cr *= kb;
-                cg *= kb;
-                cb *= kb;
-            }
-            p.r = cr;
-            p.g = cg;
-            p.b = cb;
-            p.a = std::max(d.startColor[3], 0.35f);
-            const float lifeMax = aura ? 3.0f : 2.5f;
-            const float life = std::clamp(d.startLifetime.at(h(s + 3)), 0.3f, lifeMax);
-            p.life = life;
-            p.da = -p.a / life;  // fade to nothing over the authored lifetime
-            const float sz = std::clamp(d.startSize.at(h(s + 4)) * 0.35f, 0.08f, 1.2f);
-            p.size = sz;
-            p.growth = aura ? sz * 0.1f : -sz * 0.2f;  // auras swell softly; sparks shrink
-            p.fxTex = fx.texId;  // real RoM effect sprite when resolved, else the soft glow
-            p.stretch = fx.beam ? 2.6f : 1.0f;  // ray/lightning sprites elongate along velocity
-            skillParticles_.emit(p);
-        }
-        fx.t += dt;
-    }
-    activeRomFx_.erase(
-        std::remove_if(activeRomFx_.begin(), activeRomFx_.end(),
-                       [](const ActiveRomFx& f) {
-                           return f.t > std::clamp(f.desc->duration, 0.1f, 6.0f) + 0.1f;
-                       }),
-        activeRomFx_.end());
-}
-
 // Magnum Break: a real 3D translucent hemisphere DOME (+ its expansion), reproduced from the kRO
 // reference (S.: billboards render as flat squares, so the dome must be geometry). Generate a
 // hemisphere mesh in world space, scaled by an expanding radius and faded over ~0.75s, drawn ALPHA-
@@ -10567,11 +9998,11 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
             {p.pos.x + ax.x * hx - ay.x * hy, p.pos.y + ax.y * hx - ay.y * hy, p.pos.z + ax.z * hx - ay.z * hy},
             {p.pos.x + ax.x * hx + ay.x * hy, p.pos.y + ax.y * hx + ay.y * hy, p.pos.z + ax.z * hx + ay.z * hy},
             {p.pos.x - ax.x * hx + ay.x * hy, p.pos.y - ax.y * hx + ay.y * hy, p.pos.z - ax.z * hx + ay.z * hy}};
-        // A resolved RoM effect sprite (Particle.fxTex) overrides the generic glow.
+        // A coded effect texture (Particle.fxTex) overrides the generic glow.
         bgfx::TextureHandle ptex = particleTex_;
-        if (p.fxTex >= 0 && static_cast<usize>(p.fxTex) < romFxTextures_.size() &&
-            bgfx::isValid(romFxTextures_[p.fxTex]))
-            ptex = romFxTextures_[p.fxTex];
+        if (p.fxTex >= 0 && static_cast<usize>(p.fxTex) < fxTextures_.size() &&
+            bgfx::isValid(fxTextures_[p.fxTex]))
+            ptex = fxTextures_[p.fxTex];
         if (!verts.empty() && (ptex.idx != runTex.idx || p.alphaBlend != runAlpha)) flush();
         if (exhausted) return;
         runTex = ptex;
@@ -12377,23 +11808,6 @@ void GameScene::spawnMapEffects(Application& app) {
         log::info("game: {} ambient fx emitter(s) (smoke/fireflies/sparkles)", ambientEmitters_.size());
 }
 
-// ROeM 3D mobs: load-and-cache a RoM model by its (lowercased) sprite name. Bundles live
-// only in RoM.zip, so the read bypasses category routing. A miss is cached as nullptr.
-RomActor* GameScene::romActorFor(Application& app, const std::string& name) {
-    return rombind::actorFor(app, name, romCache_);  // shared with the --view browser
-}
-
-RomActor* GameScene::romMountFor(Application& app) {
-    return rombind::mountFor(app, romCache_);  // shared with the --view browser
-}
-
-RomActor* GameScene::romPlayerFor(Application& app, u16 jobClass, u8 sex, u16 hair,
-                                  u16 weapon, bool riding, u16 headTop, u16 headMid,
-                                  u16 headBottom) {
-    return rombind::playerFor(app, jobClass, sex, hair, weapon, riding, romCache_, headTop,
-                              headMid, headBottom);
-}
-
 // Ambient map particles (#32): every AmbientEmitter near the player drips coded particles —
 // grey chimney smoke (44), wandering fireflies (45), white sparkles (165). Deterministic
 // hash instead of a global RNG (same trick as emitSkillBurst) so runs are reproducible.
@@ -12733,7 +12147,6 @@ void GameScene::update(Application& app, double dt) {
     }
     if (hotbarDirty_ && time_ >= hotbarSaveAt_) writeHotbar(app);  // debounced hotbar/layout save (S.)
     app.render().setWorldScene(true);  // this is the 3D world -> allow FSR/SSAA render-scale (#111)
-    updateRomFx(app, static_cast<float>(dt));         // stream RoM ParticleSystem effects (#132)
     // #146 fire any delayed coded bursts whose time has come (Magnificat's 2nd flower, etc.).
     if (!pendingBursts_.empty()) {
         for (auto it = pendingBursts_.begin(); it != pendingBursts_.end();) {
@@ -15363,18 +14776,6 @@ void GameScene::render(Application& app) {
                 // спрайтах x2, когда x1.5 на спрайтах x3" (ground/models keep the plain grade).
                 pass.lightTS[3] = 0.35f * (g_normalsFactor * 2.0f) / 0.75f;
             }
-            {  // ROeM mobs: hand the map sun to the skinned-model shader (stored statically)
-                const auto& L3 = renderer_.data().rsw.light();
-                const float lonr = radians(static_cast<float>(L3.longitude));
-                const float latr = radians(static_cast<float>(L3.latitude));
-                const float ld[4] = {std::cos(latr) * std::sin(lonr), std::cos(lonr),
-                                     std::sin(latr) * std::sin(lonr), 0.0f};
-                const float kAmbMax = 0.55f;  // clamp high indoor ambient (prt_in) — see MapRenderer
-                const float am[4] = {std::min(L3.ambient[0], kAmbMax), std::min(L3.ambient[1], kAmbMax),
-                                     std::min(L3.ambient[2], kAmbMax), 0.0f};
-                const float dc[4] = {L3.diffuse[0], L3.diffuse[1], L3.diffuse[2], 0.0f};
-                RomActor::setLight(ld, am, dc);
-            }
             // Pick the 8-way sprite facing relative to the camera: a unit shows its
             // front (sprite 0) when it faces toward the camera. Sprite index =
             // worldFacing + camOct (NOT minus — the sprite must rotate the SAME way
@@ -15569,34 +14970,6 @@ void GameScene::render(Application& app) {
                 if (isNpcActor(kv.first)) drawPos.y -= kNpcSink;
                 else if (a.info.pc) drawPos.y -= kCharSink;  // other players sit onto their shadow
                 else if (isMobActor(kv.first)) drawPos.y -= kMobSink;  // mobs drop onto theirs too
-                // ROeM (feat/content-sources): when Mobs = ROeM and RoM.zip carries this mob's
-                // model, draw the skinned 3D model instead of the sprite billboard. Everything
-                // else (shadow, name, HP bar, picking) stays on the sprite metrics.
-                const ContentCategory romCat =
-                    isMobActor(kv.first) ? ContentCategory::Mobs : ContentCategory::Npc;
-                RomActor* rom = (app.contentMode(romCat) == ContentSource::Rom &&
-                                 !a.romName.empty())
-                                    ? romActorFor(app, a.romName)
-                                    : nullptr;
-                // Chars=ROeM: other players get the assembled RoM body+head as well.
-                // Mounted players stay on the sprite for now — it already rides an animated
-                // peco; a 3D mount (role/mount/ has the models) is a separate feature.
-                auto ridingClass = [](u16 c) {  // peco job ids (option 0x20 not always set)
-                    return c == 13 || c == 21 || c == 4014 || c == 4022;
-                };
-                const bool pcRides = a.info.pc && ((a.info.option & 0x20u) != 0 ||
-                                                   ridingClass(a.info.class_));
-                RomActor* mount = nullptr;
-                if (!rom && a.info.pc &&
-                    app.contentMode(ContentCategory::Chars) == ContentSource::Rom) {
-                    rom = romPlayerFor(app, a.info.class_, a.info.sex, a.info.hair,
-                                       a.info.weapon, pcRides, a.info.headTop, a.info.headMid,
-                                       a.info.headBottom);
-                    if (pcRides) {
-                        mount = romMountFor(app);
-                        if (!mount || !mount->ready()) rom = nullptr;  // no mount -> sprite peco
-                    }
-                }
                 // Cart draw order: behind the merchant, so over the body when the back faces the camera.
                 const bool cartInFront = a.info.pc && (f >= 3 && f <= 5);
                 const bool hasCartPc = a.info.pc && (a.info.option & 0x788u) != 0;  // other PCs: option only
@@ -15605,30 +14978,7 @@ void GameScene::render(Application& app) {
                              a.move.active ? worldOctant(a.move.to.x - a.move.from.x,
                                                          a.move.to.z - a.move.from.z)
                                            : a.info.dir);
-                if (rom && rom->ready()) {
-                    // World-space facing: a.info.dir is the LAST packet facing and goes stale
-                    // while walking (the rocker moonwalked, S.) — derive it from the movement.
-                    u8 wdir = a.info.dir;
-                    if (a.move.active) {
-                        const int mo = worldOctOf(a.move.from, a.move.to);
-                        if (mo >= 0) wdir = static_cast<u8>(mo);
-                    }
-                    // Dead plays the model's own die clip (clamped to the last frame); the
-                    // corpse disappears with the actor at the end of the linger.
-                    const double at = animStart > 0.0 ? time_ - animStart : time_;
-                    if (mount && mount->ready()) {  // peco under the rider (#125)
-                        mount->render(0, drawPos, wdir, anim, at);
-                        const float ang = -static_cast<f32>(wdir & 7) * (3.14159265f / 4.0f);
-                        const Vec3 seat{std::sin(ang) * -0.12f, 0.38f,
-                                        std::cos(ang) * -0.12f};  // CP_0 rotated by facing
-                        rom->render(0,
-                                    Vec3{drawPos.x + seat.x, drawPos.y + seat.y,
-                                         drawPos.z + seat.z},
-                                    wdir, anim, at);
-                    } else {
-                        rom->render(0, drawPos, wdir, anim, at);
-                    }
-                } else {
+                {
                     a.sprite.setFrameInterp(app.animInterp());  // char/mob frame interpolation (S.)
                     a.sprite.renderWorld(pass, drawPos, f, anim, time_, animStart, 0.0f, alpha,
                                          babyScale(a.info.class_),  // baby classes are 0.8x (roBrowser)
@@ -15725,39 +15075,7 @@ void GameScene::render(Application& app) {
                 const bool meHidden = activeStatus_.count(4) || activeStatus_.count(5) ||
                                       (playerOption_ & 0x06u) != 0;
                 const float meAlpha = meHidden ? 0.45f : 1.0f;
-                // Chars=ROeM: draw the own character as the assembled RoM model (S.: "по
-                // своему чару проще стабилизировать"). The model lives in world space, so it
-                // needs the WORLD facing octant, not the camera-relative sprite frame `f`.
-                const u16 meClass = app.session().charClass;
-                const bool meRiding = (playerOption_ & 0x20u) != 0 || meClass == 13 ||
-                                      meClass == 21 || meClass == 4014 || meClass == 4022;
-                RomActor* meRom =
-                    app.contentMode(ContentCategory::Chars) == ContentSource::Rom
-                        ? romPlayerFor(app, meClass, app.session().sex, app.session().charHair,
-                                       app.session().charWeapon, meRiding,
-                                       app.session().charHeadTop, app.session().charHeadMid,
-                                       app.session().charHeadBottom)
-                        : nullptr;
-                // Diagnostic (S. "все чары 2D" while mobs 3D): log the Chars content mode + the
-                // romPlayerFor result ONCE, so we see whether the gate blocked it (mode != ROeM=2) or
-                // the model failed to load. Remove once resolved.
-                static bool loggedCharDiag = false;
-                if (!loggedCharDiag) {
-                    loggedCharDiag = true;
-                    log::info("player 3D diag: class={} Chars-content-mode={} (2=ROeM required); "
-                              "romPlayerFor -> {}",
-                              meClass,
-                              static_cast<int>(app.contentMode(ContentCategory::Chars)),
-                              meRom ? (meRom->ready() ? "3D-ready" : "loaded-not-ready") : "null");
-                }
-                RomActor* meMount = nullptr;
-                if (meRom && meRiding) {
-                    meMount = romMountFor(app);
-                    if (!meMount || !meMount->ready()) meRom = nullptr;  // no mount -> sprite
-                }
-                // Pushcart behind me, drawn for BOTH the 2D sprite and the 3D RoM body (like the
-                // falcon) — a merchant on a 3D char still pushes a cart (S.: "нету карта" while playing
-                // ROeM chars, because the cart used to draw only in the 2D branch).
+                // Pushcart behind me (under or over the body, see cartInFront).
                 static bool loggedCartDiag = false;  // one-shot: what cart signal actually reached us
                 if (!loggedCartDiag && (playerHasCart_ || (playerOption_ & 0x788u))) {
                     loggedCartDiag = true;
@@ -15777,33 +15095,7 @@ void GameScene::render(Application& app) {
                     : auth_.dir;
                 if (!cartInFront)
                     drawCart(meDrawPos, f, anim, animStart, playerOption_, playerHasCart_, wfaceMe);
-                if (meRom && meRom->ready()) {
-                    u8 wdir = auth_.dir;
-                    if (playerMove_.active) {
-                        const float mx = playerMove_.to.x - playerMove_.from.x,
-                                    mz = playerMove_.to.z - playerMove_.from.z;
-                        if (std::fabs(mx) > 1e-4f || std::fabs(mz) > 1e-4f)
-                            wdir = static_cast<u8>(
-                                ((8 - static_cast<int>(std::lround(std::atan2(mx, mz) /
-                                                                   (kPi / 4.0f)))) %
-                                     8 +
-                                 8) %
-                                8);
-                    }
-                    if (faceLocked_) wdir = lockedFace_;
-                    const double at = animStart > 0.0 ? time_ - animStart : time_;
-                    if (meMount) {  // peco under the rider (#125)
-                        meMount->render(0, meDrawPos, wdir, anim, at);
-                        const float ang = -static_cast<f32>(wdir & 7) * (3.14159265f / 4.0f);
-                        const Vec3 seat{std::sin(ang) * -0.12f, 0.38f, std::cos(ang) * -0.12f};
-                        meRom->render(0,
-                                      Vec3{meDrawPos.x + seat.x, meDrawPos.y + seat.y,
-                                           meDrawPos.z + seat.z},
-                                      wdir, anim, at);
-                    } else {
-                        meRom->render(0, meDrawPos, wdir, anim, at);
-                    }
-                } else {
+                {
                     player_.setFrameInterp(app.animInterp());  // char frame interpolation (S.)
                     Vec3 meLight = hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
                                        renderer_.lightAt(playerPos_.x, playerPos_.z),

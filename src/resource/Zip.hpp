@@ -27,7 +27,7 @@ struct ZipEntry {
 // eagerly; reads + inflates file data lazily on demand.
 //
 // Supports store (0) and deflate (8), the only methods RO/asset zips use, and Zip64
-// (archives >4 GiB or >65535 entries — needed for the multi-GB RoM asset pack). Entry
+// (archives >4 GiB or >65535 entries — multi-GB asset packs). Entry
 // names are normalized (lowercase, '/') to match GRF vpaths.
 class ZipArchive {
 public:

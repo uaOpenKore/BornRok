@@ -10,7 +10,7 @@
    (даёт компилятор MSVC `cl.exe` и Windows SDK).
 2. **CMake ≥ 3.24** — идёт в комплекте с VS, либо поставить отдельно и добавить в PATH
    (`cmake --version`).
-3. **vcpkg** — менеджер зависимостей (SDL3/bgfx/zlib/curl/zstd — список в vcpkg.json, ставится сам при конфигурации):
+3. **vcpkg** — менеджер зависимостей (SDL3/bgfx/zlib/curl — список в vcpkg.json, ставится сам при конфигурации):
    ```bat
    git clone https://github.com/microsoft/vcpkg C:\vcpkg
    C:\vcpkg\bootstrap-vcpkg.bat

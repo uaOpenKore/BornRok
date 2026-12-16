@@ -20,7 +20,7 @@ struct Particle {
     float growth = 0.0f;    // per-second size change (+ = expanding smoke, - = shrinking spark)
     float life = 0.0f;      // remaining seconds
     bool alive = false;
-    int fxTex = -1;         // index into the renderer's RoM effect-texture registry (-1 = soft glow)
+    int fxTex = -1;         // index into the renderer's effect-texture registry (-1 = soft glow)
     float stretch = 1.0f;   // >1 = billboard elongated along the velocity direction (beam/ray effects)
     // Orientation (S.: heal green rune circle "должен лежать на земле"). groundFlat = lay the billboard
     // FLAT on the world XZ ground plane (normal = +Y) instead of the default camera billboard, so a rune

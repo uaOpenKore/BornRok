@@ -333,10 +333,10 @@ std::optional<std::vector<u8>> Vfs::readImpl(const std::string& norm, bool recor
     // before falling back to the next (ROM -> UARO -> GRO / UARO -> GRO / GRO).
     std::array<ContentSource, 3> chain;
     // allSources: probe every archive tag regardless of the category's content-mode routing (a model
-    // texture must resolve whether Chars/Mobs are set to UaRO/GRO/RoM). Otherwise route by category.
+    // texture must resolve whether Chars/Mobs are set to UaRO/GRO). Otherwise route by category.
     usize chainLen;
     if (allSources) {
-        chain = {ContentSource::Uaro, ContentSource::Gro, ContentSource::Rom};
+        chain = {ContentSource::Uaro, ContentSource::Gro};
         chainLen = 3;
     } else {
         chainLen = sourceChain(modes_[static_cast<usize>(categorizeVpath(norm))], chain);

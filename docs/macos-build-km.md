@@ -16,7 +16,7 @@
 ## Требования
 
 - **Xcode Command Line Tools** (`xcode-select --install`).
-- **vcpkg** (соберёт sdl3, bgfx, harfbuzz, zlib, curl, libvorbis, zstd под arm64-osx / x64-osx).
+- **vcpkg** (соберёт sdl3, bgfx, harfbuzz, zlib, curl под arm64-osx / x64-osx).
 - CMake 3.24+.
 
 ## Сборка

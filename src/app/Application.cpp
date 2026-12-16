@@ -23,7 +23,6 @@
 #include "game/LoginScene.hpp"
 #include "game/MapScene.hpp"
 #include "game/PatcherScene.hpp"
-#include "game/ViewerScene.hpp"
 #include "game/ViewerScene2D.hpp"
 #include "net/Socket.hpp"
 #include "patcher/PatchManifest.hpp"  // kDyeGuideDest
@@ -243,10 +242,6 @@ int Application::run(const AppConfig& cfg) {
     if (cfg.viewer2dMode) {
         // --view2d: the sprite-effect (.str) binding tool (S.). Same offline data mount as --view.
         scenes_.push(*this, std::make_unique<ViewerScene2D>());
-    } else if (cfg.viewerMode) {
-        // --view: the content browser (mobs/NPC 2D-vs-3D pairing tool, S.). Data is already
-        // mounted (data.ini GRFs + RoM.zip); no server/session needed.
-        scenes_.push(*this, std::make_unique<ViewerScene>());
     } else if (!cfg.mapName.empty()) {
         // Explicit map on the CLI: offline map viewer (a dev path, works in any mode).
         scenes_.push(*this, std::make_unique<MapScene>(cfg.mapName));
@@ -543,7 +538,7 @@ void Application::mountGameData() {
     // event packs) AND data.ini there as flat files; a bundled platform bakes the same folder next to
     // the binary. Mount each content dir: data.ini gives the pack LOAD ORDER (index 0 = highest priority;
     // the VFS is first-mounted-wins), then any OTHER .zip/.grf in the folder (a drop-in pack not listed
-    // in data.ini, sorted), then a loose data/ override. GRO.grf / RoM.zip keep their content-source tags
+    // in data.ini, sorted), then a loose data/ override. GRO.grf keeps its content-source tag
     // for the source switcher; everything else is OUR (Uaro) content. contentCacheDir() (the patcher's
     // writable target — desktop <pref>/content, console the SDK cache) is mounted first (higher priority),
     // then base_dir()/content (read-only baked content next to the binary on bundled Steam/Switch/PS/Xbox).
@@ -565,7 +560,6 @@ void Application::mountGameData() {
         const auto slash = path.find_last_of("/\\");
         const std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
         if (base == "GRO.grf") return ContentSource::Gro;   // official content-source (switcher tag)
-        if (base == "RoM.zip") return ContentSource::Rom;   // RoM content-source (switcher tag)
         return ContentSource::Uaro;                          // our content
     };
     for (const std::string& cd : contentDirs) {
@@ -577,7 +571,7 @@ void Application::mountGameData() {
         // Any other .zip/.grf in the folder (a drop-in event pack not in data.ini). A pack data.ini already
         // mounted with the same source tag is skipped: remounting it changed nothing (the VFS is first-wins)
         // but rebuilt its whole index -- sprite.zip's 1.47M entries, 4x with the doubled folder above (S.'s
-        // log: 44 mounts of 11 packs). data.ini mounts with the UaRO tag, so a listed GRO.grf / RoM.zip
+        // log: 44 mounts of 11 packs). data.ini mounts with the UaRO tag, so a listed GRO.grf
         // still mounts again here under its own tag for the content-source switcher, as before.
         std::vector<std::string> packs;  // deterministic order (a.zip before b.zip)
         for (auto it = stdfs::directory_iterator(cd, ec); !ec && it != stdfs::directory_iterator();
@@ -832,13 +826,13 @@ void Application::loadConfig() {
             else if (key == "rumbdeath") rumbleDeath_ = (v != 0.0f);
             else if (key == "rumbcrit") rumbleCrit_ = (v != 0.0f);
             else if (key.rfind("content_", 0) == 0) {
-                // Per-category content source (Settings -> Use content): content_<name> 0/1/2
-                // = GRO/UaRO/ROeM. Unknown names are ignored (forward compat).
+                // Per-category content source: content_<name> 0/1 = GRO/UaRO (a 2 = the removed
+                // ROeM source reads as UaRO). Unknown names are ignored (forward compat).
                 for (usize c = 0; c < kContentCategories; ++c)
                     if (key.compare(8, std::string::npos,
                                     contentCategoryName(static_cast<ContentCategory>(c))) == 0)
                         contentModes_[c] = static_cast<ContentSource>(
-                            std::clamp(static_cast<int>(v), 0, 2));
+                            std::clamp(static_cast<int>(v), 0, 1));
             }
         }
     }

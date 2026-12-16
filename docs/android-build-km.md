@@ -26,8 +26,8 @@
 ## Требования
 
 - **Android Studio** + **NDK** (проверено под `26.3.x`; поправь `ndkVersion` в `app/build.gradle`).
-- **vcpkg** с триплетами `arm64-android` **и** `x64-android` (соберёт sdl3, bgfx, harfbuzz, zlib, curl,
-  libvorbis, zstd под каждую ABI; выбор триплета — автоматом по `ANDROID_ABI`).
+- **vcpkg** с триплетами `arm64-android` **и** `x64-android` (соберёт sdl3, bgfx, harfbuzz, zlib, curl
+  под каждую ABI; выбор триплета — автоматом по `ANDROID_ABI`).
 - **SDL3 Java-сорсы** (`org.libsdl.app.*`): **уже завендорены** в `android/app/sdl3-java/org/libsdl/app/`
   (из libsdl-org/SDL, zlib-лицензия) — это дефолтный srcDir в build.gradle, ничего копировать не надо.
   Если vcpkg соберёт libSDL3.so другой версии SDL3 и будет рассинхрон native↔java — перекрой env

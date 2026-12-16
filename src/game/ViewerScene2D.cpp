@@ -38,10 +38,10 @@ void ViewerScene2D::onEnter(Application& app) {
     fade_ = bgfx::createUniform("u_spriteFade", bgfx::UniformType::Vec4);
     prog_ = load_program(app.assetDir(), "vs_sprite3d", "fs_sprite3d");
 
-    // Enumerate every .str effect across ALL mounted archives (GRO/UaRO/RoM), not just one tag.
+    // Enumerate every .str effect across ALL mounted archives (GRO/UaRO), not just one tag.
     effects_.clear();
     const std::string base = "data/texture/effect/";
-    for (ContentSource src : {ContentSource::Gro, ContentSource::Uaro, ContentSource::Rom}) {
+    for (ContentSource src : {ContentSource::Gro, ContentSource::Uaro}) {
         for (const auto& vp : app.vfs().listFrom(src, base)) {
             if (vp.size() < base.size() + 5) continue;
             // .str AND .ezv (EVFF) effects are both previewable (StrEffect::load handles both).
@@ -76,7 +76,7 @@ void ViewerScene2D::onEnter(Application& app) {
     // basenames per folder, from every mounted archive + the loose data/ tree.
     auto enumSpr = [&](const std::string& folder, std::vector<std::string>& out) {
         const std::string b = "data/sprite/" + folder + "/";
-        for (ContentSource src : {ContentSource::Gro, ContentSource::Uaro, ContentSource::Rom})
+        for (ContentSource src : {ContentSource::Gro, ContentSource::Uaro})
             for (const auto& vp : app.vfs().listFrom(src, b)) {
                 if (vp.size() < b.size() + 5) continue;
                 if (vp.compare(vp.size() - 4, 4, ".spr") != 0) continue;

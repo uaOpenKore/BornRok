@@ -35,8 +35,6 @@ struct AppConfig {
     // server list or data is found. Without it, a normal launch always runs the patcher first
     // (which fetches the missing files), then the login screen (S.).
     bool testMode = false;
-    // --view: launch the content browser (2D sprites vs RoM 3D models) instead of the game.
-    bool viewerMode = false;
     // --view2d: launch the sprite-effect (.str) binding tool instead of the game.
     bool viewer2dMode = false;
     // --no-patch: skip the patcher and go straight to login. For the content maker testing their
@@ -178,7 +176,7 @@ public:
     float fsr() const { return fsr_; }
     void setFsr(float scale);
     // Per-category content source (Settings -> General -> Use content): where SFX/BGM/effects/
-    // statuses/skills/mobs/NPC/chars load from — GRO.grf / UaRO archives / RoM.zip, with the
+    // statuses/skills/mobs/NPC/chars load from — GRO.grf / UaRO archives, with the
     // ROM -> UARO -> GRO fallback cascade. Applied to the VFS live; persisted in game.cfg.
     // Normals toggle (Settings -> Video): 0 = off, 1 / 1.5 / 2 = relief scale. -1 = auto
     // (x1.5 on real GPUs, Off on a software rasterizer); resolved once at startup.

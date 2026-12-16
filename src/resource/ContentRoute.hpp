@@ -10,8 +10,7 @@ namespace uaro {
 // which archive family supplies the assets:
 //   GRO  — the official client archive (GRO.grf at the client root),
 //   UARO — our content (UaRO.grf / UaRO.zip + everything listed in data.ini),
-//   ROM  — converted Ragnarok-Origin content (RoM.zip).
-// Fallback cascade when a file is missing: ROM -> UARO -> GRO, UARO -> GRO, GRO only.
+// Fallback cascade when a file is missing: UARO -> GRO, GRO only.
 // Loose data/ dirs always override everything (unchanged CM workflow).
 
 enum class ContentCategory : u8 {
@@ -31,7 +30,6 @@ constexpr usize kContentCategories = static_cast<usize>(ContentCategory::Count);
 enum class ContentSource : u8 {
     Gro = 0,  // GRO.grf only
     Uaro,     // UaRO archives, missing files fall back to GRO
-    Rom,      // RoM.zip, missing files fall back to UaRO, then GRO
 };
 
 // Which category a (GrfArchive::normalize'd) virtual path belongs to. Both the Korean
@@ -44,6 +42,6 @@ usize sourceChain(ContentSource mode, std::array<ContentSource, 3>& out);
 
 // Display / config names.
 const char* contentCategoryName(ContentCategory c);   // "sfx", "bgm", ...
-const char* contentSourceLabel(ContentSource s);      // "GRO", "UaRO", "ROeM"
+const char* contentSourceLabel(ContentSource s);      // "GRO", "UaRO"
 
 }  // namespace uaro

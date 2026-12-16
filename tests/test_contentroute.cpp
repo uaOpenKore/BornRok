@@ -42,10 +42,6 @@ TEST_CASE(contentroute_chains) {
     CHECK_EQ(sourceChain(ContentSource::Uaro, c), static_cast<usize>(2));
     CHECK(c[0] == ContentSource::Uaro);
     CHECK(c[1] == ContentSource::Gro);
-    CHECK_EQ(sourceChain(ContentSource::Rom, c), static_cast<usize>(3));
-    CHECK(c[0] == ContentSource::Rom);
-    CHECK(c[1] == ContentSource::Uaro);
-    CHECK(c[2] == ContentSource::Gro);
 }
 
 TEST_CASE(contentroute_vfs_routing) {
@@ -62,7 +58,6 @@ TEST_CASE(contentroute_vfs_routing) {
     CHECK(vfs.mountGrf(p2, ContentSource::Gro));
     CHECK(vfs.hasSource(ContentSource::Uaro));
     CHECK(vfs.hasSource(ContentSource::Gro));
-    CHECK(!vfs.hasSource(ContentSource::Rom));
 
     // Default (UaRO mode): our archive wins, GRO fills the gaps.
     auto d = vfs.read("data/sprite/monster/poring.spr");
@@ -84,12 +79,6 @@ TEST_CASE(contentroute_vfs_routing) {
     CHECK(solo.mountGrf(p1, ContentSource::Uaro));
     solo.setContentMode(ContentCategory::Mobs, ContentSource::Gro);
     CHECK(!solo.read("data/sprite/monster/poring.spr").has_value());
-
-    // ROM mode without a RoM archive falls through to UaRO then GRO.
-    vfs.setContentMode(ContentCategory::Mobs, ContentSource::Rom);
-    d = vfs.read("data/sprite/monster/poring.spr");
-    CHECK(d.has_value());
-    if (d) CHECK(std::string(d->begin(), d->end()) == "UARO-PORING");
 
     std::filesystem::remove(p1);
     std::filesystem::remove(p2);

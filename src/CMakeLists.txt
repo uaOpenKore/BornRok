@@ -102,46 +102,9 @@ add_library(client_formats STATIC
   formats/ImageIO.cpp
   formats/Gr2.cpp
   formats/Gr2Oodle.cpp
-  formats/UnityFs.cpp
-  formats/UnitySerialized.cpp
-  formats/UnityTexture.cpp
-  formats/Fsb5.cpp
-  formats/UnityMesh.cpp
-  formats/UnitySkeleton.cpp
-  formats/UnityAvatar.cpp
-  formats/UnityAnimClip.cpp
-  formats/UnityParticle.cpp
 )
 target_include_directories(client_formats PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_formats PUBLIC uaro::core)
-# zstd: the RoM UnityFS bundles compress data blocks with Zstandard (method 5). Optional —
-# without it the UnityFS reader still parses containers but can't inflate zstd blocks.
-find_package(zstd CONFIG QUIET)
-set(UARO_ZSTD_TARGET "")
-if(TARGET zstd::libzstd)          # vcpkg >= 1.5.x exports this umbrella target
-  set(UARO_ZSTD_TARGET zstd::libzstd)
-elseif(TARGET zstd::libzstd_static)
-  set(UARO_ZSTD_TARGET zstd::libzstd_static)
-elseif(TARGET zstd::libzstd_shared)
-  set(UARO_ZSTD_TARGET zstd::libzstd_shared)
-endif()
-if(UARO_ZSTD_TARGET)
-  target_compile_definitions(client_formats PRIVATE CLIENT_WITH_ZSTD=1)
-  target_link_libraries(client_formats PRIVATE ${UARO_ZSTD_TARGET})
-  message(STATUS "zstd: ${UARO_ZSTD_TARGET} -> UnityFS zstd blocks ENABLED")
-else()
-  find_library(UARO_ZSTD_LIB zstd)
-  find_path(UARO_ZSTD_INC zstd.h)
-  if(UARO_ZSTD_LIB AND UARO_ZSTD_INC)
-    target_compile_definitions(client_formats PRIVATE CLIENT_WITH_ZSTD=1)
-    target_include_directories(client_formats PRIVATE ${UARO_ZSTD_INC})
-    target_link_libraries(client_formats PRIVATE ${UARO_ZSTD_LIB})
-    message(STATUS "zstd: system lib -> UnityFS zstd blocks ENABLED")
-  else()
-    message(WARNING "zstd NOT FOUND: RoM (.unity3d) content will not load. "
-                    "Re-run the CMake configure so vcpkg installs zstd from vcpkg.json.")
-  endif()
-endif()
 # libwebp: optional HD image format (.webp — smaller than PNG, alpha supported). Without it
 # decodeImage simply won't handle WebP (Webp::decode returns nullopt); other formats unaffected.
 # On the Windows/console presets the triplet is *-windows-static, so vcpkg builds libwebp as a static
@@ -212,7 +175,6 @@ add_library(client_world STATIC
   world/ModelMesh.cpp
   world/SpriteComposer.cpp
   world/Pathfind.cpp
-  world/RomModel.cpp
   world/WarpLinks.cpp
   world/WarpRunIn.cpp
   world/WorldPlace.cpp
@@ -398,30 +360,12 @@ add_library(uaro::render ALIAS client_render)
 # the full build) is the only link. ON by default (S.: "делай чтобы собиралось со звуком"). With
 # the option OFF the module compiles as a silent stub, so the client always builds either way.
 option(CLIENT_WITH_AUDIO "Build with audio (SFX + BGM, SDL3 + dr_wav/dr_mp3)" ON)
-add_library(client_audio STATIC audio/Audio.cpp audio/FsbVorbis.cpp audio/FsbVorbisTable.cpp)
+add_library(client_audio STATIC audio/Audio.cpp)
 target_include_directories(client_audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_audio PUBLIC uaro::core uaro::resource uaro::formats)
 if(CLIENT_WITH_AUDIO AND NOT CLIENT_XBOX AND NOT CLIENT_CONSOLE_NATIVE)  # Xbox/console: SDL audio absent -> silent stub for the first bring-up (vendor audio wired later)
   target_link_libraries(client_audio PRIVATE SDL3::SDL3)
   target_compile_definitions(client_audio PRIVATE CLIENT_WITH_AUDIO=1)
-  # ROeM sound banks (#127): FSB5 ships Vorbis with the setup header stripped; libvorbis
-  # (vcpkg) does the packet synthesis. Optional — without it RoM SFX silently fall back to wav.
-  find_package(Vorbis CONFIG QUIET)
-  if(NOT TARGET Vorbis::vorbis)   # system libvorbis (no CMake config): pkg-config
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-      pkg_check_modules(UARO_VORBIS_PC QUIET IMPORTED_TARGET GLOBAL vorbis)
-      if(UARO_VORBIS_PC_FOUND)
-        add_library(Vorbis::vorbis ALIAS PkgConfig::UARO_VORBIS_PC)
-      endif()
-    endif()
-  endif()
-  if(TARGET Vorbis::vorbis)
-    target_link_libraries(client_audio PRIVATE Vorbis::vorbis)
-    target_compile_definitions(client_audio PRIVATE CLIENT_WITH_VORBIS=1)
-  else()
-    message(STATUS "uaRO audio: libvorbis not found - RoM FSB5 SFX disabled (wav fallback)")
-  endif()
 elseif(CLIENT_WITH_AUDIO AND CLIENT_XBOX)
   # Xbox / UWP: SDL3 dropped its WinRT backend, so there is no SDL audio device here. Drive the
   # in-box XAudio2 (xaudio2_9) instead -- same vendored dr_wav/dr_mp3/dr_flac decode, but XAudio2
@@ -511,7 +455,6 @@ add_library(client_app STATIC
   game/LightGlowRenderer.cpp
   game/MapScene.cpp
   game/CharacterActor.cpp
-  game/RomActor.cpp
   game/Gr2Models.cpp
   game/StrEffect.cpp
   game/PrimitiveEffect.cpp
@@ -521,8 +464,6 @@ add_library(client_app STATIC
   game/CharSelectScene.cpp
   game/GameScene.cpp
   game/HomunAi.cpp
-  game/RomBindings.cpp
-  game/ViewerScene.cpp
   game/ViewerScene2D.cpp
   game/EffectConstList.cpp
   game/SkillConstList.cpp
@@ -734,13 +675,6 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
       ${UARO_CLIENT_ROOT}/assets/shaders/vs_grass.sc
     VARYING ${UARO_CLIENT_ROOT}/assets/shaders/varying_model.def.sc
   )
-  # Skinned RoM models (ROeM mobs): 4-bone LBS with a CPU-built bone palette.
-  client_compile_shaders(UaRO
-    SHADERS
-      ${UARO_CLIENT_ROOT}/assets/shaders/vs_romskin.sc
-      ${UARO_CLIENT_ROOT}/assets/shaders/fs_romskin.sc
-    VARYING ${UARO_CLIENT_ROOT}/assets/shaders/varying_romskin.def.sc
-  )
   # Water surface (#water): animated texture + optional reflections (Light / SSR / Planar). Its own
   # matched vs/fs pair (identical varyings -> no DX11 link trap). Modes selected by a uniform.
   client_compile_shaders(UaRO
@@ -791,7 +725,7 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
   # single file with no external shaders/ folder. The sprite pair is already embedded above; add the
   # rest. Must be AFTER all client_compile_shaders() calls (it depends on their compiled .bin).
   client_embed_shaders(UaRO
-    vs_ground fs_ground vs_model fs_model vs_sprite3d fs_sprite3d vs_grass vs_romskin fs_romskin
+    vs_ground fs_ground vs_model fs_model vs_sprite3d fs_sprite3d vs_grass
     fs_spritelit vs_overlay fs_overlay vs_glow fs_glow vs_water fs_water
     vs_fullscreen fs_tonemap fs_fsr_easu fs_fsr_rcas fs_grade fs_godray fs_vollight
     fs_bloom_bright fs_bloom_blur fs_bloom_combine fs_ao)
@@ -869,21 +803,6 @@ if(CLIENT_BUILD_AVX2 AND NOT ANDROID AND NOT APPLE AND CLIENT_TARGET_X86 AND NOT
   endif()
   if(CLIENT_WITH_AUDIO)
     target_compile_definitions(UaRO_avx2 PRIVATE CLIENT_WITH_AUDIO=1)
-    if(TARGET Vorbis::vorbis)  # FSB5 RoM sound banks, same wiring as client_audio (#127)
-      target_link_libraries(UaRO_avx2 PRIVATE Vorbis::vorbis)
-      target_compile_definitions(UaRO_avx2 PRIVATE CLIENT_WITH_VORBIS=1)
-    endif()
-  endif()
-  # The AVX2 exe compiles formats/UnityFs.cpp from its OWN source list (not via
-  # client_formats), so it needs the zstd define + link too — without this RoM bundles
-  # fail with 'built without CLIENT_WITH_ZSTD' in the avx2 build only (S.'s log).
-  if(UARO_ZSTD_TARGET)
-    target_compile_definitions(UaRO_avx2 PRIVATE CLIENT_WITH_ZSTD=1)
-    target_link_libraries(UaRO_avx2 PRIVATE ${UARO_ZSTD_TARGET})
-  elseif(UARO_ZSTD_LIB AND UARO_ZSTD_INC)
-    target_compile_definitions(UaRO_avx2 PRIVATE CLIENT_WITH_ZSTD=1)
-    target_include_directories(UaRO_avx2 PRIVATE ${UARO_ZSTD_INC})
-    target_link_libraries(UaRO_avx2 PRIVATE ${UARO_ZSTD_LIB})
   endif()
   # The AVX2 exe compiles formats/Webp.cpp + resource/Vfs.cpp from its OWN source list (not via the
   # client_formats/client_resource libs), so it needs the webp define + link too -- otherwise .webp
@@ -912,7 +831,7 @@ if(CLIENT_BUILD_AVX2 AND NOT ANDROID AND NOT APPLE AND CLIENT_TARGET_X86 AND NOT
   if(CLIENT_BUILD_SHADERS AND TARGET UaRO)
     client_embed_sprite_shaders(UaRO_avx2 UaRO)
     client_embed_shaders(UaRO_avx2
-      vs_ground fs_ground vs_model fs_model vs_sprite3d fs_sprite3d vs_grass vs_romskin fs_romskin
+      vs_ground fs_ground vs_model fs_model vs_sprite3d fs_sprite3d vs_grass
       fs_spritelit vs_overlay fs_overlay vs_glow fs_glow vs_water fs_water
       vs_fullscreen fs_tonemap fs_fsr_easu fs_fsr_rcas fs_grade fs_godray fs_vollight
     fs_bloom_bright fs_bloom_blur fs_bloom_combine fs_ao)

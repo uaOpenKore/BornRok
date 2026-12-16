@@ -174,7 +174,7 @@ bool ZipArchive::parseCentralDirectory() {
 
     // Zip64: when the archive is >4 GiB or has >65535 entries, the 32-bit EOCD fields carry
     // sentinels and the real 64-bit values live in a Zip64 EOCD record, pointed at by a
-    // locator sitting 20 bytes before the classic EOCD. Needed for the multi-GB RoM pack.
+    // locator sitting 20 bytes before the classic EOCD. Needed for multi-GB packs.
     if (cdOffset == kU32Max || cdSize == kU32Max || totalEntries == 0xFFFFu) {
         if (eocd < 20 || rd32(&tail[static_cast<usize>(eocd - 20)]) != kSigEOCD64Loc) {
             log::error("ZIP: {} looks like Zip64 but has no EOCD64 locator", path_);

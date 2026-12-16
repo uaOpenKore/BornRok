@@ -23,7 +23,7 @@ namespace uaro {
 // goes through here.
 //
 // Content-source routing (feat/content-sources): every mount carries a ContentSource tag
-// (UaRO by default — the data.ini archives are our content; GRO.grf / RoM.zip mount with
+// (UaRO by default — the data.ini archives are our content; GRO.grf mounts with
 // their own tags). read() categorizes the path (ContentRoute) and walks the per-category
 // source chain (ROM -> UARO -> GRO / UARO -> GRO / GRO), so the player chooses per category
 // where SFX / mobs / chars / ... come from. Loose dirs stay above everything.
@@ -77,7 +77,7 @@ public:
     ContentSource contentMode(ContentCategory cat) const {
         return modes_[static_cast<usize>(cat)];
     }
-    // True if any archive with this tag is mounted (e.g. to grey the ROeM option out).
+    // True if any archive with this tag is mounted.
     bool hasSource(ContentSource tag) const;
 
     bool exists(const std::string& vpath) const;
@@ -86,7 +86,7 @@ public:
     // optional/fallback probes (a hi-res .png that may not exist, a .flac sibling, a loose PNG frame
     // override, bulk preload of maybe-absent files). Use this whenever a miss is expected, not a fault.
     std::optional<std::vector<u8>> readQuiet(const std::string& vpath) const;
-    // readQuiet() but searching EVERY content source (UaRO + GRO + RoM), ignoring the per-category
+    // readQuiet() but searching EVERY content source (UaRO + GRO), ignoring the per-category
     // content-mode routing. For assets that live in a specific archive regardless of the Chars/Mobs
     // content toggle -- e.g. gr2 model textures in texture_x4.zip (UaRO-tagged): if the "Other" category
     // is set to GRO, the normal chain would skip the UaRO zip and the model renders white (S.). No miss log.
@@ -106,8 +106,8 @@ public:
     // inflate/decrypt (S.: preload job/hair sprites for WoE). No-op if the file is absent or
     // already cached. clear() drops the cache with the mounts.
     void preload(const std::string& vpath);
-    // Read from ONE source family only (no category routing, no loose dirs) — e.g. a RoM
-    // bundle path that exists solely inside RoM.zip.
+    // Read from ONE source family only (no category routing, no loose dirs) — e.g. a path that
+    // exists solely inside GRO.grf.
     std::optional<std::vector<u8>> readFrom(ContentSource tag, const std::string& vpath) const {
         return readTagged(GrfArchive::normalize(vpath), tag);
     }
@@ -115,7 +115,7 @@ public:
     // browser probes hundreds of candidate bundle paths to split mapped/unmapped.
     bool existsFrom(ContentSource tag, const std::string& vpath) const;
     // All entry vpaths under `prefix` in archives tagged `tag` (zips + GRFs, mount order).
-    // Paths are normalized (lowercase, '/'); used by --view to enumerate RoM bundles and
+    // Paths are normalized (lowercase, '/'); used by --view2d to enumerate effects and
     // GRF sprites.
     std::vector<std::string> listFrom(ContentSource tag, const std::string& prefix) const;
 

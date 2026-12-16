@@ -2,7 +2,7 @@
 # the normal client CMake (../.. = Client/) which, when ANDROID is set, builds libmain.so (see
 # src/CMakeLists.txt: add_library(UaRO SHARED ...) -> OUTPUT_NAME "main"). Tests/AVX2 are off here.
 #
-# vcpkg supplies the native deps (sdl3, bgfx, harfbuzz, zlib, curl, libvorbis, zstd) for the
+# vcpkg supplies the native deps (sdl3, bgfx, harfbuzz, zlib, curl) for the
 # arm64-android triplet -- gradle passes the vcpkg toolchain chain-loaded onto the NDK toolchain (see
 # app/build.gradle arguments + docs/android-build-km.md).
 cmake_minimum_required(VERSION 3.24)

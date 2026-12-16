@@ -31,7 +31,7 @@ ctest --test-dir build/core --output-on-failure   # ожидаем 100% passed
 ```bash
 sudo apt install -y build-essential cmake git ninja-build pkg-config curl zip unzip tar \
   linux-libc-dev \
-  libsdl3-dev libzstd-dev \
+  libsdl3-dev \
   libgl1-mesa-dev libegl1-mesa-dev \
   libx11-dev libxft-dev libxext-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
   libxfixes-dev libxrender-dev libxss-dev libxkbcommon-dev libxtst-dev \
@@ -67,7 +67,7 @@ cmake --build build/linux-gcc
 Пресеты из разделов выше собирают `Debug` и линкуют **системный SDL3** (`.so`).
 **Release-пресеты собирают полностью статичный бинарь** (S.: «все библиотеки
 статично»): SDL3 берётся из vcpkg как статик-либа (а не системный `.so`), всё
-остальное (bgfx/zlib/zstd/curl/vorbis/harfbuzz) на Linux vcpkg и так собирает
+остальное (bgfx/zlib/curl/harfbuzz) на Linux vcpkg и так собирает
 статикой, libstdc++/libgcc вшиты (`-static-libstdc++ -static-libgcc`). Динамик
 остаётся только у glibc / GL / X11 — по-настоящему статичный GUI-бинарь на glibc
 невозможен (GL-драйвер и NSS грузятся через `dlopen`).

@@ -20,9 +20,7 @@
 #include "game/PrimitiveEffect.hpp"
 #include "game/HomunAi.hpp"
 #include "game/Particles.hpp"
-#include "game/RomActor.hpp"
 #include "game/Gr2Models.hpp"
-#include "formats/UnityParticle.hpp"
 #include "game/ShadowRenderer.hpp"
 #include "game/LightGlowRenderer.hpp"
 #include "game/SettingsMenu.hpp"
@@ -55,7 +53,6 @@ struct MapActor {
     Vec3 pos{0, 0, 0};       // world position (cached on each entry update)
     Mover move;              // active glide, if walking
     CharacterActor sprite;
-    std::string romName;     // mob model name for the ROeM route (lowercased sprite name)
     std::string spriteName;  // resolved 2D mob/NPC sprite name (for the failed-load retry); "" for PCs
     std::string gr2Path;     // non-empty: draw this Granny 3D model (flags/guardians/emperium) instead of a sprite
     bool spriteTried = false;
@@ -481,7 +478,7 @@ private:
     bool particleTexReady_ = false;
     double lastBurstAt_ = 0.0;  // debounce a multi-hit coded burst (magnum fires one 0x1de per victim)
     float statusAuraPhase_ = 0.0f;  // throttle timer for the persistent status-aura puffs (#146)
-    u16 lastFxSkill_ = 0;       // last skill that spawned a burst/RoM effect (debounce key)
+    u16 lastFxSkill_ = 0;       // last skill that spawned a burst effect (debounce key)
     std::unordered_map<u32, u16> castFxFired_;  // gid->skillId whose coded flower already fired at cast-
                                                 // begin (0x13e), so the matching 0x11a doesn't re-fire it
                                                 // (S.: "аги и эффект цветка должен начинаться с начала каста")
@@ -492,39 +489,10 @@ private:
     void emitSkillBurst(Application& app, u16 skillId, const Vec3& at, int part = 0);
     void emitElementBurst(Application& app, u8 element, const Vec3& at, bool flash = true, int sparkMul = 1);  // #144 element-based fallback burst (flash=false: sparks only; sparkMul scales spray)
     void drawSkillParticles(const WorldSpritePass& pass);  // additive billboard pass over live particles
-    // RoM Unity ParticleSystem effects (#132): a skillId -> RoM effect bundle binding drives our CPU
-    // particle engine from the parsed ParticleSystem (colour/size/lifetime/speed/gravity). Emitted
-    // effects live for their authored duration, dripping particles into skillParticles_.
-    std::unordered_map<u16, std::string> skillFxNames_;         // skillId -> RoM effect base name
-    std::unordered_map<u16, std::string> itemFxNames_;          // itemId -> RoM effect (on item use, S.)
-    std::unordered_map<std::string, UnityParticleDesc> romFxDescs_;  // base name -> parsed desc (cached)
-    struct ActiveRomFx {
-        const UnityParticleDesc* desc = nullptr;
-        Vec3 at;
-        float t = 0.0f;    // seconds since spawn
-        float acc = 0.0f;  // fractional particles owed to the stream emitter
-        int texId = -1;    // registry index of the effect's real RoM texture (-1 = soft glow)
-        bool beam = false; // ray/lightning/line effect -> velocity-stretched billboards
-    };
-    std::vector<ActiveRomFx> activeRomFx_;
-    // Real RoM effect textures (#132): resolve effect -> material -> texture via a CAB->bundle index
-    // over the fx material/texture bundles, decode ASTC, and billboard the particles with them.
-    std::unordered_map<std::string, std::string> romCabIndex_;  // CAB node name -> bundle vpath
-    bool romCabIndexBuilt_ = false;
-    std::vector<bgfx::TextureHandle> romFxTextures_;         // registry; Particle.fxTex indexes this
-    std::unordered_map<std::string, int> romEffectTexId_;    // effect name -> registry index (-1 = none)
-    std::unordered_map<std::string, bool> romEffectBeam_;    // effect name -> beam (stretched) look
+    std::vector<bgfx::TextureHandle> fxTextures_;     // registry; Particle.fxTex indexes this
     std::unordered_map<std::string, int> codedFxTex_;        // data/texture/effect/<name> -> registry index
-    // Load a plain GRF effect texture (e.g. ring_yellow.tga) into romFxTextures_ for Particle.fxTex.
+    // Load a plain GRF effect texture (e.g. ring_yellow.tga) into fxTextures_ for Particle.fxTex.
     int codedFxTexId(Application& app, const char* effName, bool flipV = false, bool cornerKey = false);
-    void buildRomCabIndex(Application& app);                 // index fx mat/tex bundles (one-time)
-    int romEffectTexId(Application& app, const std::string& effectName);  // resolve+decode+cache
-    void loadSkillFxBindings();  // built-in starter table + optional rom-skill-effects.txt override
-    void loadItemFxBindings();   // rom-item-effects.txt: itemId -> RoM effect, played on item use
-    const UnityParticleDesc* loadRomFxDesc(Application& app, const std::string& name);  // parse+cache
-    bool emitRomEffect(Application& app, u16 skillId, const Vec3& at);  // true if a binding fired
-    bool emitRomEffectByName(Application& app, const std::string& name, const Vec3& at);  // /fx preview
-    void updateRomFx(Application& app, float dt);  // advance active effects + stream particles
     // Ambient map effects (#32): RSW effect emitters with a CODED look (no .str) — 44 = chimney
     // smoke, 45 = fireflies, 165 = sparkles. Each placed emitter drips particles into ambientFx_;
     // emitters far from the player are skipped, so dense towns (Prontera has 152 smokes) stay cheap.
@@ -537,13 +505,6 @@ private:
     };
     std::vector<AmbientEmitter> ambientEmitters_;
     ParticleSystem ambientFx_{2048};
-    // ROeM 3D mobs (feat/content-sources): model cache by name; nullptr = negative (missing).
-    std::unordered_map<std::string, std::unique_ptr<RomActor>> romCache_;
-    RomActor* romActorFor(Application& app, const std::string& name);
-    RomActor* romPlayerFor(Application& app, u16 jobClass, u8 sex, u16 hair, u16 weapon,
-                           bool riding = false, u16 headTop = 0, u16 headMid = 0,
-                           u16 headBottom = 0);  // Chars=ROeM: body+head+weapon+headgear
-    RomActor* romMountFor(Application& app);  // the peco mount (#125), cached
     void updateAmbientFx(float dt);  // emit from near emitters + advance the pool
     // Weather (#32): the SERVER drives it — rAthena mapflags (sakura/snow/rain/leaves) make
     // clif_weather_check send ZC_NOTIFY_EFFECT2 (0x1f3) with the weather EF id on map entry.
@@ -1568,13 +1529,6 @@ private:
     // cached (an invalid entry caches a "no icon" result so we don't re-probe the GRF).
     std::unordered_map<u32, ui::UiImage> itemIcons_;
     std::unordered_map<u32, ui::UiImage> itemCollections_;  // nameid -> large collection art (desc popup), cached
-    // RoM item icons (#133): viewer-item-rects.txt maps a RO item id to an atlas page + pixel
-    // rect; itemIcon() crops that from the decoded RoM atlas instead of the GRF BMP.
-    struct RomIconRect { int page, x, y, w, h; };
-    std::unordered_map<u32, RomIconRect> romItemRects_;
-    std::unordered_map<int, std::vector<u8>> romAtlasRgba_;  // page -> decoded 1024x1024 RGBA
-    void loadRomItemRects();
-    const std::vector<u8>* romAtlasPage(Application& app, int page);
     std::unordered_map<std::string, ui::UiImage> skillIcons_;  // skill name -> icon (lazy, cached)
     std::unordered_map<u16, ui::UiImage> statusIcons_;  // SI_ index -> decoded .tga icon (lazy, cached)
     std::set<u16> activeStatus_;  // SI_ indices currently active on the player (from 0x196), for the row

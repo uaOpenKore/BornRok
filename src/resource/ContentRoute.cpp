@@ -49,9 +49,6 @@ ContentCategory categorizeVpath(const std::string& p) {
 
 usize sourceChain(ContentSource mode, std::array<ContentSource, 3>& out) {
     switch (mode) {
-        case ContentSource::Rom:
-            out = {ContentSource::Rom, ContentSource::Uaro, ContentSource::Gro};
-            return 3;
         case ContentSource::Uaro:
             out = {ContentSource::Uaro, ContentSource::Gro, ContentSource::Gro};
             return 2;
@@ -79,7 +76,6 @@ const char* contentCategoryName(ContentCategory c) {
 const char* contentSourceLabel(ContentSource s) {
     switch (s) {
         case ContentSource::Gro: return "GRO";
-        case ContentSource::Rom: return "ROeM";
         case ContentSource::Uaro:
         default: return "UaRO";
     }

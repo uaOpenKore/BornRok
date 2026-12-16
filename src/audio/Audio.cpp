@@ -13,8 +13,6 @@
 #include "resource/Vfs.hpp"
 
 #ifdef CLIENT_WITH_AUDIO
-#include "audio/FsbVorbis.hpp"
-#include "formats/UnityFs.hpp"
 #endif
 
 // The audio backend is compiled only when CLIENT_WITH_AUDIO is defined (the CMake option). It is
@@ -258,72 +256,9 @@ struct Audio::Impl {
             return it->second.f32.empty() ? nullptr : &it->second;
         Pcm pcm;
         prof::Scope ps(prof::Sound);  // hitch log: first-play decode
-        // ROeM SFX (#127): when the SFX source is RoM, try its sound banks first — the RO wav
-        // name usually matches a bank ("poring_die.wav" -> audio/se/monster/poring_die).
-        if (vfs.contentMode(ContentCategory::Sfx) == ContentSource::Rom)
-            pcm = loadRomSfx(vfs, name);
-        if (pcm.f32.empty())
-            pcm = loadAudioPreferFlac(vfs, "data/wav/", name);  // .flac in priority over .wav (S.)
+        pcm = loadAudioPreferFlac(vfs, "data/wav/", name);  // .flac in priority over .wav (S.)
         const Pcm& stored = (sfxCache[name] = std::move(pcm));
         return stored.f32.empty() ? nullptr : &stored;
-    }
-
-    // Decode a RoM AudioClip bundle (UnityFS -> .resource -> FSB5 -> headerless Vorbis).
-    // Empty Pcm when the name has no RoM counterpart.
-    static Pcm loadRomSfx(const Vfs& vfs, const std::string& name) {
-        Pcm out;
-        std::string base = name;
-        if (const usize sl = base.find_last_of("/\\"); sl != std::string::npos)
-            base = base.substr(sl + 1);
-        if (base.size() > 4 && base.compare(base.size() - 4, 4, ".wav") == 0)
-            base.resize(base.size() - 4);
-        for (char& c : base) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        // RO effect/.str wav names whose RoM bank is named differently (hand-matched; names
-        // that coincide — bash, heal, mammonite, provoke, ... — need no entry).
-        static const std::pair<const char*, const char*> kSfxAlias[] = {
-            {"adrenaline", "adrenalinerush"},
-            {"w_magnum", "magnumbreak"},
-            {"lexdivina", "lexdivina_attack"},
-            {"kyrie", "kyrieeleison_a"},
-            {"magnus", "magnusexorcismus"},
-            {"meteor1", "skill_meteor"},
-            {"recovery", "skill_recovery"},
-            {"firewall1", "firewall_fire"},
-            {"sonicblow", "skill_weapon_sword_sonicblade_attack"},
-            {"lord", "lordofvermilion"},
-            {"cartrevolution", "skill_weapon_cart_hit"},
-            {"steal_coin", "skill_movement_steal_attack"},
-            {"spearstab", "spear_attack"},
-            {"spearboomerang", "spear_attack"},
-        };
-        for (const auto& [from, to] : kSfxAlias)
-            if (base == from) base = to;
-        static const char* kSeDirs[] = {"monster/", "skill/", "common/", "ui/", "state/",
-                                        "environment/"};
-        for (const char* dir : kSeDirs) {
-            auto bytes = vfs.readFrom(ContentSource::Rom,
-                                      "Android/resources/public/audio/se/" + std::string(dir) +
-                                          base + ".unity3d");
-            if (!bytes) continue;
-            UnityFsBundle bundle;
-            if (!bundle.parse(*bytes)) return out;
-            for (usize ni = 0; ni < bundle.nodes().size(); ++ni) {
-                if (bundle.nodes()[ni].path.find(".resource") == std::string::npos) continue;
-                auto res = bundle.nodeData(ni);
-                if (!res) continue;
-                auto bank = parseFsb5(*res);
-                if (!bank || bank->samples.empty()) continue;
-                auto dec = decodeFsbVorbis(bank->samples.front());
-                if (!dec) continue;
-                out.spec.format = SDL_AUDIO_F32;
-                out.spec.channels = static_cast<int>(dec->channels);
-                out.spec.freq = static_cast<int>(dec->frequency);
-                out.f32 = std::move(dec->f32);
-                return out;
-            }
-            return out;
-        }
-        return out;
     }
 
     // Drop finished one-shot voices (nothing queued and nothing left to output).
@@ -434,8 +369,7 @@ bool Audio::ready() const { return impl_ && impl_->ready; }
 // one mastering voice at unity, one source voice per SFX / ambient / BGM. XAudio2 resamples each
 // clip to the device rate and mixes; per-voice SetVolume replaces SDL_SetAudioStreamGain, and a
 // native XAUDIO2_LOOP_INFINITE replaces the manual SDL top-up. Decode is the same vendored
-// dr_wav/dr_mp3/dr_flac (all float). RoM FSB SFX are desktop-only, so this path is classic
-// wav/flac SFX + mp3/flac BGM only. (S. 2026-07-29: full Xbox package WITH sound.)
+// dr_wav/dr_mp3/dr_flac (all float): wav/flac SFX + mp3/flac BGM. (S. 2026-07-29: full Xbox package WITH sound.)
 bool Audio::init() {
     if (impl_->ready) return true;
     if (FAILED(XAudio2Create(&impl_->xa, 0, XAUDIO2_DEFAULT_PROCESSOR)) || !impl_->xa) {

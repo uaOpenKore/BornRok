@@ -767,10 +767,6 @@ public:
                                            app.showPerf() ? tr("set.on") : tr("set.off"), 1.2f))
                 app.setShowPerf(!app.showPerf());
         }
-        // General: "Use content" (feat/content-sources) — per asset category, which archive
-        // family supplies the files: GRO (official GRO.grf) / UaRO (our archives, GRO fallback)
-        // / ROeM (RoM.zip, UaRO then GRO fallback). Cycles on click; applied to the VFS live
-        // (already-loaded assets refresh on map re-enter) and persisted in game.cfg.
         if (panel_ == 3) {
             // Scale UI selector (S.): x1 / x1.25 / x1.5 / x2 — enlarges the whole in-game UI.
             {
@@ -801,7 +797,7 @@ public:
                     app.setGamepadMode(!app.gamepadMode());
             }
             // "Quality content" (#71 rework): Texture + Sprite each toggle 1k/4k. Replaces the old
-            // "Use content" source switcher (RoM shelved, S.). A change applies on the NEXT client start
+            // "Use content" source switcher. A change applies on the NEXT client start
             // (the patcher re-downloads + remounts). The button shows the EFFECTIVE quality (config value
             // or the platform default); clicking sets an explicit opposite value. Hidden on bundled
             // consoles (base content baked, quality can't change).

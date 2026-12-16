@@ -6,7 +6,6 @@
 //   uaro_client                 -> patcher, then login (normal entry)
 //   uaro_client --no-patch      -> skip the patcher, go straight to login (content-maker GRF test)
 //   uaro_client --test          -> dev fallbacks (auto-load prontera / sprite-test scene)
-//   uaro_client --view          -> content browser: 2D sprites vs RoM 3D models (S.)
 //   uaro_client --view2d        -> sprite-effect (.str) binding tool: bind/unbind to item/action (S.)
 //   uaro_client <map>           -> render a map; data resolved via data.ini (dev viewer)
 //   uaro_client <map> <dataDir> -> as above, with an explicit data directory
@@ -125,8 +124,6 @@ int main(int argc, char** argv) {
             cfg.testMode = true;
         } else if (a == "--no-patch") {
             cfg.noPatch = true;
-        } else if (a == "--view") {
-            cfg.viewerMode = true;
         } else if (a == "--view2d") {
             cfg.viewer2dMode = true;  // sprite-effect (.str) binding tool (S.)
         } else if (np < 2) {

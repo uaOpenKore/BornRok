@@ -956,6 +956,26 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// The marks under an actor (roBrowserLegacy Rag/ActorMark.js, PP_3DTEXTURE): EF_TOPRANK, the rank ring
+// (LockOn128.tga turning 4.5 degrees a tick, red 250 with green and blue (10 - rank) x 25; rank 11 plain green) and
+// EF_PARTY, the party ring (party.tga, blue 50,50,253, still). One square 8 across lying flat 2 above the ground under
+// the actor, following it, alpha 254, alpha blended; 9999 ticks.
+class GroundMark {
+public:
+    GroundMark(double born, bool party, int rank = 0);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 9999; }
+    bool party() const { return party_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    bool party_ = false;
+    long ticks_ = 0;
+    float longitude_ = 0;
+    int r_ = 250, g_ = 250, b_ = 250;
+};
+
 // The warp portal (EF_PORTAL, roBrowserLegacy Rag/Ripple.js, CRagEffect Portal), 100 ticks where it was put: two
 // bands of ring_blue.tga about the spot, 3.5 and 4 across and 40 and 50 high, turning 4 and 5 degrees a tick, fading
 // in over 6 ticks to 128 and out over the last 6; and every 14 ticks a flat ring of it 1 above the ground (PP_3DCIRCLE),

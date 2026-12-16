@@ -2476,6 +2476,7 @@ void GameScene::onExit(Application& app) {
     teleportRings_.clear();
     portalFx_.clear();
     screenFlashes_.clear();
+    groundMarks_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9474,6 +9475,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     teleportRings_.clear();
     portalFx_.clear();
     screenFlashes_.clear();
+    groundMarks_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11726,6 +11728,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (effectId == 3) playWorldSfx(app, "effect/ef_hit4.wav", at);
             return true;
         }
+        case 159: case 160:  // EF_TOPRANK / EF_PARTY: the ring under the unit (ActorMark.js); a new one replaces it
+            std::erase_if(groundMarks_, [&](const GroundMarkFx& m) { return m.gid == gid && m.eff.party() == (effectId == 160); });
+            groundMarks_.push_back({cfx::GroundMark(time_, effectId == 160), gid, at});
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -17391,6 +17397,21 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f, s.tint);
                     return false;
                 });
+            }
+            // Rank / party rings under actors (EF_TOPRANK, EF_PARTY), following them.
+            if (!groundMarks_.empty()) {
+                std::erase_if(groundMarks_, [&](const GroundMarkFx& m) {
+                    return m.eff.finished(time_) || (m.gid != app.session().accountId && !actors_.count(m.gid));
+                });
+                const Texture* rank = fxTexture(app, "lockon128.tga");
+                const Texture* party = fxTexture(app, "party.tga");
+                for (GroundMarkFx& m : groundMarks_) {
+                    if (m.gid == app.session().accountId) m.pos = playerPos_;
+                    else if (auto a = actors_.find(m.gid); a != actors_.end()) m.pos = a->second.pos;
+                    m.eff.advance(time_);
+                    m.eff.draw(cfxBatch_, m.eff.party() ? party : rank, m.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // The warp portal's bands and rings (EF_PORTAL), and the readied portal's (EF_READYPORTAL).
             if (!portalFx_.empty()) {

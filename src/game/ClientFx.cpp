@@ -896,6 +896,46 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The marks under an actor ---------------------------------------------------------------------------------------
+
+GroundMark::GroundMark(double born, bool party, int rank) : born_(born), party_(party) {
+    if (party) r_ = 50, g_ = 50, b_ = 253;
+    else if (rank == 11) r_ = 0, g_ = 250, b_ = 0;
+    else r_ = 250, g_ = b_ = std::clamp(static_cast<int>(static_cast<unsigned>(10 - rank) * 25u), 0, 255);
+}
+
+void GroundMark::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) {  // a long gap: skip ahead (the ring only turns)
+        longitude_ += (party_ ? 0.0f : 4.5f) * static_cast<float>(due - ticks_ - 400);
+        longitude_ = std::fmod(longitude_, 360.0f);
+        ticks_ = due - 400;
+    }
+    while (ticks_ < due && ticks_ < 9999) {
+        if (!party_) longitude_ = std::fmod(longitude_ + 4.5f, 360.0f);
+        ++ticks_;
+    }
+}
+
+void GroundMark::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const float a = static_cast<float>(static_cast<int>(longitude_));
+    const float cs = cosDeg(a), sn = sinDeg(a);
+    const auto point = [&](float x, float z) {
+        const Vec3 w = toWorld(Vec3{x * cs + z * sn, -2.0f, -x * sn + z * cs});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(r_, g_, b_, 254);
+    q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+    q.p[0] = point(-4, 4), q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = point(-4, -4), q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = point(4, 4), q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = point(4, -4), q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
+}
+
 // ---- The warp portal ------------------------------------------------------------------------------------------------
 
 PortalRings::PortalRings(double born, bool ready) : born_(born), ready_(ready) {

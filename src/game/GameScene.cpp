@@ -2605,6 +2605,7 @@ void GameScene::onExit(Application& app) {
     poisonGrids_.clear();
     domes_.clear();
     groundSamples_.clear();
+    twilights_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9805,6 +9806,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     poisonGrids_.clear();
     domes_.clear();
     groundSamples_.clear();
+    twilights_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12424,6 +12426,14 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 case 701: add(15, "glow11.bmp", 99999999); break;
                 default: add(14, "glow12b .bmp", 99999999); break;
             }
+            return true;
+        }
+        case 573: case 574: case 575: {  // EF_TWILIGHT1/2/3 (Twilight.js): round the player
+            if (twilights_.size() >= 4) twilights_.erase(twilights_.begin());
+            const int kind = effectId - 572;
+            twilights_.push_back({cfx::TwilightItems(kind, time_, seed, playerPos_, mapBase_ == "ecl_fild01",
+                                                     [this](float x, float z) { return renderer_.heightAt(x, z); }),
+                                  kind});
             return true;
         }
         case 513:  // EF_GROUNDSAMPLE (GroundSample.js): the magic target on the ground where the unit is
@@ -19005,6 +19015,25 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Twilight Alchemy's items round the player (EF_TWILIGHT1/2/3).
+            if (!twilights_.empty()) {
+                std::erase_if(twilights_, [&](const TwilightFx& t) { return t.eff.finished(time_); });
+                static const std::string kItem = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/";
+                for (TwilightFx& t : twilights_) {
+                    const Texture* tex[3];
+                    if (t.kind == 1) tex[0] = tex[1] = tex[2] = fxTexture(app, kItem + "\xc7\xcf\xbe\xe1\xc7\xe3\xba\xea.bmp");
+                    else if (t.kind == 2)
+                        tex[0] = tex[1] = tex[2] = fxTexture(app, kItem + "\xc8\xad\xc0\xcc\xc6\xae\xbd\xbd\xb8\xb2\xc6\xf7\xbc\xc7.bmp");
+                    else {
+                        tex[0] = fxTexture(app, kItem + "\xc8\xad\xbf\xb0\xba\xb4.bmp");
+                        tex[1] = fxTexture(app, kItem + "\xbf\xb0\xbb\xea\xba\xb4.bmp");
+                        tex[2] = fxTexture(app, kItem + "\xbe\xcb\xc4\xda\xbf\xc3.bmp");
+                    }
+                    t.eff.advance(time_);
+                    t.eff.draw(cfxBatch_, tex, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <functional>
 #include <vector>
 
 #include "core/math/Math.hpp"
@@ -2439,6 +2440,30 @@ private:
     long ticks_ = 0;
     float drift_ = 0.0f;
     bool maximize_ = false;
+};
+
+// Items scattered round the player (EF_TWILIGHT1/2/3, roBrowserLegacy Rag/Twilight.js, CRagEffect ScatterItemIcons):
+// 80 sets of four of the item's picture (EF_TWILIGHT3: one of three bottles a set), each a camera-facing square 3 to
+// 4 across, added, within 80 of where the player was and 5 to 70 above the ground there; breathing 5% (a degree a
+// tick), turning a degree a tick, drifting a tenth a tick along two wandering angles; fading in 5 a tick over 49 and
+// out 5 a tick over the last 50 of 300. On ecl_fild01 no brighter than 100. World positions.
+class TwilightItems {
+public:
+    // ground(wx, wz): the ground's world height there
+    TwilightItems(int kind, double born, std::uint32_t seed, const Vec3& origin, bool dim,
+                  const std::function<float(float, float)>& ground);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    // tex: the item pictures (1 or 3)
+    void draw(QuadBatch& out, const Texture* const tex[3], const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Item { int process = 0, alpha = 0, turn = 0, breath = 0, pic = 0; float size = 3; int wander[4] = {}; Vec3 at; };
+    double born_ = 0.0;
+    bool dim_ = false;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Item> items_;
 };
 
 // A pale dome over a unit (EF_HALFSPHERE / the dome of EF_ATTACKENERGY, roBrowserLegacy Rag/HalfSphere.js, CRagEffect

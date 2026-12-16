@@ -460,7 +460,9 @@ private:
     // the 7 by 7 ground tiles about where it began, turning a degree a tick, each tile showing 1 to 2 of the texture's
     // sevenths as the sine of its turn goes; twice: (153,153,255) at 0xaa, then a touch smaller at 0x55. 3000 ticks.
     struct GroundSampleFx { Vec3 pos; double born = 0.0; };
-    std::vector<GroundSampleFx> groundSamples_;  // EF_HALFSPHERE / EF_ATTACKENERGY's dome on its unit
+    std::vector<GroundSampleFx> groundSamples_;
+    struct TwilightFx { cfx::TwilightItems eff; int kind = 1; };
+    std::vector<TwilightFx> twilights_;  // EF_TWILIGHT1/2/3 round the player  // EF_HALFSPHERE / EF_ATTACKENERGY's dome on its unit
     std::vector<AuraGlowFx> auraGlows_;  // GlowAura.js kinds by id (EF_HITTEXTURE, TEMP_OK/FAIL, MAPSPHERE, GLOW1/2/11/12)
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };

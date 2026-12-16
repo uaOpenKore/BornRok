@@ -2084,6 +2084,81 @@ const AuraKind* auraKind(int k) {
 const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
 }  // namespace
 
+TwilightItems::TwilightItems(int kind, double born, std::uint32_t seed, const Vec3& origin, bool dim,
+                             const std::function<float(float, float)>& ground)
+    : born_(born), dim_(dim), rnd_{seed} {
+    for (int set = 0; set < 80; ++set) {
+        const int pic = kind == 3 ? rnd_.range(3) : 0;
+        for (int i = 0; i < 4; ++i) {
+            Item it;
+            it.pic = pic;
+            it.turn = rnd_.range(360);
+            const int x = rnd_.range(160) - 80, z = rnd_.range(160) - 80, drop = rnd_.range(66);
+            const float wx = origin.x - x * kWorldPerUnit, wz = origin.z + z * kWorldPerUnit;
+            it.at = Vec3{wx, ground(wx, wz) + (5 + drop) * kWorldPerUnit, wz};
+            for (int& w : it.wander) w = rnd_.range(360);
+            it.size = rnd_.range(11) * 0.1f + 3.0f;
+            it.breath = rnd_.range(360);
+            items_.push_back(it);
+        }
+    }
+}
+
+void TwilightItems::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    const auto wander = [&](int* w, int axis) {
+        const auto randomOrNone = [&](int r) { return r == 0 ? 0 : rnd_.range(r); };
+        if (w[axis + 1] > w[axis]) {
+            w[axis] = std::min(359, w[axis] + 1);
+            if (w[axis] > w[axis + 1]) w[axis + 1] = randomOrNone(w[axis]);
+        } else {
+            w[axis] = std::max(0, w[axis] - 1);
+            if (w[axis] <= w[axis + 1]) w[axis + 1] = 359 - randomOrNone(w[axis]);
+        }
+    };
+    while (ticks_ < due && ticks_ < 300) {
+        for (Item& it : items_) {
+            ++it.process;
+            if (it.process < 50) it.alpha += 5;
+            if (it.process > 250) it.alpha -= 5;
+            wander(it.wander, 0);
+            wander(it.wander, 2);
+            it.at.x -= sinDeg(static_cast<float>(it.wander[0])) * 0.1f * kWorldPerUnit;
+            it.at.z += sinDeg(static_cast<float>(it.wander[2])) * 0.1f * kWorldPerUnit;
+            it.breath = (it.breath + 1) % 360;
+            it.turn = (it.turn + 1) % 360;
+        }
+        ++ticks_;
+    }
+}
+
+void TwilightItems::draw(QuadBatch& out, const Texture* const tex[3], const Vec3& camRight, const Vec3& camUp) const {
+    for (const Item& it : items_) {
+        const Texture* t = tex[it.pic];
+        int alpha = dim_ ? std::min(it.alpha, 100) : it.alpha;
+        if (!t || alpha <= 0) continue;
+        const float size = (it.size * sinDeg(static_cast<float>(it.breath)) * 0.05f + it.size) * kWorldPerUnit;
+        Vec3 k[4];
+        int angle = it.turn;
+        for (int i = 0; i < 4; ++i) {
+            if (i > 0) angle = angle + 90 < 360 ? angle + 90 : angle - 270;
+            const float cx = cosDeg(static_cast<float>(angle)) * size, cy = sinDeg(static_cast<float>(angle)) * size;
+            k[i] = Vec3{it.at.x + camRight.x * cx + camUp.x * cy, it.at.y + camRight.y * cx + camUp.y * cy,
+                        it.at.z + camRight.z * cx + camUp.z * cy};
+        }
+        // drawn as [two, one, four, three]: one (0,1), two (1,1), three (1,0), four (0,0)
+        Quad q;
+        q.tex = t;
+        q.abgr = packColor(255, 255, 255, std::min(255, alpha));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = k[2], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = k[3], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = k[1], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = k[0], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 void Dome::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < life_) {

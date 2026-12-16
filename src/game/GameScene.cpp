@@ -12426,6 +12426,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             playWorldSfx(app, "effect/ef_thunderstorm.wav", at);
             return true;
         }
+        case 94:  // EF_YUFITELHIT by id (TextureSheet.js): the flash and the ball, following the unit
+            facingSheets_.push_back({cfx::FacingSheets(cfx::FacingSheets::Kind::JupitelHit, time_), gid, at});
+            return true;
+        case 116:  // EF_WATERBALL by id (TextureSheet.js): the splash where it is, wizard_waterball_chulung.wav
+            facingSheets_.push_back({cfx::FacingSheets(cfx::FacingSheets::Kind::WaterSplash, time_), 0u, at});
+            playWorldSfx(app, "effect/wizard_waterball_chulung.wav", at);
+            return true;
         case 79:  // EF_EARTHSPIKE by id (Spike.js earthSpike): Hyousensou's spikes of stone.bmp, wizard_earthspike.wav
             iceFx_.push_back({cfx::IceSpikes::iceSpike(time_, seed, true), gid, at});
             playWorldSfx(app, "effect/wizard_earthspike.wav", at);

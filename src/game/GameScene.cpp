@@ -2392,6 +2392,7 @@ void GameScene::onExit(Application& app) {
     lockOns_.clear();
     iceFx_.clear();
     sightFx_.clear();
+    healBursts_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5086,16 +5087,11 @@ void GameScene::pumpStream(Application& app) {
                         skillParticles_.emit(g);
                     }
                     // AL_HEAL (28) on UNDEAD is dealt as DAMAGE -> arrives on 0x1de, not 0x11a (S.: "проверь
-                    // хилл по скелетам"). Same split as the no-damage path: rune circle on the CASTER, green
-                    // orb wall on the TARGET.
+                    // хилл по скелетам"). The same Heal on the target as the no-damage path.
                     if (haveDst && sd.skillId == 28 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastFxSkill_ = sd.skillId; lastBurstAt_ = time_;
-                        Vec3 casterP = playerPos_;
-                        if (sd.src != app.session().accountId)
-                            if (auto si = actors_.find(sd.src); si != actors_.end()) casterP = si->second.pos;
-                        emitSkillBurst(app, 28, casterP, 1);  // spinning circle on the caster
-                        emitSkillBurst(app, 28, dstPos, 2);   // orb wall on the target (the undead mob)
+                        startHeal(sd.dst, dstPos);  // the client's Heal on the target (the undead mob)
                     }
                     // #144 2nd-class coded effects reversed from uaRO.exe (real textures, not .str):
                     // Grand Cross (254, exe 0x5ba4e2: cross_old+explosive_1_128+alpha_center), Asura Strike
@@ -5693,10 +5689,9 @@ void GameScene::pumpStream(Application& app) {
                             case 135: case 130:  // Cloaking white fade / Detecting ground ripple (doc16)
                                 if (sn.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3) {
                                     lastFxSkill_ = sn.skillId; lastBurstAt_ = time_;
-                                    if (sn.skillId == 28) {  // AL_HEAL: nostalre-style green radial rings +
-                                        // rising motes on the TARGET (replaces our caster-circle + orb-wall).
-                                        ensureHealFx(app);
-                                        healFx_.push_back({HealEffect(tp, time_), sn.dst, tp});
+                                    if (sn.skillId == 28) {  // AL_HEAL: the client's EF_HEAL and EF_HEAL3 on the
+                                        // TARGET (roBrowserLegacy SkillEffect: effectId 312, hitEffectId 320).
+                                        startHeal(sn.dst, tp);
                                     } else if (sn.skillId == 29) {
                                         // AL_INCAGI: nostalre rising streak fountain on the buffed unit
                                         // (follows it via agiFx_ gid), plus the "AGI UP!" overhead banner
@@ -8338,6 +8333,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     lockOns_.clear();
     iceFx_.clear();
     sightFx_.clear();
+    healBursts_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -10413,6 +10409,12 @@ void GameScene::ensureCloud11(Application& app) {
     cloud11Loaded_ = loadEffectTexture(app.vfs(), "cloud11.tga", cloud11Tex_);
     if (!cloud11Loaded_)
         log::warn("game: EF_WIND disabled -- cloud11.tga missing from the content pack");
+}
+
+void GameScene::startHeal(u32 gid, const Vec3& at) {
+    const u32 seed = gid * 2654435761u + static_cast<u32>(time_ * 1000.0);
+    healBursts_.push_back({cfx::HealBurst(false, time_, seed + 1u), gid, at});
+    healBursts_.push_back({cfx::HealBurst(true, time_, seed + 2u), gid, at});
 }
 
 const Texture* GameScene::fxTexture(Application& app, const std::string& name) {
@@ -15752,6 +15754,22 @@ void GameScene::render(Application& app) {
                     it->second.ring.advance(time_);
                     it->second.ring.draw(cfxBatch_, tex, p);
                     ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Heal (EF_HEAL + EF_HEAL3) on its target, following it.
+            if (!healBursts_.empty()) {
+                healBursts_.erase(std::remove_if(healBursts_.begin(), healBursts_.end(),
+                                                 [&](const HealFx2& h) { return h.eff.finished(time_); }),
+                                  healBursts_.end());
+                const Texture* col = fxTexture(app, "alpha_down.tga");
+                const Texture* bub = fxTexture(app, "pok1.tga");
+                const Texture* fla = fxTexture(app, "pok3.tga");
+                for (HealFx2& h : healBursts_) {
+                    if (h.gid == app.session().accountId) h.pos = playerPos_;
+                    else if (auto a = actors_.find(h.gid); a != actors_.end()) h.pos = a->second.pos;
+                    h.eff.advance(time_);
+                    h.eff.draw(cfxBatch_, col, bub, fla, h.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

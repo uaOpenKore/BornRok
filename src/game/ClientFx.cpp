@@ -836,41 +836,169 @@ void CastRings::advance(double now) {
 
 bool CastRings::finished(double now) const { return (now - born_) / kTickSec > duration_ + 1; }
 
+namespace {
+// one band of a ring (Render3DCasting): 20 panels edge to edge round it, from its foot `distance` out leaning out
+// to its heights at riseAngle, the texture laid across it in 21sts
+void drawBand(QuadBatch& out, const Texture* tex, const Tint& t, int fullDisplayAngle, int rotStart, float distance,
+              int riseAngle, const float* height, int alphaB, const Vec3& base) {
+    const int step = fullDisplayAngle / 20;
+    int order = 0;
+    Vec3 pFoot{}, pHead{};
+    for (int count = 0; count <= fullDisplayAngle; count += step) {
+        const int angle = (count + rotStart) % 360;
+        const float cs = cosDeg(static_cast<float>(angle)), sn = sinDeg(static_cast<float>(angle));
+        const Vec3 foot{cs * distance, 0.0f, sn * distance};
+        const float outward = cosDeg(static_cast<float>(riseAngle)) * height[order];
+        const float up = sinDeg(static_cast<float>(riseAngle)) * height[order];
+        const Vec3 head{foot.x + cs * outward, -up, foot.z + sn * outward};
+        if (order > 0) {
+            const int part = order - 1;
+            const float left = part == 0 ? 0.0f : static_cast<float>(part) / 21.0f;
+            const float right = static_cast<float>(part + 1) / 21.0f;
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(t.r, t.g, t.b, t.alpha >= 0 ? t.alpha : alphaB);
+            q.src = kSrcAlpha, q.dst = static_cast<std::uint8_t>(t.blend);
+            const Vec3 c[4] = {pHead, head, pFoot, foot};
+            const float us[4] = {left, right, left, right}, vs[4] = {0, 0, 1, 1};
+            for (int k = 0; k < 4; ++k) {
+                const Vec3 w = toWorld(c[k]);
+                q.p[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+                q.u[k] = us[k], q.v[k] = vs[k];
+            }
+            out.add(q);
+        }
+        order = std::min(order + 1, 20);
+        pFoot = foot, pHead = head;
+    }
+}
+}  // namespace
+
 void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const {
     if (!tex) return;
     const Tint t = tintOf(r.tint);
-    for (const Band& b : r.bands) {
-        const int step = b.fullDisplayAngle / 20;
-        int order = 0;
-        Vec3 pFoot{}, pHead{};
-        for (int count = 0; count <= b.fullDisplayAngle; count += step) {
-            const int angle = (count + b.rotStart) % 360;
-            const float cs = cosDeg(static_cast<float>(angle)), sn = sinDeg(static_cast<float>(angle));
-            const Vec3 foot{cs * b.distance, 0.0f, sn * b.distance};
-            const float outward = cosDeg(static_cast<float>(b.riseAngle)) * b.height[order];
-            const float up = sinDeg(static_cast<float>(b.riseAngle)) * b.height[order];
-            const Vec3 head{foot.x + cs * outward, -up, foot.z + sn * outward};
-            if (order > 0) {
-                const int part = order - 1;
-                const float left = part == 0 ? 0.0f : static_cast<float>(part) / 21.0f;
-                const float right = static_cast<float>(part + 1) / 21.0f;
-                Quad q;
-                q.tex = tex;
-                q.abgr = packColor(t.r, t.g, t.b, t.alpha >= 0 ? t.alpha : b.alphaB);
-                q.src = kSrcAlpha, q.dst = static_cast<std::uint8_t>(t.blend);
-                const Vec3 c[4] = {pHead, head, pFoot, foot};
-                const float us[4] = {left, right, left, right}, vs[4] = {0, 0, 1, 1};
-                for (int k = 0; k < 4; ++k) {
-                    const Vec3 w = toWorld(c[k]);
-                    q.p[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
-                    q.u[k] = us[k], q.v[k] = vs[k];
-                }
-                out.add(q);
-            }
-            order = std::min(order + 1, 20);
-            pFoot = foot, pHead = head;
+    for (const Band& b : r.bands)
+        drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
+}
+
+// ---- Heal ---------------------------------------------------------------------------------------------------------
+
+HealBurst::HealBurst(bool strong, double born, std::uint32_t seed) : strong_(strong), born_(born), rnd_{seed} {
+    if (!strong) {  // EF_HEAL: two green columns of alpha_down.tga, 40 tall, fading from their 60th tick
+        tint_ = 9;
+        for (int i = 0; i < 2; ++i) {
+            Column& c = cols_[i];
+            c.rotStart = rnd_.range(360), c.maxHeight = 40.0f, c.distance = i == 0 ? 4.6f : 4.8f, c.fadeAt = 60;
+        }
+    } else {  // EF_HEAL3: two white ones, 40 to 59 tall and a little wider, fading from their 30th
+        tint_ = 5;
+        Column& a = cols_[0];
+        a.rotStart = rnd_.range(360);
+        a.maxHeight = static_cast<float>(rnd_.range(20) + 40);
+        a.distance = 4.5f + static_cast<float>(rnd_.range(100)) * 0.005f;
+        a.fadeAt = 30;
+        Column& b = cols_[1];
+        b.rotStart = rnd_.range(360), b.maxHeight = a.maxHeight, b.distance = a.distance + 0.2f, b.fadeAt = 30;
+    }
+}
+
+void HealBurst::tick() {
+    const int t = ticks_++;
+    if (t >= kLife) return;
+    // the columns pulse: their heights swing round them (the first's wave at 4 degrees a tick, the second's at 3),
+    // rising from nothing over 90 ticks; brighter 5 a tick for 15 ticks, fading 2 a tick from their fade tick
+    for (int index = 0; index < 2; ++index) {
+        Column& c = cols_[index];
+        const int process = ++c.process;
+        if (process < c.fadeAt) {
+            if (process < 16) c.alphaB += 5;
+        } else {
+            c.alphaB = std::max(0, c.alphaB - 2);
+        }
+        const float swing = c.maxHeight * 0.25f, middle = c.maxHeight * 0.75f;
+        for (int col = 0; col < kSamples; ++col) {
+            const int phase = col * 34 + process * (index == 0 ? 4 : 3);
+            float h = swing * sinDeg(static_cast<float>(phase % 360)) + middle;
+            if (process <= 90) h *= sinDeg(static_cast<float>(process));
+            c.height[col] = h;
         }
     }
+    // bubbles: every 6 ticks (for 50, the stronger kind's 25) four rise off the ground about the feet
+    for (Wave& w : waves_)
+        for (int i = 0; i < 4; ++i) {
+            Bubble& b = w.b[i];
+            if (!b.there) continue;
+            ++b.process;
+            b.turn -= 5;
+            if (b.turn < 0) b.turn += 360;
+            if (b.process == 1) {
+                rnd_.range(360);  // a heading the client picks and does not use here
+            } else if (b.process <= 10) {
+                b.alpha += 15;
+            } else {
+                if (strong_) {  // each flashes at its own two ticks
+                    const int flash = 36 - 7 * i;
+                    b.flash = b.process == flash - 1 || b.process == flash;
+                }
+                b.alpha -= 3;
+                if (b.alpha < 0) b.alpha = 0, b.there = false;
+            }
+            b.y -= b.rise;
+        }
+    if (t > 0 && t <= (strong_ ? 25 : 50) && t % 6 == 0) {
+        Wave w;
+        for (int i = 0; i < 4; ++i) {
+            Bubble& b = w.b[i];
+            b.size = static_cast<float>(rnd_.range(10)) * 0.1f + 2.0f;
+            b.x = static_cast<float>(rnd_.range(13)) - 6.0f;
+            b.z = static_cast<float>(rnd_.range(13)) - 6.0f;
+            b.rise = static_cast<float>(rnd_.range(40)) * 0.01f + (strong_ ? 0.4f : 0.3f);
+        }
+        waves_.push_back(w);
+    }
+}
+
+void HealBurst::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= kLife) tick();
+}
+
+bool HealBurst::finished(double now) const { return (now - born_) / kTickSec > kLife + 1; }
+
+void HealBurst::draw(QuadBatch& out, const Texture* column, const Texture* bubble, const Texture* flash,
+                     const Vec3& base, const Vec3& camRight, const Vec3& camUp) const {
+    if (ticks_ > kLife) return;
+    if (column) {
+        const Tint t = tintOf(tint_);
+        for (const Column& c : cols_)
+            drawBand(out, column, t, 360, c.rotStart, c.distance, 90, c.height, c.alphaB, base);
+    }
+    for (const Wave& w : waves_)
+        for (const Bubble& b : w.b) {
+            const Texture* tex = b.flash ? flash : bubble;
+            if (!b.there || b.alpha <= 0 || !tex) continue;
+            // a square facing the camera, turned by its turn; its corners in the client's mirrored order
+            const Vec3 at = toWorld(Vec3{b.x, b.y, b.z});
+            const Vec3 c{base.x + at.x, base.y + at.y, base.z + at.z};
+            const float r = b.size * kWorldPerUnit;
+            Vec3 k[4];
+            for (int i = 0; i < 4; ++i) {
+                const float a = static_cast<float>(b.turn + 90 * i);
+                const float ca = cosDeg(a) * r, sa = sinDeg(a) * r;
+                k[i] = {c.x + camRight.x * ca + camUp.x * sa, c.y + camRight.y * ca + camUp.y * sa,
+                        c.z + camRight.z * ca + camUp.z * sa};
+            }
+            const Vec3 one = k[1], two = k[0], three = k[3], four = k[2];
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(220, 250, 220, b.alpha);
+            q.src = kSrcAlpha, q.dst = kOne;
+            q.p[0] = one, q.u[0] = 0, q.v[0] = 1;
+            q.p[1] = two, q.u[1] = 1, q.v[1] = 1;
+            q.p[2] = four, q.u[2] = 0, q.v[2] = 0;
+            q.p[3] = three, q.u[3] = 1, q.v[3] = 0;
+            out.add(q);
+        }
 }
 
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------

@@ -384,6 +384,43 @@ private:
     std::vector<Spike> spikes_;
 };
 
+// Heal on its target (roBrowserLegacy Rag/Heal.js, CRagEffect HealBurst: EF_HEAL 312 and, stronger, EF_HEAL3 320):
+// two columns of alpha_down.tga standing round the character (green, 40 tall; the stronger white, 40 to 59 and a
+// little wider), their heights pulsing round them as they rise over 90 ticks, brightening over 15 ticks and fading
+// from their 60th (30th); and every 6 ticks for 50 (25) four bubbles (pok1.tga, flashing pok3.tga for the stronger)
+// rising off the ground about the feet. 100 ticks. Follows the character.
+class HealBurst {
+public:
+    HealBurst(bool strong, double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    void draw(QuadBatch& out, const Texture* column, const Texture* bubble, const Texture* flash, const Vec3& base,
+              const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    static constexpr int kSamples = 21, kLife = 100;
+    struct Column {
+        int rotStart = 0, process = 0, alphaB = 0, fadeAt = 60;
+        float maxHeight = 0, distance = 0;
+        float height[kSamples] = {};
+    };
+    struct Bubble {
+        bool there = true, flash = false;
+        int process = 0, alpha = 0, turn = 0;
+        float size = 0, x = 0, y = 0, z = 0, rise = 0;
+    };
+    struct Wave {
+        Bubble b[4];
+    };
+    void tick();
+    bool strong_ = false;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0, tint_ = 9;
+    Column cols_[2];
+    std::vector<Wave> waves_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

@@ -3146,7 +3146,8 @@ bool GameScene::screenToCell(int mx, int my, u16& cx, u16& cy) const {
 
 void GameScene::startMove(Mover& m, const Vec3& from, u16 srcX, u16 srcY, u16 dstX, u16 dstY,
                           bool route, u16 speedMs) {
-    if (&m == &playerMove_) runInGlide_ = false;  // a new move ends the seamless run-in (its caller sets it again)
+    if (&m == &playerMove_) runInGlide_ = seamlessSync_ = false;  // a new move ends the seamless run-in (its caller
+                                                                    // sets it again)
     // Route around obstacles with A* over the GAT (player only — pathfinding every
     // background actor would thrash). Fall back to a straight hop with no GAT / no
     // path (e.g. the dst is momentarily out of reach).
@@ -8253,6 +8254,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         }
     }
     const bool swapped = !sameMap && readyMap;
+    seamlessSync_ = swapped;  // the hourglass until he is in and his run-in done (S. 16.12)
     if (swapped) {
         const std::string left = mapBase_;
         std::swap(renderer_, *readyMap);
@@ -8403,7 +8405,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
                 carryCells > 0.5f ? 1500.0f / carryCells : static_cast<float>(playerSpeed_), 40.0f,
                 static_cast<float>(std::max<u16>(playerSpeed_, 40))));
             startMove(playerMove_, carried, auth_.x, auth_.y, auth_.x, auth_.y, /*route=*/false, speed);
-            runInGlide_ = true;
+            runInGlide_ = seamlessSync_ = true;
             log::info("[seamless] run-in from where he stood, {:.0f} cells -> {},{}", carryCells, auth_.x, auth_.y);
         } else if (swapped && renderer_.data().gat) {
             const Gat& g = *renderer_.data().gat;
@@ -8413,6 +8415,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
                 playerPos_ = cellToWorld(sx, sy);
                 startMove(playerMove_, playerPos_, sx, sy, auth_.x, auth_.y, /*route=*/false,
                           static_cast<u16>(playerSpeed_));
+                seamlessSync_ = true;
                 log::info("[seamless] run-in {},{} -> {},{}", sx, sy, auth_.x, auth_.y);
             }
         }
@@ -22571,7 +22574,11 @@ void GameScene::render(Application& app) {
         // A mob OR an enemy player (PvP/GvG map, S.) shows the attack cursor + magnetises like a mob.
         const bool magMob = magGid != 0 && (isMobActor(magGid) || isEnemyPlayer(magGid));
         int action = 0;  // DEFAULT arrow (roBrowser: TALK=1, ATTACK=5, WARP=7, PICK=9, TARGET=10)
-        if (runInGlide_ && playerMove_.active) action = 2;  // the seamless run-in: WAIT (hourglass) cursor (S. 16.12)
+        // A seamless map change: the WAIT (hourglass) cursor while the server syncs (a new map-server: connecting) and
+        // through the run-in (S. 16.12: «курсор не меняется на синхронизации локаций» -- only the run-in from where he
+        // stood had it)
+        if (seamlessSync_ && phase_ == Phase::InGame && !playerMove_.active) seamlessSync_ = false;
+        if (seamlessSync_) action = 2;
         else if (skillTargeting_) action = 10;  // aiming a skill -> TARGET cursor while we wait (S.)
         else if ((hoveredGid_ && (isMobActor(hoveredGid_) || isEnemyPlayer(hoveredGid_))) ||
                  (!pointerOverUi_ && magMob))

@@ -5942,7 +5942,8 @@ void RisingBubbles::draw(QuadBatch& out, const Texture* const tex[2], const Vec3
 ThrownItem::ThrownItem(Kind kind, double born, const Vec3& to, int count) : kind_(kind), born_(born) {
     const float length = std::sqrt(to.x * to.x + to.z * to.z);
     places_[0].alpha = 255;
-    if (kind == Kind::Shuriken || kind == Kind::Kunai || kind == Kind::Huuma || kind == Kind::Coin) {
+    if (kind == Kind::Shuriken || kind == Kind::Kunai || kind == Kind::Huuma || kind == Kind::Coin ||
+        kind == Kind::VenomKnife) {
         size_ = 4, step_ = 3, arc_ = 1, turnSpeed_ = 45, places_[0].turn = 330;
         r_ = 255, g_ = 200, b_ = 255;
     } else if (kind != Kind::Stone) {

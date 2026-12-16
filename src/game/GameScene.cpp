@@ -5661,6 +5661,15 @@ void GameScene::pumpStream(Application& app) {
                             thrown_.push_back({cfx::ThrownItem(kNinja[sd.skillId - 523], time_, to), from});
                         }
                     }
+                    // Venom Knife (1004, AS_VENOMKNIFE): EF_THROWITEM6, the knife spun from the assassin to the target
+                    if (haveDst && sd.skillId == 1004) {
+                        Vec3 from = dstPos;
+                        if (posOf(sd.src, from)) {
+                            const Vec3 to{-(dstPos.x - from.x) / cfx::kWorldPerUnit, -(dstPos.y - from.y) / cfx::kWorldPerUnit,
+                                          (dstPos.z - from.z) / cfx::kWorldPerUnit};
+                            thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::VenomKnife, time_, to), from});
+                        }
+                    }
                     // Sand Attack (EF_SPRINKLESAND): the client's yellow sparks rising at the target
                     if (haveDst && sd.skillId == 149)
                         sandSparks_.push_back({cfx::SandSparks(time_, sd.dst * 2654435761u + 149u), dstPos});
@@ -18704,6 +18713,8 @@ void GameScene::render(Application& app) {
                         continue;
                     }
                     const char* pic = t.eff.kind() == cfx::ThrownItem::Kind::Shuriken ? "\xbc\xf6\xb8\xae\xb0\xcb.bmp"  // 수리검
+                                    : t.eff.kind() == cfx::ThrownItem::Kind::VenomKnife
+                                        ? "\xba\xa3\xb3\xd1\xb3\xaa\xc0\xcc\xc7\xc1.bmp"  // 베넘나이프
                                     : t.eff.kind() == cfx::ThrownItem::Kind::Kunai ? "\xc4\xed\xb3\xaa\xc0\xcc_\xb5\xb6.bmp"  // 쿠나이_독
                                     : t.eff.kind() == cfx::ThrownItem::Kind::Huuma ? "\xc7\xb3\xb8\xb6_\xbf\xad\xc8\xad.bmp"  // 풍마_열화
                                     : t.eff.kind() == cfx::ThrownItem::Kind::Bottle   ? "\xba\xf3\xba\xb4.bmp"

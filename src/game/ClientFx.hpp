@@ -2429,7 +2429,8 @@ public:
     // Berserk: EF_THROWITEM5, a potion (thrown at level 4). The spun ninja throws (kind 3: 4 big, 3 a tick, 1 high,
     // turning 45 degrees a tick from 330, pink-white 255,200,255): Shuriken EF_THROWITEM7 수리검.bmp, Kunai
     // EF_THROWITEM8 쿠나이_독.bmp, Huuma EF_THROWITEM9 풍마_열화.bmp, Coin EF_THROWITEM10 effect/coin_a.bmp.
-    enum class Kind { Stone, Bottle, Potion, Berserk, Shuriken, Kunai, Huuma, Coin };
+    // VenomKnife: EF_THROWITEM6 베넘나이프.bmp, spun like the ninja throws
+    enum class Kind { Stone, Bottle, Potion, Berserk, Shuriken, Kunai, Huuma, Coin, VenomKnife };
     ThrownItem(Kind kind, double born, const Vec3& to, int count = 0);
     Kind kind() const { return kind_; }
     void advance(double now);

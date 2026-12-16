@@ -2606,6 +2606,8 @@ void GameScene::onExit(Application& app) {
     magnumRings_.clear();
     flungShields_.clear();
     hitStreaks_.clear();
+    fireworks_.clear();
+    pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
@@ -9789,6 +9791,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     magnumRings_.clear();
     flungShields_.clear();
     hitStreaks_.clear();
+    fireworks_.clear();
+    pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
@@ -12168,6 +12172,14 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         // Effects the skills already draw, here by id too (scripts' specialeffect, the 0x1f3 / 0x284 packets), on the
         // unit or where it stands; their sounds as the rbl Rag files have them
+        case 297:  // EF_POKJUK (Fireworks.js): over the player whoever it was put on, for good
+            if (fireworks_.size() >= 8) fireworks_.erase(fireworks_.begin());  // (a script repeating it: keep 8)
+            fireworks_.emplace_back(time_, seed, playerPos_);
+            return true;
+        case 301:  // EF_POKJUK_SOUND (Fireworks.js): 폭죽.wav at tick 300, then every 2002 ticks, for good
+            if (pokSounds_.size() >= 8) pokSounds_.erase(pokSounds_.begin());
+            pokSounds_.push_back(time_ + 300 * cfx::kTickSec);
+            return true;
         case 51:  // EF_COLDHIT (ColdHit.js)
             coldHits_.push_back({cfx::ColdHit(time_, seed), gid, at});
             return true;
@@ -18827,6 +18839,20 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Fireworks over the player (EF_POKJUK) and their bang (EF_POKJUK_SOUND).
+            for (double& due : pokSounds_)
+                if (time_ >= due) {
+                    playWorldSfx(app, "effect/\xc6\xf8\xc1\xd7.wav", playerPos_);
+                    due += 2002 * cfx::kTickSec;
+                }
+            if (!fireworks_.empty()) {
+                const Texture* pok[3] = {fxTexture(app, "pok1.tga"), fxTexture(app, "pok3.tga"), fxTexture(app, "pok2.tga")};
+                for (cfx::Fireworks& f : fireworks_) {
+                    f.advance(time_, playerPos_);
+                    f.draw(cfxBatch_, pok, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -4146,6 +4146,96 @@ namespace {
 int clientHeading(float x, float y);
 }  // namespace
 
+Fireworks::Fireworks(double born, std::uint32_t seed, const Vec3& player) : origin_(player), born_(born), rnd_{seed} {
+    for (Spark& s : sparks_) {
+        s.process = -300 - rnd_.range(50);
+        s.spin = rnd_.range(360);
+        s.kind = rnd_.range(5);
+        s.twinkle = rnd_.range(4) * 20;
+        s.speed = rnd_.range(100) * 0.004f + 0.4f;
+        s.slope = rnd_.range(360);
+        s.heading = rnd_.range(360);
+        s.at = s.trail = Vec3{-15.0f, 0.0f, 0.0f};
+    }
+}
+
+void Fireworks::advance(double now, const Vec3& player) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 2100) ticks_ = due - 2100;  // (long away: only the last round matters)
+    while (ticks_ < due) {
+        for (Spark& s : sparks_) {
+            if (++s.process <= 0) continue;
+            const int p = s.process;
+            if (p % 3 == 0) s.trail = s.at;
+            s.flash = 0;
+            if (p >= 160 + s.twinkle && p <= 180 + s.twinkle) {
+                const int beat = p % 20;
+                s.flash = beat == 15 || beat == 19 ? 1 : beat == 17 ? 2 : 0;
+            }
+            s.spin += 5;
+            if (s.spin >= 360) s.spin -= 360;
+            if (!s.burst) {
+                s.at.y -= 0.25f;
+                if (p > 154) s.burst = true, s.alpha = 250;
+            } else {
+                s.at.y += sinDeg(static_cast<float>(s.slope)) * s.speed;
+                const float across = cosDeg(static_cast<float>(s.slope)) * s.speed;
+                s.at.y += 0.02f;
+                s.at.x += cosDeg(static_cast<float>(s.heading)) * across;
+                s.at.z += sinDeg(static_cast<float>(s.heading)) * across;
+                s.speed *= 0.98f;
+                s.alpha -= 1;
+                if (rnd_.range(2) == 0) s.alpha -= 1;
+                s.alpha = std::max(s.alpha, 0);
+            }
+            if (p > 2000) {
+                s.process = 0;
+                s.burst = false;
+                s.heading = rnd_.range(360);
+                // from where the player is now (client units from the origin: x and y flipped, 10 a world unit)
+                s.at = Vec3{-(player.x - origin_.x) / kWorldPerUnit - 15.0f, 0.0f, (player.z - origin_.z) / kWorldPerUnit};
+                s.speed = 0.4f + rnd_.range(100) * 0.004f;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void Fireworks::draw(QuadBatch& out, const Texture* const tex[3], const Vec3& camRight, const Vec3& camUp) const {
+    static const int kColors[5][3] = {{70, 70, 255}, {255, 70, 70}, {70, 255, 70}, {255, 255, 90}, {255, 70, 255}};
+    for (const Spark& s : sparks_) {
+        if (s.alpha <= 0) continue;
+        const Texture* t = tex[s.flash];
+        if (!t) continue;
+        for (int pass = 0; pass < 2; ++pass) {
+            const Vec3& place = pass == 0 ? s.at : s.trail;
+            const float r = (pass == 0 ? 2.0f : 1.5f) * kWorldPerUnit;
+            const int alpha = s.alpha / (pass == 0 ? 1 : 2);
+            const Vec3 w = toWorld(place);
+            const Vec3 c{origin_.x + w.x, origin_.y + w.y, origin_.z + w.z};
+            const auto corner = [&](int turn) {
+                const float a = static_cast<float>((s.spin + turn) % 360);
+                const float cx = cosDeg(a) * r, cy = sinDeg(a) * r;
+                return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy,
+                            c.z + camRight.z * cx + camUp.z * cy};
+            };
+            Quad q;
+            q.tex = t;
+            if (s.flash == 0)
+                q.abgr = packColor(kColors[s.kind][0], kColors[s.kind][1], kColors[s.kind][2], std::min(255, alpha));
+            else
+                q.abgr = packColor(255, 255, 255, std::min(255, alpha / 4));
+            q.src = kSrcAlpha, q.dst = kOne;
+            // one (0) (0,1), two (90) (1,1), three (180) (1,0), four (270) (0,0)
+            q.p[0] = corner(270), q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = corner(180), q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = corner(0), q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = corner(90), q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+    }
+}
+
 HitStreaks::HitStreaks(int kind, double born, std::uint32_t seed, float awayX, float awayZ)
     : kind_(kind), away_(kind == 5 ? clientHeading(awayX, awayZ) : 0), born_(born), rnd_{seed} {}
 

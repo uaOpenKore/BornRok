@@ -728,6 +728,33 @@ private:
     std::vector<Shield> shields_;
 };
 
+// Fireworks over the player (EF_POKJUK, roBrowserLegacy Rag/Fireworks.js, CRagEffect PokBurst, PP_POKJUK drawn by
+// RenderTrailSquares): four sparks from 15 left of the player, each set off after 300-349 ticks, rising 0.25 a tick
+// unseen for 155 ticks, then bursting along a heading and slope of its own at 0.4-0.8 a tick (x0.98 a tick, sinking
+// 0.02), from 250 bright fading 1-2 a tick. A spark: a camera-facing square 2 across turning 5 a tick, added, in its
+// colour (blue, red, green, yellow, pink), and a 1.5 one half as bright where it was (kept every 3 ticks); for 21
+// ticks from 160/180/200/220 it twinkles (pok3 / pok2, white at a quarter). After 2000 ticks a spark starts over from
+// the player. Lasts for good (99999999 ticks): until the map changes.
+class Fireworks {
+public:
+    Fireworks(double born, std::uint32_t seed, const Vec3& player);
+    void advance(double now, const Vec3& player);
+    void draw(QuadBatch& out, const Texture* const tex[3], const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Spark {
+        int process = 0, spin = 0, kind = 0, twinkle = 0, slope = 0, heading = 0, flash = 0, alpha = 0;
+        float speed = 0.4f;
+        bool burst = false;
+        Vec3 at, trail;  // client units, from origin_
+    };
+    Vec3 origin_;  // world
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    Spark sparks_[4];
+};
+
 // Arcing hit streaks (roBrowserLegacy Rag/HitLine.js Streaks, CRagEffect WhiteSparkStreak / White02Burst /
 // WhiteSparkRing, PP_HITLINE3 drawn by RenderHitLine): four a tick over the kind's ticks, each a thin three-sided tube
 // of white02.bmp (added) along its last few places, flying one arc (6 a tick of a half turn) out across the ground and

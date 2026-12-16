@@ -2598,6 +2598,7 @@ void GameScene::onExit(Application& app) {
     bandSets_.clear();
     songFx_.clear();
     floorMarks_.clear();
+    auraGlows_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9791,6 +9792,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     bandSets_.clear();
     songFx_.clear();
     floorMarks_.clear();
+    auraGlows_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12383,6 +12385,33 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                          : effectId == 614 ? K::Kunai : effectId == 615 ? K::Huuma : K::Coin;
             if (thrown_.size() >= 32) thrown_.erase(thrown_.begin());
             thrown_.push_back({cfx::ThrownItem(kind, time_, Vec3{0.0f, 0.0f, 0.0f}), at});
+            return true;
+        }
+        case 554: case 610: case 611: case 681: case 700: case 693: case 694: case 701: case 702: {
+            // GlowAura.js by id (cfx::AuraGlow): the frozen hit, the success / failure marks (with _heal_effect.wav /
+            // caramel_die.wav), the map spheres (four glows of 구체*.bmp), the map glows
+            static const char* const kSphere1[4] = {"\xb1\xb8\xc3\xbc" "2.bmp", "\xb1\xb8\xc3\xbc" "3.bmp",
+                                                    "\xb1\xb8\xc3\xbc" "4.bmp", "\xb1\xb8\xc3\xbc" "5.bmp"};
+            static const char* const kSphere2[4] = {"\xb1\xb8\xc3\xbc" "12.bmp", "\xb1\xb8\xc3\xbc" "3.bmp",
+                                                    "\xb1\xb8\xc3\xbc" "14.bmp", "\xb1\xb8\xc3\xbc" "15.bmp"};
+            static const int kSphereKinds[4] = {12, 13, 11, 10};
+            if (auraGlows_.size() >= 48) auraGlows_.erase(auraGlows_.begin(), auraGlows_.begin() + 8);
+            u32 s = seed;
+            const auto add = [&](int kind, const char* tex, int life) {
+                auraGlows_.push_back({cfx::AuraGlow(kind, time_, s++, life), tex, gid, at});
+            };
+            switch (effectId) {
+                case 554: add(2, "freeze_a.bmp", 200); break;
+                case 610: add(3, "success.bmp", 100); playWorldSfx(app, "_heal_effect.wav", at); break;
+                case 611: add(3, "failed.bmp", 100); playWorldSfx(app, "caramel_die.wav", at); break;
+                case 681: case 700:
+                    for (int i = 0; i < 4; ++i) add(kSphereKinds[i], (effectId == 681 ? kSphere1 : kSphere2)[i], 36000);
+                    break;
+                case 693: add(14, "glow01.bmp", 99999999); break;
+                case 694: add(14, "glow02.bmp", 99999999); break;
+                case 701: add(15, "glow11.bmp", 99999999); break;
+                default: add(14, "glow12b .bmp", 99999999); break;
+            }
             return true;
         }
         case 34: case 6: case 221: case 138: {  // EF_TELEPORTATION / ENTRY / POTIONPILLAR / FIREPILLARON (Cylinder.js)
@@ -18880,6 +18909,17 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // GlowAura.js's pictures by id on their unit (EF_HITTEXTURE, EF_TEMP_OK/FAIL, EF_MAPSPHERE(2), EF_GLOW*).
+            if (!auraGlows_.empty()) {
+                std::erase_if(auraGlows_, [&](const AuraGlowFx& g) { return g.eff.finished(time_); });
+                for (AuraGlowFx& g : auraGlows_) {
+                    if (g.gid == app.session().accountId) g.pos = playerPos_;
+                    else if (auto a = actors_.find(g.gid); a != actors_.end()) g.pos = a->second.pos;
+                    g.eff.advance(time_);
+                    g.eff.draw(cfxBatch_, fxTexture(app, g.tex), g.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

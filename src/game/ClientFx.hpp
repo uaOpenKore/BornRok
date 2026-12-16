@@ -2441,6 +2441,29 @@ private:
     bool maximize_ = false;
 };
 
+// GlowAura.js's other kinds (roBrowserLegacy Rag/GlowAura.js Glow KINDS, CRagEffect TexturedAura, PP_EFFECTTEXTURE):
+// a camera-facing quad (square, or dart for the marks) some way below the unit's origin, turned in its own plane:
+// 2 the frozen hit (EF_HITTEXTURE freeze_a.bmp: 10 across, 10 up, swelling 0.7 a tick from tick 41 while it brightens
+// 8 a tick to 62 then fades 8; added in the client's fall-through colours from 0), 3 the marks (EF_TEMP_OK success.bmp /
+// EF_TEMP_FAIL failed.bmp: a dart 8 across 30 up from 155, nudged 3.1 / 6, white blended, fading in 10 a tick to 220,
+// out 5 from tick 200), 10-13 the map spheres' (70 / 70 / 120 / 300 across, added in colours from 3 or 4, alpha 150 or
+// 250, turning half a degree a tick either way), 14 / 15 the map glows (30 across, colours from 1 at 50 or from 5 at
+// 250). All but the still ones breathe 5% (2 degrees a tick); random starts where no angle is given.
+class AuraGlow {
+public:
+    AuraGlow(int kind, double born, std::uint32_t seed, int life);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    int kind_, life_;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int process_ = 0, alpha_ = 0, angle_ = 0, breath_ = 0;
+    float size_ = 0.0f;
+};
+
 // A picture facing the camera over a unit (roBrowserLegacy Rag/GlowAura.js, CRagEffect TexturedAura's
 // PP_EFFECTTEXTURE drawn by RenderTeiFacingSlots), its kind 4 (EF_NPC_SLOWCAST's clock, blast_mine##clock.bmp): a
 // square 6 across the middle, 30 up, its corners from 135 degrees, white, blended; fading in 10 a tick to 220 and,

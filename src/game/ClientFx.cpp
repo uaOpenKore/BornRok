@@ -2052,6 +2052,90 @@ void KyrieCage::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& ba
 
 // ---- A picture facing the camera over a unit ------------------------------------------------------------------------
 
+namespace {
+struct AuraKind { float size, below; int corners[3]; bool lit, nudge; int from, to; int angle; int shows, alpha, turns; };
+// shows: 0 at once (alpha), 1 fades, 2 swells. Colours: the client's fall-through rows from..to-1.
+const AuraKind* auraKind(int k) {
+    static const AuraKind k2{10, 10, {90, 90, 90}, false, false, 0, 6, 135, 2, 0, 0};
+    static const AuraKind k3{8, 30, {130, 50, 130}, true, true, -1, 0, 155, 1, 0, 0};
+    static const AuraKind k10{70, 0, {90, 90, 90}, false, false, 3, 6, -1, 0, 150, 1};
+    static const AuraKind k11{70, 0, {90, 90, 90}, false, false, 3, 6, -1, 0, 150, -1};
+    static const AuraKind k12{120, 0, {90, 90, 90}, false, false, 4, 6, -1, 0, 150, -1};
+    static const AuraKind k13{300, 0, {90, 90, 90}, false, false, 4, 6, -1, 0, 250, 1};
+    static const AuraKind k14{30, 0, {90, 90, 90}, false, false, 1, 6, -1, 0, 50, 1};
+    static const AuraKind k15{30, 0, {90, 90, 90}, false, false, 5, 6, -1, 0, 250, 1};
+    switch (k) {
+        case 2: return &k2; case 3: return &k3; case 10: return &k10; case 11: return &k11;
+        case 12: return &k12; case 13: return &k13; case 14: return &k14; default: return &k15;
+    }
+}
+const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
+}  // namespace
+
+AuraGlow::AuraGlow(int kind, double born, std::uint32_t seed, int life) : kind_(kind), life_(life), born_(born) {
+    const AuraKind& k = *auraKind(kind);
+    ClientRand rnd{seed};
+    size_ = k.size;
+    angle_ = k.angle >= 0 ? k.angle : rnd.range(360);
+}
+
+void AuraGlow::advance(double now) {
+    const AuraKind& k = *auraKind(kind_);
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 1440) ticks_ += ((due - ticks_ - 720) / 720) * 720;  // (whole turns of the spinning ones skipped)
+    while (ticks_ < due && ticks_ < life_) {
+        ++process_;
+        if (k.shows == 1) {
+            alpha_ = process_ < 200 ? std::min(220, alpha_ + 10) : std::max(0, alpha_ - 5);
+        } else if (k.shows == 2) {
+            if (process_ > 40) {
+                alpha_ += process_ >= 62 ? -8 : 8;
+                if (alpha_ > 0) size_ += 0.7f;
+            }
+        } else {
+            alpha_ = k.alpha;
+        }
+        if (k.turns != 0 && process_ % 2 == 0) angle_ = (angle_ + k.turns + 360) % 360;
+        alpha_ = std::clamp(alpha_, 0, 255);
+        breath_ = (breath_ + 2) % 360;
+        ++ticks_;
+    }
+}
+
+void AuraGlow::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                    const Vec3& camUp) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0) return;
+    const AuraKind& k = *auraKind(kind_);
+    const float size = size_ * sinDeg(static_cast<float>(breath_)) * 0.05f + size_;
+    const Vec3 c{base.x, base.y + k.below * kWorldPerUnit, base.z};
+    int angles[4] = {angle_, 0, 0, 0};
+    for (int i = 0; i < 3; ++i) angles[i + 1] = angles[i] - k.corners[i] < 0 ? angles[i] - k.corners[i] + 360 : angles[i] - k.corners[i];
+    Vec3 p[4];
+    for (int i = 0; i < 4; ++i) {
+        float cx = cosDeg(static_cast<float>(angles[i])) * size, cy = -sinDeg(static_cast<float>(angles[i])) * size;
+        if (k.nudge) cx += 3.1f, cy -= 6.0f;
+        cx *= kWorldPerUnit, cy *= kWorldPerUnit;
+        p[i] = Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy, c.z + camRight.z * cx + camUp.z * cy};
+    }
+    // lit: one..four as they come; added: the other way round (two, one, four, three)
+    if (!k.lit) std::swap(p[0], p[1]), std::swap(p[2], p[3]);
+    const auto quad = [&](int r, int g, int b) {
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(r, g, b, alpha_);
+        q.src = kSrcAlpha, q.dst = k.lit ? kInvSrcAlpha : kOne;
+        // one (0,1), two (1,1), three (1,0), four (0,0)
+        q.p[0] = p[3], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = p[2], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = p[0], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = p[1], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    };
+    if (k.lit) quad(255, 255, 255);
+    else
+        for (int i = k.from; i < k.to; ++i) quad(kFallThrough[i][0], kFallThrough[i][1], kFallThrough[i][2]);
+}
+
 void GlowAura::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < life_) {

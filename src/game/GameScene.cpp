@@ -11674,6 +11674,27 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (kind == K::Exit || kind == K::HealSp) playWorldSfx(app, "_heal_effect.wav", at);
             return true;
         }
+        case 17:  // EF_MAGNUMBREAK: rings and sphere where it was put (Blast.js), EF_MagnumBreak.wav
+            blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Magnum, time_), at});
+            playWorldSfx(app, "effect/ef_magnumbreak.wav", at);
+            return true;
+        case 11:  // EF_ENDURE: the sign and its streaks (Endure.js), EF_Endure.wav
+            endures_.push_back({cfx::EndureSign(time_, seed), gid, at});
+            playWorldSfx(app, "effect/ef_endure.wav", at);
+            return true;
+        case 20: case 125:  // EF_PATTACK / EF_ENCHANTPOISON: green puffs (PoisonSmoke.js), both sounds
+            poisonPuffs_.push_back({cfx::PoisonPuffs(time_, seed), false, at});
+            playWorldSfx(app, "effect/assasin_enchantpoison.wav", at);
+            playWorldSfx(app, "effect/ef_poisonattack.wav", at);
+            return true;
+        case 21:  // EF_DETOXICATION: white puffs, EF_Detoxication.wav
+            poisonPuffs_.push_back({cfx::PoisonPuffs(time_, seed), true, at});
+            playWorldSfx(app, "effect/ef_detoxication.wav", at);
+            return true;
+        case 62:  // EF_SIGHTRASHER: its fires and ring (DriftParticle.js), wizard_sightrasher.wav
+            sightRashers_.push_back({cfx::SightRasher(time_, seed), at});
+            playWorldSfx(app, "effect/wizard_sightrasher.wav", at);
+            return true;
         case 22:  // EF_SIGHT: Sight's flames for the effect's 270 ticks
             sightFx_.erase(gid);
             sightFx_[gid] = {time_, time_ + 270 * cfx::kTickSec};

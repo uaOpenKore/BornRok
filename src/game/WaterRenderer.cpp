@@ -1,6 +1,7 @@
 #include "game/WaterRenderer.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -148,6 +149,10 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     // stands above the plane and hides it; so does a neighbour map's ground drawn beside us.
     u32 edgeStrips = 0;
     strips_.clear();
+    for (auto& e : edgeCells_) e.clear();
+    w_ = W;
+    h_ = H;
+    waterY_ = waterY;
     cellIdx_ = static_cast<u32>(idx.size());
     if (!verts.empty()) {
         constexpr int kEdgeReach = 20;
@@ -182,6 +187,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         for (int x = 0; x < iW; ++x) {
             for (int y = 0; y < std::min(kEdgeReach, iH); ++y)
                 if (isWet(x, y)) {
+                    edgeCells_[0].push_back(static_cast<u32>(x));
                     cur = 1;
                     quad(static_cast<float>(x), static_cast<float>(x + 1), -kHorizon, static_cast<float>(y));
                     if (x == 0) zLo0 = true;
@@ -190,6 +196,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
                 }
             for (int y = iH - 1; y >= std::max(0, iH - kEdgeReach); --y)
                 if (isWet(x, y)) {
+                    edgeCells_[1].push_back(static_cast<u32>(x));
                     cur = 2;
                     quad(static_cast<float>(x), static_cast<float>(x + 1), static_cast<float>(y + 1), iH + kHorizon);
                     if (x == 0) zHi0 = true;
@@ -200,6 +207,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         for (int y = 0; y < iH; ++y) {
             for (int x = 0; x < std::min(kEdgeReach, iW); ++x)
                 if (isWet(x, y)) {
+                    edgeCells_[2].push_back(static_cast<u32>(y));
                     cur = 4;
                     quad(-kHorizon, static_cast<float>(x), static_cast<float>(y), static_cast<float>(y + 1));
                     if (y == 0) low0 = true;
@@ -208,6 +216,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
                 }
             for (int x = iW - 1; x >= std::max(0, iW - kEdgeReach); --x)
                 if (isWet(x, y)) {
+                    edgeCells_[3].push_back(static_cast<u32>(y));
                     cur = 8;
                     quad(static_cast<float>(x + 1), iW + kHorizon, static_cast<float>(y), static_cast<float>(y + 1));
                     if (y == 0) lowW = true;
@@ -334,6 +343,12 @@ void WaterRenderer::destroy() {
     cellIdx0_ = 0;
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
+    if (bgfx::isValid(wallVbh_)) bgfx::destroy(wallVbh_);
+    wallVbh_ = BGFX_INVALID_HANDLE;
+    wallVerts_ = 0;
+    wallMask_ = 0;
+    wallDy_ = 0.0f;
+    for (auto& e : edgeCells_) e.clear();
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(reflSampler_)) bgfx::destroy(reflSampler_);
     if (bgfx::isValid(fade_)) bgfx::destroy(fade_);
@@ -376,11 +391,13 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
         if (ranges.back().first + ranges.back().second == st.start) ranges.back().second += st.count;
         else ranges.push_back({st.start, st.count});
     }
-    for (const auto& [rs, rc] : ranges) {
-    if (rc == 0) continue;
+    const auto draw = [&](u32 rs, u32 rc, bool wall) {
     if (offset) bgfx::setTransform(offset);
-    bgfx::setVertexBuffer(0, vbh_);
-    bgfx::setIndexBuffer(ibh_, rs, rc);
+    if (wall) bgfx::setVertexBuffer(0, wallVbh_, 0, wallVerts_);
+    else {
+        bgfx::setVertexBuffer(0, vbh_);
+        bgfx::setIndexBuffer(ibh_, rs, rc);
+    }
     bgfx::setTexture(0, sampler_, frames_[frame]);
     bgfx::setUniform(fade_, fade);
     if (newShader_) {
@@ -404,7 +421,52 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
     }
     bgfx::setState(state);
     bgfx::submit(0, program_);
+    };
+    for (const auto& [rs, rc] : ranges)
+        if (rc) draw(rs, rc, false);
+    if (bgfx::isValid(wallVbh_) && wallVerts_) draw(0, 0, true);  // the wall down/up to the current map's water
+}
+
+void WaterRenderer::setWall(u8 mask, float dy) {
+    if (!ready_) return;
+    if (std::fabs(dy) < 0.05f) mask = 0;
+    if (mask == wallMask_ && std::fabs(dy - wallDy_) < 0.01f) return;
+    wallMask_ = mask;
+    wallDy_ = dy;
+    if (bgfx::isValid(wallVbh_)) bgfx::destroy(wallVbh_);
+    wallVbh_ = BGFX_INVALID_HANDLE;
+    wallVerts_ = 0;
+    if (!mask) return;
+    // quads on the edge line, the texture tiling every 5 cells along the edge and up the wall like the surface
+    std::vector<WVertex> v;
+    const float W = static_cast<float>(w_), H = static_cast<float>(h_), y0 = waterY_, y1 = waterY_ + dy;
+    const float v0 = 0.0f, v1 = dy / 5.0f;
+    auto quad = [&](float ax, float az, float bx, float bz, float ua, float ub) {
+        const WVertex p0{ax, y0, az, ua, v0, 0xffffffffu}, p1{bx, y0, bz, ub, v0, 0xffffffffu};
+        const WVertex p2{bx, y1, bz, ub, v1, 0xffffffffu}, p3{ax, y1, az, ua, v1, 0xffffffffu};
+        v.insert(v.end(), {p0, p1, p2, p0, p2, p3});
+    };
+    for (int side = 0; side < 4; ++side) {
+        if (!(mask & (1u << side))) continue;
+        for (const u32 c : edgeCells_[side]) {
+            const float a = static_cast<float>(c), b = a + 1.0f, ua = a / 5.0f, ub = b / 5.0f;
+            switch (side) {
+                case 0: quad(W - a, 0.0f, W - b, 0.0f, ua, ub); break;  // world z low
+                case 1: quad(W - a, H, W - b, H, ua, ub); break;        // world z high
+                case 2: quad(W, a, W, b, ua, ub); break;                // cell x low = world x high
+                default: quad(0.0f, a, 0.0f, b, ua, ub); break;         // world x low
+            }
+        }
     }
+    if (v.empty()) return;
+    bgfx::VertexLayout layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .end();
+    wallVbh_ = bgfx::createVertexBuffer(bgfx::copy(v.data(), static_cast<u32>(v.size() * sizeof(WVertex))), layout);
+    wallVerts_ = static_cast<u32>(v.size());
 }
 
 u64 WaterRenderer::cpuBytes() const {

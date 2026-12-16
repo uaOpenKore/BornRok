@@ -114,6 +114,11 @@ public:
     void setWaterEdgeBlock(u8 mask) { waterEdgeBlock_ = mask; }
     // Drawn beside another map with water: its water at that world height (one sea); nullopt = its own, moved.
     void setNeighborWaterY(std::optional<float> y) { neighborWaterY_ = y; }
+    // Drawn beside the current map: its water walled on the `mask` sides from its own plane to local height y (the
+    // current map's water in this map's coordinates); mask 0 = none.
+    void setWaterWall(u8 mask, float localY) {
+        if (water_.ready()) water_.setWall(mask, localY + map_.rsw.water().level * 0.1f);
+    }
     // Seamless warps: its models left out (under a docked town's ground), by placement; empty = all drawn.
     void setOwnHidden(std::vector<u8> hidden) { ownHidden_ = std::move(hidden); }
     bool groundBlended() const { return groundBlended_; }

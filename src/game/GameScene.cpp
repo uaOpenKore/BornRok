@@ -14694,6 +14694,20 @@ void GameScene::render(Application& app) {
                     if (o.r != m.r) mask |= side_toward(m.x0, m.z0, m.x1, m.z1, o.x0, o.z0, o.x1, o.z1);
                 m.r->setWaterEdgeBlock(mask);
             }
+            // A neighbour's water meets ours with a wall on its side toward the current map (S. 16.12: «у соседа вода у
+            // края пусть тайлится вертикальной стеной на краю, нужно свести воду соседей с водой текущей карты»).
+            const bool curWet = renderer_.ready() && renderer_.hasWater();
+            const float curY = curWet ? renderer_.waterLevelY() : 0.0f;
+            const Rect cur = renderer_.ready() ? rectOf(renderer_, Mat4::identity()) : Rect{};
+            for (auto& sm : standby_) {
+                if (!sm.r || !sm.r->ready()) continue;
+                u8 wm = 0;
+                if (curWet && sm.beside) {
+                    const Rect n = rectOf(*sm.r, sm.offset);
+                    wm = side_toward(n.x0, n.z0, n.x1, n.z1, cur.x0, cur.z0, cur.x1, cur.z1);
+                }
+                sm.r->setWaterWall(wm, curY - sm.offset.m[13]);
+            }
         }
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
         // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).

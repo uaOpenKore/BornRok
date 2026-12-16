@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <array>
 #include <vector>
 
 #include "core/Types.hpp"
@@ -58,6 +59,10 @@ public:
     // edgeBlock: the sides (1 world z low, 2 z high, 4 world x high, 8 world x low) with another map beside them,
     // whose strips to the horizon are left out (S. 15.12: a neighbour's sea strip flooded the current map).
     void render(double time, const ReflectionParams& refl = {}, const float* offset = nullptr, u8 edgeBlock = 0) const;
+    // Seamless warps (S. 16.12: «у соседа вода у края пусть тайлится вертикальной стеной на краю, нужно свести воду
+    // соседей с водой текущей карты»): a vertical sheet of water on the `mask` sides' edges, by the columns whose
+    // water reaches the edge, from this map's water plane dy up (or down) to the current map's. mask 0 / dy ~0: none.
+    void setWall(u8 mask, float dy);
 
 private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_water + fs_water (or sprite3d fallback)
@@ -80,6 +85,13 @@ private:
     std::vector<u32> idx0_;                    // the indices as loaded (all cells, then the strips)
     std::vector<Strip> strips0_;
     u32 cellIdx0_ = 0;
+    std::array<std::vector<u32>, 4> edgeCells_;  // per side (1, 2, 4, 8): the cells along it with water by the edge
+    u32 w_ = 0, h_ = 0;
+    float waterY_ = 0.0f;                        // the plane's local height
+    bgfx::VertexBufferHandle wallVbh_ = BGFX_INVALID_HANDLE;
+    u32 wallVerts_ = 0;
+    u8 wallMask_ = 0;
+    float wallDy_ = 0.0f;
     int animSpeed_ = 3;                         // RSW water anim speed (frame pacing)
     bool ready_ = false;
 };

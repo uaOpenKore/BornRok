@@ -12176,6 +12176,33 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         // Effects the skills already draw, here by id too (scripts' specialeffect, the 0x1f3 / 0x284 packets), on the
         // unit or where it stands; their sounds as the rbl Rag files have them
+        case 338: case 582: {  // EF_ANGEL2 (Super Novice's angel) / EF_ANGEL3 (the hanbok angel) (SuperAngel.js)
+            // 이팩트/천사, 천사날개 (again every 3 ticks to 18, fainter), 깃털1, 깃털2; 한복천사(날개), 한복천사; at
+            // ticks 65 and 66 the angel's blue slashes (LevelSlash.js, ring_blue.tga)
+            static const char* const kAngel = "\xc3\xb5\xbb\xe7";                                   // 천사
+            static const char* const kWings = "\xc3\xb5\xbb\xe7\xb3\xaf\xb0\xb3";               // 천사날개
+            static const char* const kFeather1 = "\xb1\xea\xc5\xd0" "1";                           // 깃털1
+            static const char* const kFeather2 = "\xb1\xea\xc5\xd0" "2";                           // 깃털2
+            static const char* const kHanbok = "\xc7\xd1\xba\xb9\xc3\xb5\xbb\xe7";              // 한복천사
+            static const char* const kHanbokWings = "\xc7\xd1\xba\xb9\xc3\xb5\xbb\xe7(\xb3\xaf\xb0\xb3)";  // 한복천사(날개)
+            const auto angel = [&](const char* sprite, int type, int late) {
+                SpriteFx s;
+                s.gid = gid, s.born = time_ + late * cfx::kTickSec, s.pos = at, s.life = 200 - late;
+                s.sprite = sprite, s.angel = type, s.late = late, s.alpha = 0.0f;
+                spriteFxs_.push_back(s);
+            };
+            if (effectId == 338) {
+                angel(kAngel, 0, 0);
+                for (int t = 0; t <= 18; t += 3) angel(kWings, 1, t);
+                angel(kFeather1, 2, 0);
+                angel(kFeather2, 3, 0);
+            } else {
+                for (int t = 0; t <= 18; t += 3) angel(kHanbokWings, 11, t);
+                angel(kHanbok, 10, 0);
+            }
+            levelSlashes_.push_back({cfx::LevelSlashes(time_, 65, 2.0f, false, 200), gid, at, "ring_blue.tga"});
+            return true;
+        }
         case 410:  // EF_RAINBOW (Rainbow.js)
             if (rainbows_.size() >= 8) rainbows_.erase(rainbows_.begin());
             rainbows_.push_back({cfx::Rainbow(time_), at, Vec3{}});
@@ -18143,6 +18170,33 @@ void GameScene::render(Application& app) {
                     }
                     int frame = static_cast<int>((ticks - s.start) / std::max(1, s.animSpeed));
                     const int nf = actor->actionFrames(action);
+                    if (s.angel >= 0) {  // SuperAngel.js: replay its ticks to its age
+                        const int type = s.angel, age = static_cast<int>(ticks);
+                        float alpha = 0.0f;
+                        for (int a = 1; a <= age; ++a) {
+                            if (a < 50) {
+                                if (s.late != 0) { if (alpha < 40 - s.late) alpha += 1; }
+                                else if (type == 1) { if (alpha < 200) alpha += 5; }
+                                else if (type == 10) alpha = std::min(255.0f, alpha + 10);
+                                else if (type == 11) alpha = 0;
+                                else if (type >= 2) { if (a < 30 && alpha < 150) alpha += 5; }
+                                else if (alpha < 245) alpha += 5;
+                            }
+                            int after = 75, by = s.late != 0 ? 3 : 6;
+                            if (type == 0) after = 100, by = 4;
+                            else if (type == 2) after = 30, by = 3;
+                            else if (type == 3) after = 60, by = 3;
+                            else if (type == 10) after = 100, by = 6;
+                            if (a > after) alpha = std::max(0.0f, alpha - by);
+                        }
+                        const bool hanbok = type >= 10;
+                        const int step = hanbok ? 4 : 3;
+                        frame = age > 30 ? std::min(age / step - 30 / step, hanbok ? 15 : 29) : 0;
+                        if (nf > 0) frame = std::min(frame, nf - 1);
+                        s.alpha = alpha / 255.0f;
+                        s.lift = (hanbok ? 30.0f : 40.0f) + 0.1f * static_cast<float>(age);
+                        if (s.alpha <= 0.0f) return false;
+                    }
                     if (s.loop && nf > 0) frame %= nf;
                     if (frame >= nf) return true;
                     const Vec3 at{s.pos.x, s.pos.y + s.lift * cfx::kWorldPerUnit, s.pos.z};

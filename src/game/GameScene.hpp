@@ -1086,7 +1086,10 @@ private:
                       bool loop = false;  // plays its frames over and over for its life
                       float alpha = 1.0f;
                       Vec3 tint{1.0f, 1.0f, 1.0f};  // multiplies the sprite's colours (EF_DARKBREATH: red)
-                      std::array<int, 4> facing{-1, -1, -1, -1}; u32 toward = 0; };
+                      std::array<int, 4> facing{-1, -1, -1, -1}; u32 toward = 0;
+                      // SuperAngel.js (EF_ANGEL2 / 3): its kind (0 angel, 1 wings, 2 / 3 feathers, 10 hanbok angel,
+                      // 11 its wings; -1 not one) and the master's tick it came on; its alpha, rise and frames by age
+                      int angel = -1, late = 0; };
     std::vector<SpriteFx> spriteFxs_;
     struct KouenkaFx { cfx::Kouenka eff; Vec3 pos; };
     struct KyrieCageFx { cfx::KyrieCage eff; u32 gid = 0; Vec3 pos; };

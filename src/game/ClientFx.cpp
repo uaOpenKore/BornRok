@@ -887,6 +887,81 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Arcs of lightning (Feeling the Sun, Moon and Stars) -------------------------------------------------------------
+
+ElectricRing::ElectricRing(double born, std::uint32_t seed) : born_(born), seed_(seed), rnd_{seed} {}
+
+void ElectricRing::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        for (Arc& a : arcs_) {
+            ++a.process;
+            a.across += 0.4f;
+            if (a.across > 15.0f) a.alpha -= 2;
+            if (a.process <= 25) a.alpha += rnd_.range(4) + 5;
+        }
+        if (ticks_ >= 20 && ticks_ <= 23)
+            for (int turn : {0, 180})
+                for (int i = 0; i < 4; ++i) {
+                    Arc a;
+                    a.dip = rnd_.range(11) * 0.01f;
+                    a.angle = i * 45 + turn;
+                    arcs_.push_back(a);
+                }
+        ++ticks_;
+    }
+}
+
+void ElectricRing::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    ClientRand shake{seed_ ^ static_cast<std::uint32_t>(ticks_ * 2654435761u)};  // a new shake each tick
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Arc& a : arcs_) {
+        Vec3 jitter[21];
+        for (int i = 0; i < 20; ++i) {
+            const float y = shake.range(7) * 0.1f - 0.3f, x = shake.range(7) * 0.1f - 0.3f, z = shake.range(7) * 0.1f - 0.3f;
+            jitter[i] = {x, y, z};
+        }
+        jitter[20] = {};
+        if (a.alpha <= 0 || a.process <= 0) continue;
+        const auto point = [&](int index) {
+            const int angle = 9 * (21 - index);
+            const float reach = angle / 90.0f * a.across;
+            return Vec3{cosDeg(static_cast<float>(a.angle)) * reach + jitter[index].x,
+                        -a.across * sinDeg(static_cast<float>(angle)) * a.dip + jitter[index].y - 2.0f,
+                        sinDeg(static_cast<float>(a.angle)) * reach + jitter[index].z};
+        };
+        for (int piece = 1; piece < 19; ++piece) {
+            const Vec3 nearP = point(piece), farP = point(piece + 1);
+            const int alpha = a.alpha - piece * 5;
+            if (alpha <= 0) continue;
+            const float side = static_cast<float>((LineStreaks::heading(nearP.x - farP.x, nearP.z - farP.z) + 90) % 360);
+            Vec3 lastS{}, lastE{};
+            for (int ang = 0; ang <= 360; ang += 120) {
+                const float across = 0.1f * cosDeg(static_cast<float>(ang)), up = 0.1f * sinDeg(static_cast<float>(ang));
+                const float ox = across * cosDeg(side), oz = across * sinDeg(side);
+                const Vec3 s{ox + nearP.x, up + nearP.y, oz + nearP.z}, e{ox + farP.x, up + farP.y, oz + farP.z};
+                if (ang > 0) {
+                    // RenderTeiRect(start, end, prevEnd, prevStart): one (0,1), two (1,1), three (1,0), four (0,0)
+                    Quad q;
+                    q.tex = tex;
+                    q.abgr = packColor(std::min(255, 6 * piece), std::min(255, 6 * piece), 255, std::min(255, alpha));
+                    q.src = kSrcAlpha, q.dst = kOne;
+                    q.p[0] = place(lastS), q.u[0] = 0, q.v[0] = 0;
+                    q.p[1] = place(lastE), q.u[1] = 1, q.v[1] = 0;
+                    q.p[2] = place(s), q.u[2] = 0, q.v[2] = 1;
+                    q.p[3] = place(e), q.u[3] = 1, q.v[3] = 1;
+                    out.add(q);
+                }
+                lastS = s, lastE = e;
+            }
+        }
+    }
+}
+
 // ---- The flower cast (the Warmths) ----------------------------------------------------------------------------------
 
 FlowerCast::FlowerCast(double born) : born_(born) {

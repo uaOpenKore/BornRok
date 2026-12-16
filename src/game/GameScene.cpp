@@ -2444,6 +2444,7 @@ void GameScene::onExit(Application& app) {
     streakTrails_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
+    electricRings_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5952,6 +5953,16 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Feeling the Sun, Moon and Stars (427, SG_FEEL): the client's EF_ELECTRIC blue arcs of lightning
+                    // bursting out round the star gladiator, T_전기.wav (roBrowserLegacy effectId 432, Rag/ElectricRing.js)
+                    if (sn.skillId == 427 && sn.fail != 0) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) electricRings_.push_back({cfx::ElectricRing(time_, sn.src * 2654435761u + 432u), cp});
+                    }
                     // Warmth of the Sun / Moon / Stars (428-430, SG_*_WARM): the client's EF_FLOWERCAST two rings of
                     // blooming pale blue bands round the star gladiator, T_안락한마법.wav (roBrowserLegacy effectId 488,
                     // Rag/FlowerCast.js). Comfort of the Sun / Moon / Stars (431-433): EF_BLUECASTING's gathering
@@ -8958,6 +8969,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     streakTrails_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
+    electricRings_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15839,6 +15851,17 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Feeling's arcs of lightning (EF_ELECTRIC), where the star gladiator stood.
+            if (!electricRings_.empty()) {
+                std::erase_if(electricRings_, [&](const ElectricRingFx& e) { return e.eff.finished(time_); });
+                for (ElectricRingFx& e : electricRings_) {
+                    e.eff.advance(time_);
+                    if (!e.sounded && e.eff.soundDue())
+                        e.sounded = true, playWorldSfx(app, "effect/t_\xc0\xfc\xb1\xe2.wav", e.pos);
+                    e.eff.draw(cfxBatch_, fxTexture(app, "elec1.tga"), e.pos);
                 }
                 cfxBatch_.flush(pass);
             }

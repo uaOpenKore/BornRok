@@ -1654,6 +1654,29 @@ private:
     Ring rings_[8];
 };
 
+// Arcs of lightning bursting out round a unit (EF_ELECTRIC, Feeling the Sun, Moon and Stars; roBrowserLegacy
+// Rag/ElectricRing.js, CRagEffect ElectricRingLate's PP_ELECTRIC drawn by RenderLightningArc): on its 20th to 23rd ticks
+// two sets of four arcs (0..135 and 180..315 degrees) from the unit's feet, each a half circle stood on its end in 18
+// thin three-sided tubes of elec1.tga, added, blue whitening toward the far end, its points shaking up to 0.3; growing
+// 0.4 a tick across and dipping up to a tenth of that; brightening 5 to 8 a tick for 25 ticks and past 15 across fading
+// 2 a tick, each piece 5 fainter. T_전기.wav at its 25th tick. 300 ticks.
+class ElectricRing {
+public:
+    ElectricRing(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    bool soundDue() const { return ticks_ > 25; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Arc { int process = 0, alpha = 0, angle = 0; float across = 0, dip = 0; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::uint32_t seed_ = 0;
+    ClientRand rnd_;
+    std::vector<Arc> arcs_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

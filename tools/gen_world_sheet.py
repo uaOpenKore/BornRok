@@ -8,6 +8,11 @@ The optional server map cache adds each map's size in cells (xs, ys): the world 
 import json, os, struct, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Boxes the site draws as a 32x32 marker, not the map's size: the seamless warps scale cells by a tile's pixels, so a
+# 400-cell field in a 32 px box stood ~1.8x too far from its neighbours and its warps were thrown out as aside
+# (S. 2026-12-16: «проблема с определением соседей у pay_gld ... с западной картой»). Its real box: the gap between
+# moc_fild02 (right 904) and payon (left 967), 58 px like the 400-cell fields around, below pay_fild04 (bottom 760).
+BOX = {"pay_gld": (906, 761, 58, 58)}
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 tiles = sorted(d["world"], key=lambda t: t["id"])
 size = {}
@@ -24,7 +29,8 @@ with open(os.path.join(ROOT, "src", "resource", "EmbeddedWorldSheet.cpp"), "w") 
     o.write("static const WorldTile kTiles[] = {\n")
     for t in tiles:
         xs, ys = size.get(t["id"], (0, 0))
-        o.write('    {"%s", %d, %d, %d, %d, %d, %d},\n' % (t["id"], t["l"], t["t"], t["w"], t["h"], xs, ys))
+        l, tp, w, h = BOX.get(t["id"], (t["l"], t["t"], t["w"], t["h"]))
+        o.write('    {"%s", %d, %d, %d, %d, %d, %d},\n' % (t["id"], l, tp, w, h, xs, ys))
     o.write("};\n\nconst WorldTile* worldSheet(std::size_t& n, int& w, int& h) {\n")
     o.write("    n = sizeof(kTiles) / sizeof(kTiles[0]);\n    w = %d;\n    h = %d;\n    return kTiles;\n}\n\n" % (d["W"], d["H"]))
     o.write("}  // namespace uaro::ref\n")

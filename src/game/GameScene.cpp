@@ -8820,6 +8820,7 @@ void GameScene::startSeams() {
         std::shared_ptr<GrassRenderer::Prepared> grass;
         std::string sig;
         bool skip = false;  // cut as last time: blended (it shapes the current map) but not rebuilt
+        float ox = 0.0f, oz = 0.0f;  // its world offset (the current map's world)
     };
     std::vector<Job> jobs;
     const MapData& od = renderer_.data();
@@ -8862,11 +8863,25 @@ void GameScene::startSeams() {
                    static_cast<int>(std::lround(sm.offset.m[12]));
             j.sy = static_cast<int>(std::lround(sm.offset.m[14]));
             j.lift = sm.offset.m[13];
+            j.ox = sm.offset.m[12];
+            j.oz = sm.offset.m[14];
             j.beside = true;
             any = true;
         }
         jobs.push_back(std::move(j));
     }
+    // The neighbours' joints with each other, cut and blended as with the current map (S. 16.12: «стыки карт между
+    // соседями нужно также делать подрезку как и с основной»): the pairs that lie beside each other.
+    std::vector<std::pair<usize, usize>> pairs;
+    for (usize a = 1; a < jobs.size(); ++a)
+        for (usize b = a + 1; b < jobs.size(); ++b) {
+            const Job& A = jobs[a];
+            const Job& B = jobs[b];
+            if (!A.beside || !B.beside) continue;
+            const float aw = static_cast<float>(A.gnd.width()), ah = static_cast<float>(A.gnd.height());
+            const float bw = static_cast<float>(B.gnd.width()), bh = static_cast<float>(B.gnd.height());
+            if (side_toward(A.ox, A.oz, A.ox + aw, A.oz + ah, B.ox, B.oz, B.ox + bw, B.oz + bh)) pairs.push_back({a, b});
+        }
     if (!any) return;  // nothing beside, nothing to put back
     // Only the maps whose cut changed are rebuilt (S. 15.12: every new standby map rebuilt all of them, ~1-2 s of
     // worker, 100-330 ms on the game thread and then a 200-570 ms present): a neighbour by its own placement and
@@ -8889,6 +8904,11 @@ void GameScene::startSeams() {
             j.sig = mapBase_ + (j.beside ? "|" + std::to_string(j.sx) + "," + std::to_string(j.sy) + "," + f(j.lift) +
                                                "|" + std::to_string(sides)
                                          : std::string("|apart"));
+            for (const auto& [a, b] : pairs)  // a neighbour beside it, where it lies (its joint with it)
+                if (a == i || b == i) {
+                    const Job& o = jobs[a == i ? b : a];
+                    j.sig += "|" + o.name + "@" + std::to_string(o.sx) + "," + std::to_string(o.sy) + "," + f(o.lift);
+                }
             all += j.name + ":" + j.sig + ";";
             const auto it = seamSig_.find(j.name);
             j.skip = it != seamSig_.end() && it->second == j.sig;
@@ -8902,7 +8922,7 @@ void GameScene::startSeams() {
     }
     if (seamFut_.valid()) seamOld_.push_back(std::move(seamFut_));  // superseded: dropped when it is done
     seamStartT_ = time_;
-    seamFut_ = std::async(std::launch::async, [jobs = std::move(jobs)]() mutable {
+    seamFut_ = std::async(std::launch::async, [jobs = std::move(jobs), pairs = std::move(pairs)]() mutable {
         prof::g_background = true;  // not a frame's work
         configureCurrentThread(ThreadRole::Background, "map seams");
         std::vector<SeamGround> out;
@@ -8914,6 +8934,17 @@ void GameScene::startSeams() {
                 cells[i] += n;
                 cells[0] += n;
             }
+        for (const auto& [a, b] : pairs) {  // neighbour with neighbour: b's cell (x, y) at a's (x + sx, y + sy)
+            Job& A = jobs[a];
+            Job& B = jobs[b];
+            // the same world cell: x = ox + W - wx per map (both grids mirror X), z = wz - oz
+            const int psx = static_cast<int>(std::lround(A.ox - B.ox)) + static_cast<int>(A.gnd.width()) -
+                            static_cast<int>(B.gnd.width());
+            const int psy = static_cast<int>(std::lround(B.oz - A.oz));
+            const usize n = blend_seam(A.gnd, A.rim, B.gnd, B.rim, psx, psy, B.lift - A.lift);
+            cells[a] += n;
+            cells[b] += n;
+        }
         for (usize i = 0; i < jobs.size(); ++i) {
             SeamGround g;
             g.name = jobs[i].name;

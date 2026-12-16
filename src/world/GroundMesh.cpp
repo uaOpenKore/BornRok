@@ -160,16 +160,18 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded)
     // The cut's edge closed (seamless warps): where the seams dropped a neighbour cell, the cell left gets a wall of its
     // top tile's texture from its edge down to the map's lowest ground, the tile repeated every cube of height, so a
     // mountain cut through shows a face, not its hollow inside.
-    if (loaded && loaded->size() == cubes.size()) {
+    // Also the map's own edges and the cells with no ground (S. 16.12: «на локациях край земли должен опускаться до
+    // низу, а то горы пустотой светят»): every ground cell beside the map's end or a cell without ground.
+    {
+        const std::vector<GndCube>& all = (loaded && loaded->size() == cubes.size()) ? *loaded : cubes;
         f32 low = -1e30f;  // RO heights grow downward: the lowest ground is the largest
-        for (const GndCube& lc : *loaded)
+        for (const GndCube& lc : all)
             if (lc.tileUp >= 0)
                 for (f32 h : lc.height) low = std::max(low, h);
         const f32 bottom = low + 10.0f;
         auto dropped = [&](i32 nx, i32 ny) {
-            if (nx < 0 || ny < 0 || nx >= static_cast<i32>(W) || ny >= static_cast<i32>(H)) return false;
-            const usize i = static_cast<usize>(ny) * W + static_cast<usize>(nx);
-            return cubes[i].tileUp < 0 && (*loaded)[i].tileUp >= 0;
+            if (nx < 0 || ny < 0 || nx >= static_cast<i32>(W) || ny >= static_cast<i32>(H)) return true;
+            return !surfaceOk(cubes[static_cast<usize>(ny) * W + static_cast<usize>(nx)].tileUp);
         };
         for (u32 y = 0; y < H; ++y)
             for (u32 x = 0; x < W; ++x) {

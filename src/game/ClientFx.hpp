@@ -2441,6 +2441,25 @@ private:
     bool maximize_ = false;
 };
 
+// First Aid's sparkle (EF_FIRSTAID, roBrowserLegacy Rag/FirstAid.js, CRagEffect FirstAid's PP_FIRSTAID): pikapika2.bmp
+// facing the camera 12 above where the unit was, 10 out breathing 5% (3 degrees a tick from a random phase), turned at
+// random, pale blue (150,150,250), added; brightening 4 a tick for 20 ticks, from its 101st fading 1 a tick (on
+// ecl_fild01 no brighter than 100). 299 ticks.
+class FirstAidSparkle {
+public:
+    FirstAidSparkle(double born, std::uint32_t seed, bool dim);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 299; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    double born_ = 0.0;
+    bool dim_ = false;
+    int turn_ = 0, alpha_ = 0, age_ = 0;
+    float breath_ = 0.0f;
+    long ticks_ = 0;
+};
+
 // A footprint on the ground (roBrowserLegacy Rag/Footprints.js, CRagEffect TexturedRise's PP_FOOT drawn by
 // RenderSizedSquare), following its unit, 340 ticks: a square of foot_l_b / foot_r_b.tga (EF_FOOT / 2: 5 across 0.9 out,
 // blended) or foot_l2 / foot_r2.tga (EF_FOOT3 / 4: 6, added twice over), 0.2 up, turned `turn` (the effect's deltaPos

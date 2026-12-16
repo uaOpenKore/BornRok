@@ -2084,6 +2084,49 @@ const AuraKind* auraKind(int k) {
 const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
 }  // namespace
 
+FirstAidSparkle::FirstAidSparkle(double born, std::uint32_t seed, bool dim) : born_(born), dim_(dim) {
+    ClientRand rnd{seed};
+    turn_ = rnd.range(360);
+    breath_ = static_cast<float>(rnd.range(360));
+}
+
+void FirstAidSparkle::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 299) {
+        ++age_;
+        breath_ += 3.0f;
+        if (breath_ >= 360.0f) breath_ -= 360.0f;
+        if (age_ <= 20) alpha_ += 4;
+        if (age_ > 100) alpha_ = std::max(0, alpha_ - 1);
+        if (dim_) alpha_ = std::min(alpha_, 100);
+        ++ticks_;
+    }
+}
+
+void FirstAidSparkle::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                           const Vec3& camUp) const {
+    if (!tex || alpha_ <= 0) return;
+    const float radius = (10.0f * sinDeg(static_cast<float>(static_cast<int>(breath_))) * 0.05f + 10.0f) * kWorldPerUnit;
+    const Vec3 c{base.x, base.y + 12.0f * kWorldPerUnit, base.z};
+    Vec3 k[4];
+    int angle = turn_;
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0) angle = angle + 90 < 360 ? angle + 90 : angle - 270;
+        const float cx = cosDeg(static_cast<float>(angle)) * radius, cy = sinDeg(static_cast<float>(angle)) * radius;
+        k[i] = Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy, c.z + camRight.z * cx + camUp.z * cy};
+    }
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(150, 150, 250, std::min(255, alpha_));
+    q.src = kSrcAlpha, q.dst = kOne;
+    // one (0,1), two (1,1), three (1,0), four (0,0)
+    q.p[0] = k[3], q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = k[2], q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = k[0], q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = k[1], q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
+}
+
 void Footprint::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 340) {

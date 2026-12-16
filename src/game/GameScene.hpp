@@ -446,6 +446,8 @@ private:
     struct AuraGlowFx { cfx::AuraGlow eff; const char* tex; u32 gid = 0; Vec3 pos; };
     struct FootprintFx { cfx::Footprint eff; const char* tex; u32 gid = 0; Vec3 pos; };
     std::vector<FootprintFx> footprints_;  // EF_FOOT .. EF_FOOT4
+    struct FirstAidFx { cfx::FirstAidSparkle eff; Vec3 pos; };
+    std::vector<FirstAidFx> firstAids_;  // EF_FIRSTAID's sparkle by id, where made
     std::vector<AuraGlowFx> auraGlows_;  // GlowAura.js kinds by id (EF_HITTEXTURE, TEMP_OK/FAIL, MAPSPHERE, GLOW1/2/11/12)
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };

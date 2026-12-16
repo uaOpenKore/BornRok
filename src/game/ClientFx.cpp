@@ -1386,6 +1386,39 @@ void EndureSign::draw(QuadBatch& out, const Texture* sign, const Texture* streak
     for (const Pic& s : streaks_) put(s, streak, true);
 }
 
+// ---- Poison puffs -------------------------------------------------------------------------------------------------
+
+PoisonPuffs::PoisonPuffs(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+
+void PoisonPuffs::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && (ticks_ < 100 || !puffs_.empty())) {
+        const int t = ticks_++;
+        if (t < 100 && t % 5 == 0) {
+            Puff p;
+            p.launched = t;
+            const float heading = static_cast<float>(rnd_.range(360));
+            const float out = static_cast<float>(rnd_.range(6) + 2);
+            p.offset = {sinDeg(heading) * out, 0.0f, cosDeg(heading) * out};
+            p.speed = static_cast<float>(rnd_.range(30) + 30) / 100.0f;
+            p.slowing = -(p.speed / 40.0f) * 0.5f;
+            p.size = static_cast<float>(rnd_.range(50) + 40) / 100.0f;
+            if (40 > 100 - t) p.fading = 0;  // would outlive the effect: never shows
+            puffs_.push_back(p);
+        }
+        for (Puff& p : puffs_) {
+            p.speed += p.slowing;
+            p.rise += p.speed;
+            p.roll += 3.0f;
+            if (p.tick == 32) p.fading = -p.alpha / 8.0f;
+            p.alpha = std::clamp(p.alpha + p.fading, 0.0f, 254.0f);
+            ++p.tick;
+        }
+        puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [](const Puff& p) { return p.tick > 40; }),
+                     puffs_.end());
+    }
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

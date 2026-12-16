@@ -417,6 +417,10 @@ private:
     std::vector<BlastFx> blasts_;  // Magnum Break's blast (EF_MAGNUMBREAK)
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     std::vector<EndureFx> endures_;  // Endure (EF_ENDURE)
+    struct PoisonFx { cfx::PoisonPuffs eff; bool detox = false; Vec3 pos; };
+    std::vector<PoisonFx> poisonPuffs_;  // poison puffs (EF_PATTACK, EF_DETOXICATION)
+    CharacterActor puffSprite_[2];       // 이펙트\particle3 (poison), particle2 (Detoxify)
+    bool puffSpritesTried_ = false;
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

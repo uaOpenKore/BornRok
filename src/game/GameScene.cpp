@@ -2399,6 +2399,7 @@ void GameScene::onExit(Application& app) {
     critBursts_.clear();
     blasts_.clear();
     endures_.clear();
+    poisonPuffs_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5042,6 +5043,11 @@ void GameScene::pumpStream(Application& app) {
                             //  generic impact ring; each skill shows only its own effect.)
                         }
                     }
+                    // Envenom's hit (EF_PATTACK): the client's green puffs where the target is
+                    if (haveDst && sd.damage > 0 && sd.skillId == 52)
+                        poisonPuffs_.push_back({cfx::PoisonPuffs(time_ + std::clamp(static_cast<double>(sd.sdelay) / 2000.0, 0.05, 0.5),
+                                                                 sd.dst * 2654435761u + 52u),
+                                                false, dstPos});
                     // The client's hit flashes for skills that hit like a blow (roBrowserLegacy SkillEffect
                     // hitEffectId / firstHitEffectId, EffectManager.spamSkillHit): EF_HIT1 (the blue band and
                     // sparks) and EF_HIT2 (the screen burst), on each of the packet's hits 0.2 s apart (the
@@ -5767,6 +5773,11 @@ void GameScene::pumpStream(Application& app) {
                                         // банер, только меньше"; emitSkillBurst emits only the banner for 29).
                                         agiStreaks_.push_back({cfx::AgiStreaks(time_, sn.dst * 2654435761u + 37u), sn.dst, tp});
                                         emitSkillBurst(app, 29, tp);
+                                    } else if (sn.skillId == 138 || sn.skillId == 53) {
+                                        // AS_ENCHANTPOISON (EF_PATTACK) / TF_DETOXIFY (EF_DETOXICATION): the
+                                        // client's puffs rising where the unit is
+                                        poisonPuffs_.push_back({cfx::PoisonPuffs(time_, sn.dst * 2654435761u + sn.skillId),
+                                                                sn.skillId == 53, tp});
                                     } else if (sn.skillId == 8) {
                                         // SM_ENDURE: the client's EF_ENDURE (the shrinking endure.tga and the
                                         // alpha_down streaks racing in), on the screen over the unit
@@ -8411,6 +8422,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     critBursts_.clear();
     blasts_.clear();
     endures_.clear();
+    poisonPuffs_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15905,6 +15917,29 @@ void GameScene::render(Application& app) {
                     e.eff.draw(cfxBatch_, sign, streak, e.pos, pass.right, pass.up, CharacterActor::worldPerPx());
                 }
                 cfxBatch_.flush(pass);
+            }
+            // Poison puffs (EF_PATTACK green, EF_DETOXICATION white): sprites rising where the unit was.
+            if (!poisonPuffs_.empty()) {
+                poisonPuffs_.erase(std::remove_if(poisonPuffs_.begin(), poisonPuffs_.end(),
+                                                  [&](const PoisonFx& p) { return p.eff.finished(time_); }),
+                                   poisonPuffs_.end());
+                if (!puffSpritesTried_) {
+                    puffSpritesTried_ = true;
+                    puffSprite_[0].loadActor(app.vfs(), "particle3");
+                    puffSprite_[1].loadActor(app.vfs(), "particle2");
+                    log::info("poison puffs: sprites particle3={} particle2={}", puffSprite_[0].ready(),
+                              puffSprite_[1].ready());
+                }
+                for (PoisonFx& p : poisonPuffs_) {
+                    p.eff.advance(time_);
+                    CharacterActor& spr = puffSprite_[p.detox ? 1 : 0];
+                    if (!spr.ready()) continue;
+                    p.eff.eachPuff(p.pos, [&](const Vec3& at, float size, float alpha, float roll, double animStart) {
+                        spr.setFrameInterp(app.fxInterp());
+                        spr.renderWorld(pass, at, 0, Anim::Effect, time_, animStart, 0.0f, alpha, size, true, false,
+                                        false, false, roll * 0.017453293f);
+                    });
+                }
             }
             // Increase Agility's rising streaks (EF_INCAGILITY), following the unit.
             if (!agiStreaks_.empty()) {

@@ -581,6 +581,41 @@ private:
     std::vector<Pic> streaks_;
 };
 
+// The poison puffs (roBrowserLegacy Rag/PoisonSmoke.js, CRagEffect PoisonAttack / Detoxication): EF_PATTACK
+// (Envenom's hit, Enchant Poison) and EF_DETOXICATION (Detoxify), 100 ticks, where the unit was (it does not
+// follow): every 5 ticks a puff, the sprite particle3 (Detoxify's: particle2) playing its action (a frame every 4
+// ticks), set 2 to 7 out in a random direction, rising at 0.3 to 0.59 a tick slowing to half over its 40 ticks,
+// spinning 3 degrees a tick, 0.4 to 0.89 big, fading in over 10 ticks and out over its last 8; those that would
+// outlive the effect (from tick 61) never show.
+class PoisonPuffs {
+public:
+    PoisonPuffs(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 100 && puffs_.empty(); }
+    double born() const { return born_; }
+    // each puff shown: its world place, size, alpha (0..1), roll (degrees) and when its action started
+    template <class Fn>
+    void eachPuff(const Vec3& base, Fn&& fn) const {
+        for (const Puff& p : puffs_) {
+            if (p.tick < 1 || p.alpha <= 0) continue;
+            const Vec3 w = toWorld(Vec3{p.offset.x, p.offset.y - p.rise, p.offset.z});
+            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, p.size, p.alpha / 255.0f, p.roll,
+               born_ + p.launched * kTickSec);
+        }
+    }
+
+private:
+    struct Puff {
+        Vec3 offset{};
+        float speed = 0, slowing = 0, rise = 0, size = 0, roll = 0, alpha = 0, fading = 254.0f / 10.0f;
+        int tick = 0, launched = 0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    std::vector<Puff> puffs_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

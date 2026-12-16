@@ -11522,6 +11522,28 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
 void GameScene::playEffectSeq(Application& app, u16 effectId, const Vec3& at) {
     const FxSeq* seq = effectFxSeq(effectId);
     if (!seq) return;
+    // roBrowserLegacy Rag/StrEffect.js (checked against the client's frames): a "%d" name is ONE of 1..choices,
+    // picked at random -- not the files back to back. Firewall 2, Fire Hit / Fire Hit 2 / Wind Hit / Pneuma 3,
+    // Meteor 3 (meteor4 is not among them). The fire / wind hits sound one of the element's two hit waves
+    // (CSession::GetAttrWaveName), the meteor wizard_meteor.wav.
+    int choices = 0;
+    const char* wave = nullptr;
+    switch (effectId) {
+        case 25: choices = 2; break;
+        case 49: case 603: choices = 3; break;
+        case 52: choices = 3; break;
+        case 141: choices = 3; break;
+        case 92: choices = 3, wave = "effect/wizard_meteor.wav"; break;
+        default: break;
+    }
+    if (choices > 0) {
+        cfx::ClientRand rnd{static_cast<u32>(time_ * 1000.0) * 2654435761u + effectId};
+        const int pick = rnd.range(choices);
+        skillFx_.push_back({at, time_, seq->frames[pick]});
+        if (effectId == 49) wave = rnd.range(2) ? "_enemy_hit_fire2.wav" : "_enemy_hit_fire1.wav";
+        if (wave) playWorldSfx(app, wave, at);
+        return;
+    }
     double t = time_;
     for (int i = 0; i < seq->n; ++i) {
         StrEffect* e = skillEffect(app, seq->frames[i]);  // load+cache -> duration

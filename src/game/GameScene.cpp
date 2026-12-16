@@ -8742,9 +8742,9 @@ void GameScene::placeNeighbors(Application& app) {
         }
         sm.offset = Mat4::translation(t);
         sm.beside = true;
-        sm.r->setNeighborWaterY(renderer_.hasWater() && sm.r->hasWater()
-                                    ? std::optional<float>(-od.rsw.water().level * 0.1f)
-                                    : std::nullopt);
+        // Its own water level (S. 16.12: «пусть у соседа будет свой уровень воды, что бы сосед не влиял уровнем воды на
+        // других» -- izlude beside a field showed no water at the field's level). Was one sea at ours (0.0.260).
+        sm.r->setNeighborWaterY(std::nullopt);
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
         // town's own wall drawn beside it -- the neighbour's copy of a file of ours by the seam left out.
         const auto tc = std::chrono::steady_clock::now();

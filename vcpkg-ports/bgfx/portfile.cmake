@@ -14,6 +14,7 @@ vcpkg_extract_source_archive(
   ARCHIVE "${ARCHIVE_FILE}"
   PATCHES
     fix-dependencies.patch
+    android-addchdir-api34.patch  # bx process.cpp: posix_spawn_file_actions_addchdir_np is bionic API 34+ (we target 28)
 )
 # bimg's dependencies come from vcpkg through vcpkg-bgfx-deps.cmake. The shader toolchain
 # (glslang, spirv-*, tint) stays vendored: tint builds against SPIRV-Tools internals.

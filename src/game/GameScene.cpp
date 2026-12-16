@@ -13010,6 +13010,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 50.0f / 255.0f, 50.0f / 255.0f}, 21, 60, false};
             timedSfx_.push_back({time_ + 20 * cfx::kTickSec, "effect/ef_hit6.wav", gid, at});
             return true;
+        case 453:  // EF_NPC_STOP by id (GroundSprite.js, lifetime 99999): its 스톱 sprite on the unit until SI_STOP goes
+            npcStops_[gid] = time_;
+            return true;
         case 1072:  // EF_JUMPBODY1 (BodyTint.js): T_회피2.wav at its start (its jump phase: no render rule; no lifetime)
             playWorldSfx(app, "effect/T_\xc8\xb8\xc7\xc7" "2.wav", at);
             return true;

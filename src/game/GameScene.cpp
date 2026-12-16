@@ -711,6 +711,10 @@ SkillFxDef skillFxDef(u16 id) {
         case 216: return {"strip_shield", false};     // RG_STRIPSHIELD
         case 217: return {"strip_armor", false};      // RG_STRIPARMOR
         case 218: return {"strip_helm", false};       // RG_STRIPHELM
+        case 343: return {"strip_weapon", false};     // NPC_WEAPONBRAKER (rbl: EF_STRIPWEAPON on the target)
+        case 344: return {"strip_armor", false};      // NPC_ARMORBRAKE (EF_STRIPARMOR)
+        case 345: return {"strip_helm", false};       // NPC_HELMBRAKE (EF_STRIPHELM)
+        case 346: return {"strip_shield", false};     // NPC_SHIELDBRAKE (EF_STRIPSHIELD)
         case 250: return {"shield_charge", false};    // CR_SHIELDCHARGE
         case 253: return {"holy_cross", false};       // CR_HOLYCROSS
         case 255: return {"devotion", false};         // CR_DEVOTION
@@ -5297,6 +5301,29 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
                         }
                     }
+                    // Monster skills (rbl PlaySkillEffect): Pulse Strike (661) EF_SOULBREAKER2's purple slashes round the
+                    // monster; Wide Stone Curse (666) _stonecurse.wav; Wide Sleep (668) widesleep.wav; Fire Breath (654)
+                    // EF_FireWall.wav; Wide Confusion (667) amon_ra_die01.wav and EF_WIDECONFUSE (dfear.str) on it
+                    if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 667 || sd.skillId == 668 ||
+                                    sd.skillId == 654) &&
+                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        Vec3 cp = dstPos;
+                        const bool haveSrc = posOf(sd.src, cp);
+                        switch (sd.skillId) {
+                            case 661:
+                                if (haveSrc) soulWaves_.push_back({cfx::SoulWaves(time_, sd.src * 2654435761u + 661u), cp});
+                                break;
+                            case 666: playWorldSfx(app, "_stonecurse.wav", cp); break;
+                            case 668: playWorldSfx(app, "effect/widesleep.wav", cp); break;
+                            case 654: playWorldSfx(app, "effect/ef_firewall.wav", cp); break;
+                            case 667:
+                                playWorldSfx(app, "amon_ra_die01.wav", cp);
+                                if (haveSrc) skillFx_.push_back({cp, time_, "dfear", sd.src});
+                                break;
+                            default: break;
+                        }
+                    }
                     // Moonlight (8009, HFLI_MOON) / S.B.R.44 (8012, HFLI_SBR44): the client's EF_HFLIMOON1-3 on the target,
                     // moonlight_<lv>.str with h_moonlight_<lv>.wav (S.B.R.44: the 3rd; its 4WAYBODY is the Body block)
                     // (PlaySkillEffect moonlight / on TARGET)
@@ -5530,7 +5557,9 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 514 &&  // Piercing Shot: EF_CHEMICAL4 below
                                  sd.skillId != 534 &&  // Kouenka: EF_KOUENKA below
                                  sd.skillId != 537 &&  // Hyousensou: EF_HYOUSENSOU below
-                                 sd.skillId != 8009 && sd.skillId != 8012 &&  // Moonlight / S.B.R.44: EF_HFLIMOON below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 8009 && sd.skillId != 8012 &&  // Moonlight / S.B.R.44: EF_HFLIMOON below
+                                 sd.skillId != 661 && sd.skillId != 666 && sd.skillId != 667 &&  // monster skills below
+                                 sd.skillId != 668 && sd.skillId != 654 &&  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -6351,7 +6380,7 @@ void GameScene::pumpStream(Application& app) {
                     }
                     // Increasing Accuracy (506, GS_INCREASING): the client's EF_AGIUP on the gunslinger, white streaks
                     // rising round it every other tick, EF_IncAgility.wav at once (SkillUseEffect onSource, AgilityUp.js)
-                    if (sn.skillId == 506) {
+                    if (sn.skillId == 506 || sn.skillId == 350) {  // (NPC_AGIUP 350: the same, rbl SkillUseEffect)
                         Vec3 cp;
                         bool have = true;
                         if (sn.src == app.session().accountId) cp = playerPos_;

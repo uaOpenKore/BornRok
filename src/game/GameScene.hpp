@@ -400,6 +400,8 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    struct SteelFx { cfx::SteelBubbles eff; u32 gid; Vec3 pos; };
+    std::vector<SteelFx> steelBubbles_;  // Steel Body's bubbles (EF_STEELBODY)
     struct CloudTrailFx { cfx::CloudTrail eff; Vec3 pos; int sounds = 0; };
     std::vector<CloudTrailFx> cloudTrails_;  // Triple Attack's clouds (EF_TRIPLEATTACK)
     struct HasteUpFx { cfx::HasteUp eff; u32 gid; Vec3 pos; };

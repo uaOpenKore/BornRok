@@ -2406,6 +2406,7 @@ void GameScene::onExit(Application& app) {
     screenRings_.clear();
     hasteUps_.clear();
     cloudTrails_.clear();
+    steelBubbles_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5863,6 +5864,14 @@ void GameScene::pumpStream(Application& app) {
                                         // client's puffs rising where the unit is
                                         poisonPuffs_.push_back({cfx::PoisonPuffs(time_, sn.dst * 2654435761u + sn.skillId),
                                                                 sn.skillId == 53, tp});
+                                    } else if (sn.skillId == 268) {
+                                        // MO_STEELBODY: the client's EF_STEELBODY bubbles. The server keeps the
+                                        // status off the wire (SI_BLANK, opt3 only on spawn), so they last the
+                                        // status' time from skill_cast_db: 30 s a level (heal = the level).
+                                        const int lv = std::clamp<int>(sn.heal, 1, 5);
+                                        std::erase_if(steelBubbles_, [&](const SteelFx& s) { return s.gid == sn.dst; });
+                                        steelBubbles_.push_back(
+                                            {cfx::SteelBubbles(time_, time_ + 30.0 * lv, sn.dst * 2654435761u + 268u), sn.dst, tp});
                                     } else if (sn.skillId == 111) {
                                         // BS_ADRENALINE: the client's EF_HASTEUP over the unit
                                         hasteUps_.push_back({cfx::HasteUp(time_, sn.dst * 2654435761u + 111u), sn.dst, tp});
@@ -8535,6 +8544,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     screenRings_.clear();
     hasteUps_.clear();
     cloudTrails_.clear();
+    steelBubbles_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15991,6 +16001,24 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Steel Body's bubbles (EF_STEELBODY), following the unit for the status' time.
+            if (!steelBubbles_.empty()) {
+                steelBubbles_.erase(std::remove_if(steelBubbles_.begin(), steelBubbles_.end(),
+                                                   [&](const SteelFx& s) { return s.eff.finished(time_); }),
+                                    steelBubbles_.end());
+                const Texture* pics[5] = {fxTexture(app, "super1.bmp"), fxTexture(app, "super2.bmp"),
+                                          fxTexture(app, "super3.bmp"), fxTexture(app, "super4.bmp"),
+                                          fxTexture(app, "super5.bmp")};
+                // the camera's turn as the client counts it: 0 looking along +z, in whole degrees
+                const int camYaw = static_cast<int>(std::lround(std::atan2(pass.right.z, -pass.right.x) * 57.29578f + 360.0f)) % 360;
+                for (SteelFx& s : steelBubbles_) {
+                    if (s.gid == app.session().accountId) s.pos = playerPos_;
+                    else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
+                    s.eff.advance(time_);
+                    s.eff.draw(cfxBatch_, pics, s.pos, pass.right, pass.up, camYaw);
+                }
+                cfxBatch_.flush(pass);
             }
             // Triple Attack's clouds (EF_TRIPLEATTACK), where the attacker stood, with its three hit sounds.
             if (!cloudTrails_.empty()) {

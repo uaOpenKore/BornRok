@@ -773,6 +773,29 @@ private:
     std::vector<Trail> trails_;
 };
 
+// Steel Body's bubbles (EF_STEELBODY, roBrowserLegacy Rag/GumgangBubbles.js, CRagEffect SuperSlashFan): on the unit
+// for as long as the status lasts, four rings of four bubbles, each one of super1..5.bmp facing the camera, 7
+// across, blue (100,100,255), added, 4 out from the middle at a random heading and up to 9 up; each fades in by 25 a
+// tick for 9 ticks and out by 12 a tick after, and when nearly gone starts again at a new heading, picture and
+// height (3 to 10 up); the four of a ring start at 70, 130, 190 and 250, already fading. A bubble's picture lies one
+// way or the other round as it is in front of the unit or behind, and by its picture.
+class SteelBubbles {
+public:
+    SteelBubbles(double born, double until, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= until_; }
+    // camYaw: the camera's turn about up in the client's degrees (cameraTurn's yaw)
+    void draw(QuadBatch& out, const Texture* const pictures[5], const Vec3& base, const Vec3& camRight,
+              const Vec3& camUp, int camYaw) const;
+
+private:
+    struct Bubble { float age = 10, alpha = 0; int picture = 0, angle = 0; float y = 0; };
+    double born_ = 0.0, until_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    Bubble bubbles_[16];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

@@ -1707,6 +1707,71 @@ void CloudTrail::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
     }
 }
 
+// ---- Steel Body's bubbles -----------------------------------------------------------------------------------------
+
+SteelBubbles::SteelBubbles(double born, double until, std::uint32_t seed) : born_(born), until_(until), rnd_{seed} {
+    static const float kAlphas[4] = {70, 130, 190, 250};
+    for (int i = 0; i < 16; ++i) {  // four rings of four, the client's order of random numbers
+        Bubble& b = bubbles_[i];
+        b.y = -static_cast<float>(rnd_.range(10));
+        b.picture = rnd_.range(5);
+        b.angle = rnd_.range(360);
+        b.alpha = kAlphas[i % 4];
+    }
+}
+
+void SteelBubbles::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 200) ticks_ = due - 200;  // a long stall: they only cycle
+    while (ticks_ < due) {
+        for (Bubble& b : bubbles_) {
+            b.age += 1;
+            if (b.age < 10) {
+                b.alpha += 25;
+            } else {
+                b.alpha -= 12;
+                if (b.alpha < 12) {  // it starts again
+                    b.age = 0, b.alpha = 0;
+                    b.angle = rnd_.range(360);
+                    b.picture = rnd_.range(5);
+                    b.y = -3.0f - static_cast<float>(rnd_.range(8));
+                }
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const Vec3& base, const Vec3& camRight,
+                        const Vec3& camUp, int camYaw) const {
+    if (ticks_ < 1) return;
+    const float h = 3.5f * 0.70710678f * kWorldPerUnit;  // the corners at 45, 135, 225, 315 of 3.5
+    for (const Bubble& b : bubbles_) {
+        const Texture* tex = pictures[b.picture];
+        const int alpha = std::clamp(static_cast<int>(b.alpha), 0, 255);
+        if (!tex || alpha <= 0) continue;
+        const Vec3 w = toWorld(Vec3{cosDeg(static_cast<float>(b.angle)) * 4.0f, b.y, sinDeg(static_cast<float>(b.angle)) * 4.0f});
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const auto at = [&](float x, float y) {
+            return Vec3{c.x + camRight.x * x + camUp.x * y, c.y + camRight.y * x + camUp.y * y,
+                        c.z + camRight.z * x + camUp.z * y};
+        };
+        const int difference = b.angle - camYaw;
+        const bool front = (difference < 70 && difference > -80) || difference < -270 || difference > 270;
+        const bool plain = b.picture == 0 || b.picture == 2;
+        const float flip = plain == front ? 1.0f : -1.0f;  // the other way round: mirrored
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(100, 100, 255, alpha);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = at(-h * flip, h), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = at(h * flip, h), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = at(-h * flip, -h), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = at(h * flip, -h), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

@@ -1751,10 +1751,13 @@ private:
 // dipping, from its 171st tick fading 5 a tick; at its 2nd tick the letters S O U L, at its 22nd L I N K
 // (soul_?.tga), white, blended, each ten layers 1 apart 40 up, 5 out, 20 ticks apart, darkening 13 a tick for 20 ticks
 // then fading (the outer two from their 101st tick 5 a tick, spreading). T_캐스팅.wav at once, T_영혼.wav at 146.
-// 300 ticks.
+// While the light is out (its first 180 ticks) it leaves soul lights each tick (EF_SOULLIGHT, Rag/SoulLight.js): two
+// sets of three blue (80,80,255) whitelight squares 1 to 2 across, added, where the light is, one rising 0.07 a tick,
+// one sinking, one level, each wandering; brightening 20 a tick for 9 ticks, from their 31st fading 3 a tick; 100
+// ticks. All on the one linked. 300 ticks.
 class SoulLink {
 public:
-    explicit SoulLink(double born);
+    SoulLink(double born, std::uint32_t seed);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
     int ticks() const { return static_cast<int>(ticks_); }
@@ -1764,8 +1767,12 @@ public:
 
 private:
     struct Letter { int texture = 0, process = 0; float distance = 5, offset = 0; float alphas[11] = {}; };
+    struct Light { float along = 0, size = 0, alpha = 0; Vec3 at{}; float sways[4] = {}; int process = 0, kind = 0; };
+    void sway(float* sways);
     double born_ = 0.0;
     long ticks_ = 0;
+    ClientRand rnd_;
+    std::vector<Light> lights_;
     int process_ = 0;
     float alpha_ = 0, angle_ = 0, along_ = -30, up_ = -40;
     std::vector<Letter> letters_;

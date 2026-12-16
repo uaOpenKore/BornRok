@@ -5978,19 +5978,18 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
-                    // The Spirits (445-461, 494, SL_*: Alchemist to Soul Linker, and Rebirth; not the Assassin's and
-                    // Hunter's, which play their own .str): the client's EF_SOULLINK on the soul linker, a blue light
-                    // sweeping past and the letters SOUL and LINK (roBrowserLegacy effectId [424, 503],
-                    // Rag/SoulLink.js; EF_ASURABODY's body glow is left for the status pass)
-                    if (sn.fail != 0 && ((sn.skillId >= 445 && sn.skillId <= 461 && sn.skillId != 446 &&
-                                          sn.skillId != 457 && sn.skillId != 459 && sn.skillId != 460) ||
+                    // The Spirits (445-461, 494, SL_*: Alchemist to Soul Linker, and Rebirth): the client's EF_SOULLINK
+                    // on the one linked, a blue light sweeping past leaving soul lights and the letters SOUL and LINK
+                    // (roBrowserLegacy SkillUseEffect onTarget(link(EF_SOULLINK)), Rag/SoulLink.js + SoulLight.js;
+                    // EF_ASURABODY's body glow is left for the status pass)
+                    if (sn.fail != 0 && ((sn.skillId >= 445 && sn.skillId <= 461 && sn.skillId != 446 && sn.skillId != 459) ||
                                          sn.skillId == 494)) {
-                        Vec3 cp;
+                        Vec3 tp;
                         bool have = true;
-                        if (sn.src == app.session().accountId) cp = playerPos_;
-                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        if (sn.dst == app.session().accountId) tp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
                         else have = false;
-                        if (have) soulLinks_.push_back({cfx::SoulLink(time_), sn.src, cp});
+                        if (have) soulLinks_.push_back({cfx::SoulLink(time_, sn.dst * 2654435761u + 503u), sn.dst, tp});
                     }
                     // Taekwon Jump (426, TK_HIGHJUMP, a self skill sliding the taekwon on, 0x1ff): the client's EF_PEONG
                     // puffs of smoke and white specks where they land, at its 35th tick (roBrowserLegacy groundEffectId

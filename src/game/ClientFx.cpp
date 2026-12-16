@@ -889,7 +889,21 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
 
 // ---- The Soul Link (the Spirit skills) -------------------------------------------------------------------------------
 
-SoulLink::SoulLink(double born) : born_(born) {}
+SoulLink::SoulLink(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+
+void SoulLink::sway(float* sways) {
+    const auto safeRandom = [&](int range) { return range <= 0 ? 0 : rnd_.range(range); };
+    for (int i = 0; i < 4; i += 2) {
+        const float mark = sways[i + 1];
+        if (mark > sways[i]) {
+            sways[i] = std::min(359.0f, sways[i] + 3.0f);
+            if (sways[i] > mark) sways[i + 1] = static_cast<float>(safeRandom(static_cast<int>(sways[i])));
+        } else {
+            sways[i] = std::max(0.0f, sways[i] - 2.0f);
+            if (sways[i] <= sways[i + 1]) sways[i + 1] = static_cast<float>(359 - safeRandom(static_cast<int>(sways[i])));
+        }
+    }
+}
 
 void SoulLink::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
@@ -912,6 +926,35 @@ void SoulLink::advance(double now) {
         const int angle = static_cast<int>(angle_);
         along_ = angle / 6.0f - 30.0f;
         up_ = -sinDeg(static_cast<float>(angle)) * 20.0f - 40.0f;
+        std::erase_if(lights_, [](const Light& l) { return l.process >= 100; });
+        if (process < 180)  // soul lights where the light is (the client's: one launch a frame)
+            for (int set = 0; set < 2; ++set) {
+                const float size = rnd_.range(11) * 0.1f + 1.0f;
+                for (int kind = 0; kind < 3; ++kind) {
+                    Light l;
+                    l.kind = kind, l.size = size, l.along = along_, l.at = {0.0f, up_, 0.0f};
+                    for (float& s : l.sways) s = static_cast<float>(rnd_.range(360));
+                    lights_.push_back(l);
+                }
+            }
+        for (Light& l : lights_) {
+            ++l.process;
+            sway(l.sways);
+            if (l.process < 10) l.alpha += 20.0f;
+            else if (l.process > 30) l.alpha = std::max(0.0f, l.alpha - 3.0f);
+            const float step = 0.07f;
+            const float sx = sinDeg(static_cast<float>(static_cast<int>(l.sways[0]))),
+                        sz = sinDeg(static_cast<float>(static_cast<int>(l.sways[2])));
+            if (l.kind == 0) {  // rising
+                if (l.at.y < 0.0f) l.at.x += step * sx, l.at.z += step * sz;
+                l.at.y -= step;
+            } else if (l.kind == 1) {  // sinking
+                if (l.at.y < 0.0f) l.at.x -= step * sx, l.at.z -= step * sz;
+                l.at.y += step;
+            } else if (l.at.y < 0.0f) {  // level
+                l.at.x += step * 1.2f * sx, l.at.z -= step * 1.2f * sz;
+            }
+        }
         for (Letter& l : letters_) {
             if (++l.process <= 0) continue;
             if (l.process < 20) {
@@ -958,6 +1001,26 @@ void SoulLink::draw(QuadBatch& out, const Texture* const letters[7], const Textu
             square(letters[l.texture], l.offset, 40.0f, (10 - layer) + l.distance, 255, 255, 255,
                    static_cast<int>(l.alphas[layer]), false);
     if (process_ > 0) square(light, along_, -up_, 2.5f, 125, 125, 255, static_cast<int>(alpha_), true);
+    if (!light) return;
+    for (const Light& l : lights_) {
+        if (l.process <= 0 || l.alpha <= 0.0f || l.at.y + l.size * 0.7f > 0.0f) continue;
+        const Vec3 drift = toWorld(Vec3{l.at.x, 0.0f, l.at.z});
+        const Vec3 c{base.x + camRight.x * l.along * kWorldPerUnit + drift.x, base.y - l.at.y * kWorldPerUnit,
+                     base.z + camRight.z * l.along * kWorldPerUnit + drift.z};
+        static constexpr int kAngles[4] = {315, 225, 45, 135};
+        static constexpr float kU[4] = {0, 1, 0, 1}, kV[4] = {0, 0, 1, 1};
+        Quad q;
+        q.tex = light;
+        q.abgr = packColor(80, 80, 255, std::min(255, static_cast<int>(l.alpha)));
+        q.src = kSrcAlpha, q.dst = kOne;
+        for (int k = 0; k < 4; ++k) {
+            const float rx = cosDeg(static_cast<float>(kAngles[k])) * l.size * kWorldPerUnit;
+            const float uy = -sinDeg(static_cast<float>(kAngles[k])) * l.size * kWorldPerUnit;
+            q.p[k] = {c.x + camRight.x * rx + camUp.x * uy, c.y + camRight.y * rx + camUp.y * uy, c.z + camRight.z * rx + camUp.z * uy};
+            q.u[k] = kU[k], q.v[k] = kV[k];
+        }
+        out.add(q);
+    }
 }
 
 // ---- Puffs of smoke (Taekwon Jump) ----------------------------------------------------------------------------------

@@ -8948,6 +8948,14 @@ void GameScene::pumpStream(Application& app) {
                         }
                         break;
                     }
+                    // Effects the client draws in code (rbl Rag/*.js ports): casting circles, Steal, barrier cages, ...
+                    {
+                        Vec3 at;
+                        bool have = false;
+                        if (gid == app.session().accountId) { at = playerPos_; have = true; }
+                        else if (auto it = actors_.find(gid); it != actors_.end()) { at = it->second.pos; have = true; }
+                        if (have && playClientEffect(app, effectId, gid, at)) break;
+                    }
                     // Multi-file "%d" effects (Meteor, Firewall, ...): the exe plays the numbered .str
                     // files back-to-back, so spawn one SkillFx per frame with a cumulative born time
                     // (the render loop skips a frame until its born, i.e. the previous frame finished).
@@ -11553,6 +11561,77 @@ void GameScene::ensureCloud11(Application& app) {
     cloud11Loaded_ = loadEffectTexture(app.vfs(), "cloud11.tga", cloud11Tex_);
     if (!cloud11Loaded_)
         log::warn("game: EF_WIND disabled -- cloud11.tga missing from the content pack");
+}
+
+bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const Vec3& at) {
+    const u32 seed = gid * 2654435761u + effectId * 40503u + static_cast<u32>(time_ * 1000.0);
+    const auto rings = [&](int ticks, const char* wav) {
+        castRings_.erase(gid);
+        castRings_.emplace(gid, cfx::CastRings(static_cast<int>(effectId), time_, ticks));
+        if (wav) playWorldSfx(app, wav, at);
+    };
+    switch (effectId) {
+        // casting circles (CastRing.js): the begin-spell ones sound EF_BeginSpell.wav; the element changes none
+        case 12: case 54: case 55: case 56: case 57: case 58: case 59: rings(40, "effect/ef_beginspell.wav"); return true;
+        case 342: rings(1000, "effect/ef_beginspell.wav"); return true;                  // EF_COUPLECASTING
+        case 441: case 454: case 564: case 911: rings(60, "effect/ef_beginspell.wav"); return true;
+        case 172: case 173: case 174: case 175: case 176: case 177: case 178: case 179: rings(100, nullptr); return true;
+        case 18:  // EF_STEAL: sparkles thrown up (Scatter.js), EF_Steal.wav
+            scatters_.push_back({cfx::Scatter(cfx::Scatter::Kind::Steal, time_, seed), at});
+            playWorldSfx(app, "effect/ef_steal.wav", at);
+            return true;
+        case 336: case 675:  // EF_GUARD / EF_GUARD3: the barrier cage (KyrieGuard.js), kyrie_guard.wav
+            kyrieCages_.push_back({cfx::KyrieCage(time_, effectId == 336 ? 0 : 2, 200), gid, at});
+            playWorldSfx(app, "effect/kyrie_guard.wav", at);
+            return true;
+        case 253:  // EF_ABSORBSPIRITS: blue rings (Heal.js), 흡기.wav
+            absorbRings_.push_back({cfx::AbsorbRings(time_, seed), gid, at});
+            playWorldSfx(app, "effect/\xc8\xed\xb1\xe2.wav", at);
+            return true;
+        case 312: case 320:  // EF_HEAL / EF_HEAL3 (Heal.js), _heal_effect.wav
+            healBursts_.push_back({cfx::HealBurst(effectId == 320, time_, seed), gid, at});
+            playWorldSfx(app, "_heal_effect.wav", at);
+            return true;
+        case 37: case 456:  // EF_INCAGILITY / EF_AGIUP: rising streaks, EF_IncAgility.wav
+            agiStreaks_.push_back({cfx::AgiStreaks(time_, seed, effectId == 456), gid, at});
+            playWorldSfx(app, "effect/ef_incagility.wav", at);
+            return true;
+        case 455:  // EF_GUMGANGNPC: red bubbles for 1500 ticks
+            steelBubbles_.push_back({cfx::SteelBubbles(time_, time_ + 1500 * cfx::kTickSec, seed, true), gid, at});
+            return true;
+        case 226: case 450:  // EF_GRANDCROSS / EF_GRANDCROSS2 (GrandCross.js), cru_grand cross.wav
+            grandCrosses_.push_back({cfx::GrandCross(time_, effectId == 450), gid, at, at});
+            playWorldSfx(app, "effect/cru_grand cross.wav", at);
+            return true;
+        case 377:  // EF_BASH3D2: eight sets of beams (FanBeam.js), mon_맹룡과강.wav at tick 5
+            fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, seed), gid, at});
+            timedSfx_.push_back({time_ + 5 * cfx::kTickSec, "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav", gid, at});
+            return true;
+        case 622: {  // EF_THUNDERSTORM2: the thunderstorm sprite (DriftParticle.js), EF_ThunderStorm.wav
+            SpriteFx s;
+            s.gid = gid, s.born = time_, s.animSpeed = 2, s.life = 100, s.lift = 4.5f, s.size = 2.5f, s.loop = true, s.pos = at;
+            s.sprite = "\xbd\xe3\xb4\xf5\xbd\xba\xc5\xe8";
+            spriteFxs_.push_back(s);
+            playWorldSfx(app, "effect/ef_thunderstorm.wav", at);
+            return true;
+        }
+        case 619: {  // EF_HYOUSENSOU: ice spikes (Spike.js), EF_IceArrow1-3.wav
+            iceFx_.push_back({cfx::IceSpikes::iceSpike(time_, seed), gid, at});
+            static const char* const kIceArrow[3] = {"effect/ef_icearrow1.wav", "effect/ef_icearrow2.wav",
+                                                     "effect/ef_icearrow3.wav"};
+            playWorldSfx(app, kIceArrow[cfx::ClientRand{seed}.range(3)], at);
+            return true;
+        }
+        case 22:  // EF_SIGHT: Sight's flames for the effect's 270 ticks
+            sightFx_.erase(gid);
+            sightFx_[gid] = {time_, time_ + 270 * cfx::kTickSec};
+            return true;
+        case 676:  // EF_NPC_SLOWCAST: the clock, EF_DecAgility.wav at tick 10
+            glowAuras_.push_back({cfx::GlowAura(time_, 300), gid, at});
+            timedSfx_.push_back({time_ + 10 * cfx::kTickSec, "effect/ef_decagility.wav", gid, at});
+            return true;
+        default: return false;
+    }
 }
 
 void GameScene::startHeal(u32 gid, const Vec3& at) {

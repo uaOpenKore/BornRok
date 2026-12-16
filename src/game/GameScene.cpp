@@ -2440,6 +2440,7 @@ void GameScene::onExit(Application& app) {
     cartSparks_.clear();
     acidWalls_.clear();
     featherRings_.clear();
+    soulWaves_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5922,6 +5923,19 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Meteor Assault (406, ASC_METEORASSAULT): the client's EF_SOULBREAKER2 purple slashes going out all
+                    // round the assassin cross, 메테오 어썰트.wav (roBrowserLegacy effectIdOnCaster 409, Rag/SoulBreaker.js)
+                    if (sn.skillId == 406 && sn.src == sn.dst) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            soulWaves_.push_back({cfx::SoulWaves(time_, sn.src * 2654435761u + 409u), cp});
+                            playWorldSfx(app, "effect/\xb8\xde\xc5\xd7\xbf\xc0 \xbe\xee\xbd\xe4\xc6\xae.wav", cp);
+                        }
+                    }
                     // Sheltering Bliss (395, CG_MOONLIT, a self skill here: 0x11a): the client's EF_SPHEREWIND2 pink rings
                     // of ivy round the clown/gypsy, for as long as its cells stand (roBrowserLegacy effectId 394,
                     // Rag/FeatherRing.js)
@@ -8879,6 +8893,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     cartSparks_.clear();
     acidWalls_.clear();
     featherRings_.clear();
+    soulWaves_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15760,6 +15775,15 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Meteor Assault's slashes (EF_SOULBREAKER2), from where the caster stood.
+            if (!soulWaves_.empty()) {
+                std::erase_if(soulWaves_, [&](const SoulWavesFx& w) { return w.eff.finished(time_); });
+                for (SoulWavesFx& w : soulWaves_) {
+                    w.eff.advance(time_);
+                    w.eff.draw(cfxBatch_, fxTexture(app, "purpleslash.tga"), w.pos);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -1573,6 +1573,25 @@ private:
     Arc arcs_[20];
 };
 
+// Meteor Assault's slashes (EF_SOULBREAKER2, roBrowserLegacy Rag/SoulBreaker.js spread, CRagEffect PurpleSlash's
+// PP_SOULBREAKER2 drawn by RenderFloorSquare): eight sets of four, one every 45 degrees round where the unit stood,
+// each set waiting 28 to 33 ticks and its four a tick apart; each a flat square of purpleslash.tga 20 out, 6 to 10
+// up, pale blue (200,200,255), blended, going straight out from 0.8 a tick: 2% faster and 10 brighter a tick for 10
+// ticks, then 4% faster and 5 dimmer until gone. 300 ticks.
+class SoulWaves {
+public:
+    SoulWaves(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Wave { bool there = true; int process = 0, alpha = 0, turn = 0; float speed = 0.8f; Vec3 at{}; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Wave waves_[32];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

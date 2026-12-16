@@ -887,6 +887,68 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Meteor Assault's slashes ---------------------------------------------------------------------------------------
+
+SoulWaves::SoulWaves(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    for (int set = 0; set < 8; ++set) {
+        const int wait = rnd.range(6);
+        for (int i = 0; i < 4; ++i) {
+            Wave& w = waves_[set * 4 + i];
+            w.process = i - 28 - wait;
+            w.turn = set * 45;
+            w.at = {0.0f, rnd.range(5) - 10.0f, 0.0f};
+        }
+    }
+}
+
+void SoulWaves::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        for (Wave& w : waves_) {
+            if (!w.there) continue;
+            const int process = w.process++;
+            if (w.process <= 0) continue;
+            if (process > 0 && process < 10) {
+                w.alpha += 10;
+                w.speed *= 1.02f;
+            } else if (process >= 10) {
+                w.alpha -= 5;
+                w.speed *= 1.04f;
+                if (w.alpha < 0) { w.alpha = 0; w.there = false; }
+            }
+            w.at.x += w.speed * cosDeg(static_cast<float>(w.turn));
+            w.at.z += w.speed * sinDeg(static_cast<float>(w.turn));
+        }
+        ++ticks_;
+    }
+}
+
+void SoulWaves::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    for (const Wave& w : waves_) {
+        if (!w.there || w.alpha <= 0) continue;
+        Vec3 c[4];
+        int angle = (w.turn + 45) % 360;
+        for (int k = 0; k < 4; ++k) {
+            const Vec3 p = toWorld(Vec3{20.0f * cosDeg(static_cast<float>(angle)) + w.at.x, w.at.y,
+                                        20.0f * sinDeg(static_cast<float>(angle)) + w.at.z});
+            c[k] = {base.x + p.x, base.y + p.y, base.z + p.z};
+            angle = (angle + 90) % 360;
+        }
+        // RenderTeiRect(one, two, three, four): one (0,1), two (1,1), three (1,0), four (0,0)
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(200, 200, 255, std::min(255, w.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Wand of Hermode's boxes ----------------------------------------------------------------------------------------
 
 HermodeBox::HermodeBox(double born, std::uint32_t seed) : born_(born) {

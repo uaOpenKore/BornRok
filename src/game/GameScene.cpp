@@ -2602,6 +2602,7 @@ void GameScene::onExit(Application& app) {
     footprints_.clear();
     firstAids_.clear();
     bubbleDrops_.clear();
+    poisonGrids_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9799,6 +9800,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     footprints_.clear();
     firstAids_.clear();
     bubbleDrops_.clear();
+    poisonGrids_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12420,6 +12422,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             }
             return true;
         }
+        case 335:  // EF_POISON (PoisonGrid.js): the grid over the unit for good
+            poisonGrids_.try_emplace(gid, time_);
+            return true;
         case 665:  // EF_BUBBLE_DROP (BubbleDrop.js): its bubble on the unit (depth 50: no parameter by id)
             if (bubbleDrops_.size() >= 32) bubbleDrops_.erase(bubbleDrops_.begin());
             bubbleDrops_.push_back({cfx::BubbleDrop(time_, seed, mapBase_ == "ecl_fild01"), gid, at});
@@ -18986,6 +18991,40 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Poison grids (EF_POISON) over their unit.
+            if (!poisonGrids_.empty()) {
+                const Texture* tex = fxTexture(app, "poison_f.bmp");
+                for (auto it = poisonGrids_.begin(); it != poisonGrids_.end();) {
+                    Vec3 p;
+                    if (it->first == app.session().accountId) p = playerPos_;
+                    else if (auto a = actors_.find(it->first); a != actors_.end()) p = a->second.pos;
+                    else { it = poisonGrids_.erase(it); continue; }
+                    const long ticks = static_cast<long>(std::floor((time_ - it->second) / cfx::kTickSec)) + 1;
+                    const int alpha = static_cast<int>(std::min<long>(50, 5 * ticks));
+                    const Vec3 c{p.x, p.y + 9.0f * cfx::kWorldPerUnit, p.z};
+                    const auto pt = [&](float x, float z) {
+                        const float cx = x * cfx::kWorldPerUnit, cy = z * cfx::kWorldPerUnit;
+                        return Vec3{c.x + pass.right.x * cx + pass.up.x * cy, c.y + pass.right.y * cx + pass.up.y * cy,
+                                    c.z + pass.right.z * cx + pass.up.z * cy};
+                    };
+                    if (tex)
+                        for (int x = -150; x < 150; x += 30)
+                            for (int z = -90; z < 90; z += 30) {
+                                cfx::Quad q;
+                                q.tex = tex;
+                                q.abgr = cfx::packColor(255, 255, 255, alpha);
+                                q.src = cfx::kSrcAlpha, q.dst = cfx::kInvSrcAlpha;
+                                // one (x,z) (0,1), two (x+30,z) (1,1), three (x+30,z+30) (1,0), four (x,z+30) (0,0)
+                                q.p[0] = pt(x, z + 30), q.u[0] = 0, q.v[0] = 0;
+                                q.p[1] = pt(x + 30, z + 30), q.u[1] = 1, q.v[1] = 0;
+                                q.p[2] = pt(x, z), q.u[2] = 0, q.v[2] = 1;
+                                q.p[3] = pt(x + 30, z), q.u[3] = 1, q.v[3] = 1;
+                                cfxBatch_.add(q);
+                            }
+                    ++it;
                 }
                 cfxBatch_.flush(pass);
             }

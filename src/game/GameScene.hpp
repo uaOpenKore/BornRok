@@ -450,6 +450,10 @@ private:
     std::vector<FirstAidFx> firstAids_;  // EF_FIRSTAID's sparkle by id, where made
     struct BubbleDropFx { cfx::BubbleDrop eff; u32 gid = 0; Vec3 pos; };
     std::vector<BubbleDropFx> bubbleDrops_;  // EF_BUBBLE_DROP on its unit
+    // EF_POISON (rbl Rag/PoisonGrid.js, CRagEffect POISON / RenderGrid): a camera-facing grid of 10 by 6 squares of
+    // poison_f.bmp, 30 across, 150 to each side and 90 up and down of the unit (9 up), white, blended, brightening 5 a
+    // tick to 50; for good (until the unit is gone or the map changes). gid -> born
+    std::unordered_map<u32, double> poisonGrids_;
     std::vector<AuraGlowFx> auraGlows_;  // GlowAura.js kinds by id (EF_HITTEXTURE, TEMP_OK/FAIL, MAPSPHERE, GLOW1/2/11/12)
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };

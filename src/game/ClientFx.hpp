@@ -152,6 +152,28 @@ private:
 // (roBrowserLegacy Songs.js + SongEffectSim.js): Bottom_Music (PP_BOTTOM, a note turning and bobbing), Bottom_Out
 // (PP_BOTTOMOUT, notes rising and fading), TexturedMagicRing (PP_BOTTOM2 / RenderColorPlane, standing planes) and
 // TexturedGlow (PP_GI_5, a ring of rising strips). Their clock is 60 Hz.
+// A low square wall round a ground unit's cell that rises and breathes (roBrowserLegacy Rag/PulseWall.js, the
+// client's TexturedPulseKind / PP_RECT_UP): EF_BOTTOM_SANC (Sanctuary: alpha_down.tga, 5 wide, top 16, pale green
+// 235,255,235 at 120, blended) and EF_BOTTOM_MAG (Magnus Exorcismus: ring_red.tga, 10 wide, top 50, white at 30,
+// added). Four walls rise over 90 ticks to a height that breathes between 30% and 100% of the top, a degree a tick
+// from a random phase; after so many ticks (Magnus 864, Sanctuary 1880) they fade 2 a tick.
+class PulseWall {
+public:
+    enum class Kind { Sanctuary, Magnus };
+    static const char* texture(Kind k) { return k == Kind::Magnus ? "ring_red.tga" : "alpha_down.tga"; }
+    PulseWall(Kind kind, double born, std::uint32_t seed);
+    Kind kind() const { return kind_; }
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    Kind kind_;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int process_ = 0, phase_ = 0, alpha_ = 0;
+    float height_ = 0.0f;
+};
+
 class SongMark {
 public:
     enum Mode : std::uint8_t { kBottom, kBottomOut, kColorPlane, kGlow };

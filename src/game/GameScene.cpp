@@ -7843,6 +7843,9 @@ void GameScene::pumpStream(Application& app) {
                             cfx::SongMark::Spec spec;
                             if (cfx::SongMark::specFor(e.unitId, rnd, spec)) gu.song.emplace(spec, time_, rnd.next() + 1u);
                         }
+                        if (e.unitId == 0x83 || e.unitId == 0x84)  // Sanctuary / Magnus Exorcismus cells
+                            gu.wall.emplace(e.unitId == 0x84 ? cfx::PulseWall::Kind::Magnus : cfx::PulseWall::Kind::Sanctuary,
+                                            time_, e.gid * 2654435761u + 0x83u);
                         groundUnits_[e.gid] = gu;
                     }
                 }
@@ -15389,6 +15392,13 @@ void GameScene::render(Application& app) {
             // ground .str at the cell for the unit's lifetime. unitId -> skillId -> skillFxDef .str;
             // units without a mapped ground effect (traps/songs) draw nothing yet (need sprites).
             // The songs' ground marks (the client's CRagEffect Bottom_Music / Bottom_Out / color planes / glow).
+            // Sanctuary's and Magnus Exorcismus' breathing cell walls (EF_BOTTOM_SANC / EF_BOTTOM_MAG).
+            for (auto& kv : groundUnits_) {
+                if (!kv.second.wall) continue;
+                kv.second.wall->advance(time_);
+                kv.second.wall->draw(cfxBatch_, fxTexture(app, cfx::PulseWall::texture(kv.second.wall->kind())), kv.second.pos);
+            }
+            cfxBatch_.flush(pass);
             for (auto& kv : groundUnits_) {
                 if (!kv.second.song) continue;
                 kv.second.song->advance(time_);

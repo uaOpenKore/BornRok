@@ -1905,6 +1905,57 @@ void HitLineSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) c
     }
 }
 
+// ---- Pulse walls ----------------------------------------------------------------------------------------------------
+
+PulseWall::PulseWall(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
+    ClientRand rnd{seed};
+    phase_ = rnd.range(360);
+    alpha_ = kind == Kind::Magnus ? 30 : 120;
+}
+
+void PulseWall::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    const float top = kind_ == Kind::Magnus ? 50.0f : 16.0f;
+    const int fades = kind_ == Kind::Magnus ? 864 : 1880;
+    // (a cell can stand for minutes: catch up at most a few seconds' ticks at once)
+    if (due - ticks_ > 400) ticks_ = due - 400;
+    while (ticks_ < due) {
+        ++process_;
+        if (++phase_ >= 360) phase_ -= 360;
+        if (process_ > fades) alpha_ = std::max(0, alpha_ - 2);
+        height_ = top * sinDeg(static_cast<float>(phase_)) * 0.35f + top * 0.65f;
+        if (process_ < 90) height_ *= sinDeg(static_cast<float>(process_));
+        ++ticks_;
+    }
+}
+
+void PulseWall::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || alpha_ <= 0 || process_ < 1) return;
+    const bool mag = kind_ == Kind::Magnus;
+    const float half = mag ? 5.0f : 2.5f;
+    const int r = mag ? 255 : 235, g = 255, b = mag ? 255 : 235;
+    const auto at = [&](float x, float z, float y) {
+        const Vec3 w = toWorld(Vec3{x, y, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    const float lo = -1.0f, hi = -1.0f - height_;
+    const float c[4][2] = {{half, half}, {half, -half}, {-half, -half}, {-half, half}};  // c, a, b, d
+    for (int i = 0; i < 4; ++i) {
+        const float* p = c[i];
+        const float* q = c[(i + 1) % 4];
+        // RenderTeiRect(one=low1, two=low2, three=high2, four=high1) -> p0=four, p1=three, p2=one, p3=two
+        Quad quad;
+        quad.tex = tex;
+        quad.abgr = packColor(r, g, b, alpha_);
+        quad.src = kSrcAlpha, quad.dst = mag ? kOne : kInvSrcAlpha;
+        quad.p[0] = at(p[0], p[1], hi), quad.u[0] = 0, quad.v[0] = 0;
+        quad.p[1] = at(q[0], q[1], hi), quad.u[1] = 1, quad.v[1] = 0;
+        quad.p[2] = at(p[0], p[1], lo), quad.u[2] = 0, quad.v[2] = 1;
+        quad.p[3] = at(q[0], q[1], lo), quad.u[3] = 1, quad.v[3] = 1;
+        out.add(quad);
+    }
+}
+
 // ---- Bands --------------------------------------------------------------------------------------------------------
 
 namespace {

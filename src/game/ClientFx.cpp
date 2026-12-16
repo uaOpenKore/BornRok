@@ -896,6 +896,53 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The teleport's rising rings ------------------------------------------------------------------------------------
+
+TeleportRings::TeleportRings(double born) : born_(born) {
+    static constexpr int kBands[4][5] = {{100, 180, 100, 15, 90}, {70, 270, 80, 30, 89}, {40, 0, 60, 40, 88}, {15, 90, 40, 50, 87}};
+    for (int i = 0; i < 4; ++i) {
+        Ring& r = rings_[i];
+        r.top = kBands[i][0], r.maxHeight = static_cast<float>(kBands[i][0]);
+        r.rotStart = kBands[i][1], r.alphaB = kBands[i][2];
+        r.distance = kBands[i][3] / 10.0f, r.riseAngle = kBands[i][4];
+    }
+}
+
+void TeleportRings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        for (int i = 0; i < 4; ++i) {
+            Ring& r = rings_[i];
+            ++r.process;
+            r.rotStart += 5 - i;
+            if (r.rotStart >= 360) r.rotStart -= 360;
+            const int half = r.process * 2;
+            if (!r.sinking) {
+                if (half < 180) {
+                    if (half > 134) r.alphaB = std::max(0, r.alphaB - 1);
+                } else {
+                    r.sinking = true;
+                }
+                r.maxHeight = static_cast<float>(r.top) * sinDeg(static_cast<float>(half));
+            } else {
+                r.alphaB = std::max(0, r.alphaB - 10);
+            }
+            const int wave = i * 90 < 180 ? r.process + i * 90 : (r.process + i * 30) * 3;
+            for (int v = 0; v < 21; ++v)
+                r.height[v] = r.maxHeight + sinDeg(static_cast<float>(v * 9)) * r.maxHeight * 0.3f *
+                                                sinDeg(static_cast<float>(wave % 360));
+        }
+        ++ticks_;
+    }
+}
+
+void TeleportRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const Tint t = tintOf(4);
+    for (const Ring& r : rings_)
+        if (r.alphaB > 0) drawBand(out, tex, t, 360, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
+}
+
 // ---- The Soul Link (the Spirit skills) -------------------------------------------------------------------------------
 
 SoulLink::SoulLink(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}

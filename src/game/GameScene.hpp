@@ -985,6 +985,8 @@ private:
     struct KyrieCageFx { cfx::KyrieCage eff; u32 gid = 0; Vec3 pos; };
     std::vector<KyrieCageFx> kyrieCages_;  // barrier cages (EF_GUARD family)
     struct GlowAuraFx { cfx::GlowAura eff; u32 gid = 0; Vec3 pos; };
+    struct TeleportRingsFx { cfx::TeleportRings eff; Vec3 pos; };
+    std::vector<TeleportRingsFx> teleportRings_;  // the teleport's rising rings (EF_TELEPORTATION2)
     struct OrbitFx { cfx::OrbitSparkles eff; u32 gid = 0; Vec3 pos; };
     std::vector<OrbitFx> orbitFx_;  // sparkles circling units + pillars (EF_EXIT, EF_HEALSP, EF_SPHERE, EF_CONE)
     CharacterActor orbitSprites_[2];  // particle1, particle2

@@ -2473,6 +2473,7 @@ void GameScene::onExit(Application& app) {
     kyrieCages_.clear();
     glowAuras_.clear();
     orbitFx_.clear();
+    teleportRings_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9468,6 +9469,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     kyrieCages_.clear();
     glowAuras_.clear();
     orbitFx_.clear();
+    teleportRings_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11660,6 +11662,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (kind == K::Exit || kind == K::HealSp) playWorldSfx(app, "_heal_effect.wav", at);
             return true;
         }
+        case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
+            teleportRings_.push_back({cfx::TeleportRings(time_), at});
+            playWorldSfx(app, "effect/ef_teleportation.wav", at);
+            return true;
         case 224:  // EF_WIND: four blue arcs of cloud11.tga round the unit (StormKick.js), _heal_effect.wav
             windArcs_.push_back({cfx::WindArcs(time_), at, gid});
             playWorldSfx(app, "_heal_effect.wav", at);
@@ -17320,6 +17326,16 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f);
                     return false;
                 });
+            }
+            // The teleport's rising rings (EF_TELEPORTATION2), where the unit was.
+            if (!teleportRings_.empty()) {
+                std::erase_if(teleportRings_, [&](const TeleportRingsFx& t) { return t.eff.finished(time_); });
+                const Texture* violet = fxTexture(app, "magic_violet.tga");
+                for (TeleportRingsFx& t : teleportRings_) {
+                    t.eff.advance(time_);
+                    t.eff.draw(cfxBatch_, violet, t.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Sparkles circling units, and pillars (EF_EXIT, EF_HEALSP, EF_SPHERE, EF_CONE).
             if (!orbitFx_.empty()) {

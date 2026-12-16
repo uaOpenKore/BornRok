@@ -933,6 +933,29 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// The teleport's rising rings (EF_TELEPORTATION2, roBrowserLegacy Rag/TeleportRings.js, PP_TELEPORTATION2 drawn by
+// Render3DCasting), 200 ticks where the unit was: four bands of magic_violet.tga, blue (100,100,255) and added, ever
+// wider (1.5 to 5 out), lower (100 to 15 high) and fainter (100 to 40), leaning 90 to 87 degrees, each turning 5, 4,
+// 3, 2 degrees a tick. They rise and sink over 90 ticks (a sine), waving round as they do (30% of their height);
+// from tick 68 they fade 1 a tick, and from 90 10 a tick.
+class TeleportRings {
+public:
+    explicit TeleportRings(double born);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Ring {
+        int process = 0, rotStart = 0, alphaB = 0, riseAngle = 90, top = 0;
+        float maxHeight = 0, distance = 0, height[21] = {};
+        bool sinking = false;
+    };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Ring rings_[4];
+};
+
 // Sparkles circling a unit (roBrowserLegacy Rag/OrbitParticle.js, PP_3DPARTICLEORBIT Orbiter), and pillars:
 // - Exit (EF_EXIT): a pillar of alpha_down.tga 4.5 across and 35 tall fading in to 90 over 30 ticks and out over the
 //   last 20 of 100; every 9 ticks a sparkle (particle1, 0.55) 3 out rising at 1.2 a tick, slowing to a third, 50 ticks;

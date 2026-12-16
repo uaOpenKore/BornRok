@@ -709,6 +709,44 @@ private:
     float radius_ = 0, speed_ = 7, accel_ = 0, size_ = 0, alpha_ = 254, alphaSpeed_ = 0;
 };
 
+// Adrenaline Rush (EF_HASTEUP, roBrowserLegacy Rag/ScreenFlash.js + OrbitParticle.js Orbiter, CRagEffect HasteUp),
+// following the unit: 20 sparks on the screen 40 px above its feet, thin wedges of alpha_center.tga out from there,
+// growing from nothing by 3.8 to 5.3 px a tick and turning 1 to 6.9 degrees a tick, slowing, until at their 40th tick
+// they stop growing and turn 1.5 to 2.4 degrees a tick, for 80 ticks; and four sparkles (particle1, 1.2 big) a
+// quarter turn apart, 7 out, circling ever faster and rising ever faster, fading over the last 10 of their 100 ticks.
+class HasteUp {
+public:
+    HasteUp(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 100; }
+    double born() const { return born_; }
+    void drawSparks(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp,
+                    float k) const;
+    // each sparkle: its world place, size and alpha (0..1)
+    template <class Fn>
+    void eachSparkle(const Vec3& base, Fn&& fn) const {
+        if (ticks_ < 1 || ticks_ > 100) return;
+        for (const Orbit& o : orbits_) {
+            const Vec3 c{sinDeg(o.heading) * 7.0f, o.y, cosDeg(o.heading) * 7.0f};
+            const Vec3 w = toWorld(c);
+            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, 1.2f, o.alpha / 255.0f);
+        }
+    }
+
+private:
+    struct Spark {
+        float heading = 0, turn = 0, slowing = 0, spread = 0, length = 0, growth = 0, after = 0;
+    };
+    struct Orbit {
+        float heading = 0, speed = 0.3f, y = 0, rise = -0.1f, alpha = 254, alphaSpeed = 0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    Spark sparks_[20];
+    Orbit orbits_[4];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

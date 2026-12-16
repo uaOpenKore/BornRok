@@ -1565,6 +1565,66 @@ void ScreenRing::draw(QuadBatch& out, const Texture* tex, const Vec3& base, cons
     }
 }
 
+// ---- Adrenaline Rush ----------------------------------------------------------------------------------------------
+
+HasteUp::HasteUp(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    for (Spark& s : sparks_) {  // the client's order of random numbers
+        s.heading = static_cast<float>(rnd_.range(360));
+        s.turn = static_cast<float>(rnd_.range(60) + 10) / 10.0f;
+        s.slowing = -(s.turn / 80.0f) / 1.5f;
+        s.spread = static_cast<float>(rnd_.range(25) + 5) / 10.0f;
+        s.growth = static_cast<float>(rnd_.range(20) + 50) / 13.0f;
+        s.after = static_cast<float>(rnd_.range(10) + 15) / 10.0f;
+    }
+    for (int i = 0; i < 4; ++i) orbits_[i].heading = static_cast<float>(i * 90);
+}
+
+void HasteUp::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 100) {
+        if (ticks_ < 80)
+            for (Spark& s : sparks_) {
+                if (ticks_ == 40) s.growth = 0, s.turn = s.after, s.slowing = 0;
+                if (s.length < 0) s.growth = -s.growth, s.length = 0;
+                s.turn += s.slowing;
+                s.heading += s.turn;
+                s.length += s.growth;
+            }
+        for (Orbit& o : orbits_) {
+            o.rise += -0.002f;
+            o.speed += 0.2f;
+            o.heading += o.speed;
+            o.y += o.rise;
+            if (ticks_ == 90) o.alphaSpeed = -o.alpha / 10.0f;
+            o.alpha = std::clamp(o.alpha + o.alphaSpeed, 0.0f, 254.0f);
+        }
+        ++ticks_;
+    }
+}
+
+void HasteUp::drawSparks(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                         const Vec3& camUp, float k) const {
+    if (!tex || ticks_ < 1 || ticks_ > 80) return;
+    const Vec3 c{base.x + camUp.x * 40.0f * k, base.y + camUp.y * 40.0f * k, base.z + camUp.z * 40.0f * k};
+    for (const Spark& s : sparks_) {
+        const auto edge = [&](float deg) {
+            const float x = s.length * cosDeg(deg) * k, y = s.length * sinDeg(deg) * k;
+            return Vec3{c.x + camRight.x * x + camUp.x * y, c.y + camRight.y * x + camUp.y * y,
+                        c.z + camRight.z * x + camUp.z * y};
+        };
+        // one triangle: the middle at the texture's tip, the edges along its foot
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, 254);
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = c, q.u[0] = 0.5f, q.v[0] = 0;
+        q.p[1] = edge(s.heading - s.spread), q.u[1] = 1, q.v[1] = 1;
+        q.p[2] = edge(s.heading + s.spread), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = q.p[2], q.u[3] = 0, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

@@ -2404,6 +2404,7 @@ void GameScene::onExit(Application& app) {
     sandSparks_.clear();
     thrown_.clear();
     screenRings_.clear();
+    hasteUps_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5853,6 +5854,9 @@ void GameScene::pumpStream(Application& app) {
                                         // client's puffs rising where the unit is
                                         poisonPuffs_.push_back({cfx::PoisonPuffs(time_, sn.dst * 2654435761u + sn.skillId),
                                                                 sn.skillId == 53, tp});
+                                    } else if (sn.skillId == 111) {
+                                        // BS_ADRENALINE: the client's EF_HASTEUP over the unit
+                                        hasteUps_.push_back({cfx::HasteUp(time_, sn.dst * 2654435761u + 111u), sn.dst, tp});
                                     } else if (sn.skillId == 113) {
                                         // BS_OVERTHRUST: the client's EF_OVERTHRUST ring on the screen over the unit
                                         screenRings_.push_back({cfx::ScreenRing(time_, 40), sn.dst, tp});
@@ -8520,6 +8524,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     sandSparks_.clear();
     thrown_.clear();
     screenRings_.clear();
+    hasteUps_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15976,6 +15981,31 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Adrenaline Rush (EF_HASTEUP): the sparks on the screen and the circling sparkles, following the unit.
+            if (!hasteUps_.empty()) {
+                hasteUps_.erase(std::remove_if(hasteUps_.begin(), hasteUps_.end(),
+                                               [&](const HasteUpFx& h) { return h.eff.finished(time_); }),
+                                hasteUps_.end());
+                const Texture* tex = fxTexture(app, "alpha_center.tga");
+                for (HasteUpFx& h : hasteUps_) {
+                    if (h.gid == app.session().accountId) h.pos = playerPos_;
+                    else if (auto a = actors_.find(h.gid); a != actors_.end()) h.pos = a->second.pos;
+                    h.eff.advance(time_);
+                    h.eff.drawSparks(cfxBatch_, tex, h.pos, pass.right, pass.up, CharacterActor::worldPerPx());
+                }
+                cfxBatch_.flush(pass);
+                if (!soulSpriteTried_) {
+                    soulSpriteTried_ = true;
+                    soulSprite_.loadActor(app.vfs(), "particle1");
+                }
+                if (soulSprite_.ready())
+                    for (const HasteUpFx& h : hasteUps_)
+                        h.eff.eachSparkle(h.pos, [&](const Vec3& p, float size, float alpha) {
+                            soulSprite_.setFrameInterp(app.fxInterp());
+                            soulSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, h.eff.born(), 0.0f, alpha, size,
+                                                    true, true, true);
+                        });
             }
             // Screen rings (Sonic Blow's EF_SONICBLOW, Over Thrust's EF_OVERTHRUST), following the unit.
             if (!screenRings_.empty()) {

@@ -400,6 +400,8 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    struct HasteUpFx { cfx::HasteUp eff; u32 gid; Vec3 pos; };
+    std::vector<HasteUpFx> hasteUps_;  // Adrenaline Rush (EF_HASTEUP)
     struct ScreenRingFx { cfx::ScreenRing eff; u32 gid; Vec3 pos; };
     std::vector<ScreenRingFx> screenRings_;  // EF_SONICBLOW / EF_OVERTHRUST rings on the screen
     u16 lastRingSkill_ = 0;

@@ -436,6 +436,13 @@ private:
     struct BandSetFx { cfx::BandSet eff; int kind = 0; Vec3 pos; };
     struct SongFx { cfx::SongMark eff; u32 gid = 0; Vec3 pos; double end = 0.0; };
     std::vector<SongFx> songFx_;  // the songs' marks by id (EF_BOTTOM_DISSONANCE 277 .. EF_BOTTOM_SERVICEFORYOU 294)
+    // ground marks by id on a unit: Sage zone flares (EF_BOTTOM_VO/DE/VI), halos (EF_BOTTOM_LA/SPIDER), pulse walls
+    // (EF_BOTTOM_MAG/SANC/FOGWALL)
+    struct FloorMarkFx {
+        std::optional<cfx::GroundFlare> flare; std::optional<cfx::GroundHalo> halo; std::optional<cfx::PulseWall> wall;
+        const char* tex = nullptr; u32 gid = 0; Vec3 pos; double end = 0.0;
+    };
+    std::vector<FloorMarkFx> floorMarks_;
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };
     std::vector<HitLineFx> hitLines_;  // Combo Finish's sparks (EF_HITLINE)

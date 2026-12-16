@@ -2597,6 +2597,7 @@ void GameScene::onExit(Application& app) {
     revives_.clear();
     bandSets_.clear();
     songFx_.clear();
+    floorMarks_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9789,6 +9790,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     revives_.clear();
     bandSets_.clear();
     songFx_.clear();
+    floorMarks_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12332,6 +12334,29 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             std::erase_if(songFx_, [&](const SongFx& s) { return s.gid == gid && gid != 0; });  // (one a unit)
             if (songFx_.size() >= 32) songFx_.erase(songFx_.begin());
             songFx_.push_back({cfx::SongMark(spec, time_, rnd.next() + 1u), gid, at, time_ + 29999 * cfx::kTickSec});
+            return true;
+        }
+        case 239: case 240: case 241: case 242: case 404: case 318: case 319: case 405: {
+            // Ground marks by id on the unit (rbl GroundGlow.js Flare, GroundHalo.js, PulseWall.js; the classes the
+            // ground units draw): EF_BOTTOM_VO / DE / VI flares, EF_BOTTOM_LA / SPIDER halos, EF_BOTTOM_MAG / SANC
+            // (9999 ticks) / FOGWALL walls; the rest 29999 ticks. One of an id a unit.
+            FloorMarkFx m;
+            m.gid = gid, m.pos = at;
+            using PK = cfx::PulseWall::Kind;
+            switch (effectId) {
+                case 239: m.flare.emplace(time_, seed), m.tex = "ring_red.tga"; break;
+                case 240: m.flare.emplace(time_, seed), m.tex = "ring_blue.tga"; break;
+                case 241: m.flare.emplace(time_, seed), m.tex = "magic_green.tga"; break;
+                case 242: m.halo.emplace(time_, seed, false), m.tex = "aaa copy.bmp"; break;
+                case 404: m.halo.emplace(time_, seed, true), m.tex = "spiderweb.tga"; break;
+                case 318: m.wall.emplace(PK::Magnus, time_, seed), m.tex = cfx::PulseWall::texture(PK::Magnus); break;
+                case 319: m.wall.emplace(PK::Sanctuary, time_, seed), m.tex = cfx::PulseWall::texture(PK::Sanctuary); break;
+                default: m.wall.emplace(PK::Fog, time_, seed), m.tex = cfx::PulseWall::texture(PK::Fog); break;
+            }
+            m.end = time_ + (effectId == 318 || effectId == 319 ? 9999 : 29999) * cfx::kTickSec;
+            std::erase_if(floorMarks_, [&](const FloorMarkFx& g) { return g.gid == gid && gid != 0 && g.tex == m.tex; });
+            if (floorMarks_.size() >= 32) floorMarks_.erase(floorMarks_.begin());
+            floorMarks_.push_back(std::move(m));
             return true;
         }
         case 34: case 6: case 221: case 138: {  // EF_TELEPORTATION / ENTRY / POTIONPILLAR / FIREPILLARON (Cylinder.js)
@@ -17464,6 +17489,15 @@ void GameScene::render(Application& app) {
                     g.halo->advance(time_);
                     g.halo->draw(cfxBatch_, fxTexture(app, g.unitId == 0xb7 ? "spiderweb.tga" : "aaa copy.bmp"), g.pos);
                 }
+            }
+            std::erase_if(floorMarks_, [&](const FloorMarkFx& m) { return time_ >= m.end; });
+            for (FloorMarkFx& m : floorMarks_) {  // the same by id, on their unit
+                if (m.gid == app.session().accountId) m.pos = playerPos_;
+                else if (auto a = actors_.find(m.gid); a != actors_.end()) m.pos = a->second.pos;
+                const Texture* t = fxTexture(app, m.tex);
+                if (m.flare) m.flare->advance(time_), m.flare->draw(cfxBatch_, t, m.pos);
+                if (m.halo) m.halo->advance(time_), m.halo->draw(cfxBatch_, t, m.pos);
+                if (m.wall) m.wall->advance(time_), m.wall->draw(cfxBatch_, t, m.pos);
             }
             cfxBatch_.flush(pass);
             // Gloria Domini's falling cross and ring (EF_PRESSURE), following the target.

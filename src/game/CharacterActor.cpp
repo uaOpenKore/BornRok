@@ -1642,8 +1642,25 @@ void CharacterActor::composePart(int part, int action, int frameSeed,
         }
     }
     const int fn = static_cast<int>(act_[part]->actions()[ai].frames.size());
-    const int fr = fn > 0 ? (frameSeed % fn + fn) % fn : 0;
-    const int frN = (frameSeedNext >= 0 && fn > 0) ? (frameSeedNext % fn + fn) % fn : -1;
+    int fr = fn > 0 ? (frameSeed % fn + fn) % fn : 0;
+    int frN = (frameSeedNext >= 0 && fn > 0) ? (frameSeedNext % fn + fn) % fn : -1;
+    // CSession::GetSyncedFrame (rbl EntityRender syncedFrame): a headgear whose action has N times the head's
+    // frames (N > 1) shows, for the body's frame f, frame f * N plus the time since the motion began in steps of
+    // its own speed (24 ms ticks), modulo N -- an animated hat plays its own loop over each head pose.
+    if (part >= 2 && part <= 4 && spr_[1] && act_[1] && !act_[1]->actions().empty() && fn > 0) {
+        const auto& ha = act_[1]->actions();
+        const int base = static_cast<int>(ha[static_cast<usize>(ai) % ha.size()].frames.size());
+        if (base > 0 && base < fn && fn % base == 0) {
+            const int ratio = fn / base;
+            int speed = static_cast<int>(act_[part]->actions()[ai].delay);
+            if (speed == 0) speed = 4;
+            const double elapsed = (syncNow_ - syncStart_) * 1000.0 / 24.0;
+            const int step = static_cast<int>(std::max(0.0, elapsed) / speed);
+            const int bodyFrame = std::max(0, frameSeed);
+            fr = std::min(step % ratio + ratio * bodyFrame, fn - 1);
+            frN = -1;
+        }
+    }
     // Alignment mirrors roBrowser renderElement. The BODY and the WEAPON/shield are both is_main,
     // drawn at the SAME origin (0,0) — EntityRender.js:240,262-264,324-329: the weapon's layer.pos
     // already bakes in the hand position (identical for peco/non-peco; mounting only swaps the
@@ -2024,6 +2041,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         }
     }
     std::vector<ComposedQuad> quads;
+    syncNow_ = time, syncStart_ = animStart;
     buildQuads(action, frame, quads, frameNext, frac);
     // Shield (part 6) is drawn ONLY during an attack swing or a defensive flinch, not while walking or
     // standing (S.: "при ходьбе щит не должен показываться, только во время атаки/защиты").

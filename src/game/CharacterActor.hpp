@@ -296,6 +296,8 @@ private:
     // Walk frames by distance (rbl EntityRender calcAnimation, the client's CGameActor::ProcessMotionWithDist):
     // the ground walked since this walk began, in GAT cells, and where the feet were last drawn.
     double walkDist_ = 0.0;
+    // The clock of the frame being built (renderWorld), for the headgears' synced frames.
+    double syncNow_ = 0.0, syncStart_ = 0.0;
     float lastFeetX_ = 0.0f, lastFeetZ_ = 0.0f;
     bool walking_ = false;
     bool riding_ = false;    // body is a peco mount -> its walk plays 2x faster (S.)

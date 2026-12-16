@@ -2283,6 +2283,81 @@ void ColdHit::draw(QuadBatch& out, const Texture* ice, const Texture* smoke, con
     }
 }
 
+// ---- Sightrasher ----------------------------------------------------------------------------------------------------
+
+void SightRasher::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 100) {
+        const int tick = static_cast<int>(ticks_);
+        if (tick % 5 == 0 && tick < 20) {
+            const float reach = static_cast<float>(tick / 5 + 5);
+            for (int shadow = 0; shadow < 2; ++shadow)
+                for (int i = 0; i < 8; ++i) {
+                    const float angle = static_cast<float>(i * -45), sn = sinDeg(angle), cs = cosDeg(angle);
+                    Drifter d;
+                    d.shadow = shadow != 0;
+                    d.launched = tick;
+                    d.duration = 85 - tick;
+                    d.lift[0] = reach * sn, d.lift[1] = shadow ? 0.0f : static_cast<float>(tick / 3 - 20),
+                    d.lift[2] = -reach * cs;
+                    d.vel[0] = sn, d.vel[2] = -cs;
+                    if (!shadow) rnd_.range(2);  // its frame pace (3 or 4 ticks)
+                    d.size = shadow ? 1.0f - tick / 30.0f : 2.5f - tick / 10.0f;
+                    d.alpha = static_cast<float>((75 - tick) * 2);
+                    d.changeAt = 35 - tick;
+                    d.newVel[0] = sn * 0.5f, d.newVel[2] = cs * -0.5f;
+                    d.fadeOut = 65 - tick;
+                    drifters_.push_back(d);
+                }
+        }
+        if (tick == 10) ringCnt_ = 0;
+        for (Drifter& d : drifters_) {
+            if (d.cnt == d.changeAt) {
+                std::copy(d.newVel, d.newVel + 3, d.vel);
+                d.acc[0] = -0.004f, d.acc[2] = 0.004f;
+            }
+            for (int k = 0; k < 3; ++k) d.vel[k] += d.acc[k], d.moved[k] += d.vel[k];
+            if (d.cnt == d.fadeOut) d.alphaSpeed = -d.alpha / static_cast<float>(d.duration - d.cnt);
+            d.alpha = std::clamp(d.alpha + d.alphaSpeed, 0.0f, 254.0f);
+            ++d.cnt;
+        }
+        drifters_.erase(std::remove_if(drifters_.begin(), drifters_.end(), [](const Drifter& d) { return d.cnt > d.duration; }),
+                        drifters_.end());
+        if (ringCnt_ >= 0 && ringCnt_ <= 30) {
+            ringSpeed_ += -(2.5f / 30.0f) / 1.5f;
+            ringRadius_ += ringSpeed_;
+            if (ringCnt_ == 20) ringFade_ = -ringAlpha_ / 10.0f;
+            ringAlpha_ = std::clamp(ringAlpha_ + ringFade_, 0.0f, 254.0f);
+            ++ringCnt_;
+        }
+        ++ticks_;
+    }
+}
+
+void SightRasher::drawRing(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ringCnt_ < 1 || ringCnt_ > 30 || ringAlpha_ <= 0.0f) return;
+    // flat on the ground, from its radius out to 10 past it (its width is -10)
+    const float inner = ringRadius_ + 10.0f, outer = ringRadius_;
+    const auto at = [&](float size, float deg) {
+        const Vec3 w = toWorld(Vec3{size * cosDeg(deg), 0.0f, size * sinDeg(deg)});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    float u = 0.0f;
+    for (int a = 0; a < 360; a += 36) {
+        const float a0 = static_cast<float>(a), a1 = static_cast<float>(a + 36), across = u + 0.25f;
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(ringAlpha_));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = at(outer, a0), q.u[0] = u, q.v[0] = 0;
+        q.p[1] = at(outer, a1), q.u[1] = across, q.v[1] = 0;
+        q.p[2] = at(inner, a0), q.u[2] = u, q.v[2] = 1;
+        q.p[3] = at(inner, a1), q.u[3] = across, q.v[3] = 1;
+        out.add(q);
+        u = across >= 1.0f ? 0.0f : across;
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

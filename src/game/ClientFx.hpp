@@ -1009,6 +1009,44 @@ private:
     std::vector<Pic> pics_;
 };
 
+// Sightrasher (EF_SIGHTRASHER, roBrowserLegacy Rag/DriftParticle.js + Ripple.js, CRagEffect Sightrasher), where it was
+// cast: every 5 ticks up to the 15th eight fire sprites (이펙트\Sight) in a ring 20 up (less a third of a tick of their
+// start), 5 out (1 more each time), flying straight out at 1 a tick until their 35th tick from the effect's start,
+// then at half that, turning; smaller (2.5 less a tenth a tick) and fainter each time, fading over their last 20;
+// each with its shadow (Shadow) on the ground under it. At the 10th tick a flat yellow ring (ring_yellow.tga, 10 wide)
+// spreading out from it at 2.5 a tick, slowing, at 150, fading over the last 10 of its 30 ticks.
+class SightRasher {
+public:
+    SightRasher(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 100 && drifters_.empty(); }
+    double born() const { return born_; }
+    // each fire (shadow false) or shadow: its world place, size, alpha (0..1), frame clock start (scene seconds)
+    template <class Fn>
+    void each(const Vec3& base, bool shadow, Fn&& fn) const {
+        for (const Drifter& d : drifters_) {
+            if (d.shadow != shadow || d.cnt < 1 || d.alpha <= 0.0f) continue;
+            const Vec3 w = toWorld(Vec3{d.lift[0] + d.moved[0], d.lift[1] + d.moved[1], d.lift[2] + d.moved[2]});
+            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, d.size, d.alpha / 255.0f, born_ + d.launched * kTickSec);
+        }
+    }
+    void drawRing(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Drifter {
+        bool shadow = false;
+        int cnt = 0, duration = 0, changeAt = 0, fadeOut = 0, launched = 0;
+        float lift[3] = {}, moved[3] = {}, vel[3] = {}, acc[3] = {}, newVel[3] = {};
+        float size = 1, alpha = 0, alphaSpeed = 0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Drifter> drifters_;
+    int ringCnt_ = -1;
+    float ringRadius_ = 0, ringSpeed_ = 2.5f, ringAlpha_ = 150, ringFade_ = 0;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

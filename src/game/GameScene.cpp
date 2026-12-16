@@ -2414,6 +2414,7 @@ void GameScene::onExit(Application& app) {
     blitzBeats_.clear();
     removeTraps_.clear();
     coldHits_.clear();
+    sightRashers_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5538,37 +5539,8 @@ void GameScene::pumpStream(Application& app) {
                     // Earth Spike (90, WZ_EARTHSPIKE): the nostalre stone-blade eruption is now spawned
                     // once at the CELL on the 0x117 ground channel (authoritative, works on empty ground),
                     // so the old per-victim stone scatter here was removed to avoid a double eruption.
-                    // Sight Rasher (81, WZ_SIGHTRASHER): doc16/FUN_005ce790 -> 16 radial shards fired
-                    // outward from the CASTER + a ground ring (ring_yellow). Coded as 16 bright shards
-                    // shooting out from the caster along the ground + a flat yellow ring.
-                    if (sd.skillId == 81 &&
-                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
-                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
-                        Vec3 cp;
-                        if (posOf(sd.src, cp)) {
-                            const int rtex = codedFxTexId(app, "ring_yellow.tga");  // exe FUN_005ce790 = ring_yellow
-                            const Vec3 c{cp.x, cp.y + 0.3f, cp.z};
-                            for (int i = 0; i < 16; ++i) {  // radial shards
-                                const float a = static_cast<float>(i) / 16 * 6.2831853f;
-                                skillParticles_.setEmitter(c);
-                                Particle p;
-                                p.vel = Vec3{std::cos(a) * 2.4f, 0.4f, std::sin(a) * 2.4f};
-                                p.r = 1.0f; p.g = 1.0f; p.b = 1.0f; p.a = 0.95f; p.da = -1.8f;  // real ring_yellow art
-                                p.size = 0.16f; p.growth = -0.01f; p.life = 0.5f; p.fxTex = rtex; p.alphaBlend = true;
-                                skillParticles_.emit(p);
-                            }
-                            for (int i = 0; i < 20; ++i) {  // flat ground ring
-                                const float a = static_cast<float>(i) / 20 * 6.2831853f;
-                                skillParticles_.setEmitter(Vec3{cp.x, cp.y + 0.06f, cp.z});
-                                Particle p;
-                                p.vel = Vec3{std::cos(a) * 2.0f, 0.05f, std::sin(a) * 2.0f};
-                                p.r = 1.0f; p.g = 1.0f; p.b = 1.0f; p.a = 0.8f; p.da = -1.5f;
-                                p.size = 0.16f; p.growth = -0.01f; p.life = 0.55f; p.fxTex = rtex; p.alphaBlend = true;
-                                p.groundFlat = true;
-                                skillParticles_.emit(p);
-                            }
-                        }
-                    }
+                    // Sight Rasher (81, WZ_SIGHTRASHER): the client's EF_SIGHTRASHER now starts on its 0x11a cast (see
+                    // removeTraps_ nearby), so it plays with or without a victim.
                     // Back Stab (212, RG_BACKSTAP) / Flasher trap (120, HT_FLASHER): doc16 -> a white flash
                     // burst on the target (thunder_center.bmp) + spark streaks, sound @ f20. Coded as a
                     // bright white radial flash at the target.
@@ -5769,6 +5741,17 @@ void GameScene::pumpStream(Application& app) {
                         } else if (auto it = actors_.find(sn.src); it != actors_.end()) {
                             it->second.attackStart = time_;
                             it->second.attackUntil = time_ + kSkillAnimSecs;
+                        }
+                    }
+                    // Sightrasher (81, WZ_SIGHTRASHER): the client's EF_SIGHTRASHER fires where the wizard stands
+                    if (sn.skillId == 81 && (lastSightSkill_ != 81 || time_ - lastSightAt_ > 0.3)) {
+                        Vec3 cp;
+                        bool have = false;
+                        if (sn.src == app.session().accountId) cp = playerPos_, have = true;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos, have = true;
+                        if (have) {
+                            lastSightSkill_ = 81, lastSightAt_ = time_;
+                            sightRashers_.push_back({cfx::SightRasher(time_, sn.src * 2654435761u + static_cast<u32>(time_ * 1000.0)), cp});
                         }
                     }
                     // Remove Trap (124, HT_REMOVETRAP): the client's EF_REMOVETRAP sparkles where the trap (a ground
@@ -8609,6 +8592,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     blitzBeats_.clear();
     removeTraps_.clear();
     coldHits_.clear();
+    sightRashers_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16207,6 +16191,31 @@ void GameScene::render(Application& app) {
                             soulSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, h.eff.born(), 0.0f, alpha, size,
                                                     true, true, true);
                         });
+            }
+            // Sightrasher's fires, their shadows and its ring (EF_SIGHTRASHER), where it was cast.
+            if (!sightRashers_.empty()) {
+                sightRashers_.erase(std::remove_if(sightRashers_.begin(), sightRashers_.end(),
+                                                   [&](const SightRasherFx& r) { return r.eff.finished(time_); }),
+                                    sightRashers_.end());
+                if (!sightSprTried_) {
+                    sightSprTried_ = true;
+                    sightSpr_.loadActor(app.vfs(), "Sight");
+                    shadowSpr_.loadActor(app.vfs(), "Shadow");
+                }
+                for (SightRasherFx& r : sightRashers_) {
+                    r.eff.advance(time_);
+                    r.eff.drawRing(cfxBatch_, fxTexture(app, "ring_yellow.tga"), r.pos);
+                    if (shadowSpr_.ready())
+                        r.eff.each(r.pos, true, [&](const Vec3& p, float size, float alpha, double start) {
+                            shadowSpr_.renderWorld(pass, p, 0, Anim::Effect, time_, start, 0.0f, alpha, size, true, false);
+                        });
+                    if (sightSpr_.ready())
+                        r.eff.each(r.pos, false, [&](const Vec3& p, float size, float alpha, double start) {
+                            sightSpr_.setFrameInterp(app.fxInterp());
+                            sightSpr_.renderWorld(pass, p, 0, Anim::Effect, time_, start, 0.0f, alpha, size, true, true);
+                        });
+                }
+                cfxBatch_.flush(pass);
             }
             // Remove Trap's sparkles (EF_REMOVETRAP), where the trap was.
             if (!removeTraps_.empty()) {

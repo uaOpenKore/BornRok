@@ -401,6 +401,12 @@ private:
     std::unordered_map<u32, LockOnFx> lockOns_;  // caster gid -> the lock-on ring under its cast's target
     struct IceFx { cfx::IceSpikes eff; u32 gid = 0; Vec3 pos; };  // gid: the unit it follows (0: none)
     std::vector<IceFx> iceFx_;
+    struct SightRasherFx { cfx::SightRasher eff; Vec3 pos; };
+    std::vector<SightRasherFx> sightRashers_;  // Sightrasher's fires and ring (EF_SIGHTRASHER)
+    CharacterActor sightSpr_, shadowSpr_;      // 이펙트\Sight, Shadow
+    bool sightSprTried_ = false;
+    u16 lastSightSkill_ = 0;
+    double lastSightAt_ = -1.0;
     struct RemoveTrapFx { cfx::RemoveTrap eff; Vec3 pos; };
     std::vector<RemoveTrapFx> removeTraps_;  // Remove Trap's sparkles (EF_REMOVETRAP)
     struct BlitzBeatFx { cfx::BlitzBeat eff; u32 src; Vec3 pos; };

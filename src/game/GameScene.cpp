@@ -5046,6 +5046,20 @@ void GameScene::pumpStream(Application& app) {
                             //  generic impact ring; each skill shows only its own effect.)
                         }
                     }
+                    // Spear Boomerang (EF_SPEARBMR, roBrowserLegacy Rag/Fireballs.js): the client flies four
+                    // 이펙트\창.spr spears from the caster, 15 up, to the target, set off at ticks 0, 4, 8 and 12,
+                    // each over 15 ticks, the first as drawn and the others at alpha 180, 130 and 80; alpha
+                    // blended, turned along the flight like Fire Ball's.
+                    if (haveDst && sd.skillId == 151) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            const Vec3 from{cp.x, cp.y + 1.5f, cp.z}, to{dstPos.x, dstPos.y + 1.5f, dstPos.z};
+                            const float alphas[4] = {1.0f, 180.0f / 255, 130.0f / 255, 80.0f / 255};
+                            for (int i = 0; i < 4; ++i)
+                                fireballs_.push_back({from, to, time_ + i * 4 * cfx::kTickSec, 15 * cfx::kTickSec,
+                                                      "\xc3\xa2", 0.0f, 1.0f, true, alphas[i], false});
+                        }
+                    }
                     // Cart Revolution (EF_CARTREVOLUTION): with its .str, the client's two small blasts (Magnum
                     // Break's ring and sphere) at its ticks 7 and 20, where the target is
                     if (haveDst && sd.skillId == 153 && (sd.skillId != lastBlastSkill_ || time_ - lastBlastAt_ > 0.3)) {
@@ -15728,8 +15742,8 @@ void GameScene::render(Application& app) {
                         roll = std::atan2(sx, -sy) + 3.14159265f;
                     }
                     fireball_.setFrameInterp(app.fxInterp());
-                    fireball_.renderWorld(pass, p, 0, Anim::Effect, time_, 0.0, 0.0f, 1.0f, fb.scale,
-                                          true, true, true, false, roll);  // Effect loops on time_; additive fire glow. roll: fixed (Cold Bolt's falling waterball = 180 deg) or along the flight (faceFlight); fb.scale shrinks Cold Bolt's waterball
+                    fireball_.renderWorld(pass, p, 0, Anim::Effect, time_, 0.0, 0.0f, fb.alpha, fb.scale,
+                                          true, fb.additive, true, false, roll);  // Effect loops on time_; additive fire glow. roll: fixed (Cold Bolt's falling waterball = 180 deg) or along the flight (faceFlight); fb.scale shrinks Cold Bolt's waterball
                 }
             }
             // CR_SHIELDBOOMERANG (251): the thrown shield flying caster->target. Same lerp/prune model

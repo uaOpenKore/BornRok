@@ -887,6 +887,96 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The layered streaks (Chain Crush) ------------------------------------------------------------------------------
+
+int LineStreaks::heading(float x, float z) {
+    const float length = std::sqrt(x * x + z * z);
+    if (length <= 0.0f) return 0;
+    const float ny = z / length, nx = x / length;
+    for (int a = 0; a <= 180; ++a)
+        if (nx >= cosDeg(static_cast<float>(a))) return ny >= 0 ? a : 360 - a;
+    return 180;
+}
+
+LineStreaks::LineStreaks(double born, std::uint32_t seed, int kind, int angle, int duration)
+    : born_(born), duration_(duration), angle_(angle) {
+    ClientRand rnd{seed};
+    struct Layer { int widths; float width; int length, color, speeds; float speed; };
+    static constexpr Layer kLayers[3] = {{4, 0.3f, 20, 0, 21, 1.5f}, {6, 0.5f, 40, 10, 11, 1.0f}, {4, 0.4f, 30, 20, 21, 1.5f}};
+    const Layer& l = kLayers[std::min(2, kind / 10)];
+    for (int round = 0; round < 4; ++round)
+        for (int k = kind; k <= kind + 1; ++k)
+            for (int i = 0; i < 4; ++i) {
+                Streak s;
+                s.offset = k % 10 == 0 ? -15.0f - rnd.range(11) : rnd.range(11) + 15.0f;
+                s.position = static_cast<float>(rnd.range(200));
+                s.width = rnd.range(l.widths) * 0.1f + l.width;
+                s.length = static_cast<float>(rnd.range(31) + l.length);
+                s.color = rnd.range(3) + l.color;
+                s.speed = rnd.range(l.speeds) * 0.1f + l.speed;
+                streaks_.push_back(s);
+            }
+}
+
+void LineStreaks::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < duration_) {
+        for (Streak& s : streaks_) {
+            const bool blue = s.color < 10;  // keep their speed, brighten and fade faster
+            ++s.process;
+            if (s.process <= 10) s.alpha += blue ? 12 : 20;
+            if (!blue) s.speed += 0.05f;
+            s.position += s.speed;
+            if (s.position >= 200.0f) s.position -= 200.0f;
+            if (s.process > 20) s.alpha = std::max(0, s.alpha - (blue ? 4 : 2));
+        }
+        ++ticks_;
+    }
+}
+
+void LineStreaks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const int a = angle_;
+    const auto along = [&](float length, float& x, float& z) {  // so far along the track, from its far end
+        if (length < 100.0f) {
+            const float opp = static_cast<float>(a < 180 ? a + 180 : a - 180);
+            x = (100.0f - length) * cosDeg(opp), z = (100.0f - length) * sinDeg(opp);
+        } else {
+            x = (length - 100.0f) * cosDeg(static_cast<float>(a)), z = (length - 100.0f) * sinDeg(static_cast<float>(a));
+        }
+    };
+    const float side = static_cast<float>(a >= 90 ? a - 90 : a + 270);
+    const float back = static_cast<float>(a - 90 < 0 ? a + 270 : a - 90);
+    const float front = static_cast<float>(a < 270 ? a + 90 : a - 270);
+    const auto place = [&](float x, float z) {
+        const Vec3 w = toWorld(Vec3{x, -6.0f, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Streak& s : streaks_) {
+        if (s.alpha <= 0) continue;
+        const float bx = s.offset * cosDeg(side), bz = s.offset * sinDeg(side);
+        const float farX = s.width * cosDeg(back) + bx, farZ = s.width * sinDeg(back) + bz;
+        const float nearX = s.width * cosDeg(front) + bx, nearZ = s.width * sinDeg(front) + bz;
+        float sx, sz, ex, ez;
+        along(s.position, sx, sz);
+        along(s.position + s.length, ex, ez);
+        const Vec3 one = place(nearX + ex, nearZ + ez), two = place(nearX + sx, nearZ + sz);
+        const Vec3 three = place(sx + farX, sz + farZ), four = place(ex + farX, ez + farZ);
+        static constexpr std::uint8_t kCol[13][3] = {{225, 225, 255}, {205, 205, 255}, {185, 185, 255}, {}, {}, {}, {}, {}, {}, {},
+                                                     {255, 255, 225}, {255, 255, 205}, {255, 255, 185}};
+        const std::uint8_t* c = s.color < 13 ? kCol[s.color] : kCol[10];
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(c[0], c[1], c[2], std::min(255, s.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;  // the lit ones are blended
+        q.p[0] = four, q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = three, q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = one, q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = two, q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Gloria Domini's falling cross and ring ----------------------------------------------------------------------
 
 Pressure::Pressure(double born, std::uint32_t seed) : born_(born) {

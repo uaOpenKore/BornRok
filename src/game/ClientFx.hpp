@@ -1437,6 +1437,30 @@ private:
     Place places_[4];
 };
 
+// The layered streaks (EF_CHEMICAL2DASH, Chain Crush; roBrowserLegacy Rag/LineStreak.js LineStreakLayered, CRagEffect's
+// PP_CHEMICAL3 moved by PrimChemical3, drawn by RenderGroundBar): four rounds of two bundles (kinds `kind` and
+// `kind`+1, one each side) of four streaks of line3y.tga (kinds 10/11) or line3.tga (0/1), 6 above the ground,
+// running along `angle` (client degrees) on a 200 long track centred on the unit, 15 to 25 off to one side. Kind 10:
+// 0.5 to 1 wide, 40 to 70 long, pale yellow (255,255,225..185) blended, speed 1 to 2 gaining 0.05 a tick, brightening
+// 20 a tick for 10 ticks and from tick 21 fading 2. Kind 0: 0.3 to 0.7 wide, 20 to 50 long, blue, speed 1.5 to 3.5
+// kept, brightening 12 and fading 4.
+class LineStreaks {
+public:
+    LineStreaks(double born, std::uint32_t seed, int kind, int angle, int duration);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    // the client's Get_Angle: the heading of (x, z) in client units, whole degrees
+    static int heading(float x, float z);
+
+private:
+    struct Streak { float offset = 0, position = 0, width = 0, length = 0, speed = 0; int color = 0, process = 0, alpha = 0; };
+    double born_ = 0.0;
+    long ticks_ = 0, duration_ = 300;
+    int angle_ = 0;
+    std::vector<Streak> streaks_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

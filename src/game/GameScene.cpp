@@ -2432,6 +2432,7 @@ void GameScene::onExit(Application& app) {
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
+    lineStreaks_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5113,6 +5114,20 @@ void GameScene::pumpStream(Application& app) {
                         fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, sd.dst * 2654435761u + 377u),
                                              sd.dst, dstPos, time_ + 5 * cfx::kTickSec,
                                              "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav"});
+                    }
+                    // Chain Crush (372, CH_CHAINCRUSH): the client's EF_CHEMICAL2DASH pale yellow streaks racing along
+                    // the ground past the one struck, the way the champion strikes, 연주붕권.wav at tick 44
+                    // (roBrowserLegacy effectId 512, Rag/LineStreak.js layered 10/11)
+                    if (haveDst && sd.skillId == 372 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        Vec3 cp;
+                        const int ang = posOf(sd.src, cp)
+                                            ? cfx::LineStreaks::heading(-(dstPos.x - cp.x) / cfx::kWorldPerUnit,
+                                                                        (dstPos.z - cp.z) / cfx::kWorldPerUnit)
+                                            : 0;
+                        lineStreaks_.push_back({cfx::LineStreaks(time_, sd.dst * 2654435761u + 512u, 10, ang, 300), sd.dst,
+                                                dstPos, time_ + 44 * cfx::kTickSec,
+                                                "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                     }
                     // Martyr's Reckoning (368, PA_SACRIFICE, an attack here): the client's EF_BASH3D beams on the one
                     // struck, its sound (세크리파이스.wav) at tick 22 (roBrowserLegacy effectId 366, Rag/FanBeam.js)
@@ -8789,6 +8804,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
+    lineStreaks_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15666,6 +15682,18 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Chain Crush's streaks (EF_CHEMICAL2DASH), following the one struck.
+            if (!lineStreaks_.empty()) {
+                std::erase_if(lineStreaks_, [&](const LineStreaksFx& l) { return l.eff.finished(time_); });
+                for (LineStreaksFx& l : lineStreaks_) {
+                    if (l.gid == app.session().accountId) l.pos = playerPos_;
+                    else if (auto a = actors_.find(l.gid); a != actors_.end()) l.pos = a->second.pos;
+                    l.eff.advance(time_);
+                    if (l.sound && time_ >= l.soundAt) playWorldSfx(app, l.sound, l.pos), l.sound = nullptr;
+                    l.eff.draw(cfxBatch_, fxTexture(app, "line3y.tga"), l.pos);
                 }
                 cfxBatch_.flush(pass);
             }

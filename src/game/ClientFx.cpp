@@ -3402,7 +3402,7 @@ void GroundFlare::draw(QuadBatch& out, const Texture* tex, const Vec3& base, int
     drawBand(out, tex, tintOf(tint), 360, turn_, radius_, lean_, height_, std::min(alpha_, 255), base, 10);
 }
 
-GroundHalo::GroundHalo(double born, std::uint32_t seed, bool web) : born_(born), web_(web) {
+GroundHalo::GroundHalo(double born, std::uint32_t seed, bool web, bool moon) : born_(born), web_(web), moon_(moon) {
     ClientRand rnd{seed};
     beat_ = rnd.range(360);
 }
@@ -3419,18 +3419,18 @@ void GroundHalo::advance(double now) {
 
 void GroundHalo::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
     if (!tex || ticks_ < 1) return;
-    const float reach = web_ ? 12.0f : 7.0f;
+    const float reach = web_ ? 12.0f : moon_ ? 10.0f : 7.0f;
     const float radius = reach * 0.8f + reach * 0.1f * (sinDeg(static_cast<float>(beat_)) + 1.0f);
     Vec3 c[4];
     for (int k = 0; k < 4; ++k) {
-        const float a = static_cast<float>(k * 90);
+        const float a = static_cast<float>((k * 90 + (moon_ ? 225 : 0)) % 360);
         const Vec3 w = toWorld(Vec3{cosDeg(a) * radius, -2.0f, sinDeg(a) * radius});
         c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
     }
     // RenderSizedSquare: one (0,1), two (1,1), three (1,0), four (0,0)
     Quad q;
     q.tex = tex;
-    q.abgr = packColor(255, 255, 255, 100);
+    q.abgr = moon_ ? packColor(55, 55, 255, 250) : packColor(255, 255, 255, 100);
     q.src = kSrcAlpha, q.dst = kOne;
     q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
     q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;

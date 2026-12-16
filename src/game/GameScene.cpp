@@ -12347,7 +12347,8 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             songFx_.push_back({cfx::SongMark(spec, time_, rnd.next() + 1u), gid, at, time_ + 29999 * cfx::kTickSec});
             return true;
         }
-        case 239: case 240: case 241: case 242: case 404: case 318: case 319: case 405: case 620: {
+        case 239: case 240: case 241: case 242: case 404: case 318: case 319: case 405: case 620:
+        case 671: case 672: {
             // Ground marks by id on the unit (rbl GroundGlow.js Flare, GroundHalo.js, PulseWall.js; the classes the
             // ground units draw): EF_BOTTOM_VO / DE / VI flares, EF_BOTTOM_LA / SPIDER halos, EF_BOTTOM_MAG / SANC
             // (9999 ticks) / FOGWALL walls; the rest 29999 ticks. One of an id a unit.
@@ -12361,6 +12362,8 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 case 620: m.flare.emplace(time_, seed), m.tex = "ring_blue.tga", m.tint = 14; break;  // EF_BOTTOM_SUITON
                 case 242: m.halo.emplace(time_, seed, false), m.tex = "aaa copy.bmp"; break;
                 case 404: m.halo.emplace(time_, seed, true), m.tex = "spiderweb.tga"; break;
+                case 671: m.halo.emplace(time_, seed, false, true), m.tex = "hanmoon1.tga"; break;  // EF_BOTTOM_RUNNER
+                case 672: m.halo.emplace(time_, seed, false, true), m.tex = "hanmoon2.tga"; break;  // EF_BOTTOM_TRANSFER
                 case 318: m.wall.emplace(PK::Magnus, time_, seed), m.tex = cfx::PulseWall::texture(PK::Magnus); break;
                 case 319: m.wall.emplace(PK::Sanctuary, time_, seed), m.tex = cfx::PulseWall::texture(PK::Sanctuary); break;
                 default: m.wall.emplace(PK::Fog, time_, seed), m.tex = cfx::PulseWall::texture(PK::Fog); break;

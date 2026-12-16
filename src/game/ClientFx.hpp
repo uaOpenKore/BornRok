@@ -1958,9 +1958,11 @@ private:
 // "aaa copy.bmp" lying 2 above the ground, its corners 0.8 of 7 out plus up to a tenth more and back as it breathes
 // (3 degrees of its beat a tick), white, added, alpha 100. For as long as the unit stands.
 // `web` (EF_BOTTOM_SPIDER, Fiber Lock, look 2): spiderweb.tga 12 out, its beat 1 degree a tick.
+// `moon` (EF_BOTTOM_RUNNER hanmoon1.tga / EF_BOTTOM_TRANSFER hanmoon2.tga, look 3): 10 out, turned 225, blue
+// (55,55,255) at 250.
 class GroundHalo {
 public:
-    GroundHalo(double born, std::uint32_t seed, bool web = false);
+    GroundHalo(double born, std::uint32_t seed, bool web = false, bool moon = false);
     void advance(double now);
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
@@ -1968,7 +1970,7 @@ private:
     double born_ = 0.0;
     long ticks_ = 0;
     int beat_ = 0;
-    bool web_ = false;
+    bool web_ = false, moon_ = false;
 };
 
 // Back Stab's sparks (EF_BACKSTAP, roBrowserLegacy Rag/TeiHit.js, CRagEffect TEIHIT2): 20 sets of four

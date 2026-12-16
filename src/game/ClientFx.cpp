@@ -3624,9 +3624,10 @@ void CloudTrail::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- Steel Body's bubbles -----------------------------------------------------------------------------------------
 
-SteelBubbles::SteelBubbles(double born, double until, std::uint32_t seed) : born_(born), until_(until), rnd_{seed} {
+SteelBubbles::SteelBubbles(double born, double until, std::uint32_t seed, bool npc)
+    : born_(born), until_(until), rnd_{seed}, count_(npc ? 8 : 16), npc_(npc) {
     static const float kAlphas[4] = {70, 130, 190, 250};
-    for (int i = 0; i < 16; ++i) {  // four rings of four, the client's order of random numbers
+    for (int i = 0; i < count_; ++i) {  // four rings of four, the client's order of random numbers
         Bubble& b = bubbles_[i];
         b.y = -static_cast<float>(rnd_.range(10));
         b.picture = rnd_.range(5);
@@ -3639,7 +3640,8 @@ void SteelBubbles::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     if (due - ticks_ > 200) ticks_ = due - 200;  // a long stall: they only cycle
     while (ticks_ < due) {
-        for (Bubble& b : bubbles_) {
+        for (int i = 0; i < count_; ++i) {
+            Bubble& b = bubbles_[i];
             b.age += 1;
             if (b.age < 10) {
                 b.alpha += 25;
@@ -3661,7 +3663,8 @@ void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const 
                         const Vec3& camUp, int camYaw) const {
     if (ticks_ < 1) return;
     const float h = 3.5f * 0.70710678f * kWorldPerUnit;  // the corners at 45, 135, 225, 315 of 3.5
-    for (const Bubble& b : bubbles_) {
+    for (int i = 0; i < count_; ++i) {
+        const Bubble& b = bubbles_[i];
         const Texture* tex = pictures[b.picture];
         const int alpha = std::clamp(static_cast<int>(b.alpha), 0, 255);
         if (!tex || alpha <= 0) continue;
@@ -3677,7 +3680,7 @@ void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const 
         const float flip = plain == front ? 1.0f : -1.0f;  // the other way round: mirrored
         Quad q;
         q.tex = tex;
-        q.abgr = packColor(100, 100, 255, alpha);
+        q.abgr = npc_ ? packColor(255, 20, 20, alpha) : packColor(100, 100, 255, alpha);
         q.src = kSrcAlpha, q.dst = kOne;
         q.p[0] = at(-h * flip, h), q.u[0] = 0, q.v[0] = 0;
         q.p[1] = at(h * flip, h), q.u[1] = 1, q.v[1] = 0;

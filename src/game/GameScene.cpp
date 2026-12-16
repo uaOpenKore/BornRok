@@ -5304,7 +5304,7 @@ void GameScene::pumpStream(Application& app) {
                     // Monster skills (rbl PlaySkillEffect): Pulse Strike (661) EF_SOULBREAKER2's purple slashes round the
                     // monster; Wide Stone Curse (666) _stonecurse.wav; Wide Sleep (668) widesleep.wav; Fire Breath (654)
                     // EF_FireWall.wav; Wide Confusion (667) amon_ra_die01.wav and EF_WIDECONFUSE (dfear.str) on it
-                    if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 667 || sd.skillId == 668 ||
+                    if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 653 || sd.skillId == 667 || sd.skillId == 668 ||
                                     sd.skillId == 654) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
@@ -5315,6 +5315,17 @@ void GameScene::pumpStream(Application& app) {
                                 if (haveSrc) soulWaves_.push_back({cfx::SoulWaves(time_, sd.src * 2654435761u + 661u), cp});
                                 break;
                             case 666: playWorldSfx(app, "_stonecurse.wav", cp); break;
+                            case 653:
+                                // Earthquake: EF_NPC_EARTHQUAKE, 이팩트/어스퀘이크.spr on the monster (a frame every 4
+                                // ticks, once), earth_quake.wav (its three screen quakes: the screen block)
+                                if (haveSrc) {
+                                    SpriteFx s;
+                                    s.gid = sd.src, s.born = time_, s.animSpeed = 4, s.life = 100, s.pos = cp;
+                                    s.sprite = "\xbe\xee\xbd\xba\xc4\xf9\xc0\xcc\xc5\xa9";
+                                    spriteFxs_.push_back(s);
+                                }
+                                playWorldSfx(app, "effect/earth_quake.wav", cp);
+                                break;
                             case 668: playWorldSfx(app, "effect/widesleep.wav", cp); break;
                             case 654: playWorldSfx(app, "effect/ef_firewall.wav", cp); break;
                             case 667:
@@ -5559,7 +5570,7 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 537 &&  // Hyousensou: EF_HYOUSENSOU below
                                  sd.skillId != 8009 && sd.skillId != 8012 &&  // Moonlight / S.B.R.44: EF_HFLIMOON below
                                  sd.skillId != 661 && sd.skillId != 666 && sd.skillId != 667 &&  // monster skills below
-                                 sd.skillId != 668 && sd.skillId != 654 &&  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 668 && sd.skillId != 654 && sd.skillId != 653 &&  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -6380,6 +6391,20 @@ void GameScene::pumpStream(Application& app) {
                     }
                     // Increasing Accuracy (506, GS_INCREASING): the client's EF_AGIUP on the gunslinger, white streaks
                     // rising round it every other tick, EF_IncAgility.wav at once (SkillUseEffect onSource, AgilityUp.js)
+                    // Power Up (349, NPC_POWERUP): the client's EF_GUMGANGNPC red bubbles round the monster for its
+                    // 1500 ticks, mon_폭기.wav (SkillUseEffect onSource)
+                    if (sn.skillId == 349) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            steelBubbles_.push_back(
+                                {cfx::SteelBubbles(time_, time_ + 1500 * cfx::kTickSec, sn.src * 2654435761u + 455u, true), sn.src, cp});
+                            playWorldSfx(app, "effect/mon_\xc6\xf8\xb1\xe2.wav", cp);
+                        }
+                    }
                     if (sn.skillId == 506 || sn.skillId == 350) {  // (NPC_AGIUP 350: the same, rbl SkillUseEffect)
                         Vec3 cp;
                         bool have = true;

@@ -832,8 +832,25 @@ bool CharacterActor::load(const Vfs& vfs, u16 classId, u8 sex, u16 hair, u16 hea
                 // (data/palette/머리/머리<style>_<sex>_<color>.pal) BEFORE any frame is uploaded, so
                 // the hair shows the chosen colour. Colour 0 = default (keep the embedded palette).
                 if (hairColor != 0) {
+                    // CSession::NormalizeHead (rbl ActorResourcePaths.getHeadPalPath): hairstyle 0 takes its dye
+                    // palette from the class' default head -- Novice/Super Novice 1, Swordman 2, Magician 3, Archer 4,
+                    // Acolyte 5, Merchant 6, Thief 7, anyone else 1 (S. 16.12: yes)
+                    u16 palHead = hh;
+                    if (hair == 0 && hh == h) {
+                        u16 nh = 1;
+                        switch (classId) {
+                            case 1: nh = 2; break;
+                            case 2: nh = 3; break;
+                            case 3: nh = 4; break;
+                            case 4: nh = 5; break;
+                            case 5: nh = 6; break;
+                            case 6: nh = 7; break;
+                            default: break;
+                        }
+                        palHead = kHairIdx[hairRow][nh];
+                    }
                     const std::string palPath = "data/palette/" + kHairPal + "/" + kHairPal +
-                                                std::to_string(hh) + "_" + sx + "_" +
+                                                std::to_string(palHead) + "_" + sx + "_" +
                                                 std::to_string(hairColor) + ".pal";
                     if (const auto* pal = cachedPal(vfs, palPath)) {  // #150
                         if (spr_[1]->synthetic()) dyeWebpPart(*spr_[1], hb, *pal, "", sex != 0);  // WebP head (2k)

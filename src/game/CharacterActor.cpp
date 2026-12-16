@@ -1933,6 +1933,27 @@ int CharacterActor::actionFrames(int action) const {
     return static_cast<int>(act_[0]->actions()[action].frames.size());
 }
 
+double CharacterActor::attackHitSecs(float pcFrame) const {
+    if (!ready() || act_[0]->actions().empty()) return 0.0;
+    const int action = (isPlayer_ ? attackMotion_ : 2) * 8;
+    if (action >= static_cast<int>(act_[0]->actions().size())) return 0.0;
+    const ActAction& aa = act_[0]->actions()[action];
+    const int nf = std::max(1, static_cast<int>(aa.frames.size()));
+    double frame;
+    if (isPlayer_) {
+        frame = std::min<double>(pcFrame, std::max(nf - 1, 0));
+    } else {
+        frame = nf - (nf != 1 ? 2 : 1);
+        const auto& events = act_[0]->events();
+        for (int i = 0; i < static_cast<int>(aa.frames.size()); ++i) {
+            const int e = aa.frames[i].eventId;
+            if (e >= 0 && e < static_cast<int>(events.size()) && events[e].name == "atk") { frame = i; break; }
+        }
+    }
+    const double delayMs = (aa.delay > 0.0f ? aa.delay * 25.0 : 150.0) * attackScale_;
+    return frame * delayMs / 1000.0;
+}
+
 double CharacterActor::effectFrameTime(int action, int frame) const {
     const int nf = actionFrames(action);
     if (nf <= 0) return 0.0;
@@ -1991,6 +2012,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     const bool monLoopAnim = !isPlayer_ && (anim == Anim::Walk || anim == Anim::Idle || anim == Anim::Effect);
     const float refDelay = monLoopAnim ? act_[0]->actions()[(action / 8) * 8].delay : aa.delay;
     float delayMs = (refDelay > 0.0f) ? refDelay * 25.0f : 150.0f;
+    if (anim == Anim::Attack) delayMs *= attackScale_;  // the swing runs at the attack's speed (attackMT / 432)
     // Walk frames follow the ground walked, as the client's CGameActor::ProcessMotionWithDist (rbl EntityRender
     // calcAnimation): frame = floor(cells * 5 * 0.37 * 4 / speed) % frames, speed = the action's ACT factor (>= 1),
     // the count restarting with each walk. The feet's XZ moves 0.5 world per GAT cell. Not for the shared cart

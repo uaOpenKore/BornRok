@@ -1035,7 +1035,7 @@ Vec3 applyConcentrationTint(Vec3 c, bool active) {
 // hurtStart. base is the already-computed light; returns it scaled up during the flash window.
 Vec3 hitFlashLight(Vec3 base, double hurtStart, double now) {
     constexpr double kFlash = 0.11;  // seconds
-    if (hurtStart <= 0.0 || now - hurtStart >= kFlash) return base;
+    if (hurtStart <= 0.0 || now < hurtStart || now - hurtStart >= kFlash) return base;  // (a queued hit: not yet)
     const float t = 1.0f - static_cast<float>((now - hurtStart) / kFlash);  // 1 -> 0
     const float mul = 1.0f + 1.6f * t;  // up to ~2.6x at the moment of impact, easing back
     return Vec3{base.x * mul, base.y * mul, base.z * mul};
@@ -5012,6 +5012,46 @@ void GameScene::pumpStream(Application& app) {
                         else if (auto it = actors_.find(ad.src); it != actors_.end())
                             it->second.sitting = sit;
                     }
+                    // The swing's timing, as the client's ReceiveActorAction / ProcessHitMessage (rbl Entity.js
+                    // onEntityAction): the attacker's attack motion runs at attackMT / 432 (capped at 1 but for a
+                    // bow); the blow lands at its hit frame (a PC's attack motion 6 -- a merchant's 5.85, a thief's
+                    // 5.75 --, a monster's frame with the "atk" sound) plus the archer / guardian monsters' wait; a
+                    // bow's arrow leaves at the hit frame and the hit lands 8 arrow frames (192 ms) later.
+                    double releaseDelay = 0.0, hitDelay = 0.0;
+                    bool bowShot = false;
+                    if (ad.src != 0 && ad.dst != ad.src && ad.type != 1 && ad.type != 2 && ad.type != 3) {
+                        CharacterActor* sa = nullptr;
+                        bool srcPc = false;
+                        u16 srcClass = 0;
+                        if (ad.src == app.session().accountId) {
+                            sa = &player_, srcPc = true, srcClass = app.session().charClass;
+                            bowShot = app.session().charWeapon == 11 || atkRange_ >= 4;
+                        } else if (auto it = actors_.find(ad.src); it != actors_.end()) {
+                            sa = &it->second.sprite, srcPc = it->second.info.pc, srcClass = it->second.info.class_;
+                            bowShot = srcPc && it->second.info.weapon == 11;
+                        }
+                        if (sa) {
+                            const double amt = ad.amotion > 0 ? ad.amotion : 1440.0;
+                            sa->setAttackSpeedScale(static_cast<float>(bowShot ? amt / 432.0 : std::min(amt, 432.0) / 432.0));
+                            releaseDelay = sa->attackHitSecs(srcClass == 5 ? 5.85f : srcClass == 6 ? 5.75f : 6.0f);
+                            if (!srcPc && releaseDelay <= 0.0) releaseDelay = std::min(amt, 432.0) / 1000.0;
+                            hitDelay = releaseDelay;
+                            if (bowShot) hitDelay += 0.192;
+                            else if (!srcPc) {
+                                // getMonsterAttackDelayBonus: the archer skeletons, the archer / bow guardians, the
+                                // knight / soldier / sword guardians
+                                if (srcClass == 1016 || srcClass == 1420) hitDelay += 0.192;
+                                else if (srcClass == 1285 || srcClass == 1830) hitDelay += 0.912;
+                                else if (srcClass == 1286 || srcClass == 1287 || srcClass == 1829) hitDelay += 0.408;
+                            }
+                        }
+                    }
+                    // an arrow's flight (CArrowEffect): 8 frames of 24 ms, or 24 ms a cell under 8 cells
+                    const auto arrowFlight = [](const Vec3& a, const Vec3& b) {
+                        const float dx = b.x - a.x, dz = b.z - a.z;
+                        const double cells = std::sqrt(dx * dx + dz * dz) * 2.0;  // a world unit is 2 cells
+                        return std::max(0.001, 0.192 * std::min(1.0, cells * 5.0 / 40.0));
+                    };
                     // type 1/2/3 = pickup/sit/stand (not a swing); anything else is an attack
                     // action, so play the attacker's attack motion even on a miss (damage 0).
                     if (ad.src != 0 && ad.type != 1 && ad.type != 2 && ad.type != 3) {
@@ -5068,18 +5108,19 @@ void GameScene::pumpStream(Application& app) {
                     // Gate on the bow weapon view OR the server-sent attack range (0x13a): a bow gives
                     // atkRange_ ~5, melee/spear <=3, so a bow whose view id isn't exactly 11 still draws
                     // (S.: "у лучника стрела не рисуется"). >=4 excludes spears (2-3). (#138)
-                    if (ad.src == app.session().accountId &&
-                        (app.session().charWeapon == kWeaponBow || atkRange_ >= 4) &&
-                        ad.type != 1 && ad.type != 2 && ad.type != 3 && ad.dst != 0 && ad.dst != ad.src) {
-                        if (auto it = actors_.find(ad.dst); it != actors_.end()) {
-                            const Vec3 dp = it->second.pos;
-                            const float dx = dp.x - playerPos_.x, dz = dp.z - playerPos_.z;
-                            const double dist = std::sqrt(dx * dx + dz * dz);
-                            const double dur = std::clamp(dist * 0.06, 0.12, 0.5);
-                            arrows_.push_back({Vec3{playerPos_.x, playerPos_.y + 0.9f, playerPos_.z},
-                                               Vec3{dp.x, dp.y + 0.9f, dp.z}, time_, dur});
-                        }
+                    // The arrow leaves at the swing's hit frame (releaseDelay); other players' bows too (rbl).
+                    if (bowShot && ad.dst != 0 && ad.dst != ad.src) {
+                        Vec3 sp, dp;
+                        bool haveS = false, haveD = false;
+                        if (ad.src == app.session().accountId) sp = playerPos_, haveS = true;
+                        else if (auto it = actors_.find(ad.src); it != actors_.end()) sp = it->second.pos, haveS = true;
+                        if (ad.dst == app.session().accountId) dp = playerPos_, haveD = true;
+                        else if (auto it = actors_.find(ad.dst); it != actors_.end()) dp = it->second.pos, haveD = true;
+                        if (haveS && haveD)
+                            arrows_.push_back({Vec3{sp.x, sp.y + 0.9f, sp.z}, Vec3{dp.x, dp.y + 0.9f, dp.z},
+                                               time_ + releaseDelay, arrowFlight(sp, dp)});
                     }
+                    (void)kWeaponBow;
                     // Flying arrow for RANGED-PROJECTILE MOB attacks. Detection is by mob CLASS, not
                     // distance: some magic mobs also strike from afar and must NOT show an arrow, while
                     // some ranged-phys plants/insects sit only 1 cell away. This whitelist = real bow
@@ -5089,11 +5130,13 @@ void GameScene::pumpStream(Application& app) {
                     // skel_archer_arrow on top was wrong (S. 2026-10-23). Excluded: Mandragora (1020),
                     // Flora (1118/1575), Anolian (1206/1488), Parasite (1500/1555). Derived from mob_db +
                     // the list S. supplied; extend by adding class ids here. (S. #138)
+                    // (Mandragoras 1589 / 1859 / 2765 and the Deep Sea Anolian 2183 were here by mistake: rbl's
+                    // AttackEffectTable gives the mandragoras their own spawn, the anolians nothing.)
                     static const std::unordered_set<u16> kArrowMobs = {
                         1016, 1189, 1253, 1258, 1276, 1282, 1285, 1420, 1453,
-                        1455, 1473, 1577, 1589, 1597, 1644, 1650, 1803,
-                        1809, 1830, 1859, 1900, 1982, 2042, 2183, 2287, 2469, 2720, 2765, 2784,
-                        2826, 2827, 2899, 3003, 3197, 3435, 3445,
+                        1455, 1473, 1577, 1597, 1644, 1650, 1803,
+                        1809, 1830, 1900, 1982, 2042, 2287, 2469, 2720, 2784,
+                        2826, 2827, 2899, 3003, 3034, 3130, 3144, 3197, 3435, 3445, 3763, 3900,
                     };
                     if (ad.src != 0 && ad.src != app.session().accountId && isMobActor(ad.src) &&
                         ad.type != 1 && ad.type != 2 && ad.type != 3 && ad.dst != 0 && ad.dst != ad.src) {
@@ -5107,11 +5150,10 @@ void GameScene::pumpStream(Application& app) {
                                 tp = itt->second.pos; haveT = true;
                             }
                             if (haveT) {
-                                const float dx = tp.x - ap.x, dz = tp.z - ap.z;
-                                const double dist = std::sqrt(dx * dx + dz * dz);
-                                const double dur = std::clamp(dist * 0.06, 0.12, 0.5);
-                                arrows_.push_back({Vec3{ap.x, ap.y + 0.9f, ap.z},
-                                                   Vec3{tp.x, tp.y + 0.9f, tp.z}, time_, dur});
+                                // launched one flight before the hit, never before the release (rbl)
+                                const double flight = arrowFlight(ap, tp);
+                                arrows_.push_back({Vec3{ap.x, ap.y + 0.9f, ap.z}, Vec3{tp.x, tp.y + 0.9f, tp.z},
+                                                   time_ + std::max(releaseDelay, hitDelay - flight), flight});
                             }
                         }
                     }
@@ -5144,14 +5186,15 @@ void GameScene::pumpStream(Application& app) {
                             const int facing = static_cast<int>(std::lround(std::atan2(cx, cz) * 57.29578f + 360.0f)) % 360;
                             const int hits = ad.type == 8 ? 2 : 1;
                             u32 seed = ad.dst * 2654435761u + static_cast<u32>(time_ * 1000.0);
+                            // (all at the blow's hit, hitDelay after the swing starts)
                             for (int i = 0; i < hits; ++i)
-                                meleeHits_.push_back({cfx::MeleeHit(time_ + 0.2 * i, ++seed, facing), ad.dst, dstPos});
+                                meleeHits_.push_back({cfx::MeleeHit(time_ + hitDelay + 0.2 * i, ++seed, facing), ad.dst, dstPos});
                             if (ad.damage2 > 0)
-                                meleeHits_.push_back({cfx::MeleeHit(time_ + 0.35, ++seed, facing), ad.dst, dstPos});
+                                meleeHits_.push_back({cfx::MeleeHit(time_ + hitDelay + 0.35, ++seed, facing), ad.dst, dstPos});
                             // a critical one also bursts on the screen (EF_HIT2)
                             if (ad.type == 10) {
-                                critBursts_.push_back({cfx::ScreenBurst(time_, ++seed), ad.dst, dstPos});
-                                playWorldSfx(app, "effect/ef_hit2.wav", dstPos);
+                                critBursts_.push_back({cfx::ScreenBurst(time_ + hitDelay, ++seed), ad.dst, dstPos});
+                                timedSfx_.push_back({time_ + hitDelay, "effect/ef_hit2.wav", ad.dst, dstPos});
                             }
                         }
                         if (haveDst && ad.damage > 0) {  // a real hit: flinch the victim (dmotion-timed)
@@ -5159,8 +5202,9 @@ void GameScene::pumpStream(Application& app) {
                                                         ? std::clamp(ad.dmotion / 1000.0, 0.2, 0.8)
                                                         : kHurtAnimSecs;
                             if (toPlayer) {
-                                playerHurtStart_ = time_;
-                                playerHurtUntil_ = time_ + hurtSecs;
+                                // the flinch at the blow's hit (ProcessHitMessage's queued damage), not at the swing
+                                playerHurtStart_ = time_ + hitDelay;
+                                playerHurtUntil_ = playerHurtStart_ + hurtSecs;
                                 triggerRumble(app, RumbleEvent::Damage);  // short buzz on taking damage (S.)
                                 // Movement is blocked only for the server's actual walk-delay = the
                                 // raw dmotion (status_damage -> unit_set_walkdelay), NOT 2x the flinch
@@ -5169,8 +5213,8 @@ void GameScene::pumpStream(Application& app) {
                                 haveWalkTarget_ = false;  // stop chaining; server 0x88 settles us
                                 fleeQueued_ = false;
                             } else if (auto it = actors_.find(ad.dst); it != actors_.end()) {
-                                it->second.hurtStart = time_;
-                                it->second.hurtUntil = time_ + hurtSecs;
+                                it->second.hurtStart = time_ + hitDelay;
+                                it->second.hurtUntil = it->second.hurtStart + hurtSecs;
                             }
                         }
                         // Damage AND miss float over the ATTACKER (src) -- S.: "урон над тем, кто
@@ -17488,7 +17532,7 @@ void GameScene::render(Application& app) {
                     float atime = static_cast<float>(time_);
                     if (ga.dyingUntil > time_) { act = Gr2Action::Dead; atime = static_cast<float>(time_ - ga.hurtStart); }
                     else if (ga.attackUntil > time_) { act = Gr2Action::Attack; atime = static_cast<float>(time_ - ga.attackStart); }
-                    else if (ga.hurtUntil > time_) { act = Gr2Action::Hurt; atime = static_cast<float>(time_ - ga.hurtStart); }
+                    else if (ga.hurtUntil > time_ && time_ >= ga.hurtStart) { act = Gr2Action::Hurt; atime = static_cast<float>(time_ - ga.hurtStart); }
                     else if (ga.move.active) { act = Gr2Action::Walk; atime = static_cast<float>(time_ - ga.move.start); }
                     if (act == Gr2Action::Walk) atime *= kGr2WalkAnimSpeed;  // speed up the stride only
                     // Facing: movement heading while walking, else the dir octant (static flags/idle).
@@ -18225,7 +18269,7 @@ void GameScene::render(Application& app) {
                 const bool aCasting = aCast != castBars_.end() && time_ < aCast->second.end;
                 const Anim anim = (a.dyingUntil > 0)       ? Anim::Dead
                                   : a.move.active           ? Anim::Walk
-                                  : (time_ < a.hurtUntil)   ? Anim::Hurt
+                                  : (time_ >= a.hurtStart && time_ < a.hurtUntil) ? Anim::Hurt
                                   : aCasting                ? Anim::Cast
                                   : (time_ < a.attackUntil) ? Anim::Attack
                                   : a.sitting               ? Anim::Sit
@@ -18336,7 +18380,7 @@ void GameScene::render(Application& app) {
                 // 10/11) > sit > ready-standby(4, up to 5s after the last swing) > idle(0).
                 const Anim anim = trickDead                       ? Anim::Dead
                                   : playerMove_.active            ? Anim::Walk
-                                  : (time_ < playerHurtUntil_)     ? Anim::Hurt
+                                  : (time_ >= playerHurtStart_ && time_ < playerHurtUntil_) ? Anim::Hurt
                                   : casting                        ? Anim::Cast
                                   : (time_ < playerCastUntil_)     ? Anim::Cast   // instant no-damage skill (12), not a swing
                                   : (time_ < playerAttackUntil_)   ? Anim::Attack
@@ -18506,6 +18550,7 @@ void GameScene::render(Application& app) {
                     }
                     if (arrow_.ready())
                         for (const Arrow& ar : arrows_) {
+                            if (time_ < ar.born) continue;  // not yet released
                             const float ft =
                                 std::clamp(static_cast<float>((time_ - ar.born) / ar.dur), 0.0f, 1.0f);
                             const Vec3 p{ar.from.x + (ar.to.x - ar.from.x) * ft,

@@ -144,6 +144,13 @@ public:
     // `action` (0 when not loaded), and the clock to pass renderWorld(Anim::Effect) for a non-player actor so it
     // draws `frame` of that action (renderWorld spreads a facing's frames over its motion's direction-0 period).
     int actionFrames(int action) const;
+    // The attack's speed factor (the client's SetModifyFactorOfMotionSpeed: attackMT / 432, capped at 1 but for a bow):
+    // the attack motion's frames run that much faster. Set before each swing.
+    void setAttackSpeedScale(float s) { attackScale_ = s > 0.0f ? s : 1.0f; }
+    // Seconds from the start of a swing to its hit, as the client's ProcessHitMessage: the hit frame (a PC's
+    // attack motion `pcFrame`, clamped to the action; a monster's frame with the "atk" sound, else its next to
+    // last) times the attack action's frame time (with the speed factor).
+    double attackHitSecs(float pcFrame) const;
     double effectFrameTime(int action, int frame) const;
     // Like ready(), but also requires the body sprite to actually have renderable frames. The mouse
     // cursor uses this: a broken/empty 'cursors' texture (e.g. an undecodable quality-pack override on
@@ -308,6 +315,7 @@ private:
     bool armed_ = false;     // a weapon sprite is loaded for part 5
     int idleMotion_ = 0;     // resting pose: 4 (ready, weapon shown) when armed, else 0
     int attackMotion_ = 5;   // the attack motion whose frames actually carry the weapon
+    float attackScale_ = 1.0f;  // setAttackSpeedScale
     float pickLoY_ = 0.0f, pickHiY_ = 1.4f, pickHalfW_ = 0.5f;  // see pickLoY()/pickHiY()/pickHalfW()
 };
 

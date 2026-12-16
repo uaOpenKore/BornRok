@@ -663,6 +663,29 @@ private:
     std::vector<Spark> sparks_;
 };
 
+// Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
+// where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
+// up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick
+// along a direction picked as it starts, a square facing the camera turning 5 degrees a tick; brightening by 15 a
+// tick for 9 ticks, then fading by 3 a tick.
+class SandSparks {
+public:
+    SandSparks(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 1 && sparks_.empty(); }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Spark {
+        int process = 0, turn = 0, heading = 0, alpha = 0;
+        float size = 0, x = 0, y = 0, z = 0, rise = 0, drift = 0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    std::vector<Spark> sparks_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

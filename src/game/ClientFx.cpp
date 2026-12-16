@@ -1487,6 +1487,66 @@ void Scatter::advance(double now) {
     }
 }
 
+// ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
+
+SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    for (int i = 0; i < 80; ++i) {
+        Spark s;
+        s.process = rnd_.range(10) - 10;
+        s.size = static_cast<float>(rnd_.range(16)) * 0.03f + 0.1f;
+        s.x = static_cast<float>(rnd_.range(9)) - 4.0f;
+        s.z = static_cast<float>(rnd_.range(9)) - 4.0f;
+        s.drift = static_cast<float>(rnd_.range(10)) * 0.01f;
+        s.rise = static_cast<float>(rnd_.range(40)) * 0.01f + 0.2f;
+        sparks_.push_back(s);
+    }
+}
+
+void SandSparks::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && !sparks_.empty() && ticks_ < 300) {
+        ++ticks_;
+        for (Spark& s : sparks_) {
+            if (++s.process <= 0) continue;
+            s.turn -= 5;
+            if (s.turn < 0) s.turn += 360;
+            if (s.process == 1) s.heading = rnd_.range(360);
+            else if (s.process <= 10) s.alpha += 15;
+            else s.alpha -= 3;
+            s.y -= s.rise;
+            s.x += s.drift * cosDeg(static_cast<float>(s.heading));
+            s.z += s.drift * sinDeg(static_cast<float>(s.heading));
+        }
+        sparks_.erase(std::remove_if(sparks_.begin(), sparks_.end(), [](const Spark& s) { return s.process > 10 && s.alpha <= 0; }),
+                      sparks_.end());
+    }
+}
+
+void SandSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                      const Vec3& camUp) const {
+    if (!tex) return;
+    for (const Spark& s : sparks_) {
+        if (s.process < 1 || s.alpha <= 0) continue;
+        const Vec3 w = toWorld(Vec3{s.x, s.y, s.z});
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const float r = s.size * kWorldPerUnit;
+        const auto corner = [&](int angle) {
+            const float cx = cosDeg(static_cast<float>(angle)) * r, cy = sinDeg(static_cast<float>(angle)) * r;
+            return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy,
+                        c.z + camRight.z * cx + camUp.z * cy};
+        };
+        // the four corners a quarter turn apart, in turn; the picture drawn the other way round (mirrored)
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(250, 250, 150, std::min(s.alpha, 255));
+        q.p[0] = corner(s.turn + 90), q.u[0] = 0, q.v[0] = 1;
+        q.p[1] = corner(s.turn), q.u[1] = 1, q.v[1] = 1;
+        q.p[2] = corner(s.turn + 180), q.u[2] = 0, q.v[2] = 0;
+        q.p[3] = corner(s.turn + 270), q.u[3] = 1, q.v[3] = 0;
+        out.add(q);
+    }
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

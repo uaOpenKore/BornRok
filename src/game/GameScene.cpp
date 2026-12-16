@@ -2401,6 +2401,7 @@ void GameScene::onExit(Application& app) {
     endures_.clear();
     poisonPuffs_.clear();
     scatters_.clear();
+    sandSparks_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5044,6 +5045,9 @@ void GameScene::pumpStream(Application& app) {
                             //  generic impact ring; each skill shows only its own effect.)
                         }
                     }
+                    // Sand Attack (EF_SPRINKLESAND): the client's yellow sparks rising at the target
+                    if (haveDst && sd.skillId == 149)
+                        sandSparks_.push_back({cfx::SandSparks(time_, sd.dst * 2654435761u + 149u), dstPos});
                     // Mammonite (EF_COIN): the client's coins thrown up at the target, with its Maemor.str
                     if (haveDst && sd.skillId == 42)
                         scatters_.push_back({cfx::Scatter(cfx::Scatter::Kind::Coins, time_, sd.dst * 2654435761u + 42u), dstPos});
@@ -8431,6 +8435,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     endures_.clear();
     poisonPuffs_.clear();
     scatters_.clear();
+    sandSparks_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15969,6 +15974,18 @@ void GameScene::render(Application& app) {
                         spr.renderWorld(pass, at, 0, Anim::Effect, time_, started, 0.0f, alpha, size, true, false, false);
                     });
                 }
+            }
+            // Sand Attack's sparks (EF_SPRINKLESAND), where the unit stood.
+            if (!sandSparks_.empty()) {
+                sandSparks_.erase(std::remove_if(sandSparks_.begin(), sandSparks_.end(),
+                                                 [&](const SandFx& s) { return s.eff.finished(time_); }),
+                                  sandSparks_.end());
+                const Texture* tex = fxTexture(app, "thunder_center.bmp");
+                for (SandFx& s : sandSparks_) {
+                    s.eff.advance(time_);
+                    s.eff.draw(cfxBatch_, tex, s.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
             }
             // Increase Agility's rising streaks (EF_INCAGILITY), following the unit.
             if (!agiStreaks_.empty()) {

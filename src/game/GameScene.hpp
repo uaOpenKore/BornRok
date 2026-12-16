@@ -425,6 +425,8 @@ private:
     std::vector<ScatterFx> scatters_;  // Steal's sparkles (EF_STEAL), Mammonite's coins (EF_COIN)
     CharacterActor scatterSprite_[2];  // 이펙트\particle7, 이펙트\동전
     bool scatterSpritesTried_ = false;
+    struct SandFx { cfx::SandSparks eff; Vec3 pos; };
+    std::vector<SandFx> sandSparks_;  // Sand Attack's sparks (EF_SPRINKLESAND)
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

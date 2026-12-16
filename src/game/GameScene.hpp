@@ -459,14 +459,22 @@ private:
     std::vector<AgiStreakFx> agiStreaks_;  // Increase Agility's streaks (EF_INCAGILITY)
     // A body flickering a colour (EF_DANCE1/2, rbl Dance.js): from its 4th tick to its 90th, the colour on even ticks
     // and white on odd ones. gid -> when it began, the colour (0..1).
-    struct BodyFlicker { double born; Vec3 color; };
+    // Also a steady colour (EF_REDBODY, Body.js tint: every tick for its 99999) and the see-through cloak
+    // (EF_CLOAKING, CharacterOnly.js: alpha 50 every tick of its 250).
+    struct BodyFlicker { double born; Vec3 color; int from = 4, to = 90; bool steady = false; float alpha = 1.0f; };
     std::unordered_map<u32, BodyFlicker> bodyFlickers_;
     Vec3 bodyFlicker(u32 gid, Vec3 light) const {
         auto it = bodyFlickers_.find(gid);
         if (it == bodyFlickers_.end()) return light;
         const long tick = static_cast<long>((time_ - it->second.born) / cfx::kTickSec);
-        if (tick < 4 || tick > 90 || (tick & 1) != 0) return light;
+        if (tick < it->second.from || tick > it->second.to || (!it->second.steady && (tick & 1) != 0)) return light;
         return Vec3{light.x * it->second.color.x, light.y * it->second.color.y, light.z * it->second.color.z};
+    }
+    float bodyAlpha(u32 gid) const {
+        auto it = bodyFlickers_.find(gid);
+        if (it == bodyFlickers_.end()) return 1.0f;
+        const long tick = static_cast<long>((time_ - it->second.born) / cfx::kTickSec);
+        return tick <= it->second.to ? it->second.alpha : 1.0f;
     }
     struct MeleeHitFx { cfx::MeleeHit eff; u32 gid = 0; Vec3 pos; };
     std::vector<MeleeHitFx> meleeHits_;  // the client's hit (EF_HIT1) on connecting blows

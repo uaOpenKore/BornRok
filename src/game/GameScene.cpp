@@ -12054,6 +12054,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 563:  // EF_SCREEN_QUAKE (Body.js): a screen quake every 5 ticks for its first 100
             for (int qt = 0; qt < 100; qt += 5) quake(time_ + qt * cfx::kTickSec);
             return true;
+        case 368:  // EF_REDBODY (Body.js): the body red (255, 100, 100) for good
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 100.0f / 255.0f, 100.0f / 255.0f}, 0, 99999, true};
+            return true;
+        case 120:  // EF_CLOAKING (CharacterOnly.js): see-through (alpha 50) for its 250 ticks, the cloaking sound
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 1.0f, 1.0f}, 0, 250, true, 50.0f / 255.0f};
+            playWorldSfx(app, "effect/assasin_cloaking.wav", at);
+            return true;
         case 847: case 848:  // EF_DANCE1 / EF_DANCE2 (Dance.js): rising pink / violet sparkles, the body flickering
             agiStreaks_.push_back({cfx::AgiStreaks::dance(time_, seed, effectId == 847 ? 1 : 2), gid, at});
             bodyFlickers_[gid] = {time_, effectId == 847 ? Vec3{1.0f, 89.0f / 255.0f, 182.0f / 255.0f}
@@ -17455,7 +17462,7 @@ void GameScene::render(Application& app) {
                                            : a.info.dir);
                 {
                     a.sprite.setFrameInterp(app.animInterp());  // char/mob frame interpolation (S.)
-                    a.sprite.renderWorld(pass, drawPos, f, anim, time_, animStart, 0.0f, alpha,
+                    a.sprite.renderWorld(pass, drawPos, f, anim, time_, animStart, 0.0f, alpha * bodyAlpha(kv.first),
                                          babyScale(a.info.class_),  // baby classes are 0.8x (roBrowser)
                                          false, false, onTop, false, 0.0f,
                                          hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
@@ -17549,7 +17556,7 @@ void GameScene::render(Application& app) {
                 // полупрозрачным" -- the option path alone didn't fire.)
                 const bool meHidden = activeStatus_.count(4) || activeStatus_.count(5) ||
                                       (playerOption_ & 0x06u) != 0;
-                const float meAlpha = meHidden ? 0.45f : 1.0f;
+                const float meAlpha = (meHidden ? 0.45f : 1.0f) * bodyAlpha(app.session().accountId);
                 // Pushcart behind me (under or over the body, see cartInFront).
                 static bool loggedCartDiag = false;  // one-shot: what cart signal actually reached us
                 if (!loggedCartDiag && (playerHasCart_ || (playerOption_ & 0x788u))) {
@@ -18566,7 +18573,7 @@ void GameScene::render(Application& app) {
                 agiStreaks_.erase(std::remove_if(agiStreaks_.begin(), agiStreaks_.end(),
                                                  [&](const AgiStreakFx& a) { return a.eff.finished(time_); }),
                                   agiStreaks_.end());
-                std::erase_if(bodyFlickers_, [&](const auto& kv) { return time_ - kv.second.born > 100 * cfx::kTickSec; });
+                std::erase_if(bodyFlickers_, [&](const auto& kv) { return time_ - kv.second.born > (kv.second.to + 10) * cfx::kTickSec; });
                 const Texture* tex = fxTexture(app, "ac_center2.tga");
                 for (AgiStreakFx& a : agiStreaks_) {
                     if (a.gid == app.session().accountId) a.pos = playerPos_;

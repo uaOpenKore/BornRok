@@ -10238,19 +10238,12 @@ void GameScene::emitSkillBurst(Application& app, u16 skillId, const Vec3& at, in
                 skillParticles_.emit(p);
             }
         }
-    } else if (skillId == 31) {  // AL_HOLYWATER (Aqua Benedicta): blue water sparkles rising at the caster.
-        const int glow = codedFxTexId(app, "alpha_center.tga");
-        for (int i = 0; i < 12; ++i) {
-            const float a = static_cast<float>(i) / 12.0f * 6.2831853f + h(i);
-            const float rad = 0.3f + h(i + 2) * 0.4f;
-            skillParticles_.setEmitter(Vec3{at.x + std::cos(a) * rad, at.y + 0.1f + h(i + 4) * 0.5f,
-                                            at.z + std::sin(a) * rad});
-            Particle p;
-            p.vel = Vec3{0.0f, 1.0f + h(i + 6) * 0.8f, 0.0f};
-            p.r = 0.45f; p.g = 0.7f; p.b = 1.0f; p.a = 0.85f;  // watery blue
-            p.da = -1.0f; p.size = 0.16f; p.growth = -0.02f; p.life = 0.8f; p.fxTex = glow;
-            skillParticles_.emit(p);
-        }
+    } else if (skillId == 31) {  // AL_HOLYWATER (Aqua Benedicta): the client's EF_AQUA (roBrowserLegacy
+        // Rag/DriftParticle.js): the holy water sprite 이펙트\성수뜨기 20 above the caster, a frame every 2 ticks, once
+        // through (its 42 frames: 84 ticks).
+        const Vec3 up{at.x, at.y + 20.0f * cfx::kWorldPerUnit, at.z};
+        fireballs_.push_back({up, up, time_, 84 * cfx::kTickSec, "\xbc\xba\xbc\xf6\xb6\xdf\xb1\xe2"});
+        playWorldSfx(app, "effect/ef_aqua.wav", at);
     } else if (skillId == 362) {  // HP_BASILICA: a holy safe-zone -- white rune circle + rising light.
         skillParticles_.setEmitter(Vec3{at.x, at.y + 0.08f, at.z});
         Particle circ;

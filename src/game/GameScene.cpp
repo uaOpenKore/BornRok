@@ -2478,6 +2478,7 @@ void GameScene::onExit(Application& app) {
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
+    chimneyPuffs_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9478,6 +9479,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
+    chimneyPuffs_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11776,6 +11778,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             frostMotes_.push_back({cfx::FrostMotes(kind, seed), gid, at});
             return true;
         }
+        case 44:  // EF_SMOKE: 1 to 4 chimney smoke puffs over the unit (DriftParticle.js chimneyPuff)
+            chimneyPuffs_.push_back({cfx::ChimneyPuffs(time_, seed), gid, at});
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -17441,6 +17446,25 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f, s.tint);
                     return false;
                 });
+            }
+            // Chimney smoke puffs over units (EF_SMOKE).
+            if (!chimneyPuffs_.empty()) {
+                std::erase_if(chimneyPuffs_, [&](const ChimneyFx& c) { return c.eff.finished(time_); });
+                if (!chimneySpriteTried_) {
+                    chimneySpriteTried_ = true;
+                    chimneySprite_.loadActor(app.vfs(), "\xb1\xbc\xb6\xd2\xbf\xac\xb1\xe2");  // 굴뚝연기
+                }
+                for (ChimneyFx& c : chimneyPuffs_) {
+                    if (c.gid == app.session().accountId) c.pos = playerPos_;
+                    else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
+                    c.eff.advance(time_);
+                    if (chimneySprite_.ready())
+                        c.eff.eachPuff(c.pos, [&](const Vec3& p, float size, float alpha, float roll) {
+                            chimneySprite_.setFrameInterp(app.fxInterp());
+                            chimneySprite_.renderWorld(pass, p, 0, Anim::Effect, time_, c.eff.born(), 0.0f, alpha, size,
+                                                       true, false, false, false, roll);
+                        });
+                }
             }
             // Motes rising round units for as long as they stand (EF_LEVEL99_3/4, EF_GREEN99_3, EF_MAP_GHOST).
             if (!frostMotes_.empty()) {

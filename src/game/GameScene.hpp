@@ -988,6 +988,10 @@ private:
     struct KyrieCageFx { cfx::KyrieCage eff; u32 gid = 0; Vec3 pos; };
     std::vector<KyrieCageFx> kyrieCages_;  // barrier cages (EF_GUARD family)
     struct GlowAuraFx { cfx::GlowAura eff; u32 gid = 0; Vec3 pos; };
+    struct ChimneyFx { cfx::ChimneyPuffs eff; u32 gid = 0; Vec3 pos; };
+    std::vector<ChimneyFx> chimneyPuffs_;  // chimney smoke puffs over units (EF_SMOKE)
+    CharacterActor chimneySprite_;  // 굴뚝연기
+    bool chimneySpriteTried_ = false;
     struct FrostMotesFx { cfx::FrostMotes eff; u32 gid = 0; Vec3 pos; };
     std::vector<FrostMotesFx> frostMotes_;  // motes rising round units (EF_LEVEL99_3/4, EF_GREEN99_3, EF_MAP_GHOST)
     struct GroundMarkFx { cfx::GroundMark eff; u32 gid = 0; Vec3 pos; };

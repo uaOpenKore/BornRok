@@ -896,6 +896,33 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Chimney smoke --------------------------------------------------------------------------------------------------
+
+ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    const int count = rnd.range(4) + 1;
+    for (int i = 0; i < count; ++i) {
+        Puff p;
+        const float up = static_cast<float>(rnd.range(30) + 75), round = static_cast<float>(rnd.range(360));
+        p.dir = Vec3{sinDeg(round) * cosDeg(up), -sinDeg(up), cosDeg(round) * cosDeg(up)};
+        p.speed = static_cast<float>(rnd.range(3) + 3) / 10.0f;
+        puffs_.push_back(p);
+    }
+}
+
+void ChimneyPuffs::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 50) {
+        for (Puff& p : puffs_) {
+            p.moved.x += p.dir.x * p.speed, p.moved.y += p.dir.y * p.speed, p.moved.z += p.dir.z * p.speed;
+            p.roll += 0.75f;
+        }
+        if (ticks_ == 50 - 50 / 3) alphaSpeed_ = -alpha_ / static_cast<float>(50 / 3);
+        alpha_ = std::clamp(alpha_ + alphaSpeed_, 0.0f, 254.0f);
+        ++ticks_;
+    }
+}
+
 // ---- Motes rising round a character ---------------------------------------------------------------------------------
 
 namespace {

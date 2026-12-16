@@ -3287,12 +3287,20 @@ float GameScene::surfaceHeight(float wx, float wz) const {
     if (md.gat && md.gat->width() > 0 && md.gat->height() > 0) {
         const float sx = static_cast<float>(md.gnd.width()) / md.gat->width();
         const float sz = static_cast<float>(md.gnd.height()) / md.gat->height();
-        const int cx = static_cast<int>((static_cast<float>(md.gnd.width()) - wx) / sx);
-        const int cy = static_cast<int>(wz / sz);
+        const float gx = (static_cast<float>(md.gnd.width()) - wx) / sx;
+        const float gy = wz / sz;
+        const int cx = static_cast<int>(std::floor(gx));
+        const int cy = static_cast<int>(std::floor(gy));
         if (cx >= 0 && cy >= 0 && cx < static_cast<int>(md.gat->width()) &&
             cy < static_cast<int>(md.gat->height())) {
+            // Bilinear over the cell's four corners, as the client's GetCellHeight (rbl Altitude.getCellHeight):
+            // a unit walking across a slope rises smoothly, not a step at each cell (the centre is still the
+            // corners' mean, so standing units are where they were).
             const GatCell& gc = md.gat->at(static_cast<u32>(cx), static_cast<u32>(cy));
-            return -(gc.h[0] + gc.h[1] + gc.h[2] + gc.h[3]) * 0.25f * 0.1f;
+            const float fx = gx - static_cast<float>(cx), fy = gy - static_cast<float>(cy);
+            const float x1 = gc.h[0] + (gc.h[1] - gc.h[0]) * fx;
+            const float x2 = gc.h[2] + (gc.h[3] - gc.h[2]) * fx;
+            return -(x1 + (x2 - x1) * fy) * 0.1f;
         }
     }
     return renderer_.heightAt(wx, wz);

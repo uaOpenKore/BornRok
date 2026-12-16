@@ -755,6 +755,32 @@ private:
     Spark sparks_[4];
 };
 
+// Bubbles rising off a unit as something comes back to it (roBrowserLegacy Rag/RisingOrbs.js, CRagEffect
+// TexturedRisingOrbs, PP_PARTICLE_UP drawn by RenderFieldPanel): every 4 ticks for the first 20, four bubbles (the
+// repair kit's two) start about the feet (7 across; repair 19) 6 up, each a camera-facing square turning 5 a tick
+// as it rises at 0.2-0.39 a tick, brightening 15 a tick for 10 ticks, then fading 3 a tick, flashing for two ticks
+// (pok3) on its way up (the first at 35-36, each next 7 sooner); added. Kinds: 0 EF_HPTIME (green 220,250,220,
+// pok1, 1.5-2.4 across), 1 EF_SPTIME / EF_CLEARTIME (blue 150,150,250), 2 EF_HALLUTIME (white, half as bright),
+// 3 EF_REPAIRTIME (스패너.bmp, 2-3 across). In ecl_fild01 they are no brighter than 100.
+class RisingOrbs {
+public:
+    RisingOrbs(int kind, double born, std::uint32_t seed, bool dim) : kind_(kind), dim_(dim), born_(born), rnd_{seed} {}
+    // at: where the unit is now (a new set starts there)
+    void advance(double now, const Vec3& at);
+    bool finished(double now) const { return now >= born_ && ticks_ >= (kind_ == 2 ? 100 : 300); }
+    // tex: the bubble and its flash
+    void draw(QuadBatch& out, const Texture* const tex[2], const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Bubble { bool there = true; int process = 0, alpha = 0, turn = 0, flash = 0, index = 0; float size = 1, rise = 0.2f; Vec3 at; };
+    int kind_;
+    bool dim_;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<std::pair<Vec3, std::vector<Bubble>>> sets_;  // (where it started, world) -> bubbles (client units)
+};
+
 // A pair of wings on the back (EF_SAINTWING, roBrowserLegacy Rag/SaintWing.js, CRagEffect TexturedPair, PP_SAINTWING
 // drawn by RenderSaintWing): two wings of wing003.bmp, 2 out, turned 135 and 45 degrees from the way the character
 // faces, each a fan of ten feathers 10 long: five lit ones (added, pale blue 105,105,255, fainter toward the root)

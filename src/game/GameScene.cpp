@@ -2611,6 +2611,7 @@ void GameScene::onExit(Application& app) {
     rainbows_.clear();
     speckPuffs_.clear();
     saintWings_.clear();
+    risingOrbs_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -9800,6 +9801,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     rainbows_.clear();
     speckPuffs_.clear();
     saintWings_.clear();
+    risingOrbs_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -12205,6 +12207,16 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 angel(kHanbok, 10, 0);
             }
             levelSlashes_.push_back({cfx::LevelSlashes(time_, 65, 2.0f, false, 200), gid, at, "ring_blue.tga"});
+            return true;
+        }
+        case 331: case 332: case 753: case 793: case 785: {  // EF_HPTIME / SPTIME / CLEARTIME / HALLUTIME / REPAIRTIME
+            // (RisingOrbs.js) with their sounds; EF_CLEARTIME's 샤프슈팅.wav at tick 1 (its stack of rings: not here)
+            const int kind = effectId == 331 ? 0 : effectId == 793 ? 2 : effectId == 785 ? 3 : 1;
+            risingOrbs_.push_back({cfx::RisingOrbs(kind, time_, seed, mapBase_ == "ecl_fild01"), gid, at, kind == 3});
+            if (effectId == 331) playWorldSfx(app, "_heal_effect.wav", at);
+            if (effectId == 332 || effectId == 753) playWorldSfx(app, "effect/\xc8\xed\xb1\xe2.wav", at);
+            if (effectId == 753)
+                timedSfx_.push_back({time_ + cfx::kTickSec, "effect/\xbb\xfe\xc7\xc1\xbd\xb4\xc6\xc3.wav", gid, at});
             return true;
         }
         case 345:  // EF_SAINTWING (SaintWing.js): wings on the unit's back for good
@@ -18918,6 +18930,21 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Bubbles rising off units (EF_HPTIME and kin), each set where the unit was.
+            if (!risingOrbs_.empty()) {
+                std::erase_if(risingOrbs_, [&](const RisingOrbsFx& r) { return r.eff.finished(time_); });
+                const Texture* pok[2] = {fxTexture(app, "pok1.tga"), fxTexture(app, "pok3.tga")};
+                static const std::string kSpanner =
+                    "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/\xbd\xba\xc6\xd0\xb3\xca.bmp";
+                const Texture* spanner[2] = {fxTexture(app, kSpanner), fxTexture(app, kSpanner)};
+                for (RisingOrbsFx& r : risingOrbs_) {
+                    if (r.gid == app.session().accountId) r.pos = playerPos_;
+                    else if (auto a = actors_.find(r.gid); a != actors_.end()) r.pos = a->second.pos;
+                    r.eff.advance(time_, r.pos);
+                    r.eff.draw(cfxBatch_, r.repair ? spanner : pok, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

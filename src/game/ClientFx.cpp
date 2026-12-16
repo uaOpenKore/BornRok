@@ -4146,6 +4146,84 @@ namespace {
 int clientHeading(float x, float y);
 }  // namespace
 
+void RisingOrbs::advance(double now, const Vec3& at) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    const long life = kind_ == 2 ? 100 : 300;
+    while (ticks_ < due && ticks_ < life) {
+        for (auto& set : sets_)
+            for (Bubble& b : set.second) {
+                if (!b.there || ++b.process <= 0) continue;
+                b.turn -= 5;
+                if (b.turn < 0) b.turn += 360;
+                if (b.process == 1) {
+                    rnd_.range(360);  // (a heading the client picks and moves only sparks in)
+                } else if (b.process <= 10) {
+                    b.alpha += 15;
+                } else {
+                    const int flash = 36 - 7 * b.index;
+                    b.flash = b.process == flash - 1 || b.process == flash ? 1 : 0;
+                    b.alpha -= 3;
+                    if (b.alpha < 0) b.alpha = 0, b.there = false;
+                }
+                b.at.y -= b.rise;
+            }
+        if (ticks_ <= 20 && ticks_ % 4 == 0) {
+            const bool repair = kind_ == 3;
+            const int count = repair ? 2 : 4, spread = repair ? 19 : 7;
+            const float middle = (spread - 1) / 2.0f;
+            std::vector<Bubble> bubbles;
+            for (int i = 0; i < 4; ++i) {
+                Bubble b;
+                b.index = i;
+                b.there = i < count;
+                b.size = b.there ? (repair ? rnd_.range(11) * 0.1f + 2.0f : rnd_.range(10) * 0.1f + 1.5f) : 0.0f;
+                b.at.x = rnd_.range(spread) - middle;
+                b.at.z = rnd_.range(spread) - middle;
+                b.rise = rnd_.range(20) * 0.01f + 0.2f;
+                b.at.y = -6.0f;
+                bubbles.push_back(b);
+            }
+            sets_.emplace_back(at, std::move(bubbles));
+        }
+        ++ticks_;
+    }
+}
+
+void RisingOrbs::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& camRight, const Vec3& camUp) const {
+    static const int kColors[4][3] = {{220, 250, 220}, {150, 150, 250}, {255, 255, 255}, {220, 250, 220}};
+    const bool mirrored = kind_ != 1;
+    for (const auto& [base, bubbles] : sets_)
+        for (const Bubble& b : bubbles) {
+            if (!b.there || b.alpha <= 0) continue;
+            const Texture* t = tex[b.flash];
+            if (!t) continue;
+            int alpha = dim_ ? std::min(b.alpha, 100) : b.alpha;
+            if (kind_ == 2) alpha /= 2;
+            const Vec3 w = toWorld(b.at);
+            const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+            Vec3 k[4];
+            int angle = b.turn;
+            for (int i = 0; i < 4; ++i) {
+                if (i > 0) angle = angle + 90 < 360 ? angle + 90 : angle - 270;
+                const float cx = cosDeg(static_cast<float>(angle)) * b.size * kWorldPerUnit;
+                const float cy = sinDeg(static_cast<float>(angle)) * b.size * kWorldPerUnit;
+                k[i] = Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy,
+                            c.z + camRight.z * cx + camUp.z * cy};
+            }
+            if (mirrored) std::swap(k[0], k[1]), std::swap(k[2], k[3]);
+            Quad q;
+            q.tex = t;
+            q.abgr = packColor(kColors[kind_][0], kColors[kind_][1], kColors[kind_][2], std::min(255, alpha));
+            q.src = kSrcAlpha, q.dst = kOne;
+            // one (0,1), two (1,1), three (1,0), four (0,0)
+            q.p[0] = k[3], q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = k[2], q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = k[0], q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = k[1], q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+}
+
 void SaintWings::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     if (due - ticks_ > 720) ticks_ += ((due - ticks_ - 360) / 360) * 360;  // (only the beat matters: whole beats skipped)

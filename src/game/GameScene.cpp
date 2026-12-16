@@ -2631,6 +2631,7 @@ void GameScene::onExit(Application& app) {
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
+    pulseBands_.clear();
     spinCrosses_.clear();
     teiSparks_.clear();
     chemRays_.clear();
@@ -10006,6 +10007,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
+    pulseBands_.clear();
     spinCrosses_.clear();
     teiSparks_.clear();
     chemRays_.clear();
@@ -12173,6 +12175,17 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 253:  // EF_ABSORBSPIRITS: blue rings (Heal.js), 흡기.wav
             absorbRings_.push_back({cfx::AbsorbRings(time_, seed), gid, at});
             playWorldSfx(app, "effect/\xc8\xed\xb1\xe2.wav", at);
+            return true;
+        case 325:  // EF_HEAL4 (Heal.js): white rings, alpha_down columns a tick on, flashing bubbles, _heal_effect.wav
+            pulseBands_.push_back({cfx::PulseBands(325, time_, seed), gid, at});
+            pulseBands_.push_back({cfx::PulseBands(325, time_, seed + 7u, true), gid, at});
+            healBursts_.push_back({cfx::HealBurst(false, time_, seed + 1u, true), gid, at});
+            playWorldSfx(app, "_heal_effect.wav", at);
+            return true;
+        case 314: case 344: case 884:  // EF_EXIT2 / EF_ENTRY2 / EF_GRADIUS_LASER (Heal.js)
+            pulseBands_.push_back({cfx::PulseBands(static_cast<int>(effectId), time_, seed), gid, at});
+            if (effectId == 314) playWorldSfx(app, "effect/ef_teleportation.wav", at);
+            else if (effectId == 344) playWorldSfx(app, "effect/ef_portal.wav", at);
             return true;
         case 312: case 320:  // EF_HEAL / EF_HEAL3 (Heal.js), _heal_effect.wav
             healBursts_.push_back({cfx::HealBurst(effectId == 320, time_, seed), gid, at});
@@ -19801,6 +19814,17 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
                     c.eff.advance(time_);
                     c.eff.draw(cfxBatch_, fxTexture(app, "curse.bmp"), c.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Heal.js's other columns, following their unit (EF_HEAL4 / EXIT2 / ENTRY2 / GRADIUS_LASER).
+            if (!pulseBands_.empty()) {
+                std::erase_if(pulseBands_, [&](const PulseBandsFx& b) { return b.eff.finished(time_); });
+                for (PulseBandsFx& b : pulseBands_) {
+                    if (b.gid == app.session().accountId) b.pos = playerPos_;
+                    else if (auto it = actors_.find(b.gid); it != actors_.end()) b.pos = it->second.pos;
+                    b.eff.advance(time_);
+                    b.eff.draw(cfxBatch_, fxTexture(app, b.eff.texture()), b.pos);
                 }
                 cfxBatch_.flush(pass);
             }

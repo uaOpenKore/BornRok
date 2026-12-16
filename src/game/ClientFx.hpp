@@ -1893,6 +1893,33 @@ private:
     Ring rings_[4];
 };
 
+// Heal.js's other columns (roBrowserLegacy Rag/CastRing.js pulse, PrimPulsingColumns), up to four bands from tick
+// `start`: kind 0 heights swing round three quarters of the band (the first band's wave 4 degrees a tick, the
+// second's 3, the others' 2), rising over 90 ticks and brightening 5 a tick for 15; kind 2 (the portal's) turns
+// 4/5/4/5 degrees a tick, brightens 3 a tick and stands whole, shooting up over 22 ticks and gone from its 46th. Each
+// fades 2 a tick from its alphaT'th tick. `id`: 325 EF_HEAL4 (its white rings; `second` its alpha_down columns a tick
+// on), 314 EF_EXIT2 (ring_purple), 344 EF_ENTRY2 (ring_blue, kind 2), 884 EF_GRADIUS_LASER (white02.bmp).
+class PulseBands {
+public:
+    PulseBands(int id, double born, std::uint32_t seed, bool second = false);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    const char* texture() const { return texture_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Band {
+        int process = 0, rotStart = 0, alphaB = 0, riseAngle = 90, alphaT = 60, kind = 0;
+        float maxHeight = 0, distance = 0;
+        float height[21] = {};
+    };
+    double born_ = 0.0;
+    long ticks_ = 0, life_ = 100, start_ = 0;
+    int tint_ = 9, count_ = 0;
+    const char* texture_ = "ring_white.tga";
+    Band bands_[4];
+};
+
 // A spinning cross of rings on a caster (roBrowserLegacy Rag/CastRing.js cross(texture, 0), CRagEffect
 // TexturedCrossKind): the Sage zones' casts, EF_VOLCANO (ring_red), EF_DELUGE (ring_blue), EF_VIOLENTGALE
 // (magic_green), EF_LANDPROTECTOR (ring_white). Four white blended bands 25 tall, a quarter turn apart, 1 to 4 out,

@@ -669,6 +669,8 @@ private:
     struct SpinCrossFx { cfx::SpinCross eff; u32 gid = 0; u16 skill = 0; Vec3 pos; };
     std::vector<SpinCrossFx> spinCrosses_;  // the Sage zones' cast rings (EF_VOLCANO / DELUGE / VIOLENTGALE / LANDPROTECTOR)
     struct AbsorbRingsFx { cfx::AbsorbRings eff; u32 gid = 0; Vec3 pos; };
+    struct PulseBandsFx { cfx::PulseBands eff; u32 gid = 0; Vec3 pos; };
+    std::vector<PulseBandsFx> pulseBands_;  // Heal.js's other columns (EF_HEAL4 / EXIT2 / ENTRY2 / GRADIUS_LASER)
     std::vector<AbsorbRingsFx> absorbRings_;  // Absorb Spirits' rings (EF_ABSORBSPIRITS)
     struct GrandCrossFx { cfx::GrandCross eff; u32 gid = 0; Vec3 wallsAt, crossAt; };
     std::vector<GrandCrossFx> grandCrosses_;  // Grand Cross's walls and cross (EF_GRANDCROSS)

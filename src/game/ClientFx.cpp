@@ -3987,6 +3987,89 @@ void AbsorbRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
         drawBand(out, tex, t, 360, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
 }
 
+PulseBands::PulseBands(int id, double born, std::uint32_t seed, bool second) : born_(born) {
+    ClientRand rnd{seed};
+    const auto set = [&](int i, int rot, float h, float d, int rise, int alphaT, int kind = 0) {
+        bands_[i].rotStart = rot, bands_[i].maxHeight = h, bands_[i].distance = d, bands_[i].riseAngle = rise;
+        bands_[i].alphaT = alphaT, bands_[i].kind = kind;
+    };
+    switch (id) {
+        case 325:
+            if (!second) {  // ringBands(18, 40)
+                tint_ = 9, texture_ = "ring_white.tga", count_ = 4;
+                set(0, 0, 60, 4.6f, 90, 40), set(1, 180, 60, 5.0f, 90, 40);
+                set(2, rnd.range(360), 18, 5.0f, 50, 40);
+                set(3, rnd.range(360), 18, 5.2f, 48, 40);
+            } else {
+                tint_ = 9, texture_ = "alpha_down.tga", count_ = 4, start_ = 1;
+                set(0, 0, 90, 4.2f, 90, 40), set(1, 90, 90, 4.3f, 90, 40);
+                set(2, rnd.range(360), 10, 5.3f, 46, 30);
+                set(3, rnd.range(360), 10, 5.4f, 44, 30);
+            }
+            break;
+        case 314:
+            tint_ = 4, texture_ = "ring_purple.tga", count_ = 4, life_ = 200;
+            set(0, 270, 180, 1.8f, 90, 58), set(1, 180, 70, 2.0f, 88, 60);
+            set(2, 90, 45, 2.2f, 86, 60), set(3, 0, 20, 2.4f, 84, 60);
+            break;
+        case 344: {
+            tint_ = 4, texture_ = "ring_blue.tga", count_ = 4;
+            static constexpr float kB[4][3] = {{30, 3.7f, 90}, {30, 3.4f, 90}, {4, 3.6f, 10}, {4, 3.7f, 5}};
+            for (int i = 0; i < 4; ++i) set(i, rnd.range(360), kB[i][0], kB[i][1], static_cast<int>(kB[i][2]), 1400, 2);
+            break;
+        }
+        default:  // 884
+            tint_ = 16, texture_ = "white02.bmp", count_ = 3, life_ = 500;
+            set(0, rnd.range(360), 74, 1.3f, 90, 3080);
+            set(1, rnd.range(360), 77, 1.0f, 90, 3080);
+            set(2, rnd.range(360), 80, 0.7f, 90, 3080);
+            break;
+    }
+}
+
+void PulseBands::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life_) {
+        if (ticks_ >= start_)
+            for (int index = 0; index < count_; ++index) {
+                Band& r = bands_[index];
+                const int process = ++r.process;
+                const bool portal = r.kind == 2;
+                if (portal) {
+                    r.rotStart += index < 2 ? index + 4 : index + 2;
+                    if (r.rotStart >= 360) r.rotStart -= 360;
+                }
+                if (process < r.alphaT) {
+                    if (process < 16) r.alphaB += portal ? 3 : 5;
+                } else {
+                    r.alphaB = std::max(0, r.alphaB - 2);
+                }
+                if (portal) {
+                    const float h = process <= 45 ? r.maxHeight * sinDeg(static_cast<float>(process * 4)) : 0.0f;
+                    for (float& v : r.height) v = h;
+                    continue;
+                }
+                const float swing = r.maxHeight * 0.25f, middle = r.maxHeight * 0.75f;
+                for (int col = 0; col < 21; ++col) {
+                    const int phase = index < 2 ? col * 34 + process * (index == 0 ? 4 : 3) : (process + col * 17) * 2;
+                    float h = swing * sinDeg(static_cast<float>(phase % 360)) + middle;
+                    if (process <= 90) h *= sinDeg(static_cast<float>(process));
+                    r.height[col] = h;
+                }
+            }
+        ++ticks_;
+    }
+}
+
+void PulseBands::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ <= start_) return;
+    const Tint t = tintOf(tint_);
+    for (int i = 0; i < count_; ++i) {
+        const Band& r = bands_[i];
+        drawBand(out, tex, t, 360, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
+    }
+}
+
 // ---- Grand Cross ----------------------------------------------------------------------------------------------------
 
 GrandCross::GrandCross(double born, bool dark) : born_(born), dark_(dark) {

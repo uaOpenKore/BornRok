@@ -5623,6 +5623,14 @@ Blast::Blast(Kind kind, double born) : born_(born) {
         sphere_.alphaSpeed = 240.0f / 7.0f;
         rings_[1].duration = 0;  // one ring
     }
+    if (kind == Kind::Barrier) {
+        rings_[0].duration = rings_[1].duration = 0;
+        sphere_.duration = 250, sphere_.fadeOut = -1;
+        sphere_.radius = 13.5f, sphere_.speed = sphere_.accel = 0.0f;
+        sphere_.alpha = 100.0f, sphere_.alphaSpeed = 0.0f, sphere_.turn = 2.0f;
+        lift_ = 10.0f;
+        life_ = 251;
+    }
 }
 
 void Blast::Part::step(float turnSpeed) {
@@ -5637,9 +5645,9 @@ void Blast::Part::step(float turnSpeed) {
 
 void Blast::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ <= 31) {
+    while (ticks_ < due && ticks_ <= life_) {
         ++ticks_;
-        rings_[0].step(0), rings_[1].step(0), sphere_.step(3.0f);
+        rings_[0].step(0), rings_[1].step(0), sphere_.step(life_ > 31 ? 0.0f : 3.0f);
     }
 }
 
@@ -5672,7 +5680,7 @@ void Blast::draw(QuadBatch& out, const Texture* ring, const Texture* sphere, con
     if (!sphere || !s.live() || s.alpha <= 0) return;
     const float r = s.radius;
     const auto point = [&](float lat, float lon) {
-        return at(r * cosDeg(lat) * sinDeg(lon), -r * sinDeg(lat), r * cosDeg(lat) * cosDeg(lon));
+        return at(r * cosDeg(lat) * sinDeg(lon), -r * sinDeg(lat) - lift_, r * cosDeg(lat) * cosDeg(lon));
     };
     float v = 0.0f;
     for (int lat = -90; lat <= 90 - 36; lat += 36) {

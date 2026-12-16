@@ -13018,6 +13018,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             bowlingFx_.push_back({cfx::BowlingBash(time_, 180 - dir * 45), gid, at});
             return true;
         }
+        case 63:  // EF_BARRIER (Blast.js): a still faint sphere of 대폭발.tga 10 up, 250 ticks, silent
+            blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Barrier, time_), at});
+            return true;
         case 453:  // EF_NPC_STOP by id (GroundSprite.js, lifetime 99999): its 스톱 sprite on the unit until SI_STOP goes
             npcStops_[gid] = time_;
             return true;

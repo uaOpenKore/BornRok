@@ -921,10 +921,12 @@ private:
 
 class Blast {
 public:
-    enum class Kind { Magnum, WaterBall, Cart };
+    // Barrier (EF_BARRIER, Blast.js): no rings; a still sphere of 대폭발.tga, radius 13.5, its middle 10 up, alpha 100,
+    // turned 2 degrees, 250 ticks
+    enum class Kind { Magnum, WaterBall, Cart, Barrier };
     Blast(Kind kind, double born);
     void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 31; }
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
     double born() const { return born_; }
     // `ring` and `sphere` the kind's textures; `base` the place on the ground
     void draw(QuadBatch& out, const Texture* ring, const Texture* sphere, const Vec3& base) const;
@@ -939,7 +941,8 @@ private:
     double born_ = 0.0;
     int ticks_ = 0;
     Part rings_[2], sphere_;
-    float ringWidth_ = 12.0f;
+    float ringWidth_ = 12.0f, lift_ = 0.0f;
+    int life_ = 31;
 };
 
 // Endure (EF_ENDURE, roBrowserLegacy Rag/Endure.js, CRagEffect Endure), drawn flat on the screen 20 px over the

@@ -489,7 +489,8 @@ void MapRenderer::syncGrass(Application& app) {
     log::info("MapRenderer: grass {}", g_grassEnabled ? (grass_.ready() ? "built" : "none on this map") : "freed");
 }
 
-void MapRenderer::pumpUploads(u64 budgetBytes) {
+bool MapRenderer::pumpUploads(u64 budgetBytes) {
+    const u64 budget0 = budgetBytes;
     constexpr u64 kTexFlags = kGroundTexFlags;
     while (!pendingRelief_.empty() && budgetBytes > 0) {  // the ground's relief maps finish() left for later
         PendingGround p = std::move(pendingRelief_.back());
@@ -511,6 +512,7 @@ void MapRenderer::pumpUploads(u64 budgetBytes) {
         textures_[p.ti] = real;
     }
     models_.pumpUploads(budgetBytes);
+    return budgetBytes < budget0;
 }
 
 // Sand cells for footprints. A cell's top face samples the part of its texture it shows (8x8 points, like the

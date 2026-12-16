@@ -72,7 +72,7 @@ public:
     void syncGrass(Application& app);  // grass built/freed with its setting (#grass)
     // Upload the ground and model textures load() left as placeholders, ~budget bytes per frame (S. 2026-11-30:
     // all of a map's textures in its first frame froze the screen for up to 1.5 s). Call once per frame.
-    void pumpUploads(u64 budgetBytes = 24ull << 20);
+    bool pumpUploads(u64 budgetBytes = 24ull << 20);  // true when it uploaded something
 
     // Sets the view 0 transform and submits every ground batch, the models, and the
     // animated water surface (which uses `time` to pick its frame). camPos/playerPos

@@ -150,7 +150,10 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
     }
     return out;
 }
-constexpr u64 kStandbyUploadBudget = 2ull << 20;    // their deferred uploads, bytes per frame (S. 15.12: 6 -> 2 MB)
+// Their deferred uploads (textures, relief maps, water frames): ONE resource every few frames over all of them, in
+// turn (S. 16.12: «по одному ресурсу через 3-4 кадра -- детерминируем во времени, но сохраним фпс, дальний план не
+// критичен»). Was 2 MB a frame for each standby map.
+constexpr int kStandbyUploadEvery = 3;
 constexpr double kPrefetchGap = 3.0;                 // seconds between two neighbours' prepares (S.: растянуть)
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
 // Which map's files to draw: a server map with no files of its own (airplane_01, y_airport, PvP/guild
@@ -8496,7 +8499,16 @@ void GameScene::updatePrefetch(Application& app) {
             }
         }
     }
-    for (auto& sm : standby_) sm.r->pumpUploads(kStandbyUploadBudget);
+    if (!standby_.empty() && ++standbyUploadTick_ >= kStandbyUploadEvery) {
+        standbyUploadTick_ = 0;
+        for (usize k = 0; k < standby_.size(); ++k) {  // the next map in turn that has something left
+            const usize i = (standbyUploadNext_ + k) % standby_.size();
+            if (standby_[i].r->pumpUploads(1)) {  // a 1-byte budget: exactly one resource
+                standbyUploadNext_ = i + 1;
+                break;
+            }
+        }
+    }
     placeNeighbors(app);
     pumpSeams();
 

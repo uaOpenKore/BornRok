@@ -1040,6 +1040,138 @@ Vec3 hitFlashLight(Vec3 base, double hurtStart, double now) {
     return Vec3{base.x * mul, base.y * mul, base.z * mul};
 }
 
+// The effect the client plays when an item is used (ZC_USE_ITEM_ACK2), item id -> EF id: roBrowserLegacy
+// DB/Items/ItemEffect.js (EffectManager.spamItem). 0 = none.
+u16 rblItemEffect(u16 nameid) {
+    switch (nameid) {
+        // EF 204
+        case 501: case 507: case 512: case 513: case 515: case 516: case 545: case 549: case 557: case 562: case 563: case 564:
+        case 565: case 566: case 567: case 568: case 569: case 570: case 571: case 572: case 574: case 575: case 576: case 577:
+        case 578: case 579: case 580: case 581: case 583: case 584: case 585: case 586: case 587: case 588: case 589: case 590:
+        case 591: case 592: case 593: case 594: case 595: case 596: case 597: case 598: case 607: case 608: case 663: case 669:
+        case 680: case 685: case 11505: case 11507: case 11508: case 11509: case 11510: case 11511: case 11512: case 11513: case 11514: case 11515:
+        case 11516: case 11517: case 11519: case 11520: case 11521: case 11522: case 11525: case 11526: case 11527: case 11528: case 11529: case 11530:
+        case 11531: case 11532: case 11533: case 11534: case 11536: case 11537: case 11538: case 11539: case 11540: case 11541: case 11542: case 11543:
+        case 11544: case 11545: case 11546: case 11547: case 11550: case 11551: case 11552: case 11553: case 11554: case 11555: case 11567: case 11568:
+        case 11570: case 11577: case 11578: case 11580: case 11581: case 11582: case 11588: case 11589: case 11590: case 11592: case 11596: case 11597:
+        case 11598: case 11599: case 11600: case 11602: case 11605: case 11701: case 11702: case 11703: case 11704: case 11705: case 11706: case 11707:
+        case 11708: case 11709: case 11710: case 11711: case 11712: case 11713: case 12021: case 12022: case 12046: case 12047: case 12048: case 12051:
+        case 12052: case 12053: case 12056: case 12057: case 12058: case 12061: case 12063: case 12066: case 12067: case 12068: case 12101: case 12102:
+        case 12131: case 12133: case 12188: case 12192: case 12195: case 12196: case 12197: case 12202: case 12203: case 12204: case 12205: case 12206:
+        case 12207: case 12226: case 12227: case 12228: case 12229: case 12230: case 12231: case 12233: case 12234: case 12245: case 12257: case 12271:
+        case 12274: case 12275: case 12292: case 12293: case 12331: case 12332: case 12335: case 12336: case 12337: case 12436: case 12601: case 12624:
+        case 12704: case 12709: case 12711: case 12717: case 12718: case 12719: case 12720: case 12721: case 12722: case 12723: case 12724: case 12734:
+        case 12735: case 12736: case 12737: case 12738: case 14522: case 14523: case 14524: case 14551: case 14552: case 14553: case 14575: case 14576:
+        case 14577: case 14578: case 14579: case 14580: case 14672: case 14673: case 22567: case 22568: case 22624: case 22657: case 22658: case 22659:
+        case 22686: case 22770: case 22771: case 22772: case 22773: case 22774: case 22775: case 22776: case 22985:
+            return 204;
+        // EF 205
+        case 502: case 582: case 599: case 11506: case 11569:
+            return 205;
+        // EF 206
+        case 503: case 508: case 546: case 11500: case 11523: case 11566: case 11574: case 11594:
+            return 206;
+        // EF 207
+        case 504: case 509: case 547: case 11501: case 11503: case 11524: case 11548: case 11557: case 11558: case 11565: case 11573: case 12428:
+            return 207;
+        // EF 208
+        case 505: case 510: case 514: case 11502: case 11504: case 11518: case 11549: case 11572: case 11593:
+            return 208;
+        // EF 209
+        case 506: case 511: case 11571: case 11595:
+            return 209;
+        // EF 210
+        case 517: case 518: case 519: case 520: case 521: case 522: case 523: case 525: case 526: case 528: case 529: case 530:
+        case 531: case 532: case 534: case 535: case 536: case 537: case 538: case 539: case 540: case 541: case 542: case 543:
+        case 544: case 548: case 550: case 551: case 552: case 553: case 554: case 555: case 556: case 12017: case 12184: case 12185:
+        case 12298: case 12404: case 12422: case 12423: case 12424: case 12425: case 12426: case 12427: case 12459: case 12460: case 12461: case 12462:
+        case 12463: case 12464: case 12465: case 12515: case 12516: case 12517: case 12518: case 12519: case 12520: case 12521: case 12529: case 12531:
+        case 12648: case 12676: case 12679: case 12680: case 12683: case 12684: case 12774: case 12831: case 14534: case 14535: case 14537: case 14541:
+        case 14542: case 14543: case 14544: case 14600: case 14614: case 16254: case 16481: case 22546:
+            return 210;
+        // EF 211
+        case 533:
+            return 211;
+        // EF 218
+        case 645: case 12241: case 17263: case 22542:
+            return 218;
+        // EF 219
+        case 656: case 12242: case 17264: case 22544:
+            return 219;
+        // EF 220
+        case 657: case 12243: case 17265: case 22543:
+            return 220;
+        // EF 363
+        case 558: case 559: case 560: case 561: case 573: case 11535: case 11583: case 11584: case 11585: case 11586: case 11587: case 12062:
+        case 12322: case 22555: case 22556: case 22557:
+            return 363;
+        // EF 491
+        case 12118: case 12119: case 12120: case 12121: case 12299:
+            return 491;
+        // EF 507
+        case 662: case 12262:
+            return 507;
+        // EF 508
+        case 12018:
+            return 508;
+        // EF 519
+        case 12016: case 22545:
+            return 519;
+        // EF 576
+        case 12028:
+            return 576;
+        // EF 577
+        case 12030:
+            return 577;
+        // EF 579
+        case 12031:
+            return 579;
+        // EF 580
+        case 12033:
+            return 580;
+        // EF 593
+        case 12041: case 12042: case 12043: case 12044: case 12045: case 12071: case 12072: case 12073: case 12074: case 12075:
+            return 593;
+        // EF 594
+        case 12049: case 12050: case 12076: case 12077: case 12078: case 12079: case 12080: case 14554: case 14555: case 14556:
+            return 594;
+        // EF 595
+        case 12054: case 12055: case 12081: case 12082: case 12083: case 12084: case 12085: case 14557: case 14558: case 14559:
+            return 595;
+        // EF 596
+        case 12059: case 12060: case 12086: case 12087: case 12088: case 12089: case 12090: case 14560: case 14561: case 14562:
+            return 596;
+        // EF 597
+        case 12064: case 12065: case 12091: case 12092: case 12093: case 12094: case 12095: case 14563: case 14564: case 14565:
+            return 597;
+        // EF 598
+        case 12069: case 12070: case 12096: case 12097: case 12098: case 12099: case 12100: case 14566: case 14567: case 14568:
+            return 598;
+        // EF 612
+        case 12788:
+            return 612;
+        // EF 682
+        case 14546:
+            return 682;
+        // EF 683
+        case 14547:
+            return 683;
+        // EF 684
+        case 14548:
+            return 684;
+        // EF 685
+        case 14549:
+            return 685;
+        // EF 686
+        case 14550:
+            return 686;
+        // EF 709
+        case 12326:
+            return 709;
+        default: return 0;
+    }
+}
+
 const char* effectFxStr(u16 id) {
     switch (id) {
         case 10: return "memor_min";
@@ -8203,7 +8335,8 @@ void GameScene::pumpStream(Application& app) {
                         // спецэффект рисуется") -- EFFECTID 204..209 = 빨간/주홍/노란/하얀/파란/초록포션
                         // (red/orange/yellow/white/blue/green potion .str). Map the item nameid to its EF
                         // and play that .str at the player, plus the heal sound. (S.)
-                        if (itype == 0 || nameid == 645 || nameid == 656 || nameid == 657) {
+                        const u16 rblEf = rblItemEffect(nameid);
+                        if (itype == 0 || nameid == 645 || nameid == 656 || nameid == 657 || rblEf != 0) {
                             u16 ef = 0;
                             switch (nameid) {  // colour-matched potion/herb/food effect (S.)
                                 case 645: ef = 206; break;  // Concentration Potion -> yellow (S.)
@@ -8227,10 +8360,14 @@ void GameScene::pumpStream(Application& app) {
                                 case 506: case 511:            // green potion/herb
                                 case 520: case 521:            // hinalle / aloe leaflet (green)
                                     ef = 209; break;
-                                default:                       ef = 204; break;  // other heals -> red
+                                // the rest as roBrowserLegacy's item table (foods, chocolates, speed / resist potions,
+                                // the elemental boxes, firecrackers ...); other heals -> red
+                                default:                       ef = rblEf != 0 ? rblEf : 204; break;
                             }
-                            if (const char* s = effectFxStr(ef))
-                                if (skillEffect(app, s)) skillFx_.push_back({playerPos_, time_, s, app.session().accountId});  // follow me
+                            // coded effects (sprites, firecrackers ...) first, then the effect's .str following me
+                            if (!playClientEffect(app, ef, app.session().accountId, playerPos_))
+                                if (const char* s = effectFxStr(ef))
+                                    if (skillEffect(app, s)) skillFx_.push_back({playerPos_, time_, s, app.session().accountId});  // follow me
                             // Fruits ALSO get the yellow "fruit.str" ring above the head (EFFECTID 210),
                             // played simultaneously with their colour effect -- the original exe does this
                             // on fruit consumption. (S.: "жёлтый кружок над головой при съедании фруктов".)
@@ -11683,6 +11820,38 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                 }
             }
             spriteFxs_.push_back(s);
+            return true;
+        }
+        case 519: case 576: case 577: case 579: case 580: {  // EF_ITEMFAST, EF_ITEM_THUNDER/CLOUD/ZZZ/RAIN
+            // (rbl SpriteEffect.js kinds 'itemfast', 2, 3, 5, 6): one 이팩트 sprite on the unit, 100 ticks;
+            // the speed potion's plays once at a frame every 4 ticks with vallentine.wav
+            SpriteFx s;
+            s.gid = gid, s.born = time_, s.pos = at, s.life = 100;
+            switch (effectId) {
+                case 519: s.sprite = "fast", s.animSpeed = 4; playWorldSfx(app, "effect/vallentine.wav", at); break;
+                case 576: s.sprite = "item_thunder"; break;
+                case 577: s.sprite = "item_cloud"; break;
+                case 579: s.sprite = "item_zzz"; break;
+                default:  s.sprite = "item_rain"; break;
+            }
+            spriteFxs_.push_back(s);
+            return true;
+        }
+        case 682: case 683: case 684: case 685: case 686: {  // EF_POK_LOVE/WHITE/VALEN/BIRTH/CHRISTMAS
+            // (rbl SpriteEffect.js kinds 32-36): the firecracker's 이팩트/폭죽_* sprite, a frame every 4 ticks,
+            // once, itempokjuk.wav
+            static const char* const kPok[5] = {
+                "\xc6\xf8\xc1\xd7_\xb7\xaf\xba\xea",                          // 폭죽_러브
+                "\xc6\xf8\xc1\xd7_\xc8\xad\xc0\xcc\xc6\xae\xb5\xa5\xc0\xcc",  // 폭죽_화이트데이
+                "\xc6\xf8\xc1\xd7_\xb9\xdf\xb7\xbb\xc5\xb8\xc0\xce",          // 폭죽_발렌타인
+                "\xc6\xf8\xc1\xd7_\xbb\xfd\xc0\xcf",                          // 폭죽_생일
+                "\xc6\xf8\xc1\xd7_\xc5\xa9\xb8\xae\xbd\xba\xb8\xb6\xbd\xba",  // 폭죽_크리스마스
+            };
+            SpriteFx s;
+            s.gid = gid, s.born = time_, s.pos = at, s.life = 100, s.animSpeed = 4;
+            s.sprite = kPok[effectId - 682];
+            spriteFxs_.push_back(s);
+            playWorldSfx(app, "effect/itempokjuk.wav", at);
             return true;
         }
         case 53: {  // EF_POISONHIT: 이팩트/PoisonHit, 1.5 times its size, a frame every 2 ticks, once, where it began

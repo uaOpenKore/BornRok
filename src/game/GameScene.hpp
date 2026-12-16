@@ -434,6 +434,8 @@ private:
     struct ReviveFx { cfx::Revive eff; Vec3 pos; };
     std::vector<ReviveFx> revives_;  // Resurrection's rings (EF_REVIVE)
     struct BandSetFx { cfx::BandSet eff; int kind = 0; Vec3 pos; };
+    struct SongFx { cfx::SongMark eff; u32 gid = 0; Vec3 pos; double end = 0.0; };
+    std::vector<SongFx> songFx_;  // the songs' marks by id (EF_BOTTOM_DISSONANCE 277 .. EF_BOTTOM_SERVICEFORYOU 294)
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };
     std::vector<HitLineFx> hitLines_;  // Combo Finish's sparks (EF_HITLINE)

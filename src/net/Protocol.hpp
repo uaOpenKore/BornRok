@@ -1112,7 +1112,8 @@ usize decodeEmotion(const u8* p, usize n, u32& gid, u8& type);
 std::vector<u8> buildEmotion(u8 type);  // CZ_REQ_EMOTION (0xbf): play an emoticon over my head
 std::vector<u8> buildRememberWarp();    // CZ_REMEMBER_WARPPOINT (0x11d): /memo -> save a Warp Portal point
 // ZC_USESKILL_ACK (0x13e, 24B): a unit began casting. src@2, skillId@14, casttime(ms)@20.
-usize decodeSkillCasting(const u8* p, usize n, u32& src, u16& skillId, u32& castTimeMs, u32* dst = nullptr);
+usize decodeSkillCasting(const u8* p, usize n, u32& src, u16& skillId, u32& castTimeMs, u32* dst = nullptr,
+                         u32* element = nullptr);
 // ZC_USESKILL_CANCEL (0x1b9, 6B): gid@2 -- that unit's cast was interrupted.
 usize decodeSkillCastCancel(const u8* p, usize n, u32& gid);
 // ZC_NOTIFY_PLAYERCHAT (0x8e): our own line echoed back, message@4, no gid (var).

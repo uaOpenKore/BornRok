@@ -2387,6 +2387,7 @@ void GameScene::onExit(Application& app) {
     skillFx_.clear();
     windFx_.clear();
     auras_.clear();
+    castRings_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -6188,11 +6189,16 @@ void GameScene::pumpStream(Application& app) {
                 break;
             }
             case net::PKT_ZC_USESKILL_ACK: {  // 0x13e: a unit began casting -> show a cast bar under it
-                u32 src = 0, ms = 0, castDst = 0;
+                u32 src = 0, ms = 0, castDst = 0, castEle = 0;
                 u16 sid = 0;
-                if (net::decodeSkillCasting(rx.data(), rx.size(), src, sid, ms, &castDst) != 0 && src != 0 &&
-                    ms > 0) {
+                if (net::decodeSkillCasting(rx.data(), rx.size(), src, sid, ms, &castDst, &castEle) != 0 &&
+                    src != 0 && ms > 0) {
                     castBars_[src] = {time_, time_ + static_cast<double>(ms) / 1000.0, sid};
+                    // the client's cast aura (CSession::GetSkillActionInfo) for the cast time: its casting circle
+                    const int aura = cfx::castAuraEffect(sid, castEle);
+                    castRings_.erase(src);
+                    if (cfx::CastRings::handles(aura))
+                        castRings_.emplace(src, cfx::CastRings(aura, time_, static_cast<int>(ms / 16)));
                     noteSkillShout(src, sid);  // overhead skill-name yell at cast start (S.)
                     // S.: "на всех кастах кастующий должен останавливаться" -> the caster stands still while
                     // casting. Stop its glide the moment the cast begins (self: also drop the walk target /
@@ -6284,6 +6290,7 @@ void GameScene::pumpStream(Application& app) {
                 u32 gid = 0;
                 if (net::decodeSkillCastCancel(rx.data(), rx.size(), gid) != 0) {
                     castBars_.erase(gid);
+                    castRings_.erase(gid);  // AM_DELETE_BEGIN_SPELL: the circle goes with the cast
                     castFxFired_.erase(gid);  // a cancelled cast never sends 0x11a; drop the guard entry
                 }
                 break;
@@ -8319,6 +8326,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     vendingNames_.clear();
     chatRooms_.clear();
     castBars_.clear();     // drop any in-progress cast bars across the warp
+    castRings_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -12688,51 +12696,6 @@ void GameScene::update(Application& app, double dt) {
             }
         }
     }
-    // Ground CAST CIRCLE under each caster while a cast bar is active (P3 / doc16 FUN_00644ed0: the exe
-    // spawns an element-tinted spinning rune ring under the caster on cast-begin and removes it on cast
-    // end/cancel). We have no ring .str, so port it as a flat rotating ring of element-coloured motes on
-    // the ground, re-emitted each ~0.09s while casting. Universal to every cast-time skill. (S.: "по
-    // оригиналу".)
-    {
-        auto elColor = [](u8 el, float& r, float& g, float& b) {
-            switch (el) {
-                case 1:  r = 0.40f; g = 0.70f; b = 1.00f; break;  // water blue
-                case 2:  r = 0.90f; g = 0.78f; b = 0.35f; break;  // earth yellow
-                case 3:  r = 1.00f; g = 0.50f; b = 0.20f; break;  // fire orange
-                case 4:  r = 0.45f; g = 1.00f; b = 0.55f; break;  // wind green
-                case 5:  r = 0.75f; g = 0.40f; b = 1.00f; break;  // poison purple
-                case 6:  r = 1.00f; g = 0.95f; b = 0.70f; break;  // holy gold
-                case 7:  r = 0.60f; g = 0.35f; b = 0.75f; break;  // shadow dark purple
-                case 8:  r = 0.60f; g = 0.90f; b = 0.90f; break;  // ghost pale cyan
-                case 9:  r = 0.60f; g = 0.80f; b = 0.45f; break;  // undead sickly green
-                default: r = 0.85f; g = 0.85f; b = 1.00f; break;  // neutral white
-            }
-        };
-        const u32 selfGid = app.session().accountId;
-        float cr, cg, cb;
-        for (auto& kv : castBars_) {
-            if (time_ >= kv.second.end) continue;                 // cast finished
-            if (time_ - kv.second.lastCircle < 0.09) continue;    // throttle the re-emit
-            kv.second.lastCircle = time_;
-            Vec3 pos;
-            if (kv.first == selfGid) pos = playerPos_;
-            else { auto it = actors_.find(kv.first); if (it == actors_.end() || it->second.dyingUntil > 0) continue; pos = it->second.pos; }
-            elColor(skillElement(kv.second.skillId), cr, cg, cb);
-            const int glow = codedFxTexId(app, "alpha_center.tga");
-            const float phase = static_cast<float>(time_ - kv.second.start) * 1.6f;  // slow spin
-            constexpr int kN = 24;
-            constexpr float kR = 0.9f;
-            for (int i = 0; i < kN; ++i) {
-                const float a = static_cast<float>(i) / kN * 6.2831853f + phase;
-                skillParticles_.setEmitter(Vec3{pos.x + std::cos(a) * kR, pos.y + 0.06f, pos.z + std::sin(a) * kR});
-                Particle p;
-                p.r = cr; p.g = cg; p.b = cb; p.a = 0.7f; p.da = -3.0f;  // short-lived, re-emitted each tick
-                p.size = 0.07f; p.growth = -0.01f; p.life = 0.22f; p.fxTex = glow;
-                p.groundFlat = true;
-                skillParticles_.emit(p);
-            }
-        }
-    }
     // Warp Portal rising-particle composite (#137): the original portal is a swirl sprite PLUS a column
     // of blue-cyan motes spiralling up out of it. The swirl sprite is drawn in render(); here we feed the
     // rising particles, throttled per portal.
@@ -15762,6 +15725,20 @@ void GameScene::render(Application& app) {
                     }
             }
             drawAuras(app, pass);
+            // Casting circles (the client's cast aura, cfx::CastRings) under each caster for the cast time.
+            if (!castRings_.empty()) {
+                for (auto it = castRings_.begin(); it != castRings_.end();) {
+                    if (it->second.finished(time_)) { it = castRings_.erase(it); continue; }
+                    Vec3 p;
+                    if (it->first == app.session().accountId) p = playerPos_;
+                    else if (auto a = actors_.find(it->first); a != actors_.end() && a->second.dyingUntil <= 0) p = a->second.pos;
+                    else { it = castRings_.erase(it); continue; }
+                    it->second.advance(time_);
+                    it->second.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, p);
+                    ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
             // Soul Strike: each soul and its trail, the particle1 sprite facing the camera.
             if (!soulFx_.empty()) {
                 soulFx_.erase(std::remove_if(soulFx_.begin(), soulFx_.end(),

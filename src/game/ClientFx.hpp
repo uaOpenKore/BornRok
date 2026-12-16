@@ -227,6 +227,55 @@ struct SoulStrike {
     static Vec3 at(float rollDeg, float dirX, float dirY, float distance, int n);
 };
 
+// The cast aura the client puts on a caster for the cast time (CSession::GetSkillActionInfo, roBrowserLegacy
+// DB/Skills/CastAuraTable.js): the effect id for skill `skillId` cast with element `element` (the 0x13e
+// property), or -1 for none.
+int castAuraEffect(unsigned skillId, unsigned element);
+
+// The casting circles (roBrowserLegacy Rag/CastRing.js, CRagEffect TexturedQuadRingSized / QuadRingStackSized drawn by
+// Render3DCasting): rings of four bands, each a strip of 20 panels round the caster leaning out from upright, the
+// texture laid once round it. A gathering circle (EF_BEGINSPELL 12, EF_BEGINSPELL6 58, the blue / couple / dark /
+// homunculus casts) is two rings 4.1 out whose bands creep outward, lean over and fade, starting again further in
+// until 30 ticks before the end, their heights rippling; a stacked one (EF_BEGINSPELL2..5, 7: 54..57, 59) three bands
+// of 315 degrees turning and a tall faint inner one, rising over 90 ticks and fading over the last 40 (Magic_Green /
+// Magic_Violet's inner band breathing once up). 16 ms ticks; lasts the cast (at least 56 / 70 ticks).
+class CastRings {
+public:
+    static bool handles(int effectId);
+    CastRings(int effectId, double born, int castTicks);
+    bool finished(double now) const;
+    void advance(double now);
+    // `tex` loads a texture under data/texture/effect/ by name
+    template <class Tex>
+    void draw(QuadBatch& out, Tex&& tex, const Vec3& base) const {
+        for (const Ring& r : rings_) drawRing(out, tex(r.texture), r, base);
+    }
+
+private:
+    static constexpr int kSamples = 21;
+    struct Band {
+        int process = 0, fullDisplayAngle = 360, rotStart = 0, alphaB = 0, alphaT = 0, riseAngle = 0;
+        float maxHeight = 0, distance = 0;
+        float height[kSamples] = {};
+    };
+    enum Motion : std::uint8_t { kGather, kRise, kWall };
+    struct Ring {
+        Motion motion = kGather;
+        int tint = 0;
+        std::string texture;
+        Band bands[4];
+    };
+    void gather(int baseAlpha, const char* texture, int kind);
+    void stack(const char* texture, int kind);
+    void tick();
+    void drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const;
+
+    double born_ = 0.0;
+    int duration_ = 0;
+    long ticks_ = 0;
+    std::vector<Ring> rings_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

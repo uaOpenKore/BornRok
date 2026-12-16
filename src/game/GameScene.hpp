@@ -393,6 +393,7 @@ private:
     // The level 99 aura (EF_LEVEL99 + its orbs) on every unit at 99, the client's CEffect classes ported from
     // roBrowserLegacy (S. 16.12: «делай»): gid -> its aura; the textures loaded once.
     std::unordered_map<u32, cfx::Level99Aura> auras_;
+    std::unordered_map<u32, cfx::CastRings> castRings_;  // gid -> its casting circle (cast aura)
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

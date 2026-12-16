@@ -2698,12 +2698,13 @@ std::vector<u8> buildRememberWarp() {
     return w.data();
 }
 
-usize decodeSkillCasting(const u8* p, usize n, u32& src, u16& skillId, u32& castTimeMs, u32* dst) {
+usize decodeSkillCasting(const u8* p, usize n, u32& src, u16& skillId, u32& castTimeMs, u32* dst, u32* element) {
     // 0x13e: id(2) src(4) dst(4) x(2) y(2) skillId(2) element(4) casttime(4) — 24B.
     if (n < 24) return 0;
     src = rd32(p, 2);
     if (dst) *dst = rd32(p, 6);  // target AID (0 for ground/self casts)
     skillId = rd16(p, 14);
+    if (element) *element = rd32(p, 16);  // the cast's element (picks the casting circle)
     castTimeMs = rd32(p, 20);
     return 24;
 }

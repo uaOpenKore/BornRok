@@ -619,6 +619,259 @@ Vec3 SoulStrike::at(float rollDeg, float dirX, float dirY, float distance, int n
     return {dirX * along + dirY * side, dirY * along - dirX * side, kUp - across * cosDeg(rollDeg)};
 }
 
+// ---- Cast auras -------------------------------------------------------------------------------------------------
+
+int castAuraEffect(unsigned skillId, unsigned element) {
+    struct Row {
+        unsigned skill;
+        int effect;
+    };
+    static const Row kRows[] = {
+#include "game/CastAuraTable.inc"
+    };
+    const Row* end = kRows + sizeof(kRows) / sizeof(kRows[0]);
+    const Row* it = std::lower_bound(kRows, end, skillId, [](const Row& r, unsigned s) { return r.skill < s; });
+    if (it == end || it->skill != skillId) {
+        const bool none = (skillId >= 5401 && skillId <= 5507) || (skillId >= 6001 && skillId <= 6006) ||
+                          (skillId >= 6525 && skillId <= 6606);
+        return none ? -1 : 16;  // EF_BASH
+    }
+    if (it->effect != -2) return it->effect;
+    switch (element) {  // EF_BEGINSPELL by the cast's element
+        case 1: return 54;  // water: EF_BEGINSPELL2
+        case 2: return 56;  // earth: EF_BEGINSPELL4
+        case 3: return 55;  // fire: EF_BEGINSPELL3
+        case 4: return 57;  // wind: EF_BEGINSPELL5
+        case 5: return 59;  // poison: EF_BEGINSPELL7
+        case 6: return 58;  // holy: EF_BEGINSPELL6
+        default: return 12;  // EF_BEGINSPELL
+    }
+}
+
+namespace {
+// the tints (a ring's size): colour, own alpha (-1 the band's) and destination blend (2 added, 6 blended)
+struct Tint {
+    int r = 255, g = 255, b = 255, alpha = -1, blend = 2;
+};
+Tint tintOf(int n) {
+    switch (n) {
+        case 0: return {255, 255, 255, -1, 6};
+        case 1: return {255, 175, 175, -1, 2};
+        case 2: return {195, 195, 255, -1, 6};
+        case 3: return {255, 255, 255, 80, 6};
+        case 4: return {100, 100, 255, -1, 2};
+        case 6: return {255, 100, 100, -1, 2};
+        case 7: return {100, 255, 100, -1, 2};
+        case 8: return {255, 255, 170, -1, 2};
+        case 9: return {140, 210, 140, -1, 2};
+        case 10: return {255, 89, 182, -1, 2};
+        case 11: return {170, 170, 255, -1, 2};
+        case 12: return {50, 50, 50, -1, 6};
+        case 13: return {255, 50, 255, -1, 6};
+        case 14: return {120, 120, 255, -1, 6};
+        case 15: return {10, 255, 10, -1, 2};
+        case 16: return {20, 255, 20, -1, 2};
+        case 17: return {0, 0, 255, -1, 2};
+        case 18: return {255, 0, 0, -1, 2};
+        case 19: return {0, 255, 0, -1, 2};
+        case 20: return {255, 255, 0, -1, 2};
+        case 21: return {255, 0, 255, -1, 2};
+        case 22: return {0, 255, 255, -1, 2};
+        case 23: return {41, 94, 188, -1, 6};
+        case 24: return {10, 66, 114, -1, 2};
+        case 25: return {35, 146, 185, -1, 2};
+        case 26: return {164, 205, 254, -1, 2};
+        case 27: return {84, 169, 205, -1, 2};
+        case 31: return {244, 187, 124, -1, 2};
+        default: return {};
+    }
+}
+// a gathering circle's kind -> its tint (others 5: white, added)
+int gatherTint(int kind) {
+    switch (kind) {
+        case 1: return 8;
+        case 3: return 10;
+        case 4: return 11;
+        case 5: return 4;
+        case 6: return 12;
+        case 15: return 7;
+        case 20: return 24;
+        case 21: return 25;
+        case 22: return 26;
+        case 23: return 27;
+        case 31: return 31;
+        default: return 5;
+    }
+}
+}  // namespace
+
+bool CastRings::handles(int id) {
+    switch (id) {
+        case 12: case 54: case 55: case 56: case 57: case 58: case 59:
+        case 342: case 441: case 454: case 564: case 911:
+            return true;
+        default: return false;
+    }
+}
+
+CastRings::CastRings(int id, double born, int castTicks) : born_(born), duration_(castTicks) {
+    // a casting circle of two rings (alpha 45 and 25)
+    const auto pair = [&](const char* tex, int kind) {
+        duration_ = std::max(duration_, 56);
+        gather(45, tex, kind);
+        gather(25, tex, kind);
+    };
+    const auto stacked = [&](const char* tex, int kind) {
+        duration_ = std::max(duration_, 70);
+        stack(tex, kind);
+    };
+    switch (id) {
+        case 12: pair("ring_yellow.tga", 1); break;     // EF_BEGINSPELL
+        case 54: stacked("ring_blue.tga", 2); break;    // EF_BEGINSPELL2 (water)
+        case 55: stacked("ring_yellow.tga", 1); break;  // EF_BEGINSPELL3 (fire)
+        case 56: stacked("Magic_Green.tga", 33); break; // EF_BEGINSPELL4 (earth)
+        case 57: stacked("ring_yellow.tga", 0); break;  // EF_BEGINSPELL5 (wind)
+        case 58: pair("ring_white.tga", 0); break;      // EF_BEGINSPELL6 (holy)
+        case 59: stacked("Magic_Violet.tga", 33); break; // EF_BEGINSPELL7 (poison)
+        case 342: pair("ring_red.tga", 3); break;       // EF_COUPLECASTING
+        case 441: pair("ring_blue.tga", 5); break;      // EF_BLUECASTING
+        case 454: pair("ring_black.tga", 6); break;     // EF_DARKCASTING
+        case 564: pair("ring_red.tga", 3); break;       // EF_HOMUNCASTING
+        case 911: pair("ring_white.tga", 15); break;    // EF_GREENCASTING
+        default: break;
+    }
+}
+
+void CastRings::gather(int baseAlpha, const char* texture, int kind) {
+    Ring r;
+    r.motion = kGather;
+    r.tint = gatherTint(kind);
+    r.texture = texture;
+    const int top = kind == 2 ? 25 : kind == 22 ? 15 : 20;
+    const bool shortCast = duration_ <= 60;
+    static const int kRot[4] = {180, 270, 0, 90};
+    for (int i = 0; i < 4; ++i) {
+        Band& b = r.bands[i];
+        b.maxHeight = static_cast<float>(top - i);
+        b.rotStart = kRot[i];
+        b.alphaB = shortCast ? 0 : baseAlpha + 45 * (3 - i);
+        b.alphaT = kind;
+        b.distance = 4.1f;
+        b.riseAngle = 80;
+        b.process = shortCast ? i * -5 : 0;  // a short cast starts its bands 5 ticks apart
+    }
+    rings_.push_back(r);
+}
+
+void CastRings::stack(const char* texture, int kind) {
+    Ring r;
+    r.motion = kind == 33 ? kWall : kRise;
+    r.tint = kind == 33 ? 0 : kind;
+    r.texture = texture;
+    const struct { int full; float h; int rot, alpha; float d; int rise; } kB[4] = {
+        {315, 25, 0, 180, 4.5f, 70}, {315, 22, 90, 180, 5.0f, 57}, {315, 19, 180, 180, 5.5f, 45}, {360, 250, 0, 70, 4.0f, 89}};
+    for (int i = 0; i < 4; ++i) {
+        Band& b = r.bands[i];
+        b.fullDisplayAngle = kB[i].full, b.maxHeight = kB[i].h, b.rotStart = kB[i].rot, b.alphaB = kB[i].alpha;
+        b.distance = kB[i].d, b.riseAngle = kB[i].rise;
+    }
+    rings_.push_back(r);
+}
+
+void CastRings::tick() {
+    ++ticks_;
+    if (ticks_ > duration_) return;
+    for (Ring& r : rings_) {
+        for (int index = 0; index < 4; ++index) {
+            Band& b = r.bands[index];
+            if (r.motion == kGather) {
+                // creep: outward and leaning over, fading; faded, again further in (till 30 ticks before the end)
+                if (++b.process <= 0) continue;
+                b.distance += 0.07f;
+                if (--b.riseAngle < 10) b.riseAngle = 10, b.alphaB = 0;
+                if (b.distance < 4.0f) {
+                    b.alphaB += b.alphaT == 22 ? 5 : 10;
+                } else {
+                    b.alphaB -= 3;
+                    if (b.alphaB < 1) {
+                        b.alphaB = 0;
+                        if (b.process < duration_ - 30) b.distance = 3.37f, b.riseAngle = b.alphaT == 22 ? 64 : 74;
+                    }
+                }
+                // the heights ripple round the band: the inner two at a tick a tick, a quarter turn apart, the
+                // outer two at two
+                const int phase = index < 2 ? b.process + index * 90 : (b.process + index * 45) * 2;
+                for (int s = 0; s < kSamples; ++s)
+                    b.height[s] = sinDeg(static_cast<float>(s * 9)) * b.maxHeight * 0.3f *
+                                      sinDeg(static_cast<float>(phase % 360)) + b.maxHeight;
+            } else {
+                // rise: (with tint 3 only the inner band moves)
+                if (r.tint == 3 && index < 3) continue;
+                ++b.process;
+                const bool inner = index == 3, wall = r.motion == kWall;
+                if (!inner) b.rotStart += index + 3;
+                if (b.rotStart >= 360) b.rotStart -= 360;
+                if (b.process >= duration_ - 40) b.alphaB = std::max(0, b.alphaB - (!inner ? 5 : wall ? 3 : 2));
+                else if (b.process < 20 && (wall || b.alphaT != 1))
+                    b.alphaB = inner ? std::min(wall ? 100 : 60, b.alphaB + 8) : std::min(180, b.alphaB + 10);
+                // the wall kind's inner band, once up, breathes between 55% and 100% of its height
+                const bool breathing = wall && inner && b.process > 91;
+                if (b.process > 90 && !breathing) continue;
+                for (int s = 0; s < kSamples; ++s) {
+                    const float full = b.maxHeight * sinDeg(static_cast<float>(s * 9));
+                    b.height[s] = breathing ? full * 0.45f * sinDeg(static_cast<float>(b.process % 360)) + full * 0.55f
+                                            : full * sinDeg(static_cast<float>(b.process));
+                }
+            }
+        }
+    }
+}
+
+void CastRings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) ticks_ = due - 400;
+    while (ticks_ < due && ticks_ <= duration_) tick();
+}
+
+bool CastRings::finished(double now) const { return (now - born_) / kTickSec > duration_ + 1; }
+
+void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const {
+    if (!tex) return;
+    const Tint t = tintOf(r.tint);
+    for (const Band& b : r.bands) {
+        const int step = b.fullDisplayAngle / 20;
+        int order = 0;
+        Vec3 pFoot{}, pHead{};
+        for (int count = 0; count <= b.fullDisplayAngle; count += step) {
+            const int angle = (count + b.rotStart) % 360;
+            const float cs = cosDeg(static_cast<float>(angle)), sn = sinDeg(static_cast<float>(angle));
+            const Vec3 foot{cs * b.distance, 0.0f, sn * b.distance};
+            const float outward = cosDeg(static_cast<float>(b.riseAngle)) * b.height[order];
+            const float up = sinDeg(static_cast<float>(b.riseAngle)) * b.height[order];
+            const Vec3 head{foot.x + cs * outward, -up, foot.z + sn * outward};
+            if (order > 0) {
+                const int part = order - 1;
+                const float left = part == 0 ? 0.0f : static_cast<float>(part) / 21.0f;
+                const float right = static_cast<float>(part + 1) / 21.0f;
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(t.r, t.g, t.b, t.alpha >= 0 ? t.alpha : b.alphaB);
+                q.src = kSrcAlpha, q.dst = static_cast<std::uint8_t>(t.blend);
+                const Vec3 c[4] = {pHead, head, pFoot, foot};
+                const float us[4] = {left, right, left, right}, vs[4] = {0, 0, 1, 1};
+                for (int k = 0; k < 4; ++k) {
+                    const Vec3 w = toWorld(c[k]);
+                    q.p[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+                    q.u[k] = us[k], q.v[k] = vs[k];
+                }
+                out.add(q);
+            }
+            order = std::min(order + 1, 20);
+            pFoot = foot, pHead = head;
+        }
+    }
+}
+
 int level99AuraKind(unsigned cls, unsigned level) {
     if (level != 99) return 0;
     if (cls >= 4023 && cls <= 4045) return 2;               // the baby jobs: the frozen circles

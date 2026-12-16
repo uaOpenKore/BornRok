@@ -2465,6 +2465,7 @@ void GameScene::onExit(Application& app) {
     featherRings_.clear();
     soulWaves_.clear();
     streakTrails_.clear();
+    slashSpins_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
     blackDevils_.clear();
@@ -5784,10 +5785,23 @@ void GameScene::pumpStream(Application& app) {
                         sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Intimidate, time_, sd.dst * 2654435761u + 219u),
                                            sd.dst, dstPos});
                     }
-                    // Soul Linker soul attacks — Estin (467) / Estun (468) / Esma (469): data-driven in
-                    // the original (no .str). Coded as a pale soul bolt streaming from the caster to the
-                    // target + a soul burst on impact (like Soul Strike). Ghost element.
-                    if (haveDst && (sd.skillId == 467 || sd.skillId == 468 || sd.skillId == 469) &&
+                    // Estin (467, SL_STIN): as the client's PlaySkillEffect, EF_STIN's spinning square from the caster
+                    // toward the target, t_바람마법.wav at its tick 10 (EF_QUAKEBODY3 / EF_BLUE_HIT bodies: status block)
+                    if (haveDst && sd.skillId == 467 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            slashSpins_.push_back({cfx::SlashSpin(time_, sd.src * 2654435761u + 547u,
+                                                                  Vec3{-(dstPos.x - cp.x) / cfx::kWorldPerUnit, 0.0f,
+                                                                       (dstPos.z - cp.z) / cfx::kWorldPerUnit}),
+                                                   cp});
+                            timedSfx_.push_back({time_ + 10 * cfx::kTickSec,
+                                                 "effect/t_\xb9\xd9\xb6\xf7\xb8\xb6\xb9\xfd.wav", sd.src, cp});
+                        }
+                    }
+                    // Soul Linker soul attacks — Estun (468) / Esma (469): still the old coded soul bolt until their
+                    // client effects (EF_STIN3 Sma.js, EF_STIN2 HomingBlade.js) are ported.
+                    if (haveDst && (sd.skillId == 468 || sd.skillId == 469) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         auto hh = [](int i) { const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f; return s - std::floor(s); };
@@ -9008,6 +9022,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     featherRings_.clear();
     soulWaves_.clear();
     streakTrails_.clear();
+    slashSpins_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
     blackDevils_.clear();
@@ -15986,6 +16001,15 @@ void GameScene::render(Application& app) {
                     if (!c.sounded && c.eff.soundDue())
                         c.sounded = true, playWorldSfx(app, "effect/\xbe\xd6\xb7\xce\xbf\xec \xb9\xdf\xc4\xad.wav", c.pos);
                     c.eff.draw(cfxBatch_, fxTexture(app, "alpha_center.tga"), c.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Estin's spinning square (EF_STIN), from where the caster stood.
+            if (!slashSpins_.empty()) {
+                std::erase_if(slashSpins_, [&](const SlashSpinFx& s) { return s.eff.finished(time_); });
+                for (SlashSpinFx& s : slashSpins_) {
+                    s.eff.advance(time_);
+                    s.eff.draw(cfxBatch_, fxTexture(app, "270\xb9\xd9\xb6\xf7.tga"), s.pos);  // 270바람
                 }
                 cfxBatch_.flush(pass);
             }

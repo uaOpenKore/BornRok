@@ -479,6 +479,8 @@ private:
     std::vector<StormRingsFx> stormRings_;  // Tornado Kick's stack of rings (EF_STORMKICK)
     struct StreakTrailsFx { cfx::StreakTrails eff; Vec3 pos; bool sounded = false; };
     std::vector<StreakTrailsFx> streakTrails_;  // Arrow Vulcan's streaks (EF_TRIPLEATTACK3)
+    struct SlashSpinFx { cfx::SlashSpin eff; Vec3 pos; };
+    std::vector<SlashSpinFx> slashSpins_;  // Estin's spinning square (EF_STIN)
     struct SoulWavesFx { cfx::SoulWaves eff; Vec3 pos; };
     std::vector<SoulWavesFx> soulWaves_;  // Meteor Assault's slashes (EF_SOULBREAKER2)
     struct FeatherRingsFx { cfx::FeatherRings eff; u32 gid = 0; Vec3 pos; double born = 0.0; };

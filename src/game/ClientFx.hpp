@@ -1618,6 +1618,29 @@ private:
     std::vector<Trail> trails_;
 };
 
+// Estin's spinning square (EF_STIN, roBrowserLegacy Rag/SlashSpin.js, CRagEffect TexturedSlashFan's PP_STIN drawn by
+// RenderFloorSquare2): a flat square of 270바람.tga (20 from its middle to its corners), blue (80,80,255), added,
+// starting 6 to 10 up where the unit stood; it waits 3 ticks, turns toward the target and slides there turning 30
+// degrees a tick, 0.8 a tick growing 2% a tick (4% after its 10th), brightening 25 a tick for 9 ticks and then
+// fading 5 a tick until dark. Every 3rd tick its trail of three takes its place, each at four fifths of the one
+// before; the trail stays when the square is gone. 200 ticks. `to`: the target in client units from the unit.
+class SlashSpin {
+public:
+    SlashSpin(double born, std::uint32_t seed, const Vec3& to);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Square { Vec3 center{}; int alpha = 0, spin = 0; bool there = true; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int process_ = -3, way_ = 0;
+    float speed_ = 0.8f;
+    Vec3 to_{};
+    Square squares_[4];
+};
+
 // The Storm Kicks' stack of rings (EF_STORMKICK, roBrowserLegacy Rag/StormKick.js Rings, CRagEffect TexturedMark's
 // PP_STORMKICK moved by PrimSpinFade, drawn by RenderStackedRings): ten squares of storm2.tga stacked from 50 up to 5
 // up, 40 out and each narrower, each turned 45 degrees on from the one under it, all turning 3 to 5 degrees a tick;

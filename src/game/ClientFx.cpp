@@ -1221,6 +1221,72 @@ void StreakTrails::draw(QuadBatch& out, const Texture* tex, const Vec3& base) co
     }
 }
 
+// ---- Estin's spinning square ----------------------------------------------------------------------------------------
+
+SlashSpin::SlashSpin(double born, std::uint32_t seed, const Vec3& to) : born_(born), to_(to) {
+    ClientRand rnd{seed};
+    for (int i = 0; i < 4; ++i) {
+        squares_[i].center = {0.0f, static_cast<float>(rnd.range(5)) - 10.0f, 0.0f};
+        squares_[i].spin = i;
+    }
+}
+
+void SlashSpin::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        Square& head = squares_[0];
+        if (head.there && ++process_ > 0) {
+            bool gone = false;
+            head.spin = (head.spin + 30) % 360;
+            if (process_ == 1) {
+                way_ = LineStreaks::heading(to_.x - head.center.x, to_.z - head.center.z);
+            } else if (process_ < 11) {
+                head.alpha += 25;
+                speed_ *= 1.02f;
+            } else {
+                head.alpha -= 5;
+                speed_ *= 1.04f;
+                gone = head.alpha < 0;
+            }
+            head.center.x += speed_ * cosDeg(static_cast<float>(way_));
+            head.center.z += speed_ * sinDeg(static_cast<float>(way_));
+            if (process_ % 3 == 0)
+                for (int i = 3; i > 0; --i) {
+                    squares_[i].center = squares_[i - 1].center;
+                    squares_[i].alpha = static_cast<int>(squares_[i - 1].alpha * 0.8f);
+                    squares_[i].spin = squares_[i - 1].spin;
+                }
+            if (gone) head.there = false;  // (its trail stays as it is)
+        }
+        ++ticks_;
+    }
+}
+
+void SlashSpin::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Square& s : squares_) {
+        if (!s.there || s.alpha <= 0) continue;
+        Vec3 c[4];  // teiRect's one, two, three, four
+        for (int k = 0; k < 4; ++k) {
+            const float angle = static_cast<float>((s.spin + 90 * (k + 1)) % 360);
+            c[k] = {20.0f * cosDeg(angle) + s.center.x, s.center.y, 20.0f * sinDeg(angle) + s.center.z};
+        }
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(80, 80, 255, std::min(255, s.alpha));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = place(c[3]), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = place(c[2]), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = place(c[0]), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = place(c[1]), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Meteor Assault's slashes ---------------------------------------------------------------------------------------
 
 SoulWaves::SoulWaves(double born, std::uint32_t seed) : born_(born) {

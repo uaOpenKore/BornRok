@@ -2390,6 +2390,7 @@ void GameScene::onExit(Application& app) {
     orbTex_.tex.destroy();  // free the spirit-sphere glow orb
     spiritBalls_.clear();
     devotion_.clear();
+    devotionTubes_.clear();
     skillFxCache_.clear();  // StrEffect dtors release their .str textures (bgfx still up here)
     skillFx_.clear();
     windFx_.clear();
@@ -6497,6 +6498,7 @@ void GameScene::pumpStream(Application& app) {
                         d.target[i] = t;
                         any = any || t != 0;
                     }
+                    d.marionette = rx.size() >= 27 && rx[26] == 8;  // clif_marionette sends range 8
                     if (any) devotion_[src] = d;
                     else devotion_.erase(src);  // all slots cleared -> devotion link dropped
                 }
@@ -8801,6 +8803,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     pcLookQueue_.clear();  // their looks: not wanted any more (one loading still finishes, then is dropped)
     spiritBalls_.clear();  // per-unit overlays don't survive a map change (units all despawn)
     devotion_.clear();
+    devotionTubes_.clear();
     viewpoints_.clear();   // NPC minimap markers are per-map
     warps_.clear();
     groundUnits_.clear();
@@ -15757,6 +15760,38 @@ void GameScene::render(Application& app) {
                     c.eff.advance(time_);
                     if (!c.sounded && c.eff.soundDue()) c.sounded = true, playWorldSfx(app, "effect/wizard_fire_pillar_b.wav", c.pos);
                     c.eff.draw(cfxBatch_, fxTexture(app, "whitelight.tga"), c.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Devotion's and Marionette's tubes of light (EF_LINELINK, EF_LINELINK3; roBrowserLegacy onDevotionList,
+            // Rag/LineLink.js), from the crusader / clown to each linked one, for as long as the 0x1cf link stands.
+            if (!devotion_.empty() || !devotionTubes_.empty()) {
+                const auto where = [&](u32 gid, Vec3& out) {
+                    if (gid == app.session().accountId) { out = playerPos_; return true; }
+                    if (auto a = actors_.find(gid); a != actors_.end()) { out = a->second.pos; return true; }
+                    return false;
+                };
+                std::erase_if(devotionTubes_, [&](const auto& kv) {
+                    const auto it = devotion_.find(static_cast<u32>(kv.first >> 32));
+                    if (it == devotion_.end()) return true;
+                    const u32 t = static_cast<u32>(kv.first);
+                    return std::find(std::begin(it->second.target), std::end(it->second.target), t) ==
+                           std::end(it->second.target);
+                });
+                for (const auto& [src, d] : devotion_) {
+                    Vec3 a;
+                    if (!where(src, a)) continue;
+                    for (u32 t : d.target) {
+                        Vec3 b;
+                        if (t == 0 || !where(t, b)) continue;
+                        const u64 key = (static_cast<u64>(src) << 32) | t;
+                        auto it = devotionTubes_.find(key);
+                        if (it == devotionTubes_.end())
+                            it = devotionTubes_.emplace(key, cfx::LineLink(time_, d.marionette ? cfx::LineLink::Kind::Wide
+                                                                                             : cfx::LineLink::Kind::Cloud)).first;
+                        it->second.advance(time_);
+                        it->second.draw(cfxBatch_, fxTexture(app, cfx::LineLink::texture(it->second.kind())), a, b);
+                    }
                 }
                 cfxBatch_.flush(pass);
             }
@@ -23879,28 +23914,8 @@ void GameScene::render(Application& app) {
     // Spirit spheres (Monk/Gunslinger) orbit the unit's upper body; devotion (Crusader) tethers the
     // caster to each devoted ally. Both are 2D screen-space overlays like the emoticons above, using
     // each unit's projected position (S. packet audit: 0x1d0/0x1e1 spheres, 0x1cf devotion).
-    if (!spiritBalls_.empty() || !devotion_.empty()) {
-        const auto scrPos = [&](u32 gid, float& sx, float& sy) -> bool {
-            return (gid == app.session().accountId) ? selfScreenPos(sx, sy)
-                                                    : actorScreenPos(gid, sx, sy);
-        };
-        // Devotion: a light-blue dotted tether from the Crusader to each devoted target.
-        for (const auto& [src, d] : devotion_) {
-            float ax = 0.0f, ay = 0.0f;
-            if (!scrPos(src, ax, ay)) continue;
-            for (u32 t : d.target) {
-                float bx = 0.0f, by = 0.0f;
-                if (t == 0 || !scrPos(t, bx, by)) continue;
-                const float dx = bx - ax, dy = by - ay;
-                const float len = std::sqrt(dx * dx + dy * dy);
-                const int steps = std::max(1, static_cast<int>(len / 12.0f));
-                for (int i = 0; i <= steps; ++i) {
-                    const float f = static_cast<float>(i) / static_cast<float>(steps);
-                    ui::panel(sb, ax + dx * f - 2.0f, ay + dy * f - 2.0f, 4.0f, 4.0f,
-                              ui::rgba(120, 190, 255, 200));
-                }
-            }
-        }
+    // (Devotion / Marionette links: the client's tubes of light, drawn in the world pass)
+    if (!spiritBalls_.empty()) {
         // Spirit spheres: N yellow glow orbs evenly spaced on a slowly-rotating ring around the unit.
         if (!spiritBalls_.empty()) {
             if (!orbTex_.valid()) {  // build the soft-glow orb once (white core -> transparent edge)

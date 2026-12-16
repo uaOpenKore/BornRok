@@ -1476,17 +1476,27 @@ private:
 // TrackTarget, PP_LINELINK drawn by RenderTube): alpha_center.tga, 0.2 round, teal (0,100,150) in an orange sheath
 // (255,50,0) twice as wide and twice as bright, both added, from 8 below the one to 8 below the other, reaching it
 // over its first 15 ticks; brightening 6 a tick to its 20th tick, fading 3 a tick from its 41st; 200 ticks.
+// Cloud (EF_LINELINK, Devotion's, TrackCloud): cloud11.tga, 0.4 round, yellow in a blue sheath, from 45 bright
+// brightening and dimming 2 a tick five ticks each way; Wide (EF_LINELINK3, Marionette's, TrackTargetWide):
+// alpha_center.tga, 0.7 round, pink (255,89,182) in pink, brightening 1 a tick to its 80th and swelling and shrinking
+// slowly. Both stand for as long as the link does.
 class LineLink {
 public:
-    explicit LineLink(double born) : born_(born) {}
+    enum class Kind : std::uint8_t { Target, Cloud, Wide };
+    explicit LineLink(double born, Kind kind = Kind::Target)
+        : born_(born), kind_(kind), alpha_(kind == Kind::Cloud ? 45 : 0), radius_(kind == Kind::Wide ? 0.7f : kind == Kind::Cloud ? 0.4f : 0.2f) {}
+    static const char* texture(Kind k) { return k == Kind::Cloud ? "cloud11.tga" : "alpha_center.tga"; }
+    Kind kind() const { return kind_; }
     void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    bool finished(double now) const { return kind_ == Kind::Target && now >= born_ && ticks_ >= 200; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& from, const Vec3& to) const;
 
 private:
     double born_ = 0.0;
+    Kind kind_ = Kind::Target;
     long ticks_ = 0;
     int process_ = 0, alpha_ = 0;
+    float radius_ = 0.2f;
 };
 
 // Cart Termination's sparks (EF_CARTTER, roBrowserLegacy Rag/CartSparks.js, CRagEffect TexturedTumble's PP_3DAURA_3

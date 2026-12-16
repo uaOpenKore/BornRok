@@ -1516,7 +1516,9 @@ private:
     ui::UiImage cutinTex_;                // lazily decoded illust image for cutinImage_
     // Spirit spheres (0x1d0/0x1e1) + devotion links (0x1cf): per-unit visual overlays (S. packet audit).
     std::unordered_map<u32, u16> spiritBalls_;  // gid -> orbiting spirit-sphere count (Monk/Gunslinger)
-    struct DevotionLink { u32 target[5]{}; };
+    struct DevotionLink { u32 target[5]{}; bool marionette = false; };
+    // the client's tubes of light for them (EF_LINELINK Devotion, EF_LINELINK3 Marionette), by (src << 32 | target)
+    std::unordered_map<u64, cfx::LineLink> devotionTubes_;
     std::unordered_map<u32, DevotionLink> devotion_;  // Crusader gid -> up to 5 devoted-target gids
     ui::UiImage orbTex_;                   // lazily-built soft-glow orb texture for the spheres
     struct Viewpoint { u16 x = 0, y = 0; u32 color = 0xFFFF00; };  // ZC_COMPASS 0x144 minimap marker

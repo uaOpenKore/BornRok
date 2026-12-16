@@ -991,10 +991,23 @@ void CartSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, cons
 
 void LineLink::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 200) {
+    if (kind_ != Kind::Target && due - ticks_ > 400) {  // (a link can stand for minutes: catch up a few seconds' ticks)
+        const long skip = due - 400 - ticks_;
+        ticks_ += skip, process_ += static_cast<int>(skip);
+        if (kind_ == Kind::Cloud) alpha_ = 45;
+        if (kind_ == Kind::Wide) alpha_ = std::min(80, process_);
+    }
+    while (ticks_ < due && (kind_ != Kind::Target || ticks_ < 200)) {
         ++process_;
-        if (process_ > 40) alpha_ = std::max(0, alpha_ - 3);
-        else if (process_ < 20) alpha_ += 6;
+        if (kind_ == Kind::Target) {
+            if (process_ > 40) alpha_ = std::max(0, alpha_ - 3);
+            else if (process_ < 20) alpha_ += 6;
+        } else if (kind_ == Kind::Wide) {
+            if (process_ <= 80) ++alpha_;
+            radius_ += sinDeg(static_cast<float>(process_ % 360)) * 0.005f;
+        } else {
+            alpha_ += process_ % 10 < 5 ? 2 : -2;
+        }
         ++ticks_;
     }
 }
@@ -1016,8 +1029,12 @@ void LineLink::draw(QuadBatch& out, const Texture* tex, const Vec3& from, const 
         return Vec3{from.x + w.x, from.y + w.y, from.z + w.z};
     };
     struct Pass { float radius; int alpha, r, g, b; };
-    const Pass passes[2] = {{0.2f, alpha_, 0, 100, 150}, {0.4f, 2 * alpha_, 255, 50, 0}};
-    for (const Pass& p : passes) {
+    const Pass target[2] = {{radius_, alpha_, 0, 100, 150}, {radius_ * 2.0f, 2 * alpha_, 255, 50, 0}};
+    const Pass cloud[2] = {{radius_, alpha_, 255, 255, 0}, {radius_ * 2.0f, 2 * alpha_, 0, 0, 255}};
+    const Pass wide[2] = {{radius_, alpha_, 255, 89, 182}, {radius_ * 2.0f, 2 * alpha_, 255, 89, 182}};
+    const Pass* passes = kind_ == Kind::Cloud ? cloud : kind_ == Kind::Wide ? wide : target;
+    for (int pi = 0; pi < 2; ++pi) {
+        const Pass& p = passes[pi];
         Vec3 lastS{}, lastF{};
         for (int step = 0; step <= 10; ++step) {
             const float angle = static_cast<float>(step * 36);

@@ -1023,100 +1023,6 @@ void SoulLink::draw(QuadBatch& out, const Texture* const letters[7], const Textu
     }
 }
 
-// ---- Puffs of smoke (Taekwon Jump) ----------------------------------------------------------------------------------
-
-void Peong::drift(float* angles, int at) {
-    const auto randomOrNone = [&](int range) { return range <= 0 ? 0 : rnd_.range(range); };
-    if (angles[at + 1] > angles[at]) {
-        angles[at] = std::min(359.0f, angles[at] + 3.0f);
-        if (angles[at] > angles[at + 1]) angles[at + 1] = static_cast<float>(randomOrNone(static_cast<int>(angles[at])));
-    } else {
-        angles[at] = std::max(0.0f, angles[at] - 2.0f);
-        if (angles[at] <= angles[at + 1]) angles[at + 1] = static_cast<float>(359 - randomOrNone(static_cast<int>(angles[at])));
-    }
-}
-
-void Peong::advance(double now) {
-    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 300) {
-        if (ticks_ == 35) {
-            for (int i = 0; i < 30; ++i) {
-                Speck s;
-                s.sink = rnd_.range(16) * 0.01f + 0.1f;
-                s.size = rnd_.range(11) * 0.1f + 3.0f;
-                s.process = -rnd_.range(26);
-                s.at.y = static_cast<float>(-rnd_.range(8));
-                const int way = rnd_.range(360);
-                s.at.x = cosDeg(static_cast<float>(way)) * 2.5f, s.at.z = sinDeg(static_cast<float>(way)) * 2.5f;
-                for (float& a : s.angles) a = static_cast<float>(rnd_.range(360));
-                specks_.push_back(s);
-            }
-            static constexpr int kTextures[4] = {0, 1, 2, 1};
-            for (int quarter = 0; quarter < 4; ++quarter)
-                for (int texture : kTextures)
-                    for (int i = 0; i < 4; ++i) {
-                        Puff p;
-                        p.texture = texture;
-                        p.size = rnd_.range(11) * 0.2f + 2.5f;
-                        p.heading = (rnd_.range(90) + quarter * 90) % 360;
-                        p.process = -rnd_.range(11);
-                        for (int unread = 0; unread < 4; ++unread) rnd_.range(360);
-                        p.at = {cosDeg(static_cast<float>(p.heading)) * 4.0f, 0.0f, sinDeg(static_cast<float>(p.heading)) * 4.0f};
-                        puffs_.push_back(p);
-                    }
-        }
-        for (Speck& s : specks_) {
-            if (++s.process <= 0) continue;
-            s.alpha = std::max(0, s.alpha + (s.process >= 30 ? -2 : 5));
-            drift(s.angles, 0);
-            drift(s.angles, 2);
-            if (s.at.y < 0.0f) {
-                s.at.x += sinDeg(static_cast<float>(static_cast<int>(s.angles[0]))) * 0.03f;
-                s.at.z += sinDeg(static_cast<float>(static_cast<int>(s.angles[2]))) * 0.03f;
-            }
-            s.at.y -= s.sink;
-        }
-        for (Puff& p : puffs_) {
-            if (++p.process <= 0) continue;
-            if (p.process <= 90) {
-                p.at.x += cosDeg(static_cast<float>(p.heading)) * 0.03f;
-                p.at.z += sinDeg(static_cast<float>(p.heading)) * 0.03f;
-                p.at.y = -4.0f - sinDeg(static_cast<float>(p.process * 2)) * 0.03f * 50.0f;
-            }
-            if (p.process <= 25) p.alpha += 2;
-            if (p.process > 70) p.alpha = std::max(0, p.alpha - 1);
-        }
-        ++ticks_;
-    }
-}
-
-void Peong::draw(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight,
-                 const Vec3& camUp) const {
-    const auto billboard = [&](const Texture* t, const Vec3& at, float size, int r, int g, int b, int alpha, bool added) {
-        if (!t || alpha <= 0) return;
-        const Vec3 w = toWorld(at);
-        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
-        const float s = size * kWorldPerUnit;
-        // RenderTeiRect(45, 135, 225, 315): one (0,1), two (1,1), three (1,0), four (0,0)
-        static constexpr int kAngles[4] = {315, 225, 45, 135};
-        static constexpr float kU[4] = {0, 1, 0, 1}, kV[4] = {0, 0, 1, 1};
-        Quad q;
-        q.tex = t;
-        q.abgr = packColor(r, g, b, std::min(255, alpha));
-        q.src = kSrcAlpha, q.dst = added ? kOne : kInvSrcAlpha;
-        for (int k = 0; k < 4; ++k) {
-            const float rx = cosDeg(static_cast<float>(kAngles[k])) * s, uy = -sinDeg(static_cast<float>(kAngles[k])) * s;
-            q.p[k] = {c.x + camRight.x * rx + camUp.x * uy, c.y + camRight.y * rx + camUp.y * uy, c.z + camRight.z * rx + camUp.z * uy};
-            q.u[k] = kU[k], q.v[k] = kV[k];
-        }
-        out.add(q);
-    };
-    for (const Speck& s : specks_)
-        if (s.process > 0 && s.at.y + s.size * 0.7f <= 0.0f) billboard(tex[3], s.at, s.size, 255, 255, 255, s.alpha, true);
-    for (const Puff& p : puffs_)
-        if (p.process > 0) billboard(tex[p.texture], p.at, p.size, 255, 255, 255, p.alpha, false);
-}
-
 // ---- Black Devil's rings (Hatred) ------------------------------------------------------------------------------------
 
 void BlackDevil::advance(double now) {
@@ -1163,162 +1069,6 @@ void BlackDevil::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
         float h[21];
         std::fill(std::begin(h), std::end(h), b.maxHeight < 0.0f ? 0.0f : b.maxHeight);
         drawBand(out, tex, t, 360, b.rotStart, b.distance, b.riseAngle, h, b.alphaB, base);
-    }
-}
-
-// ---- Bolts of lightning (Union of the Sun, Moon and Stars) -----------------------------------------------------------
-
-ElectricBolts::ElectricBolts(double born, std::uint32_t seed, int way) : born_(born), way_(way), seed_(seed), rnd_{seed} {
-    for (int i = 0; i < 8; ++i) {
-        bolts_[i].wave[0] = (i % 4) % 2 == 0 ? 0.0f : 180.0f;
-        bolts_[i].swing = rnd_.range(6) * 0.01f + 0.2f;
-    }
-}
-
-void ElectricBolts::advance(double now) {
-    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 300) {
-        for (Bolt& b : bolts_) {
-            ++b.process;
-            b.length += 0.6f;
-            if (b.process <= 10) b.alpha += rnd_.range(6) + 15;
-            if (b.process > 20) b.alpha -= 5;
-            b.alpha = std::max(b.alpha, 0);
-            if (b.process == 1) {
-                // the wave laid along the bolt: 21 steps of 18 degrees, each pushing the last ones along (but a step
-                // that comes round past a whole turn)
-                for (int step = 0; step < 21; ++step) {
-                    b.wave[0] += 18.0f;
-                    if (b.wave[0] >= 360.0f) { b.wave[0] -= 360.0f; continue; }
-                    for (int p = 19; p >= 1; --p) b.wave[p] = b.wave[p - 1];
-                }
-            } else {
-                for (float& w : b.wave) w = w + 8.0f >= 360.0f ? w + 8.0f - 360.0f : w + 8.0f;
-            }
-        }
-        ++ticks_;
-    }
-}
-
-void ElectricBolts::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
-    if (!tex) return;
-    ClientRand shake{seed_ ^ static_cast<std::uint32_t>(ticks_ * 2654435761u)};  // a new shake each tick
-    const auto place = [&](const Vec3& c) {
-        const Vec3 w = toWorld(c);
-        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
-    };
-    const float way = static_cast<float>(way_);
-    for (const Bolt& b : bolts_) {
-        Vec3 jitter[20];
-        for (Vec3& j : jitter) {
-            const float y = shake.range(11) * 0.1f - 0.5f, x = shake.range(11) * 0.1f - 0.5f, z = shake.range(11) * 0.1f - 0.5f;
-            j = {x, y, z};
-        }
-        if (b.alpha <= 0 || b.process <= 0) continue;
-        const auto point = [&](int index) {
-            const float reach = index / 5.0f * b.length;
-            const float rise = sinDeg(static_cast<float>(static_cast<int>(b.wave[index]))) * 15.0f * b.swing;
-            return Vec3{cosDeg(way) * reach + jitter[index].x, jitter[index].y - 8.0f - rise, sinDeg(way) * reach + jitter[index].z};
-        };
-        for (int piece = 1; piece < 19; ++piece) {
-            const Vec3 nearP = point(piece), farP = point(piece + 1);
-            const int alpha = (piece < 10 ? 15 * piece - 135 : 150 - 15 * piece) + b.alpha;
-            if (alpha <= 0) continue;
-            const float side = static_cast<float>((LineStreaks::heading(nearP.x - farP.x, nearP.z - farP.z) + 90) % 360);
-            Vec3 lastS{}, lastE{};
-            for (int ang = 0; ang <= 360; ang += 120) {
-                const float across = 0.1f * cosDeg(static_cast<float>(ang)), up = 0.1f * sinDeg(static_cast<float>(ang));
-                const float ox = across * cosDeg(side), oz = across * sinDeg(side);
-                const Vec3 s{ox + nearP.x, up + nearP.y, oz + nearP.z}, e{ox + farP.x, up + farP.y, oz + farP.z};
-                if (ang > 0) {
-                    Quad q;
-                    q.tex = tex;
-                    q.abgr = packColor(shake.range(121), shake.range(121), 255, std::min(255, alpha));
-                    q.src = kSrcAlpha, q.dst = kOne;
-                    q.p[0] = place(lastS), q.u[0] = 0, q.v[0] = 0;
-                    q.p[1] = place(lastE), q.u[1] = 1, q.v[1] = 0;
-                    q.p[2] = place(s), q.u[2] = 0, q.v[2] = 1;
-                    q.p[3] = place(e), q.u[3] = 1, q.v[3] = 1;
-                    out.add(q);
-                }
-                lastS = s, lastE = e;
-            }
-        }
-    }
-}
-
-// ---- Arcs of lightning (Feeling the Sun, Moon and Stars) -------------------------------------------------------------
-
-ElectricRing::ElectricRing(double born, std::uint32_t seed) : born_(born), seed_(seed), rnd_{seed} {}
-
-void ElectricRing::advance(double now) {
-    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 300) {
-        for (Arc& a : arcs_) {
-            ++a.process;
-            a.across += 0.4f;
-            if (a.across > 15.0f) a.alpha -= 2;
-            if (a.process <= 25) a.alpha += rnd_.range(4) + 5;
-        }
-        if (ticks_ >= 20 && ticks_ <= 23)
-            for (int turn : {0, 180})
-                for (int i = 0; i < 4; ++i) {
-                    Arc a;
-                    a.dip = rnd_.range(11) * 0.01f;
-                    a.angle = i * 45 + turn;
-                    arcs_.push_back(a);
-                }
-        ++ticks_;
-    }
-}
-
-void ElectricRing::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
-    if (!tex) return;
-    ClientRand shake{seed_ ^ static_cast<std::uint32_t>(ticks_ * 2654435761u)};  // a new shake each tick
-    const auto place = [&](const Vec3& c) {
-        const Vec3 w = toWorld(c);
-        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
-    };
-    for (const Arc& a : arcs_) {
-        Vec3 jitter[21];
-        for (int i = 0; i < 20; ++i) {
-            const float y = shake.range(7) * 0.1f - 0.3f, x = shake.range(7) * 0.1f - 0.3f, z = shake.range(7) * 0.1f - 0.3f;
-            jitter[i] = {x, y, z};
-        }
-        jitter[20] = {};
-        if (a.alpha <= 0 || a.process <= 0) continue;
-        const auto point = [&](int index) {
-            const int angle = 9 * (21 - index);
-            const float reach = angle / 90.0f * a.across;
-            return Vec3{cosDeg(static_cast<float>(a.angle)) * reach + jitter[index].x,
-                        -a.across * sinDeg(static_cast<float>(angle)) * a.dip + jitter[index].y - 2.0f,
-                        sinDeg(static_cast<float>(a.angle)) * reach + jitter[index].z};
-        };
-        for (int piece = 1; piece < 19; ++piece) {
-            const Vec3 nearP = point(piece), farP = point(piece + 1);
-            const int alpha = a.alpha - piece * 5;
-            if (alpha <= 0) continue;
-            const float side = static_cast<float>((LineStreaks::heading(nearP.x - farP.x, nearP.z - farP.z) + 90) % 360);
-            Vec3 lastS{}, lastE{};
-            for (int ang = 0; ang <= 360; ang += 120) {
-                const float across = 0.1f * cosDeg(static_cast<float>(ang)), up = 0.1f * sinDeg(static_cast<float>(ang));
-                const float ox = across * cosDeg(side), oz = across * sinDeg(side);
-                const Vec3 s{ox + nearP.x, up + nearP.y, oz + nearP.z}, e{ox + farP.x, up + farP.y, oz + farP.z};
-                if (ang > 0) {
-                    // RenderTeiRect(start, end, prevEnd, prevStart): one (0,1), two (1,1), three (1,0), four (0,0)
-                    Quad q;
-                    q.tex = tex;
-                    q.abgr = packColor(std::min(255, 6 * piece), std::min(255, 6 * piece), 255, std::min(255, alpha));
-                    q.src = kSrcAlpha, q.dst = kOne;
-                    q.p[0] = place(lastS), q.u[0] = 0, q.v[0] = 0;
-                    q.p[1] = place(lastE), q.u[1] = 1, q.v[1] = 0;
-                    q.p[2] = place(s), q.u[2] = 0, q.v[2] = 1;
-                    q.p[3] = place(e), q.u[3] = 1, q.v[3] = 1;
-                    out.add(q);
-                }
-                lastS = s, lastE = e;
-            }
-        }
     }
 }
 
@@ -4482,12 +4232,14 @@ void RisingBubbles::draw(QuadBatch& out, const Texture* const tex[2], const Vec3
         // one (turn) (0,1), two (+90) (1,1), three (+180) (1,0), four (+270) (0,0)
         Quad q;
         q.tex = t;
-        q.abgr = packColor(150, 150, 250, std::min(b.alpha, 255));
+        q.abgr = red_ ? packColor(250, 100, 100, std::min(b.alpha, 255)) : packColor(150, 150, 250, std::min(b.alpha, 255));
         q.src = kSrcAlpha, q.dst = kOne;
-        q.p[0] = corner(b.turn + 270), q.u[0] = 0, q.v[0] = 0;
-        q.p[1] = corner(b.turn + 180), q.u[1] = 1, q.v[1] = 0;
-        q.p[2] = corner(b.turn), q.u[2] = 0, q.v[2] = 1;
-        q.p[3] = corner(b.turn + 90), q.u[3] = 1, q.v[3] = 1;
+        // mirrored: one and two swapped, three and four swapped
+        const int k1 = red_ ? 90 : 0, k2 = red_ ? 0 : 90, k3 = red_ ? 270 : 180, k4 = red_ ? 180 : 270;
+        q.p[0] = corner(b.turn + k4), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = corner(b.turn + k3), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = corner(b.turn + k1), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = corner(b.turn + k2), q.u[3] = 1, q.v[3] = 1;
         out.add(q);
     }
 }

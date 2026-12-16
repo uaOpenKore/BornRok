@@ -1634,7 +1634,7 @@ private:
     int process_ = 0, alpha_ = 0, turn_ = 0;
 };
 
-// The flower cast (EF_FLOWERCAST, the Warmths; roBrowserLegacy Rag/FlowerCast.js + CastRing.js flower/bloom, CRagEffect
+// The flower cast (EF_FLOWERCAST, the Comforts; roBrowserLegacy Rag/FlowerCast.js + CastRing.js flower/bloom, CRagEffect
 // TexturedSlashAir's PP_FLOWERCAST drawn by Render3DCasting): two rings of ring_blue.tga round the unit, each four pale
 // blue (tint 4) bands of 315 degrees a quarter turn apart, 4.5 to 6.5 out, leaning 50 to 85 degrees, 27 to 30 tall,
 // swaying 2.5 every 90 ticks; rising over 90 ticks, brightening 5 a tick to 180 for 20 ticks and from the 111th
@@ -1654,53 +1654,7 @@ private:
     Ring rings_[8];
 };
 
-// Arcs of lightning bursting out round a unit (EF_ELECTRIC, Feeling the Sun, Moon and Stars; roBrowserLegacy
-// Rag/ElectricRing.js, CRagEffect ElectricRingLate's PP_ELECTRIC drawn by RenderLightningArc): on its 20th to 23rd ticks
-// two sets of four arcs (0..135 and 180..315 degrees) from the unit's feet, each a half circle stood on its end in 18
-// thin three-sided tubes of elec1.tga, added, blue whitening toward the far end, its points shaking up to 0.3; growing
-// 0.4 a tick across and dipping up to a tenth of that; brightening 5 to 8 a tick for 25 ticks and past 15 across fading
-// 2 a tick, each piece 5 fainter. T_전기.wav at its 25th tick. 300 ticks.
-class ElectricRing {
-public:
-    ElectricRing(double born, std::uint32_t seed);
-    void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
-    bool soundDue() const { return ticks_ > 25; }
-    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
-
-private:
-    struct Arc { int process = 0, alpha = 0, angle = 0; float across = 0, dip = 0; };
-    double born_ = 0.0;
-    long ticks_ = 0;
-    std::uint32_t seed_ = 0;
-    ClientRand rnd_;
-    std::vector<Arc> arcs_;
-};
-
-// Bolts of lightning snaking from a unit (EF_ELECTRIC2, Union of the Sun, Moon and Stars; roBrowserLegacy
-// Rag/ElectricArc.js, CRagEffect ElectricArc's PP_ELECTRIC2 drawn by RenderLightningTube): at its first tick, twice,
-// four bolts of 18 thin three-sided elec1.tga tubes from the unit's feet the way `way` (degrees), added, blue with
-// random red and green; each stretches 0.6 a tick, waving up and down (half a wave apart), its points shaking up to
-// half a unit; brightening 15 to 20 a tick for 10 ticks, from the 21st fading 5 a tick, brightest in its middle.
-// 300 ticks.
-class ElectricBolts {
-public:
-    ElectricBolts(double born, std::uint32_t seed, int way);
-    void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
-    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
-
-private:
-    struct Bolt { int process = 0, alpha = 0; float length = 0, swing = 0; float wave[20] = {}; };
-    double born_ = 0.0;
-    long ticks_ = 0;
-    int way_ = 0;
-    std::uint32_t seed_ = 0;
-    ClientRand rnd_;
-    Bolt bolts_[8];
-};
-
-// Black Devil's rings (EF_BLACKDEVIL, Hatred of the Sun, Moon and Stars; roBrowserLegacy Rag/CastRing.js rising /
+// Black Devil's rings (EF_BLACKDEVIL, the Devil status's blinding; roBrowserLegacy Rag/CastRing.js rising /
 // outward / spreadOut, CRagEffect TexturedRisingRing's PP_3DCASTING_5 drawn by Render3DCasting2): at its 2nd and 3rd
 // ticks a ring of four ring_black.tga bands a quarter turn apart, 2.5 to 10 out (the second a degree round and 0.2
 // further), dark grey (tint 12), blended; each band spreads 0.1 a tick out to 13 and starts again at 3 (over after its
@@ -1717,32 +1671,6 @@ private:
     double born_ = 0.0;
     long ticks_ = 0;
     std::vector<Band> bands_;
-};
-
-// Puffs of smoke bursting out where something pops in (EF_PEONG, Taekwon Jump's landing; roBrowserLegacy Rag/Peong.js
-// + StormLight.js Specks, CRagEffect TexturedScatterArc's PP_PEONG / PP_PEONGUP): at its 35th tick 30 white whitelight
-// specks (2.5 out, up to 7 up, rising 0.1 to 0.25 a tick, wandering, brightening 5 a tick, from their 30th fading 2,
-// added) and for each quarter of the turn 16 camera-facing puffs of peong1/2/3/2.tga, 2.5 to 4.5 across, blended, 4
-// out and 4 up, each waiting up to 10 ticks, then for 90 ticks drifting out 0.03 a tick as it rises and falls 1.5,
-// brightening 2 a tick for 25 ticks and from its 71st fading 1 a tick. 300 ticks.
-class Peong {
-public:
-    Peong(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
-    void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
-    bool burst() const { return ticks_ > 35; }
-    // tex: peong1, peong2, peong3, whitelight
-    void draw(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
-
-private:
-    struct Puff { int texture = 0, heading = 0, process = 0, alpha = 0; float size = 0; Vec3 at{}; };
-    struct Speck { int process = 0, alpha = 0; float sink = 0, size = 0; float angles[4] = {}; Vec3 at{}; };
-    void drift(float* angles, int at);
-    double born_ = 0.0;
-    long ticks_ = 0;
-    ClientRand rnd_;
-    std::vector<Puff> puffs_;
-    std::vector<Speck> specks_;
 };
 
 // The Soul Link (EF_SOULLINK, the Spirit skills; roBrowserLegacy Rag/SoulLink.js SoulOrbit + Asura.js AsuraLayers
@@ -1803,7 +1731,7 @@ private:
     std::vector<Slash> slashes_;
 };
 
-// Bubbles rising off a unit for a while (EF_HATED, Kaahi; EF_SMA_READY, Kaupe; roBrowserLegacy Rag/RisingBubbles.js
+// Bubbles rising off a unit for a while (EF_HATED, Kaahi and others; EF_HATED2, the Warmths; EF_SMA_READY; roBrowserLegacy Rag/RisingBubbles.js
 // + RisingOrbs.js Orbs, CRagEffect ParticleTime's PP_PARTICLE_UP drawn by RenderFieldPanel): every 4 ticks from `from`
 // to `to` four bubbles start within 5 of the unit's feet (staying where it was then), 6 up, each a pok1.tga square 2
 // to 3 across facing the camera, pale blue (150,150,250), added, turning 5 degrees a tick and rising 0.1 to 0.3 a
@@ -1811,8 +1739,9 @@ private:
 // `duration` ticks.
 class RisingBubbles {
 public:
-    RisingBubbles(double born, std::uint32_t seed, int from, int to, int duration)
-        : born_(born), rnd_{seed}, from_(from), to_(to), duration_(duration) {}
+    RisingBubbles(double born, std::uint32_t seed, int from, int to, int duration, bool red = false)
+        : born_(born), rnd_{seed}, from_(from), to_(to), duration_(duration), red_(red) {}
+    long ticks() const { return ticks_; }
     void advance(double now, const Vec3& unit);
     bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
     // tex: pok1, pok3
@@ -1824,6 +1753,7 @@ private:
     ClientRand rnd_;
     long ticks_ = 0;
     int from_ = 0, to_ = 0, duration_ = 0;
+    bool red_ = false;  // EF_HATED2's: red (250,100,100), the picture mirrored
     std::vector<Bubble> bubbles_;
 };
 

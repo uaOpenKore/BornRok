@@ -467,20 +467,14 @@ private:
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
     struct LevelSlashesFx { cfx::LevelSlashes eff; u32 gid = 0; Vec3 pos; const char* tex = "magic_blue.tga"; };
     std::vector<LevelSlashesFx> levelSlashes_;  // Kaizel's slashes of light (EF_KAIZEL)
-    struct RisingBubblesFx { cfx::RisingBubbles eff; u32 gid = 0; Vec3 pos; };
+    struct RisingBubblesFx { cfx::RisingBubbles eff; u32 gid = 0; Vec3 pos; const char* wave = nullptr; bool sounded = false; };
     std::vector<RisingBubblesFx> risingBubbles_;  // Kaahi's / Kaupe's bubbles (EF_HATED / EF_SMA_READY)
     struct SoulLinkFx { cfx::SoulLink eff; u32 gid = 0; Vec3 pos; int sounds = 0; };
     std::vector<SoulLinkFx> soulLinks_;  // the Spirit skills' Soul Link (EF_SOULLINK)
-    struct PeongFx { cfx::Peong eff; u32 gid = 0; Vec3 pos; };
-    std::vector<PeongFx> peongs_;  // Taekwon Jump's puffs of smoke (EF_PEONG)
     struct BlackDevilFx { cfx::BlackDevil eff; Vec3 pos; };
-    std::vector<BlackDevilFx> blackDevils_;  // Hatred's spreading dark rings (EF_BLACKDEVIL)
-    struct ElectricBoltsFx { cfx::ElectricBolts eff; u32 gid = 0; Vec3 pos; };
-    std::vector<ElectricBoltsFx> electricBolts_;  // Union's bolts of lightning (EF_ELECTRIC2)
-    struct ElectricRingFx { cfx::ElectricRing eff; Vec3 pos; bool sounded = false; };
-    std::vector<ElectricRingFx> electricRings_;  // Feeling's arcs of lightning (EF_ELECTRIC)
+    std::vector<BlackDevilFx> blackDevils_;  // the Devil status's spreading dark rings (EF_BLACKDEVIL)
     struct FlowerCastFx { cfx::FlowerCast eff; u32 gid = 0; Vec3 pos; bool sounded = false; };
-    std::vector<FlowerCastFx> flowerCasts_;  // the Warmths' flower cast (EF_FLOWERCAST)
+    std::vector<FlowerCastFx> flowerCasts_;  // the Comforts' flower cast (EF_FLOWERCAST)
     struct StormRingsFx { cfx::StormRings eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<StormRingsFx> stormRings_;  // Tornado Kick's stack of rings (EF_STORMKICK)
     struct StreakTrailsFx { cfx::StreakTrails eff; Vec3 pos; bool sounded = false; };

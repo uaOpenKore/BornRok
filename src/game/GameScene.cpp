@@ -2462,10 +2462,7 @@ void GameScene::onExit(Application& app) {
     streakTrails_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
-    electricRings_.clear();
-    electricBolts_.clear();
     blackDevils_.clear();
-    peongs_.clear();
     soulLinks_.clear();
     risingBubbles_.clear();
     levelSlashes_.clear();
@@ -5179,7 +5176,7 @@ void GameScene::pumpStream(Application& app) {
                         cartSparks_.push_back({cfx::CartSparks(time_, sd.dst * 2654435761u + 518u), sd.dst, dstPos});
                     }
                     // Flying Kick (421, TK_JUMPKICK): the client's EF_CHEMICAL3 blue line3 streaks racing along the ground
-                    // past the one kicked, the way the taekwon flies (roBrowserLegacy effectId 439, Rag/LineStreak.js
+                    // from the taekwon toward the one kicked (PlaySkillEffect JUMP_KICK) (roBrowserLegacy effectId 439, Rag/LineStreak.js
                     // layered 0/1)
                     if (haveDst && sd.skillId == 421 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
@@ -5188,8 +5185,9 @@ void GameScene::pumpStream(Application& app) {
                                             ? cfx::LineStreaks::heading(-(dstPos.x - cp.x) / cfx::kWorldPerUnit,
                                                                         (dstPos.z - cp.z) / cfx::kWorldPerUnit)
                                             : 0;
-                        lineStreaks_.push_back({cfx::LineStreaks(time_, sd.dst * 2654435761u + 439u, 0, ang, 300), sd.dst,
-                                                dstPos, 0.0, nullptr, "line3.tga"});
+                        if (posOf(sd.src, cp))  // aimed(SOURCE, EF_CHEMICAL3, toward(TARGET)): from where the taekwon was
+                            lineStreaks_.push_back({cfx::LineStreaks(time_, sd.src * 2654435761u + 439u, 0, ang, 300), 0u,
+                                                    cp, 0.0, nullptr, "line3.tga"});
                     }
                     // Chain Crush (372, CH_CHAINCRUSH): the client's EF_CHEMICAL2DASH pale yellow streaks racing along
                     // the ground past the one struck, the way the champion strikes, 연주붕권.wav at tick 44
@@ -5980,30 +5978,43 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
-                    // Kaizel (462, SL_KAIZEL): the client's EF_KAIZEL blue magic_blue slashes of light running out
-                    // round the one blessed at its 15th tick (roBrowserLegacy effectId 590, Rag/LevelSlash.js)
-                    if (sn.fail != 0 && sn.skillId == 462) {
-                        Vec3 tp;
+                    // Star Gladiator / Soul Linker skills as the client's ReceiveSkillUse switch draws them
+                    // (roBrowserLegacy Skill/SkillUseEffect.js): Warmths (428-430) EF_HATED2 red bubbles on the caster
+                    // (their EF_DOUBLEGUMGANG / EF_REDLIGHTBODY bodies are left for the status pass); Comforts (431-433)
+                    // EF_FLOWERCAST + EF_HATED; Hatred (434) T_등록.wav + EF_HATED on the one marked; Union (444)
+                    // T_변신.wav (and a quake); Kaizel (462) priest_resurrection.wav + EF_HATED + EF_KAIZEL; Kaahi (463)
+                    // T_보조마법.wav + EF_HATED; Kaupe (464) T_치잉.wav; Kaite (465) T_마법반사.wav (their bodies for the
+                    // status pass). Feeling (427) sends no 0x11a; Taekwon Jump's is a body (EF_LANDBODY).
+                    if (sn.fail != 0 && ((sn.skillId >= 428 && sn.skillId <= 434) || sn.skillId == 444 ||
+                                         (sn.skillId >= 462 && sn.skillId <= 465))) {
+                        const bool onSelf = (sn.skillId >= 428 && sn.skillId <= 433) || sn.skillId == 444;
+                        const u32 who = onSelf ? sn.src : sn.dst;
+                        Vec3 p;
                         bool have = true;
-                        if (sn.dst == app.session().accountId) tp = playerPos_;
-                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
+                        if (who == app.session().accountId) p = playerPos_;
+                        else if (auto a = actors_.find(who); a != actors_.end()) p = a->second.pos;
                         else have = false;
-                        if (have) levelSlashes_.push_back({cfx::LevelSlashes(time_, 15, 1.5f, false, 200), sn.dst, tp});
-                    }
-                    // Kaahi (463, SL_KAAHI) / Kaupe (464, SL_KAUPE): the client's EF_HATED / EF_SMA_READY pale blue pok
-                    // bubbles rising off the one blessed (roBrowserLegacy effectId 543 / 546, Rag/RisingBubbles.js;
-                    // EF_HATED's body tint is left for the status pass)
-                    if (sn.fail != 0 && (sn.skillId == 463 || sn.skillId == 464)) {
-                        Vec3 tp;
-                        bool have = true;
-                        if (sn.dst == app.session().accountId) tp = playerPos_;
-                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
-                        else have = false;
-                        const bool kaahi = sn.skillId == 463;
-                        if (have)
-                            risingBubbles_.push_back({cfx::RisingBubbles(time_, sn.dst * 2654435761u + sn.skillId, kaahi ? 0 : 40,
-                                                                         kaahi ? 80 : 120, kaahi ? 500 : 200),
-                                                      sn.dst, tp});
+                        const u32 seed = who * 2654435761u + sn.skillId;
+                        const char* wave = nullptr;
+                        switch (sn.skillId) {
+                            case 434: wave = "effect/t_\xb5\xee\xb7\xcf.wav"; break;
+                            case 444: wave = "effect/t_\xba\xaf\xbd\xc5.wav"; break;
+                            case 462: wave = "effect/priest_resurrection.wav"; break;
+                            case 463: wave = "effect/t_\xba\xb8\xc1\xb6\xb8\xb6\xb9\xfd.wav"; break;
+                            case 464: wave = "effect/t_\xc4\xa1\xc0\xd7.wav"; break;
+                            case 465: wave = "effect/t_\xb8\xb6\xb9\xfd\xb9\xdd\xbb\xe7.wav"; break;
+                            default: break;
+                        }
+                        if (have && wave) playWorldSfx(app, wave, p);
+                        if (have && sn.skillId <= 430)  // EF_HATED2: red, mirrored, its own sound at tick 10
+                            risingBubbles_.push_back({cfx::RisingBubbles(time_, seed, 0, 80, 300, true), who, p,
+                                                      "effect/t_\xb5\xfb\xb5\xed\xc7\xd1\xb8\xb6\xb9\xfd.wav"});
+                        if (have && ((sn.skillId >= 431 && sn.skillId <= 434) || sn.skillId == 462 || sn.skillId == 463))
+                            risingBubbles_.push_back({cfx::RisingBubbles(time_, seed, 0, 80, 500), who, p});  // EF_HATED
+                        if (have && sn.skillId >= 431 && sn.skillId <= 433)
+                            flowerCasts_.push_back({cfx::FlowerCast(time_), who, p});
+                        if (have && sn.skillId == 462)
+                            levelSlashes_.push_back({cfx::LevelSlashes(time_, 15, 1.5f, false, 200), who, p});
                     }
                     // The Spirits (445-461, 494, SL_*: Alchemist to Soul Linker, and Rebirth): the client's EF_SOULLINK
                     // on the one linked, a blue light sweeping past leaving soul lights and the letters SOUL and LINK
@@ -6017,64 +6028,6 @@ void GameScene::pumpStream(Application& app) {
                         else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
                         else have = false;
                         if (have) soulLinks_.push_back({cfx::SoulLink(time_, sn.dst * 2654435761u + 503u), sn.dst, tp});
-                    }
-                    // Taekwon Jump (426, TK_HIGHJUMP, a self skill sliding the taekwon on, 0x1ff): the client's EF_PEONG
-                    // puffs of smoke and white specks where they land, at its 35th tick (roBrowserLegacy groundEffectId
-                    // 411, Rag/Peong.js); it keeps to the taekwon until then
-                    if (sn.skillId == 426 && sn.fail != 0) {
-                        Vec3 cp;
-                        bool have = true;
-                        if (sn.src == app.session().accountId) cp = playerPos_;
-                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
-                        else have = false;
-                        if (have) peongs_.push_back({cfx::Peong(time_, sn.src * 2654435761u + 411u), sn.src, cp});
-                    }
-                    // Hatred of the Sun, Moon and Stars (434, SG_HATE): the client's EF_BLACKDEVIL dark ring_black rings
-                    // spreading out under the one marked (roBrowserLegacy groundEffectId 487, Rag/CastRing.js rising)
-                    if (sn.skillId == 434 && sn.fail != 0) {
-                        Vec3 tp;
-                        bool have = true;
-                        if (sn.dst == app.session().accountId) tp = playerPos_;
-                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
-                        else have = false;
-                        if (have) blackDevils_.push_back({cfx::BlackDevil(time_), tp});
-                    }
-                    // Union of the Sun, Moon and Stars (444, SG_FUSION, a self skill): the client's EF_ELECTRIC2 bolts of
-                    // lightning snaking out from the star gladiator's feet (roBrowserLegacy effectId 433,
-                    // Rag/ElectricArc.js; with no target they run at angle 0)
-                    if (sn.skillId == 444 && sn.fail != 0) {
-                        Vec3 cp;
-                        bool have = true;
-                        if (sn.src == app.session().accountId) cp = playerPos_;
-                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
-                        else have = false;
-                        if (have) electricBolts_.push_back({cfx::ElectricBolts(time_, sn.src * 2654435761u + 433u, 0), sn.src, cp});
-                    }
-                    // Feeling the Sun, Moon and Stars (427, SG_FEEL): the client's EF_ELECTRIC blue arcs of lightning
-                    // bursting out round the star gladiator, T_전기.wav (roBrowserLegacy effectId 432, Rag/ElectricRing.js)
-                    if (sn.skillId == 427 && sn.fail != 0) {
-                        Vec3 cp;
-                        bool have = true;
-                        if (sn.src == app.session().accountId) cp = playerPos_;
-                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
-                        else have = false;
-                        if (have) electricRings_.push_back({cfx::ElectricRing(time_, sn.src * 2654435761u + 432u), cp});
-                    }
-                    // Warmth of the Sun / Moon / Stars (428-430, SG_*_WARM): the client's EF_FLOWERCAST two rings of
-                    // blooming pale blue bands round the star gladiator, T_안락한마법.wav (roBrowserLegacy effectId 488,
-                    // Rag/FlowerCast.js). Comfort of the Sun / Moon / Stars (431-433): EF_BLUECASTING's gathering
-                    // rings (effectId 441, Rag/CastRing.js)
-                    if ((sn.skillId >= 428 && sn.skillId <= 433) && sn.fail != 0) {
-                        Vec3 cp;
-                        bool have = true;
-                        if (sn.src == app.session().accountId) cp = playerPos_;
-                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
-                        else have = false;
-                        if (have && sn.skillId <= 430) flowerCasts_.push_back({cfx::FlowerCast(time_), sn.src, cp});
-                        if (have && sn.skillId >= 431) {
-                            castRings_.erase(sn.src);
-                            castRings_.emplace(sn.src, cfx::CastRings(441, time_, 60));
-                        }
                     }
                     // Tornado Kick (413, TK_STORMKICK, a self skill): the client's EF_STORMKICK spinning stack of blue
                     // storm2 rings over two bursts of cloud arcs round the taekwon, T_회오리차기.wav at tick 5
@@ -6225,43 +6178,6 @@ void GameScene::pumpStream(Application& app) {
                                 const Vec3 to{-(tp.x - cp.x) / cfx::kWorldPerUnit, -(tp.y - cp.y) / cfx::kWorldPerUnit,
                                               (tp.z - cp.z) / cfx::kWorldPerUnit};
                                 thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Potion, time_, to, sn.heal), cp});
-                            }
-                        }
-                        // Expanded classes (Soul Linker / Star Gladiator) buffs — data-driven in the
-                        // original (no exe hardcode, no .str), so port a coloured rising cast aura on the
-                        // target, colour per skill family (roBrowser reference). Soul Linker "Spirit of X"
-                        // (445-461,494) + Kaizel/Kaahi/Kaupe/Kaite/Kaina (462-466); Star Gladiator
-                        // warmth/comfort/anger/bless (428-440, by Sun/Moon/Star). (S.: Soul Linker / Star
-                        // Gladiator / Taekwon.)
-                        if (haveT &&
-                            (sn.skillId == 446 || sn.skillId == 465 || sn.skillId == 466 ||
-                             (sn.skillId >= 435 && sn.skillId <= 440)) &&  // the rest now play the client's own
-                            (sn.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
-                            lastFxSkill_ = sn.skillId; lastBurstAt_ = time_;
-                            float r = 1.0f, g = 0.9f, b = 0.6f;  // Soul Linker spirit: white-gold
-                            if (sn.skillId == 462)      { r = 1.0f; g = 0.85f; b = 0.3f; }  // Kaizel: gold
-                            else if (sn.skillId == 463) { r = 0.4f; g = 1.0f;  b = 0.5f; }  // Kaahi: green
-                            else if (sn.skillId == 464) { r = 1.0f; g = 1.0f;  b = 1.0f; }  // Kaupe: white
-                            else if (sn.skillId == 465) { r = 0.4f; g = 0.7f;  b = 1.0f; }  // Kaite: blue
-                            else if (sn.skillId == 466) { r = 0.5f; g = 1.0f;  b = 1.0f; }  // Kaina: cyan
-                            else if (sn.skillId >= 428 && sn.skillId <= 440) {              // Star Gladiator
-                                const int fam = (sn.skillId - 428) % 3;  // 0 Sun, 1 Moon, 2 Star
-                                if (fam == 0)      { r = 1.0f; g = 0.6f; b = 0.2f; }  // Sun: orange
-                                else if (fam == 1) { r = 0.5f; g = 0.6f; b = 1.0f; }  // Moon: blue
-                                else               { r = 1.0f; g = 0.9f; b = 0.3f; }  // Star: yellow
-                            }
-                            const int glow = codedFxTexId(app, "alpha_center.tga");
-                            constexpr int kN = 22;
-                            const float phase = static_cast<float>(time_) * 1.5f;
-                            for (int i = 0; i < kN; ++i) {
-                                const float a = static_cast<float>(i) / kN * 6.2831853f + phase;
-                                const float rad = 0.6f;
-                                skillParticles_.setEmitter(Vec3{tp.x + std::cos(a) * rad, tp.y + 0.1f, tp.z + std::sin(a) * rad});
-                                Particle p;
-                                p.vel = Vec3{0.0f, 1.1f, 0.0f};  // rise around the buffed unit
-                                p.r = r; p.g = g; p.b = b; p.a = 0.7f; p.da = -0.9f;
-                                p.size = 0.06f; p.growth = -0.008f; p.life = 0.9f; p.fxTex = glow;
-                                skillParticles_.emit(p);
                             }
                         }
                         // #146 coded/procedural priest auras (exe: default handler, no .str) — reproduced
@@ -9068,10 +8984,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     streakTrails_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
-    electricRings_.clear();
-    electricBolts_.clear();
     blackDevils_.clear();
-    peongs_.clear();
     soulLinks_.clear();
     risingBubbles_.clear();
     levelSlashes_.clear();
@@ -15980,6 +15893,7 @@ void GameScene::render(Application& app) {
                     if (r.gid == app.session().accountId) r.pos = playerPos_;
                     else if (auto a = actors_.find(r.gid); a != actors_.end()) r.pos = a->second.pos;
                     r.eff.advance(time_, r.pos);
+                    if (r.wave && !r.sounded && r.eff.ticks() > 10) r.sounded = true, playWorldSfx(app, r.wave, r.pos);
                     r.eff.draw(cfxBatch_, tex, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
@@ -16003,22 +15917,7 @@ void GameScene::render(Application& app) {
                 }
                 cfxBatch_.flush(pass);
             }
-            // Taekwon Jump's puffs of smoke (EF_PEONG), where the taekwon landed.
-            if (!peongs_.empty()) {
-                std::erase_if(peongs_, [&](const PeongFx& p) { return p.eff.finished(time_); });
-                const Texture* tex[4] = {fxTexture(app, "peong1.tga"), fxTexture(app, "peong2.tga"),
-                                          fxTexture(app, "peong3.tga"), fxTexture(app, "whitelight.tga")};
-                for (PeongFx& p : peongs_) {
-                    if (!p.eff.burst()) {
-                        if (p.gid == app.session().accountId) p.pos = playerPos_;
-                        else if (auto a = actors_.find(p.gid); a != actors_.end()) p.pos = a->second.pos;
-                    }
-                    p.eff.advance(time_);
-                    p.eff.draw(cfxBatch_, tex, p.pos, pass.right, pass.up);
-                }
-                cfxBatch_.flush(pass);
-            }
-            // Hatred's spreading dark rings (EF_BLACKDEVIL), where the one marked stood.
+            // Black Devil's spreading dark rings (EF_BLACKDEVIL; for the Devil status, not yet launched).
             if (!blackDevils_.empty()) {
                 std::erase_if(blackDevils_, [&](const BlackDevilFx& b) { return b.eff.finished(time_); });
                 for (BlackDevilFx& b : blackDevils_) {
@@ -16027,29 +15926,7 @@ void GameScene::render(Application& app) {
                 }
                 cfxBatch_.flush(pass);
             }
-            // Union's bolts of lightning (EF_ELECTRIC2), following the star gladiator.
-            if (!electricBolts_.empty()) {
-                std::erase_if(electricBolts_, [&](const ElectricBoltsFx& e) { return e.eff.finished(time_); });
-                for (ElectricBoltsFx& e : electricBolts_) {
-                    if (e.gid == app.session().accountId) e.pos = playerPos_;
-                    else if (auto a = actors_.find(e.gid); a != actors_.end()) e.pos = a->second.pos;
-                    e.eff.advance(time_);
-                    e.eff.draw(cfxBatch_, fxTexture(app, "elec1.tga"), e.pos);
-                }
-                cfxBatch_.flush(pass);
-            }
-            // Feeling's arcs of lightning (EF_ELECTRIC), where the star gladiator stood.
-            if (!electricRings_.empty()) {
-                std::erase_if(electricRings_, [&](const ElectricRingFx& e) { return e.eff.finished(time_); });
-                for (ElectricRingFx& e : electricRings_) {
-                    e.eff.advance(time_);
-                    if (!e.sounded && e.eff.soundDue())
-                        e.sounded = true, playWorldSfx(app, "effect/t_\xc0\xfc\xb1\xe2.wav", e.pos);
-                    e.eff.draw(cfxBatch_, fxTexture(app, "elec1.tga"), e.pos);
-                }
-                cfxBatch_.flush(pass);
-            }
-            // The Warmths' flower cast (EF_FLOWERCAST), following the star gladiator.
+            // The Comforts' flower cast (EF_FLOWERCAST), following the star gladiator.
             if (!flowerCasts_.empty()) {
                 std::erase_if(flowerCasts_, [&](const FlowerCastFx& f) { return f.eff.finished(time_); });
                 for (FlowerCastFx& f : flowerCasts_) {

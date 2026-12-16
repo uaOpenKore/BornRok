@@ -30,7 +30,10 @@ void setOriginalTextures(const std::string& path) {
     g_orig.reset();
     if (path.empty()) return;
     auto z = std::make_shared<ZipArchive>();
-    if (!z->open(path, [](const std::string& n) { return n.rfind("data/texture/", 0) == 0; })) {
+    // (with or without the data/ root: the packs store texture/... like S.'s texture.zip)
+    if (!z->open(path, [](const std::string& n) {
+            return n.rfind("data/texture/", 0) == 0 || n.rfind("texture/", 0) == 0;
+        })) {
         log::warn("textures: cannot open the original textures {}", path);
         return;
     }
@@ -53,8 +56,11 @@ bool restoreOverrideAlpha(Image& img, const std::string& vpath, const Vfs* vfs) 
             std::lock_guard<std::mutex> lk(g_origMx);
             z = g_orig;
         }
-        if (z)
-            if (auto b = z->read(vpath)) orig = decodeImage(*b);
+        if (z) {
+            auto b = z->read(vpath);
+            if (!b && vpath.rfind("data/", 0) == 0) b = z->read(vpath.substr(5));
+            if (b) orig = decodeImage(*b);
+        }
     }
     if (!orig || !orig->valid()) return false;
     keyAndDespillMagenta(*orig);

@@ -11814,6 +11814,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             healBursts_.push_back({cfx::HealBurst(effectId == 320, time_, seed), gid, at});
             playWorldSfx(app, "_heal_effect.wav", at);
             return true;
+        case 777: case 779:  // EF_AGIUP2 / EF_AGIUP3 (AgilityUp.js): quick streaks, the body lit blue every other tick for 61
+            agiStreaks_.push_back({cfx::AgiStreaks::quick(time_, seed), gid, at});
+            bodyFlickers_[gid] = {time_, Vec3{155.0f / 255.0f, 155.0f / 255.0f, 1.0f}, 0, 60, false};
+            playWorldSfx(app, effectId == 777 ? "effect/ef_incagility.wav" : "effect/\xbc\xd2\xbf\xef \xc3\xbc\xc0\xce\xc1\xf6.wav", at);
+            return true;
         case 37: case 456:  // EF_INCAGILITY / EF_AGIUP: rising streaks, EF_IncAgility.wav
             agiStreaks_.push_back({cfx::AgiStreaks(time_, seed, effectId == 456), gid, at});
             playWorldSfx(app, "effect/ef_incagility.wav", at);

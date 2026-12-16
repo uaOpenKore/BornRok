@@ -515,6 +515,12 @@ public:
     // EF_DANCE1 (1, pink) / EF_DANCE2 (2, violet) (roBrowserLegacy Rag/Dance.js + StatusChange.js Sparkle): every
     // other tick of its 100 a sparkle 3 to 9 out and 5 up, rising ever faster (0.015 more a tick), 3 to 8.9 long,
     // tinted (pink: red with a random green and blue alike; violet: a random red and green alike with blue)
+    // EF_AGIUP2 / EF_AGIUP3 (AgilityUp.js quick): agiUp's, 0.4 to 0.89 fast, 4 to 13.9 long, 0.1 to 0.35 thick
+    static AgiStreaks quick(double born, std::uint32_t seed) {
+        AgiStreaks a(born, seed, true);
+        a.quick_ = true;
+        return a;
+    }
     static AgiStreaks dance(double born, std::uint32_t seed, int kind) {
         AgiStreaks a(born, seed, false);
         a.dance_ = kind;
@@ -534,7 +540,7 @@ private:
     };
     double born_ = 0.0;
     ClientRand rnd_;
-    bool agiUp_ = false;
+    bool agiUp_ = false, quick_ = false;
     int dance_ = 0;
     int ticks_ = 0;
     std::vector<Streak> streaks_;

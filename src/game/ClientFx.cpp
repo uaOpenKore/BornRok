@@ -3654,8 +3654,12 @@ void AgiStreaks::advance(double now) {
             // (0, 0, out) turned about up: row 2 of a Y turn
             s.startX = sinDeg(static_cast<float>(turn)) * out;
             s.startZ = cosDeg(static_cast<float>(turn)) * out;
-            s.speed = static_cast<float>(rnd_.range(50) + 20) / 100.0f;
-            if (agiUp_) {
+            s.speed = static_cast<float>(rnd_.range(50) + (quick_ ? 40 : 20)) / 100.0f;
+            if (quick_) {
+                s.width = static_cast<float>(rnd_.range(100) + 40) / 10.0f;
+                s.thick = rnd_.range(6) * 0.05f + 0.1f;
+                s.maxAlpha = 60.0f, s.alphaSpeed = 60.0f / 20.0f;
+            } else if (agiUp_) {
                 s.width = static_cast<float>(rnd_.range(100) + 20) / 10.0f;
                 s.thick = rnd_.range(4) * 0.1f + 0.1f;
                 s.maxAlpha = 60.0f, s.alphaSpeed = 60.0f / 20.0f;

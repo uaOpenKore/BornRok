@@ -465,6 +465,10 @@ private:
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
+    struct LevelSlashesFx { cfx::LevelSlashes eff; u32 gid = 0; Vec3 pos; const char* tex = "magic_blue.tga"; };
+    std::vector<LevelSlashesFx> levelSlashes_;  // Kaizel's slashes of light (EF_KAIZEL)
+    struct RisingBubblesFx { cfx::RisingBubbles eff; u32 gid = 0; Vec3 pos; };
+    std::vector<RisingBubblesFx> risingBubbles_;  // Kaahi's / Kaupe's bubbles (EF_HATED / EF_SMA_READY)
     struct SoulLinkFx { cfx::SoulLink eff; u32 gid = 0; Vec3 pos; int sounds = 0; };
     std::vector<SoulLinkFx> soulLinks_;  // the Spirit skills' Soul Link (EF_SOULLINK)
     struct PeongFx { cfx::Peong eff; u32 gid = 0; Vec3 pos; };

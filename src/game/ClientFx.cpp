@@ -4373,6 +4373,125 @@ void SandSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, cons
     }
 }
 
+// ---- Slashes of light (Kaizel) ---------------------------------------------------------------------------------------
+
+void LevelSlashes::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < duration_) {
+        if (ticks_ == at_)
+            for (int turn : {0, 45})
+                for (int i = 0; i < 4; ++i) {
+                    Slash s;
+                    s.direction = i * 90 + turn, s.height = height_;
+                    slashes_.push_back(s);
+                }
+        for (Slash& s : slashes_) {
+            if (!s.alive) continue;
+            ++s.process;
+            s.inner += 1.0f;
+            if (s.inner > 10.0f) {
+                s.alpha -= 2;
+                if (s.alpha < 0) s.alpha = 0, s.alive = false;
+            }
+            const float stretch = short_ ? 1.0f : 2.0f, rise = short_ ? 0.2f : 0.4f, top = short_ ? 2.0f : 4.0f;
+            const int brightening = short_ ? 5 : 7;
+            s.length += stretch;
+            if (s.height < top) s.height += rise;
+            if (s.process <= brightening) s.alpha += 5;
+        }
+        ++ticks_;
+    }
+}
+
+void LevelSlashes::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const auto point = [&](float x, float y, float z) {
+        const Vec3 w = toWorld(Vec3{x, y, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Slash& s : slashes_) {
+        if (!s.alive || s.alpha <= 0) continue;
+        for (int panel = 0; panel <= 2; ++panel) {
+            const int angle = (s.direction - 1 + panel + 360) % 360;
+            const float x = cosDeg(static_cast<float>(angle)), z = sinDeg(static_cast<float>(angle));
+            const bool middle = panel == 1;
+            const float reach = s.inner + s.length;
+            const float nearTop = -s.height * (middle ? 0.2f : 0.1f), farTop = middle ? -s.height : -s.height * 0.4f;
+            const int alpha = middle ? s.alpha : s.alpha / 3;
+            // one (near, 0,1), two (far, 1,1), three (far top, 1,0), four (near top, 0,0)
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(255, 255, 255, std::min(255, alpha));
+            q.src = kSrcAlpha, q.dst = kOne;
+            q.p[0] = point(x * s.inner, nearTop, z * s.inner), q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = point(x * reach, farTop, z * reach), q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = point(x * s.inner, 0.0f, z * s.inner), q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = point(x * reach, 0.0f, z * reach), q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+    }
+}
+
+// ---- Rising bubbles (Kaahi, Kaupe) ----------------------------------------------------------------------------------
+
+void RisingBubbles::advance(double now, const Vec3& unit) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < duration_) {
+        if (ticks_ >= from_ && ticks_ <= to_ && ticks_ % 4 == 0)
+            for (int index = 0; index < 4; ++index) {
+                Bubble b;
+                b.index = index, b.base = unit;
+                b.size = rnd_.range(10) * 0.1f + 2.0f;
+                const float x = static_cast<float>(rnd_.range(11)) - 5.0f, z = static_cast<float>(rnd_.range(11)) - 5.0f;
+                b.rise = rnd_.range(20) * 0.01f + 0.1f;
+                b.at = {x, -6.0f, z};
+                bubbles_.push_back(b);
+            }
+        for (Bubble& b : bubbles_) {
+            if (!b.there) continue;
+            if (++b.process <= 0) continue;
+            b.turn -= 5;
+            if (b.turn < 0) b.turn += 360;
+            if (b.process == 1) {
+            } else if (b.process <= 10) {
+                b.alpha += 15;
+            } else {
+                const int flash = 36 - 7 * b.index;
+                b.flash = b.process == flash - 1 || b.process == flash ? 1 : 0;
+                b.alpha -= 3;
+                if (b.alpha < 0) b.alpha = 0, b.there = false;
+            }
+            b.at.y -= b.rise;
+        }
+        std::erase_if(bubbles_, [](const Bubble& b) { return !b.there; });
+        ++ticks_;
+    }
+}
+
+void RisingBubbles::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& camRight, const Vec3& camUp) const {
+    for (const Bubble& b : bubbles_) {
+        const Texture* t = tex[b.flash];
+        if (!t || b.alpha <= 0) continue;
+        const Vec3 w = toWorld(b.at);
+        const Vec3 c{b.base.x + w.x, b.base.y + w.y, b.base.z + w.z};
+        const float r = b.size * kWorldPerUnit;
+        const auto corner = [&](int angle) {
+            const float cx = cosDeg(static_cast<float>(angle % 360)) * r, cy = -sinDeg(static_cast<float>(angle % 360)) * r;
+            return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy, c.z + camRight.z * cx + camUp.z * cy};
+        };
+        // one (turn) (0,1), two (+90) (1,1), three (+180) (1,0), four (+270) (0,0)
+        Quad q;
+        q.tex = t;
+        q.abgr = packColor(150, 150, 250, std::min(b.alpha, 255));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = corner(b.turn + 270), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = corner(b.turn + 180), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = corner(b.turn), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = corner(b.turn + 90), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Thrown item --------------------------------------------------------------------------------------------------
 
 ThrownItem::ThrownItem(Kind kind, double born, const Vec3& to, int count) : kind_(kind), born_(born) {

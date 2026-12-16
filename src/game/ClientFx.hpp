@@ -1778,6 +1778,55 @@ private:
     std::vector<Letter> letters_;
 };
 
+// Slashes of light round a unit (EF_KAIZEL, Kaizel; EF_JOBLVUP50_2; EF_STOPEFFECT; roBrowserLegacy Rag/LevelSlash.js,
+// CRagEffect JobLvUp50 / RunStop, PP_SLASH1 drawn by RenderSlash1): at its `at` tick two sets of four slashes (a
+// quarter turn apart, the second set turned 45 degrees), flat strokes on the ground pointing out, white, added, each
+// three thin panels a degree apart (the middle twice as tall and three times as bright), running out 2 a tick and
+// standing up to 4 high (0.4 a tick) from `height`, brightening 5 a tick for 7 ticks and from their 10th fading 2 a
+// tick; a stop's run 1 a tick to 2 high and brighten for 5 ticks. Where the unit was then. `duration` ticks.
+class LevelSlashes {
+public:
+    LevelSlashes(double born, int at, float height, bool shortSlash, int duration)
+        : born_(born), at_(at), duration_(duration), height_(height), short_(shortSlash) {}
+    void advance(double now);
+    bool started() const { return ticks_ > at_; }
+    bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Slash { bool alive = true; int direction = 0, process = 0, alpha = 0; float length = 2, height = 0, inner = 1; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int at_ = 0, duration_ = 0;
+    float height_ = 2;
+    bool short_ = false;
+    std::vector<Slash> slashes_;
+};
+
+// Bubbles rising off a unit for a while (EF_HATED, Kaahi; EF_SMA_READY, Kaupe; roBrowserLegacy Rag/RisingBubbles.js
+// + RisingOrbs.js Orbs, CRagEffect ParticleTime's PP_PARTICLE_UP drawn by RenderFieldPanel): every 4 ticks from `from`
+// to `to` four bubbles start within 5 of the unit's feet (staying where it was then), 6 up, each a pok1.tga square 2
+// to 3 across facing the camera, pale blue (150,150,250), added, turning 5 degrees a tick and rising 0.1 to 0.3 a
+// tick; brightening 15 a tick for 9 ticks, then fading 3 a tick, each flashing (pok3.tga) for two ticks on its way up.
+// `duration` ticks.
+class RisingBubbles {
+public:
+    RisingBubbles(double born, std::uint32_t seed, int from, int to, int duration)
+        : born_(born), rnd_{seed}, from_(from), to_(to), duration_(duration) {}
+    void advance(double now, const Vec3& unit);
+    bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
+    // tex: pok1, pok3
+    void draw(QuadBatch& out, const Texture* const tex[2], const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Bubble { bool there = true; int index = 0, process = 0, alpha = 0, turn = 0, flash = 0; float size = 0, rise = 0; Vec3 at{}, base{}; };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    int from_ = 0, to_ = 0, duration_ = 0;
+    std::vector<Bubble> bubbles_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

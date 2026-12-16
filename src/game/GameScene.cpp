@@ -2467,6 +2467,8 @@ void GameScene::onExit(Application& app) {
     blackDevils_.clear();
     peongs_.clear();
     soulLinks_.clear();
+    risingBubbles_.clear();
+    levelSlashes_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5978,6 +5980,31 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Kaizel (462, SL_KAIZEL): the client's EF_KAIZEL blue magic_blue slashes of light running out
+                    // round the one blessed at its 15th tick (roBrowserLegacy effectId 590, Rag/LevelSlash.js)
+                    if (sn.fail != 0 && sn.skillId == 462) {
+                        Vec3 tp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) tp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
+                        else have = false;
+                        if (have) levelSlashes_.push_back({cfx::LevelSlashes(time_, 15, 1.5f, false, 200), sn.dst, tp});
+                    }
+                    // Kaahi (463, SL_KAAHI) / Kaupe (464, SL_KAUPE): the client's EF_HATED / EF_SMA_READY pale blue pok
+                    // bubbles rising off the one blessed (roBrowserLegacy effectId 543 / 546, Rag/RisingBubbles.js;
+                    // EF_HATED's body tint is left for the status pass)
+                    if (sn.fail != 0 && (sn.skillId == 463 || sn.skillId == 464)) {
+                        Vec3 tp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) tp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
+                        else have = false;
+                        const bool kaahi = sn.skillId == 463;
+                        if (have)
+                            risingBubbles_.push_back({cfx::RisingBubbles(time_, sn.dst * 2654435761u + sn.skillId, kaahi ? 0 : 40,
+                                                                         kaahi ? 80 : 120, kaahi ? 500 : 200),
+                                                      sn.dst, tp});
+                    }
                     // The Spirits (445-461, 494, SL_*: Alchemist to Soul Linker, and Rebirth): the client's EF_SOULLINK
                     // on the one linked, a blue light sweeping past leaving soul lights and the letters SOUL and LINK
                     // (roBrowserLegacy SkillUseEffect onTarget(link(EF_SOULLINK)), Rag/SoulLink.js + SoulLight.js;
@@ -6207,9 +6234,8 @@ void GameScene::pumpStream(Application& app) {
                         // warmth/comfort/anger/bless (428-440, by Sun/Moon/Star). (S.: Soul Linker / Star
                         // Gladiator / Taekwon.)
                         if (haveT &&
-                            ((sn.skillId >= 445 && sn.skillId <= 461) || sn.skillId == 494 ||
-                             (sn.skillId >= 462 && sn.skillId <= 466) ||
-                             (sn.skillId >= 428 && sn.skillId <= 440)) &&
+                            (sn.skillId == 446 || sn.skillId == 465 || sn.skillId == 466 ||
+                             (sn.skillId >= 435 && sn.skillId <= 440)) &&  // the rest now play the client's own
                             (sn.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                             lastFxSkill_ = sn.skillId; lastBurstAt_ = time_;
                             float r = 1.0f, g = 0.9f, b = 0.6f;  // Soul Linker spirit: white-gold
@@ -9047,6 +9073,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     blackDevils_.clear();
     peongs_.clear();
     soulLinks_.clear();
+    risingBubbles_.clear();
+    levelSlashes_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15928,6 +15956,31 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Kaizel's slashes of light (EF_KAIZEL), where the one blessed was at its 15th tick.
+            if (!levelSlashes_.empty()) {
+                std::erase_if(levelSlashes_, [&](const LevelSlashesFx& l) { return l.eff.finished(time_); });
+                for (LevelSlashesFx& l : levelSlashes_) {
+                    if (!l.eff.started()) {
+                        if (l.gid == app.session().accountId) l.pos = playerPos_;
+                        else if (auto a = actors_.find(l.gid); a != actors_.end()) l.pos = a->second.pos;
+                    }
+                    l.eff.advance(time_);
+                    l.eff.draw(cfxBatch_, fxTexture(app, l.tex), l.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Kaahi's / Kaupe's bubbles (EF_HATED / EF_SMA_READY), each set where the one blessed was.
+            if (!risingBubbles_.empty()) {
+                std::erase_if(risingBubbles_, [&](const RisingBubblesFx& r) { return r.eff.finished(time_); });
+                const Texture* tex[2] = {fxTexture(app, "pok1.tga"), fxTexture(app, "pok3.tga")};
+                for (RisingBubblesFx& r : risingBubbles_) {
+                    if (r.gid == app.session().accountId) r.pos = playerPos_;
+                    else if (auto a = actors_.find(r.gid); a != actors_.end()) r.pos = a->second.pos;
+                    r.eff.advance(time_, r.pos);
+                    r.eff.draw(cfxBatch_, tex, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

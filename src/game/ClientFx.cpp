@@ -710,7 +710,7 @@ int gatherTint(int kind) {
 bool CastRings::handles(int id) {
     switch (id) {
         case 12: case 54: case 55: case 56: case 57: case 58: case 59:
-        case 342: case 367: case 441: case 454: case 564: case 911:
+        case 342: case 367: case 441: case 454: case 564: case 911: case 328: case 510:
         case 830: case 831: case 840: case 841: case 842: case 843: case 844: case 845:
             return true;
         default: return false;
@@ -737,6 +737,10 @@ CastRings::CastRings(int id, double born, int castTicks, std::uint32_t seed) : b
         case 58: pair("ring_white.tga", 0); break;      // EF_BEGINSPELL6 (holy)
         case 59: stacked("Magic_Violet.tga", 33); break; // EF_BEGINSPELL7 (poison)
         case 342: pair("ring_red.tga", 3); break;       // EF_COUPLECASTING
+        case 328: case 510:                             // EF_BEGINASURA / 11 (Asura.js): white, kind 2, 350 ticks at least
+            pair("ring_white.tga", 2);
+            duration_ = std::max(duration_, 350);
+            break;
         case 367:                                       // EF_AURABLADE: white and yellow, kind 22
             duration_ = std::max(duration_, 60);
             gather(45, "ring_white.tga", 22);
@@ -1708,6 +1712,76 @@ void SoulLink::draw(QuadBatch& out, const Texture* const letters[7], const Textu
         }
         out.add(q);
     }
+}
+
+// ---- Asura Strike's cast --------------------------------------------------------------------------------------------
+
+void AsuraCast::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life_) {
+        if (ticks_ == 1 || ticks_ == 21) {
+            const int side = ticks_ == 1 ? -1 : 1;
+            static constexpr int kNumbers[2][3] = {{3, 2, 1}, {4, 5, 6}};
+            for (int i = 0; i < 3; ++i) {
+                Picture p;
+                p.texture = kNumbers[side < 0 ? 0 : 1][i] - 1;
+                p.process = side < 0 ? i * 20 - 40 : -40 - i * 20;
+                p.distance = later_ ? 24.0f : 18.0f;
+                p.offset = static_cast<float>(side * (later_ ? 8 + i * 16 : 6 + i * 12));
+                pictures_.push_back(p);
+            }
+        }
+        for (Picture& p : pictures_) {
+            if (++p.process <= 0) continue;
+            if (p.process < 20) {
+                for (int layer = 1; layer <= 10; ++layer) p.alphas[layer] = std::min(p.alphas[layer] + 13.0f, 50.0f + layer * 20.0f);
+            } else {
+                for (int layer = 1; layer < 10; ++layer) p.alphas[layer] = std::max(0.0f, p.alphas[layer] - 5.0f);
+                if (p.process > 140) {
+                    const float outermost = p.alphas[10] - 5.0f;
+                    if (outermost > 0.0f) p.distance *= 1.01f;
+                    p.alphas[10] = std::max(0.0f, outermost);
+                }
+            }
+            if (p.process < 50) p.distance -= 0.1f;
+        }
+        ++ticks_;
+    }
+}
+
+void AsuraCast::draw(QuadBatch& out, const Texture* const pictures[6], const Vec3& base, const Vec3& camRight,
+                     const Vec3& camUp) const {
+    const auto square = [&](const Texture* t, float right, float radius, int shade, int alpha) {
+        if (!t || alpha <= 0) return;
+        const Vec3 c{base.x + camRight.x * right * kWorldPerUnit, base.y + 30.0f * kWorldPerUnit + camRight.y * right * kWorldPerUnit,
+                     base.z + camRight.z * right * kWorldPerUnit};
+        static constexpr int kAngles[4] = {225, 315, 135, 45};
+        static constexpr float kU[4] = {0, 1, 0, 1}, kV[4] = {0, 0, 1, 1};
+        Quad q;
+        q.tex = t;
+        q.abgr = packColor(shade, shade, shade, std::min(255, alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        for (int k = 0; k < 4; ++k) {
+            const float rx = cosDeg(static_cast<float>(kAngles[k])) * radius * kWorldPerUnit;
+            const float uy = -sinDeg(static_cast<float>(kAngles[k])) * radius * kWorldPerUnit;
+            q.p[k] = {c.x + camRight.x * rx + camUp.x * uy, c.y + camRight.y * rx + camUp.y * uy, c.z + camRight.z * rx + camUp.z * uy};
+            q.u[k] = kU[k], q.v[k] = kV[k];
+        }
+        out.add(q);
+    };
+    for (const Picture& p : pictures_)
+        for (int layer = 10; layer >= 1; --layer) {  // the outermost first
+            const float radius = (10 - layer) * 3.0f + p.distance;
+            const int alpha = static_cast<int>(p.alphas[layer]);
+            if (alpha <= 0) continue;
+            const Texture* t = pictures[p.texture];
+            if (!later_) {
+                square(t, p.offset, radius, 0, alpha);
+                continue;
+            }
+            if (layer == 10) square(t, p.offset, radius, 10, alpha / 2);
+            square(t, p.offset, radius, 10, alpha);
+        }
 }
 
 // ---- Black Devil's rings (Hatred) ------------------------------------------------------------------------------------

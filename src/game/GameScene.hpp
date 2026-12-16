@@ -401,6 +401,7 @@ private:
     // roBrowserLegacy (S. 16.12: «делай»): gid -> its aura; the textures loaded once.
     std::unordered_map<u32, cfx::Level99Aura> auras_;
     std::unordered_map<u32, cfx::CastRings> castRings_;  // gid -> its casting circle (cast aura)
+    std::unordered_map<u32, cfx::AsuraCast> asuraCasts_;  // gid -> Asura Strike's cast pictures (EF_BEGINASURA / 11)
     std::unordered_map<u32, cfx::CastRings> levelAuras_;
     // The level 99 aura's sparkle (EF_LEVEL99_2/_6, EF_GREEN99_6, EF_LEVEL99_150; rbl Rag/DoubleRing.js, CRagEffect
     // TexturedDoubleRing): pairs of flat squares 1 above the ground under the unit, for good. Keyed by unit.

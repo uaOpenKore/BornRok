@@ -2810,6 +2810,31 @@ private:
     std::vector<Letter> letters_;
 };
 
+// Asura Strike's cast (EF_BEGINASURA; `later` EF_BEGINASURA11, a Champion's; roBrowserLegacy Rag/Asura.js AsuraLayers
+// raise, CRagEffect BeginAsura): at its 2nd tick three pictures (asura3, 2, 1; later asura13, 12, 11), at its 22nd three
+// more (asura4, 5, 6; asura14, 15, 16), each ten camera-facing layers 3 apart, 30 up, blended, black (later 10,10,10,
+// its outermost layer drawn twice, the first at half its alpha), 6 / 18 / 30 (later 8 / 24 / 40) to the screen's left
+// (the second set to its right), 20 ticks apart. Each picture's layers darken 13 a tick for 20 ticks (to 70 for the
+// innermost, 20 more each), then all but the outermost fade 5 a tick; from its 141st the outermost fades 5 a tick too,
+// spreading 1% a tick. It draws in 0.1 a tick for its first 50 ticks from 18 (later 24). Its rings are CastRings.
+class AsuraCast {
+public:
+    AsuraCast(double born, bool later, long ticks) : born_(born), life_(std::max(ticks, 350L)), later_(later) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    bool later() const { return later_; }
+    // pictures: asura1..6 (later asura11..16), by number - 1
+    void draw(QuadBatch& out, const Texture* const pictures[6], const Vec3& base, const Vec3& camRight,
+              const Vec3& camUp) const;
+
+private:
+    struct Picture { int texture = 0, process = 0; float distance = 18, offset = 0; float alphas[11] = {}; };
+    double born_ = 0.0;
+    long ticks_ = 0, life_ = 350;
+    bool later_ = false;
+    std::vector<Picture> pictures_;
+};
+
 // Slashes of light round a unit (EF_KAIZEL, Kaizel; EF_JOBLVUP50_2; EF_STOPEFFECT; roBrowserLegacy Rag/LevelSlash.js,
 // CRagEffect JobLvUp50 / RunStop, PP_SLASH1 drawn by RenderSlash1): at its `at` tick two sets of four slashes (a
 // quarter turn apart, the second set turned 45 degrees), flat strokes on the ground pointing out, white, added, each

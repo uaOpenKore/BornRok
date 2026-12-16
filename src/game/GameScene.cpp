@@ -2565,6 +2565,7 @@ void GameScene::onExit(Application& app) {
     windFx_.clear();
     auras_.clear();
     castRings_.clear();
+    asuraCasts_.clear();
     levelAuras_.clear();
     sparkleAuras_.clear();
     gravityRings_.clear();
@@ -7827,7 +7828,15 @@ void GameScene::pumpStream(Application& app) {
                         groundScopes_[src] = {sid, castX, castY, time_, time_ + static_cast<double>(ms) / 1000.0};
                     castBars_[src] = {time_, time_ + static_cast<double>(ms) / 1000.0, sid};
                     // the client's cast aura (CSession::GetSkillActionInfo) for the cast time: its casting circle
-                    const int aura = cfx::castAuraEffect(sid, castEle);
+                    int aura = cfx::castAuraEffect(sid, castEle);
+                    if (aura == 328) {  // Asura Strike: a Champion's (job 4016 on) is the later one (rbl CastAuraTable belowJob)
+                        u32 job = 0;
+                        if (src == app.session().accountId) job = app.session().charClass;
+                        else if (auto ai = actors_.find(src); ai != actors_.end()) job = ai->second.info.class_;
+                        if (job >= 4016) aura = 510;
+                        asuraCasts_.erase(src);
+                        asuraCasts_.emplace(src, cfx::AsuraCast(time_, aura == 510, static_cast<long>(ms / 16)));
+                    }
                     castRings_.erase(src);
                     if (cfx::CastRings::handles(aura))
                         castRings_.emplace(src, cfx::CastRings(aura, time_, static_cast<int>(ms / 16)));
@@ -9980,6 +9989,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     chatRooms_.clear();
     castBars_.clear();     // drop any in-progress cast bars across the warp
     castRings_.clear();
+    asuraCasts_.clear();
     levelAuras_.clear();
     sparkleAuras_.clear();
     gravityRings_.clear();
@@ -20141,6 +20151,23 @@ void GameScene::render(Application& app) {
                     else { it = castRings_.erase(it); continue; }
                     it->second.advance(time_);
                     it->second.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, p);
+                    ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Asura Strike's cast pictures (EF_BEGINASURA / 11, Asura.js AsuraLayers), on the caster
+            if (!asuraCasts_.empty()) {
+                for (auto it = asuraCasts_.begin(); it != asuraCasts_.end();) {
+                    if (it->second.finished(time_)) { it = asuraCasts_.erase(it); continue; }
+                    Vec3 p;
+                    if (it->first == app.session().accountId) p = playerPos_;
+                    else if (auto a = actors_.find(it->first); a != actors_.end() && a->second.dyingUntil <= 0) p = a->second.pos;
+                    else { it = asuraCasts_.erase(it); continue; }
+                    it->second.advance(time_);
+                    const int base = it->second.later() ? 11 : 1;
+                    const Texture* pics[6];
+                    for (int k = 0; k < 6; ++k) pics[k] = fxTexture(app, "asura" + std::to_string(base + k) + ".tga");
+                    it->second.draw(cfxBatch_, pics, p, pass.right, pass.up);
                     ++it;
                 }
                 cfxBatch_.flush(pass);

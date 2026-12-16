@@ -193,6 +193,7 @@ int Application::run(const AppConfig& cfg) {
 #else
     render_.setHdr(hdr_);      // apply the saved HDR toggle (#111)
     hdr_ = render_.hdr();      // reconcile: a saved "on" is dropped if the GPU can't render RGBA16F
+    if (render_.isSoftwareRenderer() && fsr_ > 1.0f) fsr_ = 1.0f;  // no x2 render scale on a software rasterizer (WARP)
     render_.setFsr(fsr_);      // apply the saved FSR upscale factor (#111)
     fsr_ = render_.fsr();
     render_.setGrade(brightness_, contrast_);  // apply the saved brightness/contrast grade (#111)
@@ -205,7 +206,7 @@ int Application::run(const AppConfig& cfg) {
 #endif
     // Normals toggle (S.): resolve the auto default once — x1.5 on a real GPU, Off on a
     // software rasterizer (WARP) where the extra shading would crawl. A saved value wins.
-    if (normalsMode_ < 0.0f) normalsMode_ = render_.isSoftwareRenderer() ? 0.0f : 1.5f;
+    if (normalsMode_ < 0.0f) normalsMode_ = render_.isSoftwareRenderer() ? 0.0f : kPcMacDefaults ? 2.0f : 1.5f;
     g_normalsFactor = normalsMode_ * 0.5f;
     // Water reflections (#water): resolve the auto default once — Planar on a real desktop GPU, Off on a
     // software rasterizer (WARP). Android/console are forced Off above. A saved value always wins. Then

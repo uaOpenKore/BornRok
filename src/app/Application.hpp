@@ -355,8 +355,9 @@ private:
     // backend can halt the frame + audio when the OS sleeps the title. (console-port-prep)
     AppLifecycle lifecycle_ = AppLifecycle::Running;
 
-    float masterVol_ = 1.0f, bgmVol_ = 1.0f, sfxVol_ = 1.0f;  // sound config (default 100%) (#104)
-    bool fullscreen_ = false, vsyncOn_ = true;  // video config: windowed + vsync on by default (#104)
+    float masterVol_ = kPcMacDefaults ? 0.2f : 1.0f, bgmVol_ = kPcMacDefaults ? 0.3f : 1.0f,
+          sfxVol_ = kPcMacDefaults ? 0.3f : 1.0f;  // sound config (PC/Mac 20/30/30%, else 100%) (#104)
+    bool fullscreen_ = kPcMacDefaults, vsyncOn_ = true;  // video config: full screen on PC/Mac, else windowed; vsync on (#104)
     // Windows and Linux desktops: the sprite / effect frame interpolation on by default (S. 2026-11-23; the 60 fps
     // default of then is back to 30, S. 2026-11-24); elsewhere no interpolation, as before.
 #if (defined(_WIN32) && !defined(CLIENT_UWP)) || (defined(__linux__) && !defined(__ANDROID__) && !defined(CLIENT_CONSOLE))
@@ -364,21 +365,30 @@ private:
 #else
     static constexpr bool kDesktopDefaults = false;
 #endif
+    // PC (Windows, x64 Linux) and Mac: S.'s own game.cfg as the defaults of a first run (S. 2026-12-17: «хочу что бы
+    // эти настройки были в дефолте для пк и мак») -- quieter sound, full screen, rays, AO, x2 render scale, relief
+    // x2, xBR, MSAA x2, full-size textures, 4k textures / 2k sprites. Saved choices still win.
+#if (defined(_WIN32) && !defined(CLIENT_UWP)) || (defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__) && \
+     !defined(CLIENT_CONSOLE)) || (defined(__APPLE__) && !(TARGET_OS_IOS || TARGET_OS_SIMULATOR))
+    static constexpr bool kPcMacDefaults = true;
+#else
+    static constexpr bool kPcMacDefaults = false;
+#endif
 #if defined(__APPLE__) && !(TARGET_OS_IOS || TARGET_OS_SIMULATOR)
     static constexpr bool kWarpPrefetchPlatform = true;   // macOS
 #else
     static constexpr bool kWarpPrefetchPlatform = kDesktopDefaults;  // Windows (not UWP/Xbox), Linux (not Android)
 #endif
-    int fpsLimit_ = 30, worldFilter_ = 2, objFilter_ = 1;  // 30 fps (S. 2026-11-24: back from 60); world trilinear, objects bilinear
+    int fpsLimit_ = 30, worldFilter_ = 2, objFilter_ = kPcMacDefaults ? 2 : 1;  // 30 fps (S. 2026-11-24: back from 60); world trilinear, objects bilinear
     std::string language_ = "en";  // UI language ISO code; loads texts/<code>.cfg (#104 i18n)
     int gameMode_ = 0;                   // 0 = Kbd+Mouse, 1 = TouchScreen, 2 = GamePad
     bool cameraLock_ = false;            // behind-the-character follow-cam (Settings) (#104)
     float brightness_ = 0.5f, contrast_ = 0.5f;  // video grade, 0.5 = neutral (S.)
     bool hdr_ = false;                           // HDR offscreen + ACES tonemap (#111)
-    int godrayMode_ = 0;                         // volumetric light: 0 off, 1 glow, 2 rays (#117)
+    int godrayMode_ = kPcMacDefaults ? 2 : 0;                         // volumetric light: 0 off, 1 glow, 2 rays (#117)
     int bloom_ = 1;                              // bloom soft glow: 0 off / 1 on; default on (#bloom)
-    int ao_ = 0;                                 // ambient occlusion: 0 off / 1 on; default OFF (#ao)
-    float fsr_ = 1.0f;                           // FSR1 upscale factor, 1 = off (#111)
+    int ao_ = kPcMacDefaults ? 1 : 0;                                 // ambient occlusion: 0 off / 1 on; default OFF (#ao)
+    float fsr_ = kPcMacDefaults ? 2.0f : 1.0f;                           // FSR1 upscale factor, 1 = off (#111)
     float normalsMode_ = -1.0f;                  // Normals toggle; -1 = auto default
     int waterReflect_ = -1;                      // water reflections: 0 off/1 light/2 ssr/3 planar; -1 = auto (#water)
     int grassEnabled_ = -1;                      // ground grass: 0 off / 1 on; -1 = auto (#grass)
@@ -392,11 +402,11 @@ private:
     int fxMotes_ = 1;                            // atmospheric dust motes on/off; default on (#fxlife)
     int waterRipples_ = 1;                       // animated water ripple on/off; default on (#waterripples)
     int fxWaterTrail_ = 1;                        // water wake trails on/off; default on (#watertrail)
-    int xbr_ = 0;                                // xBR 4x texture upscale: 0 off / 1 on; default OFF (#xbr)
+    int xbr_ = kPcMacDefaults ? 1 : 0;                                // xBR 4x texture upscale: 0 off / 1 on; default OFF (#xbr)
     int charDye_ = -1;  // -1 = unsaved: on for desktop, off for Android/Switch
     int lod_ = -1;                               // object LOD radius: 0 off/25/40/60/80; -1 = auto (#lod)
-    int msaa_ = 4;                               // backbuffer MSAA samples 0/2/4 (0 on the Switch profile)
-    int texMaxDim_ = 2048;  // texture size cap, 0 = full; 2048 by default (S. 2026-11-24: 4k packs scaled down in the game), 512 on the Switch profile
+    int msaa_ = kPcMacDefaults ? 2 : 4;                               // backbuffer MSAA samples 0/2/4 (0 on the Switch profile)
+    int texMaxDim_ = kPcMacDefaults ? 0 : 2048;  // texture size cap, 0 = full; 2048 by default (S. 2026-11-24: 4k packs scaled down in the game), 512 on the Switch profile
     int hitchMs_ = 20;                           // log frames whose work took >= this many ms, 0 = off ("hitchms"; 0.0.135 wrote "hitchlog" 40, now ignored)
     int perfLogSec_ = 10;                        // perf log line period in seconds, 0 = off ("perflog")
     // On-screen perf counter in the top-left corner: fps, the process's RAM and its CPU load (S. 2026-11-23).
@@ -445,8 +455,8 @@ private:
         ContentSource::Uaro, ContentSource::Uaro, ContentSource::Uaro,
         ContentSource::Uaro, ContentSource::Uaro, ContentSource::Uaro};  // Use content (per category)
     std::string lastLogin_;                      // remembered account name for the login field (S.)
-    std::string textureQuality_;                 // "1k"/"4k"/"" content quality (#71); "" = platform default
-    std::string spriteQuality_;
+    std::string textureQuality_ = kPcMacDefaults ? "4k" : "";                 // "1k"/"4k"/"" content quality (#71); "" = platform default
+    std::string spriteQuality_ = kPcMacDefaults ? "2k" : "";
     void loadConfig();      // read settings/game.cfg at startup and apply to audio_ + video
     void mountGameData();   // mount data/ + data.ini GRFs into vfs_ (call after vfs_.clear() to remount)
     void applyVolumes();    // push the three volumes into audio_

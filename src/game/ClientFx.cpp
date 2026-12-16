@@ -2049,6 +2049,28 @@ void Band::draw(QuadBatch& out, const Texture* tex, const Vec3& base, int red, i
     }
 }
 
+RingStack::RingStack(double born) : born_(born) {
+    for (int i = 0; i < 3; ++i) {
+        Band b;
+        b.duration = 8000;
+        b.longitude[1] = -3.0f;
+        b.outer[0] = static_cast<float>(i + 4);
+        b.inner[0] = static_cast<float>(i) + 2.5f;
+        b.height[0] = static_cast<float>((6 - 2 * i) * (4 - i) + 1) + 2.5f;
+        b.alpha = 240.0f;
+        bands_.push_back(b);
+    }
+}
+
+void RingStack::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (due - ticks_ > 400) ticks_ = due - 400;  // (only the turn depends on it: catch up a few seconds at most)
+    while (ticks_ < due && ticks_ < 8000) {
+        for (Band& b : bands_) b.tick(8000 - ticks_);
+        ++ticks_;
+    }
+}
+
 void Revive::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 400) {

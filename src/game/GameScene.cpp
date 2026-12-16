@@ -5747,6 +5747,16 @@ void GameScene::pumpStream(Application& app) {
                             it->second.attackUntil = time_ + kSkillAnimSecs;
                         }
                     }
+                    // Frost Nova (88, WZ_FROSTNOVA): the client's EF_FROSTDIVER2 on the caster, eight ice spikes raised
+                    // about it at once (roBrowserLegacy effectIdOnCaster 28, Rag/Spike.js)
+                    if (sn.skillId == 88) {
+                        Vec3 cp;
+                        bool have = false;
+                        if (sn.src == app.session().accountId) cp = playerPos_, have = true;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos, have = true;
+                        if (have)
+                            iceFx_.push_back({cfx::IceSpikes::burst(time_, sn.src * 2654435761u + static_cast<u32>(time_ * 1000.0)), 0, cp});
+                    }
                     // Sightrasher (81, WZ_SIGHTRASHER): the client's EF_SIGHTRASHER fires where the wizard stands
                     if (sn.skillId == 81 && (lastSightSkill_ != 81 || time_ - lastSightAt_ > 0.3)) {
                         Vec3 cp;
@@ -7860,6 +7870,7 @@ void GameScene::pumpStream(Application& app) {
                             cfx::SongMark::Spec spec;
                             if (cfx::SongMark::specFor(e.unitId, rnd, spec)) gu.song.emplace(spec, time_, rnd.next() + 1u);
                         }
+                        if (e.unitId == 0x87) gu.rings.emplace(time_);  // Fire Pillar's rings (EF_FIREPILLARON)
                         if (e.unitId == 0x83 || e.unitId == 0x84)  // Sanctuary / Magnus Exorcismus cells
                             gu.wall.emplace(e.unitId == 0x84 ? cfx::PulseWall::Kind::Magnus : cfx::PulseWall::Kind::Sanctuary,
                                             time_, e.gid * 2654435761u + 0x83u);
@@ -15416,6 +15427,13 @@ void GameScene::render(Application& app) {
             // ground .str at the cell for the unit's lifetime. unitId -> skillId -> skillFxDef .str;
             // units without a mapped ground effect (traps/songs) draw nothing yet (need sprites).
             // The songs' ground marks (the client's CRagEffect Bottom_Music / Bottom_Out / color planes / glow).
+            // Fire Pillar's turning red rings on its waiting cell (EF_FIREPILLARON).
+            for (auto& kv : groundUnits_) {
+                if (!kv.second.rings) continue;
+                kv.second.rings->advance(time_);
+                kv.second.rings->draw(cfxBatch_, fxTexture(app, "magic_red.tga"), kv.second.pos);
+            }
+            cfxBatch_.flush(pass);
             // Sanctuary's and Magnus Exorcismus' breathing cell walls (EF_BOTTOM_SANC / EF_BOTTOM_MAG).
             for (auto& kv : groundUnits_) {
                 if (!kv.second.wall) continue;

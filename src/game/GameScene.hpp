@@ -88,7 +88,8 @@ struct GroundUnit {
     double lastEmit = 0.0;  // last time this unit emitted coded particles (bard/dancer song throttle)
     u16 skillId = 0;        // resolved skill (disambiguates the shared 0x86 dummy unit: Thunderstorm vs Meteor/...)
     std::optional<cfx::SongMark> song;
-    std::optional<cfx::PulseWall> wall;  // Sanctuary / Magnus cells' breathing walls (EF_BOTTOM_SANC / _MAG)  // a Bard / Dancer song's ground mark on this cell (the client's EF_BOTTOM_*)
+    std::optional<cfx::PulseWall> wall;
+    std::optional<cfx::RingStack> rings;  // Fire Pillar's waiting cell (EF_FIREPILLARON)  // Sanctuary / Magnus cells' breathing walls (EF_BOTTOM_SANC / _MAG)  // a Bard / Dancer song's ground mark on this cell (the client's EF_BOTTOM_*)
 };
 
 // The in-game scene: connects to the map-server (address from char-select),

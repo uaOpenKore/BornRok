@@ -1082,6 +1082,23 @@ private:
     std::vector<Sheet> sheets_;
 };
 
+// Fire Pillar's rings (EF_FIREPILLARON, roBrowserLegacy Rag/Cylinder.js ringStack), on its waiting unit: three
+// magic_red.tga bands about the cell, 4 / 5 / 6 across at the head and 2.5 / 3.5 / 4.5 at the foot, 28.5 / 17.5 / 9.5
+// tall, turning 3 degrees a tick the other way, at 240, for as long as the unit stands.
+class RingStack {
+public:
+    explicit RingStack(double born);
+    void advance(double now);
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+        for (const Band& b : bands_) b.draw(out, tex, base);
+    }
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Band> bands_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

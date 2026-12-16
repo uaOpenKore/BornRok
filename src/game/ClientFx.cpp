@@ -1531,6 +1531,63 @@ void PortalRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
     }
 }
 
+// ---- Bowling Bash's burst -------------------------------------------------------------------------------------------
+
+void BowlingBash::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 250) {
+        const long t = ticks_;
+        const long left = 250 - t;
+        if (t == 0 || t == 5) {
+            Band b;
+            b.duration = static_cast<int>(20 - t);
+            b.longitude[0] = static_cast<float>((facing_ < 0 ? facing_ + 360 : facing_) + t * 20);
+            b.outer[0] = 8, b.outer[1] = 0.5f, b.outer[2] = -0.03f;
+            b.inner[0] = 3, b.inner[1] = 0.5f, b.inner[2] = -0.03f;
+            b.height[0] = 3.5f;
+            b.alpha = static_cast<float>(240 - 7 * t);
+            b.fadeOutCnt = b.duration - b.duration / 2;
+            bands_.push_back(b);
+        }
+        if (t == 0) ringOn_ = true;
+        std::erase_if(bands_, [&](Band& b) { return !b.tick(left); });
+        if (ringOn_) {
+            Ring& r = ring_;
+            if (r.cnt == 20) r.radius[1] = 0.08f, r.radius[2] = 0.0f;
+            r.radius[1] += r.radius[2];
+            r.radius[0] += r.radius[1];
+            if (r.cnt == 35) r.alphaSpeed = -r.alpha / 15.0f;
+            r.alpha = std::clamp(r.alpha + r.alphaSpeed, 0.0f, 254.0f);
+            if (++r.cnt > 50) ringOn_ = false;
+        }
+        ++ticks_;
+    }
+}
+
+void BowlingBash::draw(QuadBatch& out, const Texture* blue, const Texture* yellow, const Vec3& base) const {
+    for (const Band& b : bands_) b.draw(out, blue, base);
+    if (!yellow || !ringOn_ || ring_.cnt < 1 || ring_.alpha <= 0.0f) return;
+    const float radius = ring_.radius[0], inner = radius - std::min(radius, 5.0f);
+    const auto point = [&](float size, int deg) {
+        const Vec3 w = toWorld(Vec3{size * cosDeg(static_cast<float>(deg)), 0.0f, size * sinDeg(static_cast<float>(deg))});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    float u = 0.0f;
+    for (int a = 0; a <= 360 - 36; a += 36) {
+        const float across = u + 0.25f;
+        Quad q;
+        q.tex = yellow;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(ring_.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = point(radius, a), q.u[0] = u, q.v[0] = 0;
+        q.p[1] = point(radius, a + 36), q.u[1] = across, q.v[1] = 0;
+        q.p[2] = point(inner, a), q.u[2] = u, q.v[2] = 1;
+        q.p[3] = point(inner, a + 36), q.u[3] = across, q.v[3] = 1;
+        out.add(q);
+        u = across >= 1.0f ? 0.0f : across;
+    }
+}
+
 // ---- The teleport's rising rings ------------------------------------------------------------------------------------
 
 TeleportRings::TeleportRings(double born) : born_(born) {

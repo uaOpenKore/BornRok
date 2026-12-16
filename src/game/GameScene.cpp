@@ -2646,6 +2646,7 @@ void GameScene::onExit(Application& app) {
     orbitFx_.clear();
     teleportRings_.clear();
     portalFx_.clear();
+    bowlingFx_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
@@ -10214,6 +10215,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     orbitFx_.clear();
     teleportRings_.clear();
     portalFx_.clear();
+    bowlingFx_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
@@ -13010,6 +13012,12 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 50.0f / 255.0f, 50.0f / 255.0f}, 21, 60, false};
             timedSfx_.push_back({time_ + 20 * cfx::kTickSec, "effect/ef_hit6.wav", gid, at});
             return true;
+        case 73: {  // EF_BOWLINGBASH (Ripple.js): cone bands the way the unit faces and a yellow ring, by id
+            u8 dir = 0;  // (the band is round: its facing only turns the texture; our own: 0)
+            if (auto a = actors_.find(gid); a != actors_.end()) dir = a->second.info.dir;
+            bowlingFx_.push_back({cfx::BowlingBash(time_, 180 - dir * 45), gid, at});
+            return true;
+        }
         case 453:  // EF_NPC_STOP by id (GroundSprite.js, lifetime 99999): its 스톱 sprite on the unit until SI_STOP goes
             npcStops_[gid] = time_;
             return true;
@@ -19155,6 +19163,17 @@ void GameScene::render(Application& app) {
                         for (; p.sounded < p.eff.ringsStarted(); ++p.sounded)
                             playWorldSfx(app, "effect/ef_readyportal.wav", p.pos);
                     p.eff.draw(cfxBatch_, blue, p.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Bowling Bash's bursts (EF_BOWLINGBASH), following the unit
+            if (!bowlingFx_.empty()) {
+                std::erase_if(bowlingFx_, [&](const BowlingFx& b) { return b.eff.finished(time_); });
+                for (BowlingFx& b : bowlingFx_) {
+                    if (b.gid == app.session().accountId) b.pos = playerPos_;
+                    else if (auto a = actors_.find(b.gid); a != actors_.end()) b.pos = a->second.pos;
+                    b.eff.advance(time_);
+                    b.eff.draw(cfxBatch_, fxTexture(app, "ring_blue.tga"), fxTexture(app, "ring_yellow.tga"), b.pos);
                 }
                 cfxBatch_.flush(pass);
             }

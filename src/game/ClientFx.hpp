@@ -1482,6 +1482,28 @@ private:
     std::vector<Ripple> ripples_;
 };
 
+// Bowling Bash's burst (EF_BOWLINGBASH, roBrowserLegacy Rag/Ripple.js bowlingBash, CRagEffect BowlingBash), on the
+// unit, 250 ticks: a cone band of ring_blue.tga turned the way it faces, 8 across at its mouth and 3 at its foot, 3.5
+// tall, widening by 0.5 a tick less 0.03 more each tick, from 240 bright, fading over the last half of its 20 ticks; 5
+// ticks on another, 20 degrees round, 7 fainter, for 15. At once a flat ring of ring_yellow.tga round the unit, 8 out
+// and 5 wide, growing by 0.7 a tick slowing to nothing over 30 ticks, from its 20th by 0.08 a tick; 45 bright, fading
+// over its last 15 of 50. Alpha blended.
+class BowlingBash {
+public:
+    BowlingBash(double born, int facing) : born_(born), facing_(facing) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 250; }
+    void draw(QuadBatch& out, const Texture* blue, const Texture* yellow, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    int facing_ = 0;
+    long ticks_ = 0;
+    std::vector<Band> bands_;
+    struct Ring { int cnt = 0; float radius[3] = {8.0f, 0.7f, -0.7f / 30.0f}, alpha = 45, alphaSpeed = 0; } ring_;
+    bool ringOn_ = false;
+};
+
 // The teleport's rising rings (EF_TELEPORTATION2, roBrowserLegacy Rag/TeleportRings.js, PP_TELEPORTATION2 drawn by
 // Render3DCasting), 200 ticks where the unit was: four bands of magic_violet.tga, blue (100,100,255) and added, ever
 // wider (1.5 to 5 out), lower (100 to 15 high) and fainter (100 to 40), leaning 90 to 87 degrees, each turning 5, 4,

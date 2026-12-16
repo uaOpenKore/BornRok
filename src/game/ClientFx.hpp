@@ -804,6 +804,53 @@ private:
 // growing from nothing by 3.8 to 5.3 px a tick and turning 1 to 6.9 degrees a tick, slowing, until at their 40th tick
 // they stop growing and turn 1.5 to 2.4 degrees a tick, for 80 ticks; and four sparkles (particle1, 1.2 big) a
 // quarter turn apart, 7 out, circling ever faster and rising ever faster, fading over the last 10 of their 100 ticks.
+// Bash's flash and its kin (roBrowserLegacy Rag/ScreenFlash.js, CRagEffect Bash / Flasher / AlphaCenterRise /
+// TurnUndead), following the unit, drawn on the screen 40 px above its feet:
+// - Bash (EF_BASH): a disc of alpha_down.tga, radius 100, fading in over 6 ticks to 170 and out over its last 10 of
+//   40; and 20 sparks of alpha_center.tga, each turning 1 to 6.9 degrees a tick (slowing), 0.5 to 2.9 degrees wide
+//   either side, 20 to 59 long and growing by 2 to 4.9 a tick, fading in by 20 a tick to 200 and out over the last
+//   14 of their 40 ticks;
+// - Summon Slave (EF_SUMMONSLAVE): Bash's sparks alone;
+// - Flasher (EF_FLASHER): the sparks growing by 5 to 7.9 a tick for 70 ticks, and a flash (thunder_center.bmp,
+//   20 across) facing the camera 10 above the feet, fading in over 6 ticks to 200, down to 120 at tick 40 and out
+//   over the last 10 of its 70;
+// - Turn Undead (EF_TURNUNDEAD): the disc closing in from 370 to nothing over 20 ticks (to 130), and five sparks
+//   350 to 379 long, shrinking by 15 to 17.9 a tick and growing back once through nothing (to 150, 20 ticks).
+class BashFlash {
+public:
+    enum class Kind { Bash, SummonSlave, Flasher, TurnUndead };
+    BashFlash(Kind kind, double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > life_; }
+    int ticks() const { return ticks_; }
+    Kind kind() const { return kind_; }
+    // the disc and the sparks (alphaDown / alphaCenter textures), then Flasher's flash (additive)
+    void draw(QuadBatch& out, const Texture* alphaDown, const Texture* alphaCenter, const Texture* flash,
+              const Vec3& base, const Vec3& camRight, const Vec3& camUp, float k) const;
+
+private:
+    struct Fade {
+        float alpha = 0, maxAlpha = 254, speed = 0;
+        int duration = 0, fadeAt = -1;
+        void step(int tick) {
+            if (tick == fadeAt) speed = -alpha / static_cast<float>(duration - tick);
+            alpha = std::min(maxAlpha, std::max(0.0f, alpha + speed));
+        }
+    };
+    struct Spark {
+        float heading = 0, turn = 0, slowing = 0, spread = 0, length = 0, growth = 0;
+        Fade fade;
+    };
+    Kind kind_;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0, life_ = 40;
+    bool disc_ = false;
+    float discRadius_ = 0, discSpeed_ = 0;
+    Fade discFade_, flashFade_;
+    std::vector<Spark> sparks_;
+};
+
 class HasteUp {
 public:
     HasteUp(double born, std::uint32_t seed);

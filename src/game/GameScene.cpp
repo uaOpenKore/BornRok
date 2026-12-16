@@ -2580,6 +2580,7 @@ void GameScene::onExit(Application& app) {
     thrown_.clear();
     screenRings_.clear();
     hasteUps_.clear();
+    bashFlashes_.clear();
     cloudTrails_.clear();
     steelBubbles_.clear();
     hitPlates_.clear();
@@ -9597,6 +9598,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     thrown_.clear();
     screenRings_.clear();
     hasteUps_.clear();
+    bashFlashes_.clear();
     cloudTrails_.clear();
     steelBubbles_.clear();
     hitPlates_.clear();
@@ -12034,6 +12036,14 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 402:  // EF_PORTAL5: four pale yellow arcs round the unit (StormKick.js; its body tint: Body block)
             windArcs_.push_back({cfx::WindArcs(time_, true, seed), at, gid});
             return true;
+        case 16: case 215: case 99: case 82: {  // EF_BASH / EF_SUMMONSLAVE / EF_FLASHER / EF_TURNUNDEAD (ScreenFlash.js)
+            using K = cfx::BashFlash::Kind;
+            const K kind = effectId == 16 ? K::Bash : effectId == 215 ? K::SummonSlave : effectId == 99 ? K::Flasher : K::TurnUndead;
+            bashFlashes_.push_back({cfx::BashFlash(kind, time_, seed), gid, at});
+            if (kind == K::Bash) playWorldSfx(app, "effect/ef_bash.wav", at);
+            if (kind == K::Flasher) playWorldSfx(app, "effect/hunter_flasher.wav", at);
+            return true;
+        }
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -18212,6 +18222,23 @@ void GameScene::render(Application& app) {
                     static const char* const kWave[3] = {"effect/ef_hit2.wav", "effect/ef_hit4.wav", "effect/ef_hit2.wav"};
                     while (c.sounds < 3 && c.eff.ticks() > kAt[c.sounds]) playWorldSfx(app, kWave[c.sounds++], c.pos);
                     c.eff.draw(cfxBatch_, tex, c.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Bash / Flasher / Summon Slave / Turn Undead: the disc, sparks and flash on the screen, following the unit.
+            if (!bashFlashes_.empty()) {
+                std::erase_if(bashFlashes_, [&](const BashFlashFx& b) { return b.eff.finished(time_); });
+                const Texture* down = fxTexture(app, "alpha_down.tga");
+                const Texture* center = fxTexture(app, "alpha_center.tga");
+                const Texture* flash = fxTexture(app, "thunder_center.bmp");
+                for (BashFlashFx& b : bashFlashes_) {
+                    if (b.gid == app.session().accountId) b.pos = playerPos_;
+                    else if (auto a = actors_.find(b.gid); a != actors_.end()) b.pos = a->second.pos;
+                    b.eff.advance(time_);
+                    // Turn Undead: Bash's sound at its 37th tick
+                    if (!b.sounded && b.eff.kind() == cfx::BashFlash::Kind::TurnUndead && b.eff.ticks() > 37)
+                        b.sounded = true, playWorldSfx(app, "effect/ef_bash.wav", b.pos);
+                    b.eff.draw(cfxBatch_, down, center, flash, b.pos, pass.right, pass.up, CharacterActor::worldPerPx());
                 }
                 cfxBatch_.flush(pass);
             }

@@ -4221,6 +4221,140 @@ void HasteUp::drawSparks(QuadBatch& out, const Texture* tex, const Vec3& base, c
     }
 }
 
+// ---- Bash's flash and its kin ------------------------------------------------------------------------------------
+
+BashFlash::BashFlash(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born), rnd_{seed} {
+    const auto spark = [&](int duration, int lenRange, int lenBase, float growth, float maxAlpha, float alphaSpeed) {
+        Spark s;
+        s.heading = static_cast<float>(rnd_.range(360));
+        s.turn = static_cast<float>(rnd_.range(60) + 10) / 10.0f;
+        s.slowing = -(s.turn / static_cast<float>(duration)) / 1.5f;
+        s.spread = static_cast<float>(rnd_.range(25) + 5) / 10.0f;
+        s.length = static_cast<float>(rnd_.range(lenRange) + lenBase);
+        s.growth = growth;
+        s.fade.maxAlpha = maxAlpha, s.fade.speed = alphaSpeed, s.fade.duration = duration;
+        s.fade.fadeAt = duration - duration / 3;
+        return s;
+    };
+    switch (kind) {
+        case Kind::Bash:
+        case Kind::SummonSlave:
+            life_ = 40;
+            if (kind == Kind::Bash) {
+                disc_ = true, discRadius_ = 100;
+                discFade_.maxAlpha = 170, discFade_.speed = 170.0f / 6.0f, discFade_.duration = 40, discFade_.fadeAt = 30;
+            }
+            for (int i = 0; i < 20; ++i) {
+                Spark s = spark(40, 40, 20, 0, 200, 20);
+                // the growth is the client's next random number, after the length
+                s.growth = static_cast<float>(rnd_.range(30) + 20) / 10.0f;
+                sparks_.push_back(s);
+            }
+            break;
+        case Kind::Flasher:
+            life_ = 70;
+            flashFade_.maxAlpha = 200, flashFade_.speed = 200.0f / 6.0f, flashFade_.duration = 70, flashFade_.fadeAt = 60;
+            for (int i = 0; i < 20; ++i) {
+                Spark s = spark(70, 40, 20, 0, 200, 20);
+                s.growth = static_cast<float>(rnd_.range(30) + 50) / 10.0f;
+                sparks_.push_back(s);
+            }
+            break;
+        case Kind::TurnUndead:
+            life_ = 50;
+            disc_ = true, discRadius_ = 370, discSpeed_ = -370.0f / 20.0f;
+            discFade_.maxAlpha = 130, discFade_.speed = 130.0f / 6.0f, discFade_.duration = 20, discFade_.fadeAt = 10;
+            for (int i = 0; i < 5; ++i) {
+                Spark s = spark(20, 30, 350, 0, 150, 15);
+                s.growth = -static_cast<float>(rnd_.range(30) + 150) / 10.0f;
+                sparks_.push_back(s);
+            }
+            break;
+    }
+}
+
+void BashFlash::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= life_) {
+        if (disc_ && ticks_ <= discFade_.duration) {
+            discRadius_ = std::max(0.0f, discRadius_ + discSpeed_);
+            discFade_.step(ticks_);
+        }
+        for (Spark& s : sparks_) {
+            if (ticks_ > s.fade.duration) continue;
+            if (s.length < 0) s.growth = -s.growth, s.length = 0;
+            s.turn += s.slowing;
+            s.heading += s.turn;
+            s.length += s.growth;
+            s.fade.step(ticks_);
+        }
+        if (kind_ == Kind::Flasher) {
+            if (ticks_ == 40) flashFade_.alpha = 120, flashFade_.speed = 0;
+            flashFade_.step(ticks_);
+        }
+        ++ticks_;
+    }
+}
+
+void BashFlash::draw(QuadBatch& out, const Texture* alphaDown, const Texture* alphaCenter, const Texture* flash,
+                     const Vec3& base, const Vec3& camRight, const Vec3& camUp, float k) const {
+    if (ticks_ < 1) return;
+    const Vec3 c{base.x + camUp.x * 40.0f * k, base.y + camUp.y * 40.0f * k, base.z + camUp.z * 40.0f * k};
+    const auto at = [&](float r, float deg) {
+        const float x = r * cosDeg(deg) * k, y = r * sinDeg(deg) * k;
+        return Vec3{c.x + camRight.x * x + camUp.x * y, c.y + camRight.y * x + camUp.y * y,
+                    c.z + camRight.z * x + camUp.z * y};
+    };
+    // the disc: pieces of 36 degrees from the middle out, the texture going round once every four
+    if (alphaDown && disc_ && ticks_ <= discFade_.duration && discFade_.alpha > 0 && discRadius_ > 0) {
+        float u = 0.0f;
+        for (int a = 0; a < 360; a += 36) {
+            const float from = static_cast<float>(a), to = static_cast<float>(a + 36), across = u + 0.25f;
+            Quad q;
+            q.tex = alphaDown;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(discFade_.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = at(discRadius_, from), q.u[0] = u, q.v[0] = 0;
+            q.p[1] = at(discRadius_, to), q.u[1] = across, q.v[1] = 0;
+            q.p[2] = c, q.u[2] = u, q.v[2] = 1;
+            q.p[3] = c, q.u[3] = across, q.v[3] = 1;
+            out.add(q);
+            u = across >= 1.0f ? 0.0f : across;
+        }
+    }
+    if (alphaCenter)
+        for (const Spark& s : sparks_) {
+            if (ticks_ > s.fade.duration || s.fade.alpha <= 0) continue;
+            Quad q;
+            q.tex = alphaCenter;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(s.fade.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = c, q.u[0] = 0.5f, q.v[0] = 0;
+            q.p[1] = at(s.length, s.heading - s.spread), q.u[1] = 1, q.v[1] = 1;
+            q.p[2] = at(s.length, s.heading + s.spread), q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = q.p[2], q.u[3] = 0, q.v[3] = 1;
+            out.add(q);
+        }
+    // Flasher's flash: 20 across (2 world), facing the camera 10 above the feet, added
+    if (flash && kind_ == Kind::Flasher && ticks_ <= 70 && flashFade_.alpha > 0) {
+        const float h = 1.0f;
+        const Vec3 m{base.x, base.y + 1.0f, base.z};
+        Quad q;
+        q.tex = flash;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(flashFade_.alpha));
+        q.src = kSrcAlpha, q.dst = kOne;
+        const auto corner = [&](float sx, float sy) {
+            return Vec3{m.x + camRight.x * sx * h + camUp.x * sy * h, m.y + camRight.y * sx * h + camUp.y * sy * h,
+                        m.z + camRight.z * sx * h + camUp.z * sy * h};
+        };
+        q.p[0] = corner(-1, 1), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = corner(1, 1), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = corner(-1, -1), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = corner(1, -1), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Triple Attack's clouds --------------------------------------------------------------------------------------
 
 namespace {

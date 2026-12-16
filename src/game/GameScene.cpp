@@ -703,6 +703,9 @@ SkillFxDef skillFxDef(u16 id) {
         case 281: return {"enc_ice", false};          // SA_FROSTWEAPON
         case 282: return {"enc_wind", false};         // SA_LIGHTNINGLOADER
         case 283: return {"enc_earth", false};        // SA_SEISMICWEAPON
+        case 276: return {"\xb8\xc5\xc1\xf7\xb7\xce\xb5\xe5", false};  // SA_MAGICROD: 매직로드.str (EF_MAGICROD 244)
+        case 277: return {"spell", false};            // SA_SPELLBREAKER: spell.str (EF_SPELLBREAKER 234)
+        case 289: return {"\xb5\xf0\xbd\xba\xc6\xe7", false};  // SA_DISPELL: 디스펠.str (EF_DISPELL 235)
         case 384: return {"melt", false};             // WS_MELTDOWN
         case 387: return {"cart", false};             // WS_CARTBOOST
         case 390: return {"sword", false};            // ST_REJECTSWORD
@@ -719,6 +722,8 @@ SkillFxDef skillFxDef(u16 id) {
 const char* skillSfx(u16 id) {
     switch (id) {
         case 6: return "effect/swordman_provoke";        // SM_PROVOKE
+        case 276: return "effect/sage_magic rod";        // SA_MAGICROD (EF_MAGICROD wav)
+        case 277: return "effect/sage_spell breake";     // SA_SPELLBREAKER (EF_SPELLBREAKER wav)
         case 27: return "effect/warp";                   // AL_WARP
         case 35: return "effect/acolyte_cure";           // AL_CURE
         case 45: return "effect/ac_concentration";       // AC_CONCENTRATION

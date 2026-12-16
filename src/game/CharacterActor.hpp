@@ -163,6 +163,7 @@ public:
     // UI sprites like the mouse cursor where the caller drives the action and frame (the
     // frame is wrapped to that action's length). Only the body part (0) is composed.
     void renderActionFrame(SpriteBatch& sb, float x, float y, int action, int frame, float scale);
+    static float worldPerPx();  // world units per sprite pixel (the scale every world sprite is drawn at)
 
     // 3D path: draw the actor as a depth-tested billboard with its feet at
     // `feetWorld`, facing `dir`. Frame timing comes from the ACT per-action delay:

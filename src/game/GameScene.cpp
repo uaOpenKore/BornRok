@@ -22491,14 +22491,38 @@ void GameScene::render(Application& app) {
         emotes_.erase(std::remove_if(emotes_.begin(), emotes_.end(),
                                      [&](const Emote& e) { return time_ - e.born >= kEmoteSecs; }),
                       emotes_.end());
+        // Sized like the units under them (S. 16.12: «эмоции должны масштабироваться с объектами, а то они постоянно
+        // одного размера на экране»): the screen pixels of one world unit at the unit, times the world size of a
+        // sprite pixel -- the scale the unit's own sprite is drawn at, so zooming grows/shrinks both alike.
+        const auto pxScale = [&](u32 gid, float& out) {
+            Vec3 w;
+            if (gid == app.session().accountId) {
+                w = playerPos_;
+            } else {
+                const auto it = actors_.find(gid);
+                if (it == actors_.end()) return false;
+                w = it->second.pos;
+            }
+            const Vec4 a = lastVp_ * Vec4{w.x, w.y, w.z, 1.0f};
+            const Vec3 u = w + camUp_;
+            const Vec4 b = lastVp_ * Vec4{u.x, u.y, u.z, 1.0f};
+            if (a.w <= 0.0f || b.w <= 0.0f) return false;
+            const float dy = (a.y / a.w - b.y / b.w) * 0.5f * static_cast<float>(lastViewH_);
+            const float dx = (a.x / a.w - b.x / b.w) * 0.5f * static_cast<float>(lastViewW_);
+            out = std::sqrt(dx * dx + dy * dy) * CharacterActor::worldPerPx();
+            return out > 0.0f;
+        };
         for (const Emote& e : emotes_) {
             float sx = 0.0f, sy = 0.0f;
             const bool have = (e.gid == app.session().accountId) ? selfScreenPos(sx, sy)
                                                                  : actorScreenPos(e.gid, sx, sy);
+            float k = 1.0f;
+            if (!pxScale(e.gid, k)) k = 1.0f;
+            k = std::clamp(k, 0.15f, 4.0f);
             const auto vis = emoteVisible_.find(e.gid);
             if (have && (vis == emoteVisible_.end() || vis->second))  // hidden behind a house / model
-                emote_.renderActionFrame(sb, sx, sy - 56.0f, e.type,
-                                         static_cast<int>((time_ - e.born) * 10.0), 1.0f);
+                emote_.renderActionFrame(sb, sx, sy - 56.0f * k, e.type,
+                                         static_cast<int>((time_ - e.born) * 10.0), k);
         }
     }
     // Spirit spheres (Monk/Gunslinger) orbit the unit's upper body; devotion (Crusader) tethers the

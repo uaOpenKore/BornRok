@@ -1860,6 +1860,8 @@ bool CharacterActor::hasRenderableBody() const {
            (!spr_[0]->indexedFrames().empty() || !spr_[0]->rgbaFrames().empty());
 }
 
+float CharacterActor::worldPerPx() { return kWorldPerPx; }
+
 void CharacterActor::renderActionFrame(SpriteBatch& sb, float x, float y, int action, int frame,
                                        float scale) {
     if (!ready() || act_[0]->actions().empty()) return;

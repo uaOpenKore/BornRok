@@ -2586,6 +2586,7 @@ void GameScene::onExit(Application& app) {
     bashFlashes_.clear();
     darkness_.clear();
     bodyFlickers_.clear();
+    bodyTints_.clear();
     bodyShrinks_.clear();
     bodySpins_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
@@ -5399,6 +5400,8 @@ void GameScene::pumpStream(Application& app) {
                                                     "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                         }
                     }
+                    // Fling (501, GS_FLING): EF_RED_HIT on the target (PlaySkillEffect on TARGET; approximated tint)
+                    if (haveDst && sd.skillId == 501) playClientEffect(app, 548, sd.dst, dstPos);
                     // Counter Kick (419): EF_KICKEDBODY on the target (EF_hit2.wav at tick 17, EF_hit4.wav at 25; its kicked-body
                     // motion: no render rule) and EF_HITLINE5 on it aimed at the caster: streaks flying away from the caster
                     if (haveDst && sd.skillId == 419 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
@@ -6583,6 +6586,11 @@ void GameScene::pumpStream(Application& app) {
                             case 403: case 8004: ef = 505, onSrc = true; break;
                             case 1002: ef = 599, onSrc = true; break;
                             case 1005: ef = 602; break;
+                            // Kaupe (464): EF_BLUEBODY on the target + T_치잉.wav; Madness Canceller (504): EF_MADNESS_BLUE,
+                            // Adjustment (505) / Gatling Fever (517): EF_MADNESS_RED, on the gunslinger
+                            case 464: ef = 542; break;  // (its T_치잉.wav: played above)
+                            case 504: ef = 625, onSrc = true; break;
+                            case 505: case 517: ef = 626, onSrc = true; break;
                             // Longing for Freedom (487): EF_BEGINSPELL_N6 on the caster + ac_concentration.wav
                             case 487: ef = 843, onSrc = true, wav = "effect/ac_concentration.wav"; break;
                             default: break;
@@ -9761,6 +9769,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     bashFlashes_.clear();
     darkness_.clear();
     bodyFlickers_.clear();
+    bodyTints_.clear();
     bodyShrinks_.clear();
     bodySpins_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
@@ -12175,6 +12184,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 602:  // EF_QUAKEBODY4: ef_hit6.wav at tick 20, then red on even ticks to its end (60); (its quake: no rule)
             bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 50.0f / 255.0f, 50.0f / 255.0f}, 21, 60, false};
             timedSfx_.push_back({time_ + 20 * cfx::kTickSec, "effect/ef_hit6.wav", gid, at});
+            return true;
+        case 542: case 548: case 549: case 625: case 626:  // the blue / red body marks (BodyTint.js; approximated)
+            bodyTints_[gid] = {time_, static_cast<int>(effectId)};
             return true;
         case 429: case 431: case 434:  // EF_HITLINE4 / 6 / 7 (HitLine.js Streaks)
             hitStreaks_.push_back({cfx::HitStreaks(effectId == 429 ? 4 : effectId == 431 ? 6 : 7, time_, seed), gid, at});

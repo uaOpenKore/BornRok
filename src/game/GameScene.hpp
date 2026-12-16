@@ -471,7 +471,32 @@ private:
     // (EF_CLOAKING, CharacterOnly.js: alpha 50 every tick of its 250).
     struct BodyFlicker { double born; Vec3 color; int from = 4, to = 90; bool steady = false; float alpha = 1.0f; };
     std::unordered_map<u32, BodyFlicker> bodyFlickers_;
+    // The blue / red body marks (rbl Rag/BodyTint.js, flags 0x4000 / 0x40000 with a strength, tintPhase): the game's
+    // drawing of them is not in rbl, so APPROXIMATED (S. 16.12 "делай примерно"): the body's light pulled towards
+    // blue (0.35,0.35,1) or red (1,0.35,0.35) by strength/50. Kinds by effect id: 542 EF_BLUEBODY (tick/3, ticks
+    // 0-150), 548 / 549 EF_RED_HIT / EF_BLUE_HIT (tick*3, ticks 0-16), 625 / 626 EF_MADNESS_BLUE / RED (20 every
+    // fourth tick, 60 ticks).
+    struct BodyTint { double born; int effectId; };
+    std::unordered_map<u32, BodyTint> bodyTints_;
+    Vec3 bodyTint(u32 gid, Vec3 light) const {
+        auto it = bodyTints_.find(gid);
+        if (it == bodyTints_.end()) return light;
+        const long tick = static_cast<long>((time_ - it->second.born) / cfx::kTickSec);
+        int strength = 0;
+        switch (it->second.effectId) {
+            case 542: strength = tick <= 150 ? static_cast<int>(tick / 3) : 0; break;
+            case 548: case 549: strength = tick <= 16 ? static_cast<int>(tick * 3) : 0; break;
+            default: strength = tick < 60 && tick % 4 == 0 ? 20 : 0; break;
+        }
+        if (strength <= 0) return light;
+        const float k = std::min(1.0f, static_cast<float>(strength) / 50.0f);
+        const bool blue = it->second.effectId == 542 || it->second.effectId == 549 || it->second.effectId == 625;
+        const Vec3 c = blue ? Vec3{0.35f, 0.35f, 1.0f} : Vec3{1.0f, 0.35f, 0.35f};
+        return Vec3{light.x * (1.0f + (c.x - 1.0f) * k), light.y * (1.0f + (c.y - 1.0f) * k),
+                    light.z * (1.0f + (c.z - 1.0f) * k)};
+    }
     Vec3 bodyFlicker(u32 gid, Vec3 light) const {
+        light = bodyTint(gid, light);
         auto it = bodyFlickers_.find(gid);
         if (it == bodyFlickers_.end()) return light;
         const long tick = static_cast<long>((time_ - it->second.born) / cfx::kTickSec);

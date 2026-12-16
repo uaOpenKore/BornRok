@@ -59,6 +59,8 @@ public:
     // pumpUploads), models, water, grass. The renderer must be empty (fresh or destroyed).
     bool finish(Application& app, std::unique_ptr<MapPrep> prep);
     void destroy();
+    // RAM this map holds, by part, for the [mem] log (S. 16.12: «можешь померять через лог»): "ground 12.3, ..."
+    u64 cpuBytes(std::string* parts = nullptr) const;
     bool ready() const { return ready_; }
     // Is the ground at world (wx, wz) sand? Footprints (uaRO-HD 3.0.25). Decided once per map at load from the
     // colour of the part of its texture each ground cell shows (S. 2026-12-13: sand is yellow with shades, and

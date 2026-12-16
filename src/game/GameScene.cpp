@@ -1,5 +1,6 @@
 #include "game/GameScene.hpp"
 #include "core/FrameProf.hpp"
+#include "core/SysMem.hpp"
 #include "core/thread/ThreadRole.hpp"
 #include "world/NeighborGround.hpp"
 #include "world/WorldPlace.hpp"
@@ -8454,6 +8455,7 @@ void GameScene::updatePrefetch(Application& app) {
                 log::info("[seamless] '{}' ready in standby: background {:.0f} ms (files {:.0f}, cpu {:.0f}), then {:.0f} ms "
                           "on the game thread",
                           name, bgMs, filesMs, cpuMs, gpuMs);
+                logStandbyMem(name, "ready");
                 standby_.push_back({name, std::move(r), time_, prefetchSrv_});
                 trimStandby(app, asciiLower(stripExt(app.session().mapName)));
             } else {
@@ -8565,6 +8567,7 @@ void GameScene::updatePrefetch(Application& app) {
         prefetchName_ = bestName;
         prefetchSrv_ = diagSrv;
         prefetchStartT_ = time_;
+        prefetchRss0_ = readProcessRssBytes();
         Vfs* vfs = &app.vfs();
         prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName]() {
             prof::g_background = true;
@@ -8581,6 +8584,7 @@ void GameScene::updatePrefetch(Application& app) {
     prefetchName_ = bestName;
     prefetchSrv_ = best->to;
     prefetchStartT_ = time_;
+    prefetchRss0_ = readProcessRssBytes();
     Vfs* vfs = &app.vfs();
     prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
@@ -9031,9 +9035,30 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
     else
         log::info("[seamless] freeing '{}' ({:.0f} cells off '{}'; {} in standby)", pick->name, pickFar * 2.0f, srv,
                   standby_.size() - 1);
+    const std::string gone = pick->name;
+    const i64 rss0 = readProcessRssBytes();
     pick->r->destroy();
     standby_.erase(pick);
+    log::info("[mem] freed '{}': rss {} MB", gone, (readProcessRssBytes() - rss0) / 1048576);
+    logStandbyMem("", "after the free");
     return true;
+}
+
+// [mem] (S. 16.12: «можешь померять через лог»): what one map holds in RAM by part, and all of them.
+void GameScene::logStandbyMem(const std::string& name, const char* when) {
+    u64 total = 0;
+    for (const StandbyMap& sm : standby_) {
+        std::string parts;
+        const u64 b = sm.r->cpuBytes(sm.name == name ? &parts : nullptr);
+        total += b;
+        if (sm.name == name)
+            log::info("[mem] '{}' {}: holds {} MB in RAM ({} MB); rss {} MB more than when its prepare began", name, when,
+                      b / 1048576, parts, (readProcessRssBytes() - prefetchRss0_) / 1048576);
+    }
+    std::string curParts;
+    const u64 cur = renderer_.ready() ? renderer_.cpuBytes(&curParts) : 0;
+    log::info("[mem] {} standby map(s) hold {} MB, the current '{}' {} MB ({} MB); rss {} MB", standby_.size(),
+              total / 1048576, mapBase_, cur / 1048576, curParts, readProcessRssBytes() / 1048576);
 }
 
 void GameScene::noteDrawnTouching() {

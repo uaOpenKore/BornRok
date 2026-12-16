@@ -27,6 +27,7 @@ public:
     // When false the water level is meaningless, so the under-water skip is not applied.
     bool load(Application& app, const MapData& map, bool hasWater, Prepared* pre = nullptr);
     void destroy();
+    u64 cpuBytes() const { return clumps_.capacity() * sizeof(Clump) + chunks_.capacity() * sizeof(Chunk); }
     bool ready() const { return ready_; }
 
     // Draws the grass on view 0. Rebuilds the mesh first if the height fraction changed; skips entirely

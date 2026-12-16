@@ -963,4 +963,12 @@ std::vector<SeamModel> ModelRenderer::seamModels(const MapData& map, const Mat4&
     }
     return out;
 }
+u64 ModelRenderer::cpuBytes() const {
+    u64 b = 0;
+    for (const PendingTex& p : pendingTex_) b += p.data.capacity();
+    for (const NrmReady& n : pendingNrm_) b += n.data.capacity();
+    return b;
+}
+
 }  // namespace uaro
+

@@ -407,4 +407,10 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
     }
 }
 
+u64 WaterRenderer::cpuBytes() const {
+    u64 b = quadCell_.capacity() * sizeof(u32);
+    for (const Image& im : pending_) b += im.rgba.capacity();
+    return b;
+}
+
 } // namespace uaro

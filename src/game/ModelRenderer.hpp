@@ -30,6 +30,7 @@ public:
     // thread: the seamless-warp prefetch runs it in the background). load() takes the result instead of doing it.
     static std::shared_ptr<ModelTexPrep> prepareTextures(Vfs& vfs, const MapData& map, unsigned threads);
     void destroy();
+    u64 cpuBytes() const;  // RAM it holds (textures waiting for upload), for the [mem] log
     bool ready() const { return ready_; }
 
     // camPos/playerPos are world-space; placements between the two (near the

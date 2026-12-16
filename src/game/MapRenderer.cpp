@@ -4,6 +4,7 @@
 #include "core/FrameProf.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -922,6 +923,41 @@ void MapRenderer::renderWater(double time, const ReflectionParams& refl) const {
 float MapRenderer::waterLevelY() const {
     if (!water_.ready()) return std::numeric_limits<float>::quiet_NaN();
     return -map_.rsw.water().level * 0.1f;  // same -h*0.1 world convention as WaterRenderer/ground
+}
+
+u64 MapRenderer::cpuBytes(std::string* parts) const {
+    const MapData& m = map_;
+    auto vb = [](const auto& v) {
+        return static_cast<u64>(v.capacity()) * sizeof(typename std::decay_t<decltype(v)>::value_type);
+    };
+    u64 texDecoded = 0;
+    for (const auto& t : m.textures)
+        if (t) texDecoded += t->rgba.capacity();
+    u64 rsm = 0;
+    for (const Rsm& r : m.rsmCache)
+        for (const RsmNode& n : r.nodes())
+            rsm += vb(n.vertices) + vb(n.tvertices) + vb(n.faces) + vb(n.posKeys) + vb(n.rotKeys);
+    u64 pend = 0;
+    for (const auto& p : pendingGround_) pend += p.chain.capacity();
+    for (const auto& p : pendingRelief_) pend += p.chain.capacity();
+    const u64 mesh = vb(m.ground.vertices) + vb(m.ground.indices) + vb(m.ground.batches);
+    const u64 gnd = vb(m.gnd.cubes()) + vb(m.gnd.surfaces()) + vb(m.gnd.lightmap());
+    const u64 seam = vb(m.cubesLoaded) + vb(m.rim);
+    const u64 gat = m.gat ? vb(m.gat->cells()) : 0;
+    const u64 cells = vb(cellLight_) + vb(sandCells_) + vb(ownHidden_);
+    const u64 models = models_.cpuBytes(), water = water_.cpuBytes(), grass = grass_.cpuBytes();
+    const u64 total = mesh + gnd + seam + gat + cells + texDecoded + rsm + pend + models + water + grass;
+    if (parts) {
+        auto mb = [](u64 b) { return static_cast<double>(b) / 1048576.0; };
+        char buf[512];
+        std::snprintf(buf, sizeof(buf),
+                      "ground mesh %.1f, gnd %.1f, seam copies %.1f, gat %.1f, cell tables %.1f, decoded textures %.1f, "
+                      "rsm %.1f, ground uploads waiting %.1f, model uploads waiting %.1f, water %.1f, grass %.1f",
+                      mb(mesh), mb(gnd), mb(seam), mb(gat), mb(cells), mb(texDecoded), mb(rsm), mb(pend), mb(models),
+                      mb(water), mb(grass));
+        *parts = buf;
+    }
+    return total;
 }
 
 } // namespace uaro

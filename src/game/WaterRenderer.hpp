@@ -45,6 +45,7 @@ public:
     static std::vector<Image> decodeFrames(const Vfs& vfs, const MapData& map);
     bool load(Application& app, const MapData& map, std::vector<Image>* frames = nullptr);
     void destroy();
+    u64 cpuBytes() const;  // RAM it holds (frames waiting for upload, the cell table)
     bool ready() const { return ready_; }
     // The decoded frames load() left for later, uploaded within `budgetBytes` (the budget is spent).
     void pumpFrames(u64& budgetBytes);

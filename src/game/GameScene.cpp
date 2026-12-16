@@ -2566,6 +2566,7 @@ void GameScene::onExit(Application& app) {
     auras_.clear();
     castRings_.clear();
     levelAuras_.clear();
+    sparkleAuras_.clear();
     gravityRings_.clear();
     groundScopes_.clear();
     lockOns_.clear();
@@ -9767,6 +9768,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     castBars_.clear();     // drop any in-progress cast bars across the warp
     castRings_.clear();
     levelAuras_.clear();
+    sparkleAuras_.clear();
     gravityRings_.clear();
     groundScopes_.clear();
     lockOns_.clear();
@@ -12666,6 +12668,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 514:  // EF_GI_EXPLOSION (CastRing.js closing): Gravitation Field's four blue rings closing in, 300 ticks
             gravityRings_.push_back({cfx::CastRings(514, time_, 300, seed), at});
+            return true;
+        case 201: case 398: case 680: case 881:  // EF_LEVEL99_2 / _6 / EF_GREEN99_6 / EF_LEVEL99_150 (DoubleRing.js)
+            sparkleAuras_[gid] = {effectId, time_};
             return true;
         case 200: case 397: case 679:  // EF_LEVEL99 / EF_LEVEL99_5 / EF_GREEN99_5 (CastRing.js triple): three rings
             // round the unit for good, silent
@@ -19801,6 +19806,51 @@ void GameScene::render(Application& app) {
                 for (GravityRingsFx& g : gravityRings_) {
                     g.eff.advance(time_);
                     g.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, g.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // The level 99 aura's sparkle squares (DoubleRing.js), following the unit for good: two squares a pair, the
+            // second turned 23 degrees, breathing half a turn apart (3 degrees a tick) between 0.8 and 1 of `distance`.
+            if (!sparkleAuras_.empty()) {
+                struct Pair { const char* tex; float distance; u8 r, g, b; };
+                for (auto it = sparkleAuras_.begin(); it != sparkleAuras_.end();) {
+                    Vec3 p;
+                    if (it->first == app.session().accountId) p = playerPos_;
+                    else if (auto a = actors_.find(it->first); a != actors_.end() && a->second.dyingUntil <= 0) p = a->second.pos;
+                    else { it = sparkleAuras_.erase(it); continue; }
+                    Pair pairs[2] = {{"pikapika2.bmp", 15.0f, 255, 255, 255}, {nullptr, 0, 0, 0, 0}};
+                    if (it->second.effectId == 680) pairs[0] = {"pikapika2.bmp", 15.0f, 35, 255, 35};
+                    else if (it->second.effectId == 881)
+                        pairs[0] = {"emp shock.tga", 15.0f, 105, 105, 255}, pairs[1] = {"cir0002.bmp", 24.0f, 35, 35, 255};
+                    const long ticks = static_cast<long>(std::floor((time_ - it->second.born) / cfx::kTickSec)) + 1;
+                    for (const Pair& pr : pairs) {
+                        if (!pr.tex) continue;
+                        const Texture* tex = fxTexture(app, pr.tex);
+                        if (!tex) continue;
+                        for (int sq = 0; sq < 2; ++sq) {
+                            const int phase = static_cast<int>((sq * 180 + 3 * ticks) % 360);
+                            const float radius =
+                                (pr.distance * 0.8f + pr.distance * 0.1f * (cfx::sinDeg(static_cast<float>(phase)) + 1.0f)) * cfx::kWorldPerUnit;
+                            Vec3 c[4];
+                            int angle = sq * 23;
+                            for (int i = 0; i < 4; ++i) {
+                                if (i > 0) angle = angle + 90 >= 360 ? angle - 270 : angle + 90;
+                                c[i] = Vec3{p.x - cfx::cosDeg(static_cast<float>(angle)) * radius, p.y + 0.1f,
+                                            p.z + cfx::sinDeg(static_cast<float>(angle)) * radius};
+                            }
+                            // teiRect [one, two, three, four]: four (0,0), three (1,0), one (0,1), two (1,1)
+                            cfx::Quad q;
+                            q.tex = tex;
+                            q.abgr = cfx::packColor(pr.r, pr.g, pr.b, 200);
+                            q.src = cfx::kSrcAlpha, q.dst = cfx::kOne;
+                            q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+                            q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+                            q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+                            q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+                            cfxBatch_.add(q);
+                        }
+                    }
+                    ++it;
                 }
                 cfxBatch_.flush(pass);
             }

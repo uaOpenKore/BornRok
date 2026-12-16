@@ -402,6 +402,10 @@ private:
     std::unordered_map<u32, cfx::Level99Aura> auras_;
     std::unordered_map<u32, cfx::CastRings> castRings_;  // gid -> its casting circle (cast aura)
     std::unordered_map<u32, cfx::CastRings> levelAuras_;
+    // The level 99 aura's sparkle (EF_LEVEL99_2/_6, EF_GREEN99_6, EF_LEVEL99_150; rbl Rag/DoubleRing.js, CRagEffect
+    // TexturedDoubleRing): pairs of flat squares 1 above the ground under the unit, for good. Keyed by unit.
+    struct SparkleAuraFx { u32 effectId = 0; double born = 0.0; };
+    std::unordered_map<u32, SparkleAuraFx> sparkleAuras_;
     struct GravityRingsFx { cfx::CastRings eff; Vec3 pos; };
     std::vector<GravityRingsFx> gravityRings_;  // EF_GI_EXPLOSION, where it went off  // gid -> EF_LEVEL99's rings, for good (not a cast's)
     struct GroundScopeFx { u16 skillId = 0, x = 0, y = 0; double start = 0.0, end = 0.0; };

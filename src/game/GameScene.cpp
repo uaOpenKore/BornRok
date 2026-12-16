@@ -2395,6 +2395,7 @@ void GameScene::onExit(Application& app) {
     healBursts_.clear();
     agiStreaks_.clear();
     meleeHits_.clear();
+    critBursts_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -4865,6 +4866,11 @@ void GameScene::pumpStream(Application& app) {
                                 meleeHits_.push_back({cfx::MeleeHit(time_ + 0.2 * i, ++seed, facing), ad.dst, dstPos});
                             if (ad.damage2 > 0)
                                 meleeHits_.push_back({cfx::MeleeHit(time_ + 0.35, ++seed, facing), ad.dst, dstPos});
+                            // a critical one also bursts on the screen (EF_HIT2)
+                            if (ad.type == 10) {
+                                critBursts_.push_back({cfx::ScreenBurst(time_, ++seed), ad.dst, dstPos});
+                                playWorldSfx(app, "effect/ef_hit2.wav", dstPos);
+                            }
                         }
                         if (haveDst && ad.damage > 0) {  // a real hit: flinch the victim (dmotion-timed)
                             const double hurtSecs = ad.dmotion > 0
@@ -8358,6 +8364,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     healBursts_.clear();
     agiStreaks_.clear();
     meleeHits_.clear();
+    critBursts_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15807,6 +15814,20 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Critical hits' screen bursts (EF_HIT2), following the hit one, 20 px above its place.
+            if (!critBursts_.empty()) {
+                critBursts_.erase(std::remove_if(critBursts_.begin(), critBursts_.end(),
+                                                 [&](const CritBurstFx& c) { return c.eff.finished(time_); }),
+                                  critBursts_.end());
+                const Texture* lens[2] = {fxTexture(app, "lens1.tga"), fxTexture(app, "lens2.tga")};
+                for (CritBurstFx& c : critBursts_) {
+                    if (c.gid == app.session().accountId) c.pos = playerPos_;
+                    else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
+                    c.eff.advance(time_);
+                    c.eff.draw(cfxBatch_, lens, c.pos, pass.right, pass.up, CharacterActor::worldPerPx());
+                }
+                cfxBatch_.flush(pass);
             }
             // Increase Agility's rising streaks (EF_INCAGILITY), following the unit.
             if (!agiStreaks_.empty()) {

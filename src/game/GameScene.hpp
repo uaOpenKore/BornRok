@@ -411,6 +411,8 @@ private:
     std::vector<AgiStreakFx> agiStreaks_;  // Increase Agility's streaks (EF_INCAGILITY)
     struct MeleeHitFx { cfx::MeleeHit eff; u32 gid = 0; Vec3 pos; };
     std::vector<MeleeHitFx> meleeHits_;  // the client's hit (EF_HIT1) on connecting blows
+    struct CritBurstFx { cfx::ScreenBurst eff; u32 gid = 0; Vec3 pos; };
+    std::vector<CritBurstFx> critBursts_;  // critical hits' screen bursts (EF_HIT2)
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

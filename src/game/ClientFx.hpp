@@ -496,6 +496,33 @@ private:
     Spark sparks_[4];
 };
 
+// The critical hit's burst (EF_HIT2, roBrowserLegacy Rag/ScreenHit.js Hit2 + Endure.js ScreenPicture), drawn flat on
+// the screen 20 px above the character's place: eight sparks (lens1.tga and lens2.tga in turn) every 45 degrees, each
+// up to 15 off and 0 to 4 out, standing on its place turned along its heading, flying out at 0.5 to 4.9 px a tick and
+// slowing to a stop, narrowing from 5-19 px to nothing and growing ever faster from 20-39 px long, for 10 to 29 ticks,
+// fading in over 8. Alpha blended. Screen pixels are the client's (an 800 x 600 screen); `worldPerPx` turns them
+// into world units at the character.
+class ScreenBurst {
+public:
+    ScreenBurst(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 31; }
+    double born() const { return born_; }
+    void draw(QuadBatch& out, const Texture* const lens[2], const Vec3& base, const Vec3& camRight, const Vec3& camUp,
+              float worldPerPx) const;
+
+private:
+    struct Spark {
+        float heading = 0, speed = 0, accel = 0, width = 0, widthSpeed = 0, height = 0, heightSpeed = 1.5f;
+        float startX = 0, startY = 0, movedX = 0, movedY = 0, alpha = 0;
+        int duration = 0, tick = 0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    Spark sparks_[8];
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

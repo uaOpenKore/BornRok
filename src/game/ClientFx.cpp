@@ -1159,6 +1159,70 @@ void MeleeHit::drawBand(QuadBatch& out, const Texture* ring, const Vec3& base) c
     }
 }
 
+// ---- Critical hit burst -------------------------------------------------------------------------------------------
+
+ScreenBurst::ScreenBurst(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    for (int i = 0; i < 8; ++i) {
+        Spark& s = sparks_[i];
+        const float degree = static_cast<float>(i * 45);
+        s.duration = rnd_.range(20) + 10;
+        s.heading = degree - 15.0f + static_cast<float>(rnd_.range(30));
+        s.speed = static_cast<float>(rnd_.range(45) + 5) / 10.0f;
+        s.accel = -(s.speed / s.duration) * 0.5f;
+        s.width = static_cast<float>(rnd_.range(15) + 5);
+        s.height = static_cast<float>(rnd_.range(20) + 20);
+        s.widthSpeed = -s.width / s.duration;
+        const float spread = static_cast<float>(rnd_.range(5));
+        s.startX = sinDeg(degree) * spread;
+        s.startY = cosDeg(degree) * -spread - 20.0f;
+    }
+}
+
+void ScreenBurst::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 32) {
+        ++ticks_;
+        for (Spark& s : sparks_) {
+            if (s.tick > s.duration) continue;
+            s.speed += s.accel;
+            s.heightSpeed += 0.25f;
+            s.width += s.widthSpeed;
+            s.height += s.heightSpeed;
+            s.movedX += sinDeg(static_cast<float>(static_cast<int>(s.heading))) * s.speed;
+            s.movedY -= cosDeg(static_cast<float>(static_cast<int>(s.heading))) * s.speed;
+            s.alpha = std::min(254.0f, s.alpha + 254.0f * 0.125f);
+            ++s.tick;
+        }
+    }
+}
+
+void ScreenBurst::draw(QuadBatch& out, const Texture* const lens[2], const Vec3& base, const Vec3& camRight,
+                       const Vec3& camUp, float k) const {
+    for (int i = 0; i < 8; ++i) {
+        const Spark& s = sparks_[i];
+        const Texture* tex = lens[i % 2];
+        if (!tex || s.tick < 1 || s.tick > s.duration || s.width <= 0.0f) continue;
+        // standing on its place, along its roll (= its heading): from 0 to -2 x height
+        const float sn = sinDeg(static_cast<float>(static_cast<int>(s.heading)));
+        const float cs = cosDeg(static_cast<float>(static_cast<int>(s.heading)));
+        const float x = s.startX + s.movedX, y = s.startY + s.movedY, w = s.width, head = -2.0f * s.height;
+        const auto at = [&](float px, float py) {  // screen px from the character's place -> world
+            const float sx = (x + px) * k, sy = -(y + py) * k;
+            return Vec3{base.x + camRight.x * sx + camUp.x * sy, base.y + camRight.y * sx + camUp.y * sy,
+                        base.z + camRight.z * sx + camUp.z * sy};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(s.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = at(-w * cs, -w * sn), q.u[0] = 0, q.v[0] = 1;                            // bottom left
+        q.p[1] = at(w * cs, w * sn), q.u[1] = 1, q.v[1] = 1;                              // bottom right
+        q.p[2] = at(-w * cs - head * sn, -w * sn + head * cs), q.u[2] = 0, q.v[2] = 0;  // top left
+        q.p[3] = at(w * cs - head * sn, w * sn + head * cs), q.u[3] = 1, q.v[3] = 0;    // top right
+        out.add(q);
+    }
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

@@ -2608,6 +2608,7 @@ void GameScene::onExit(Application& app) {
     hitStreaks_.clear();
     fireworks_.clear();
     confetti_.clear();
+    rainbows_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -9794,6 +9795,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     hitStreaks_.clear();
     fireworks_.clear();
     confetti_.clear();
+    rainbows_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -12174,6 +12176,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         // Effects the skills already draw, here by id too (scripts' specialeffect, the 0x1f3 / 0x284 packets), on the
         // unit or where it stands; their sounds as the rbl Rag files have them
+        case 410:  // EF_RAINBOW (Rainbow.js)
+            if (rainbows_.size() >= 8) rainbows_.erase(rainbows_.begin());
+            rainbows_.push_back({cfx::Rainbow(time_), at, Vec3{}});
+            return true;
         case 347: case 1038:  // EF_COLORPAPER (wedding.wav) / EF_COLORPAPER2 (silent) (Confetti.js)
             if (confetti_.size() >= 8) confetti_.erase(confetti_.begin());
             confetti_.push_back({cfx::Confetti(time_, seed), at});
@@ -18846,6 +18852,20 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Rainbows (EF_RAINBOW), standing across the way the camera looked when they began.
+            if (!rainbows_.empty()) {
+                std::erase_if(rainbows_, [&](const RainbowFx& r) { return r.eff.finished(time_); });
+                for (RainbowFx& r : rainbows_) {
+                    if (!r.set) {
+                        const float len = std::sqrt(pass.right.x * pass.right.x + pass.right.z * pass.right.z);
+                        r.across = len > 0.0f ? Vec3{pass.right.x / len, 0.0f, pass.right.z / len} : Vec3{1.0f, 0.0f, 0.0f};
+                        r.set = true;
+                    }
+                    r.eff.advance(time_);
+                    r.eff.draw(cfxBatch_, fxTexture(app, "alpha_center.tga"), r.pos, r.across);
                 }
                 cfxBatch_.flush(pass);
             }

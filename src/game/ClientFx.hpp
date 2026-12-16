@@ -755,6 +755,24 @@ private:
     Spark sparks_[4];
 };
 
+// A rainbow (EF_RAINBOW, roBrowserLegacy Rag/Rainbow.js, CRagEffect Rainbow, PP_RAINBOW drawn by RenderRainbow):
+// where the unit was, a half circle 50 across and twice as high standing across the way the camera looked then, in
+// seven bands (red, orange, yellow, green, blue, indigo, violet, each 5 in 100 inward) of 21 pieces each, added, each
+// piece a 21st of alpha_center.tga down. It turns a degree a tick about its middle, brightening one a tick for 180
+// ticks, then fading one a tick for 180 more (300 ticks in all). `across` is the world direction it stands across.
+class Rainbow {
+public:
+    explicit Rainbow(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& across) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int alpha_ = 0, roll_ = 0;
+};
+
 // The wedding's confetti (EF_COLORPAPER / EF_COLORPAPER2, roBrowserLegacy Rag/Confetti.js, CRagEffect WeddingBurst,
 // PP_COLORPAPER drawn by RenderColorPaper): fifty handfuls of four little squares of white02.bmp (0.3-0.6), each its
 // own colour, added, falling at 0.25-0.5 a tick from 110-160 above a spot up to 50 each way from where it was thrown,

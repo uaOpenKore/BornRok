@@ -4146,6 +4146,48 @@ namespace {
 int clientHeading(float x, float y);
 }  // namespace
 
+void Rainbow::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        ++ticks_;
+        if (ticks_ <= 180) ++alpha_, ++roll_;
+        else if (ticks_ <= 360) --alpha_, ++roll_;
+        alpha_ = std::clamp(alpha_, 0, 250);
+    }
+}
+
+void Rainbow::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& across) const {
+    if (!tex || alpha_ <= 0) return;
+    static const int kBands[7][3] = {{255, 0, 0},   {255, 126, 0}, {255, 255, 0}, {0, 255, 0},
+                                     {0, 0, 255},   {115, 50, 200}, {255, 0, 255}};
+    // a point of the half circle (client units: 50 round, twice as high), the share of it in
+    const auto point = [&](int angle, int band) {
+        const float scale = 1.0f - band * 0.05f;
+        const float a = cosDeg(static_cast<float>(angle)) * 50.0f * scale * kWorldPerUnit;
+        const float up = sinDeg(static_cast<float>(angle)) * 50.0f * scale * 2.0f * kWorldPerUnit;
+        return Vec3{base.x + across.x * a, base.y - up, base.z + across.z * a};  // (client y down: world up is -y)
+    };
+    const auto wrap = [](int a) { return a >= 360 ? a - 360 : a; };
+    for (int band = 0; band < 7; ++band) {
+        int piece = 0;
+        for (int count = 0; count <= 180; count += 9) {
+            const int from = wrap(count + roll_ % 360), to = wrap(count + roll_ % 360 + 9);
+            const float top = piece == 0 ? 0.0f : piece / 21.0f, bottom = (piece + 1) / 21.0f;
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(kBands[band][0], kBands[band][1], kBands[band][2], alpha_);
+            q.src = kSrcAlpha, q.dst = kOne;
+            // one = outer far end (1,top), two = inner far end (1,bottom), three = inner near (0,bottom), four = outer near (0,top)
+            q.p[0] = point(from, band), q.u[0] = 0, q.v[0] = top;
+            q.p[1] = point(to, band), q.u[1] = 1, q.v[1] = top;
+            q.p[2] = point(from, band + 1), q.u[2] = 0, q.v[2] = bottom;
+            q.p[3] = point(to, band + 1), q.u[3] = 1, q.v[3] = bottom;
+            out.add(q);
+            piece = std::min(piece + 1, 20);
+        }
+    }
+}
+
 Confetti::Confetti(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
     for (int handful = 0; handful < 50; ++handful)
         for (int i = 0; i < 4; ++i) {

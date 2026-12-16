@@ -978,6 +978,8 @@ private:
                       std::array<int, 4> facing{-1, -1, -1, -1}; u32 toward = 0; };
     std::vector<SpriteFx> spriteFxs_;
     struct KouenkaFx { cfx::Kouenka eff; Vec3 pos; };
+    struct KyrieCageFx { cfx::KyrieCage eff; u32 gid = 0; Vec3 pos; };
+    std::vector<KyrieCageFx> kyrieCages_;  // barrier cages (EF_GUARD family)
     std::vector<KouenkaFx> kouenkas_;  // Kouenka's burning petals (EF_KOUENKA)
     std::unordered_map<std::string, std::unique_ptr<CharacterActor>> spriteFxActors_;
     CharacterActor fireball_;

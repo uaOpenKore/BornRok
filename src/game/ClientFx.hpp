@@ -1728,6 +1728,28 @@ private:
     std::vector<Blade> blades_;
 };
 
+// The barrier cage round a unit (roBrowserLegacy Rag/KyrieGuard.js, CRagEffect KyrieGuard's PP_GUARD drawn by
+// RenderSphereCage): the front of a sphere 7.8 across and 9.8 up facing the way the unit faces, 5 cells round by 3 up,
+// 45 degrees apart, each three panels deep: an inner and a middle one of guardK.tga, added, and an outer lit one of
+// guardK2.tga, blended, which drifts out 0.1 a tick once it fades; the middle row's cells a little bigger. It
+// brightens 20 a tick to 100 and from its 27th tick fades 6 a tick. `look` (the client's colours): 0 Kyrie's
+// EF_GUARD green, 2 EF_GUARD3 (Anti Magic) orange, 3 EF_MAXPAIN, 4 EF_IMMUNE_PROPERTY, 5 EF_GUARD5 blue (no lit outer).
+class KyrieCage {
+public:
+    KyrieCage(double born, int look, int life) : born_(born), look_(look), life_(life) {}
+    // facing: the unit's render angle in degrees ((server direction + 4) * 45)
+    void advance(double now, int facing);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    // tex[0] guardK.tga, tex[1] guardK2.tga
+    void draw(QuadBatch& out, const Texture* const tex[2], const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    int look_ = 0, life_ = 200, process_ = 0, alpha_ = 0, facing_ = 0;
+    long ticks_ = 0;
+    float drift_ = 0.0f;
+};
+
 // Kouenka's burning petals (EF_KOUENKA, roBrowserLegacy Rag/Kouenka.js, CRagEffect SakuraFireArrow's PP_KOUENKA
 // moved by PrimKouenka): for its first 20 ticks a petal a tick, 8 out from where the unit stood at a random way, the
 // cherry blossom sprite (이팩트/sakura01, one of its three actions, a frame every 4 ticks, looping) 0.31 to 0.39 its

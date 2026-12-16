@@ -1306,6 +1306,72 @@ void SlashSpin::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
     }
 }
 
+// ---- The barrier cage ---------------------------------------------------------------------------------------------
+
+void KyrieCage::advance(double now, int facing) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life_) {
+        ++process_;
+        facing_ = ((facing + 270) % 360 + 360) % 360;  // it faces the way the unit faces
+        if (process_ > 26) {
+            drift_ += 0.1f;
+            if (alpha_ > 0) alpha_ = std::max(0, alpha_ - 6);
+        } else if (alpha_ < 100) {
+            alpha_ += 20;
+        }
+        ++ticks_;
+    }
+}
+
+void KyrieCage::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& base) const {
+    if (ticks_ < 1 || alpha_ <= 0) return;
+    static constexpr int kLooks[6][3][3] = {
+        {{205, 255, 205}, {155, 255, 155}, {225, 255, 225}}, {{255, 255, 255}, {255, 255, 255}, {255, 255, 255}},
+        {{255, 155, 0}, {255, 155, 0}, {255, 155, 0}},       {{255, 100, 0}, {255, 100, 0}, {255, 100, 0}},
+        {{255, 150, 255}, {255, 150, 255}, {255, 150, 255}}, {{100, 100, 255}, {100, 100, 255}, {100, 100, 255}}};
+    const int look = std::clamp(look_, 0, 5);
+    const bool outerLit = look != 5;
+    const auto wrap = [](int a) { return a >= 360 ? a - 360 : a < 0 ? a + 360 : a; };
+    const float inner = 7.8f;
+    const float layers[3][2] = {{inner, inner + 2.0f}, {inner + 0.2f, inner}, {inner + 0.4f + drift_, inner}};
+    for (int row = 0; row < 3; ++row) {
+        const float half = row == 1 ? 3.0f : 2.0f;
+        const int up = row * 45 - 45;
+        for (int column = 0; column < 5; ++column) {
+            const int round = facing_ + column * 45 - 90;
+            for (int layer = 0; layer < 3; ++layer) {
+                const float radius = layers[layer][0], drop = layers[layer][1];
+                const float across = radius * cosDeg(static_cast<float>(wrap(up)));
+                const Vec3 middle{across * cosDeg(static_cast<float>(wrap(round))),
+                                  radius * sinDeg(static_cast<float>(wrap(up))) - drop,
+                                  across * sinDeg(static_cast<float>(wrap(round)))};
+                const float tilt = static_cast<float>(wrap(90 + up)), turn = static_cast<float>(wrap(round - 90));
+                const auto corner = [&](float x, float y) {
+                    const float z = y * cosDeg(tilt);
+                    const Vec3 c{x * cosDeg(turn) - z * sinDeg(turn) + middle.x, y * sinDeg(tilt) + middle.y,
+                                 x * sinDeg(turn) + z * cosDeg(turn) + middle.z};
+                    const Vec3 w = toWorld(c);
+                    return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+                };
+                const bool lit = layer == 2 && outerLit;
+                const Texture* t = tex[lit ? 1 : 0];
+                if (!t) continue;
+                const int* rgb = kLooks[look][layer];
+                Quad q;
+                q.tex = t;
+                q.abgr = packColor(rgb[0], rgb[1], rgb[2], alpha_);
+                q.src = kSrcAlpha, q.dst = lit ? kInvSrcAlpha : kOne;
+                // one (h,h) 0,1; two (-h,h) 1,1; three (-h,-h) 1,0; four (h,-h) 0,0
+                q.p[0] = corner(half, -half), q.u[0] = 0, q.v[0] = 0;
+                q.p[1] = corner(-half, -half), q.u[1] = 1, q.v[1] = 0;
+                q.p[2] = corner(half, half), q.u[2] = 0, q.v[2] = 1;
+                q.p[3] = corner(-half, half), q.u[3] = 1, q.v[3] = 1;
+                out.add(q);
+            }
+        }
+    }
+}
+
 // ---- Kouenka's burning petals -----------------------------------------------------------------------------------------
 
 void Kouenka::drift(float* angles, int at) {

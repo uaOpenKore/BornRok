@@ -2470,6 +2470,7 @@ void GameScene::onExit(Application& app) {
     timedSfx_.clear();
     spriteFxs_.clear();
     kouenkas_.clear();
+    kyrieCages_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -5308,7 +5309,7 @@ void GameScene::pumpStream(Application& app) {
                     // EF_FireWall.wav; Wide Confusion (667) amon_ra_die01.wav and EF_WIDECONFUSE (dfear.str) on it
                     if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 653 || sd.skillId == 338 ||
                                     sd.skillId == 339 || sd.skillId == 675 || sd.skillId == 659 || sd.skillId == 665 ||
-                                    sd.skillId == 673 || sd.skillId == 674 || sd.skillId == 669 || sd.skillId == 667 || sd.skillId == 668 ||
+                                    sd.skillId == 673 || sd.skillId == 674 || sd.skillId == 669 || sd.skillId == 676 || sd.skillId == 667 || sd.skillId == 668 ||
                                     sd.skillId == 654) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
@@ -5319,6 +5320,10 @@ void GameScene::pumpStream(Application& app) {
                                 if (haveSrc) soulWaves_.push_back({cfx::SoulWaves(time_, sd.src * 2654435761u + 661u), cp});
                                 break;
                             case 666: playWorldSfx(app, "_stonecurse.wav", cp); break;
+                            case 676:  // Anti Magic: EF_GUARD3, the orange barrier cage on the monster, kyrie_guard.wav
+                                if (haveSrc) kyrieCages_.push_back({cfx::KyrieCage(time_, 2, 200), sd.src, cp});
+                                playWorldSfx(app, "effect/kyrie_guard.wav", cp);
+                                break;
                             case 669:  // Wide Sight: EF_SIGHT's flames round the monster for the effect's 270 ticks
                                 sightFx_.erase(sd.src);
                                 sightFx_[sd.src] = {time_, time_ + 270 * cfx::kTickSec};
@@ -5611,7 +5616,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 339 && sd.skillId != 675 && sd.skillId != 659 && sd.skillId != 665 &&
                                  sd.skillId != 673 && sd.skillId != 674 &&
                                  sd.skillId != 341 &&  // Dark Thunder: Jupitel's ball
-                                 sd.skillId != 669 && sd.skillId != 160 &&  // Wide Sight / Range Attack: below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 669 && sd.skillId != 160 &&  // Wide Sight / Range Attack: below
+                                 sd.skillId != 676 &&  // Anti Magic: EF_GUARD3 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -9450,6 +9456,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     timedSfx_.clear();
     spriteFxs_.clear();
     kouenkas_.clear();
+    kyrieCages_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -17165,6 +17172,20 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f);
                     return false;
                 });
+            }
+            // Barrier cages (EF_GUARD family) on their units, facing the way each faces.
+            if (!kyrieCages_.empty()) {
+                std::erase_if(kyrieCages_, [&](const KyrieCageFx& k) { return k.eff.finished(time_); });
+                const Texture* tex[2] = {fxTexture(app, "guardK.tga"), fxTexture(app, "guardK2.tga")};
+                for (KyrieCageFx& k : kyrieCages_) {
+                    int dir = -1;  // mirrored-world octant
+                    if (k.gid == app.session().accountId) k.pos = playerPos_, dir = auth_.dir;
+                    else if (auto a = actors_.find(k.gid); a != actors_.end()) k.pos = a->second.pos, dir = a->second.info.dir;
+                    const int server = dir < 0 ? 0 : mirrorOct(static_cast<u8>(dir));
+                    k.eff.advance(time_, ((server + 4) & 7) * 45);
+                    k.eff.draw(cfxBatch_, tex, k.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Kouenka's burning petals (EF_KOUENKA): the cherry blossom sprite, where the target stood.
             if (!kouenkas_.empty()) {

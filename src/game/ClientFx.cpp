@@ -7606,11 +7606,12 @@ IceSpikes IceSpikes::grimClaws(double born) {
     return e;
 }
 
-IceSpikes IceSpikes::iceSpike(double born, std::uint32_t seed) {
+IceSpikes IceSpikes::iceSpike(double born, std::uint32_t seed, bool stone) {
     IceSpikes e(born, seed);
     e.done_ = true;
+    e.stone_ = stone;
     e.masterDur_ = 250;
-    e.rnd_.range(3);    // the sound the client picks (EF_IceArrow1-3; the caller's)
+    if (!stone) e.rnd_.range(3);  // the sound the client picks (EF_IceArrow1-3; the caller's)
     e.rnd_.range(360);  // a heading the client draws and does not use
     e.rnd_.range(1);
     Spike big;

@@ -12426,6 +12426,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             playWorldSfx(app, "effect/ef_thunderstorm.wav", at);
             return true;
         }
+        case 79:  // EF_EARTHSPIKE by id (Spike.js earthSpike): Hyousensou's spikes of stone.bmp, wizard_earthspike.wav
+            iceFx_.push_back({cfx::IceSpikes::iceSpike(time_, seed, true), gid, at});
+            playWorldSfx(app, "effect/wizard_earthspike.wav", at);
+            return true;
         case 619: {  // EF_HYOUSENSOU: ice spikes (Spike.js), EF_IceArrow1-3.wav
             iceFx_.push_back({cfx::IceSpikes::iceSpike(time_, seed), gid, at});
             static const char* const kIceArrow[3] = {"effect/ef_icearrow1.wav", "effect/ef_icearrow2.wav",

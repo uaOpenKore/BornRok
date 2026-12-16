@@ -460,7 +460,8 @@ public:
     // and still from its 15th, standing its 240 ticks; and six leaning out round it (each a sixth of a turn on, give or
     // take), 3.5 off, 4 to 4.99 wide and 20 long, from 20 down, 1.5 a tick until their 2nd, fading from their 230th.
     // The effect lasts 250 ticks. The caller plays EF_IceArrow1-3.wav.
-    static IceSpikes iceSpike(double born, std::uint32_t seed);
+    // `stone`: Earth Spike's (EF_EARTHSPIKE 79, the same of stone.bmp; the caller plays wizard_earthspike.wav)
+    static IceSpikes iceSpike(double born, std::uint32_t seed, bool stone = false);
     bool stone() const { return stone_; }
     void advance(double now);
     bool finished(double now) const;

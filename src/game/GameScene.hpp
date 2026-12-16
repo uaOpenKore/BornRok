@@ -703,6 +703,7 @@ private:
     // Billboard pass: actors drawn as depth-tested quads in the 3D view (view 0)
     // so the map occludes them. Reuses the alpha-cutout model shader.
     bgfx::ProgramHandle spriteProg_ = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle cfxProg_ = BGFX_INVALID_HANDLE;  // client effects: vs_sprite3d + fs_sprite
     Gr2Models gr2Models_;  // Granny 3D models for flag/guardian/emperium actors (#31/#71)
     bgfx::ProgramHandle spriteLitProg_ = BGFX_INVALID_HANDLE;   // vs_sprite3d + fs_spritelit
     bgfx::UniformHandle spriteNrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm (slot 1)

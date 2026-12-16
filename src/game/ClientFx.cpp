@@ -82,7 +82,8 @@ std::uint64_t blendOf(std::uint8_t d3d) {
 }  // namespace
 
 void QuadBatch::flush(const WorldSpritePass& pass) {
-    if (quads_.empty() || !bgfx::isValid(pass.program) || !pass.layout) {
+    const bgfx::ProgramHandle prog = bgfx::isValid(program) ? program : pass.program;
+    if (quads_.empty() || !bgfx::isValid(prog) || !pass.layout) {
         quads_.clear();
         return;
     }
@@ -130,7 +131,7 @@ void QuadBatch::flush(const WorldSpritePass& pass) {
         }
         bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL |
                        BGFX_STATE_BLEND_FUNC(blendOf(first.src), blendOf(first.dst)));
-        bgfx::submit(pass.view, pass.program);
+        bgfx::submit(pass.view, prog);
         i = j;
     }
     quads_.clear();

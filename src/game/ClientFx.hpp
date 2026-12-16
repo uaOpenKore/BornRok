@@ -89,6 +89,10 @@ public:
     void clear() { quads_.clear(); }
     void add(const Quad& q) { quads_.push_back(q); }
     void flush(const WorldSpritePass& pass);
+    // The program to draw with: the texture's own alpha times the vertex colour (vs_sprite3d + fs_sprite), as the
+    // client's blending wants; the sprites' fs_sprite3d drops the texture's alpha (cut-out only), which drew
+    // alpha-channel TGAs (whitelight, ring_blue) as solid squares and discs. Falls back to pass.program.
+    bgfx::ProgramHandle program = BGFX_INVALID_HANDLE;
 
 private:
     std::vector<Quad> quads_;

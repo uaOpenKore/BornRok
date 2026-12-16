@@ -2430,6 +2430,10 @@ void GameScene::initSpritePass(Application& app) {
     spriteBias_ = bgfx::createUniform("u_spriteBias", bgfx::UniformType::Vec4);  // per-layer depth
     spriteFade_ = bgfx::createUniform("u_spriteFade", bgfx::UniformType::Vec4);  // corpse dissolve
     spriteProg_ = load_program(app.assetDir(), "vs_sprite3d", "fs_sprite3d");  // billboard + fade
+    // the ported client effects (cfx::): texture alpha x vertex colour, no cut-out
+    cfxProg_ = load_program(app.assetDir(), "vs_sprite3d", "fs_sprite");
+    cfxBatch_.program = cfxProg_;
+    if (!bgfx::isValid(cfxProg_)) log::warn("render: client-effect program vs_sprite3d+fs_sprite unavailable");
     // Lit sprites (S.: sprite relief): fs_spritelit shares vs_sprite3d's varyings; missing
     // shader -> invalid handle -> the plain path runs untouched.
     spriteLitProg_ = load_program(app.assetDir(), "vs_sprite3d", "fs_spritelit");
@@ -2456,6 +2460,9 @@ void GameScene::destroySpritePass() {
     emoteQuery_.clear();
     gr2Models_.destroy();       // free Granny 3D model buffers + program
     if (bgfx::isValid(spriteProg_)) bgfx::destroy(spriteProg_);
+    if (bgfx::isValid(cfxProg_)) bgfx::destroy(cfxProg_);
+    cfxProg_ = BGFX_INVALID_HANDLE;
+    cfxBatch_.program = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(spriteLitProg_)) bgfx::destroy(spriteLitProg_);
     if (bgfx::isValid(spriteNrmSampler_)) bgfx::destroy(spriteNrmSampler_);
     if (bgfx::isValid(spriteLightU_)) bgfx::destroy(spriteLightU_);

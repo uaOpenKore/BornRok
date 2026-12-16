@@ -958,6 +958,26 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// Enhance (EF_ENHANCE, roBrowserLegacy Rag/CrossStreak.js, CRagEffect Enhance), 80 ticks where it was put: a pillar of
+// alpha_down.tga 6 across growing up by 2 a tick, slowing, to no more than 50, at 128, fading over the last third;
+// and every 5 ticks a streak (alpha_down.tga, two thin planes crossed, 7 long each way and 0.25 thick) 2 to 6 out,
+// shooting up at 2 a tick for 50 ticks (those outliving the effect fade out with it). Alpha blended.
+class Enhance {
+public:
+    Enhance(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 80; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Streak { float x = 0, z = 0, risen = 0, alpha = 254, alphaSpeed = 0; int cnt = 0; bool cut = false; };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    Band pillar_;
+    std::vector<Streak> streaks_;
+};
+
 // The ball of light round a character (EF_LIGHTSPHERE 1000 ticks / EF_LIGHTSPHERE2 for good; roBrowserLegacy
 // Rag/LightSphere.js, CRagEffect TexturedAura + TexturedSparkle), following it: a glow of thunder_center.bmp facing the
 // camera 10 up, 5 across (breathing 5%), its corners from 135 degrees, drawn added six times over in the client's

@@ -2481,6 +2481,7 @@ void GameScene::onExit(Application& app) {
     chimneyPuffs_.clear();
     twinkleRings_.clear();
     lightSpheres_.clear();
+    enhances_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9484,6 +9485,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     chimneyPuffs_.clear();
     twinkleRings_.clear();
     lightSpheres_.clear();
+    enhances_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11817,6 +11819,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 348: case 381:  // EF_LIGHTSPHERE (1000 ticks) / EF_LIGHTSPHERE2 (for good): LightSphere.js
             std::erase_if(lightSpheres_, [&](const LightSphereFx& l) { return l.gid == gid; });
             lightSpheres_.push_back({cfx::LightSphere(time_, seed, effectId == 348 ? 1000 : 99999999), gid, at});
+            return true;
+        case 9:  // EF_ENHANCE: the pillar and the streaks shooting up (CrossStreak.js)
+            enhances_.push_back({cfx::Enhance(time_, seed), at});
             return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
@@ -17483,6 +17488,16 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f, s.tint);
                     return false;
                 });
+            }
+            // Enhance's pillar and streaks (EF_ENHANCE), where it was put.
+            if (!enhances_.empty()) {
+                std::erase_if(enhances_, [&](const EnhanceFx& e) { return e.eff.finished(time_); });
+                const Texture* down = fxTexture(app, "alpha_down.tga");
+                for (EnhanceFx& e : enhances_) {
+                    e.eff.advance(time_);
+                    e.eff.draw(cfxBatch_, down, e.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // The ball of light round units (EF_LIGHTSPHERE, EF_LIGHTSPHERE2).
             if (!lightSpheres_.empty()) {

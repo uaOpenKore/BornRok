@@ -896,6 +896,66 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Enhance --------------------------------------------------------------------------------------------------------
+
+Enhance::Enhance(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    pillar_.duration = 80;
+    pillar_.outer[0] = pillar_.inner[0] = 6.0f;
+    pillar_.height[1] = 2.0f, pillar_.height[2] = -(2.0f / 80.0f) / 1.5f;
+    pillar_.maxHeight = 50.0f;
+    pillar_.alpha = 128.0f;
+    pillar_.fadeOutCnt = 80 - 80 / 3;
+}
+
+void Enhance::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 80) {
+        const long left = 80 - ticks_;
+        pillar_.tick(left);
+        if (ticks_ % 5 == 0) {
+            Streak s;
+            const float h = static_cast<float>(rnd_.range(360)), r = static_cast<float>(rnd_.range(5) + 2);
+            s.x = sinDeg(h) * r, s.z = cosDeg(h) * r;
+            streaks_.push_back(s);
+        }
+        for (Streak& s : streaks_) {
+            if (s.cnt > 50) continue;
+            s.risen += 2.0f;
+            if (!s.cut && 50 - s.cnt > left + 1) s.cut = true, s.alphaSpeed = -s.alpha / static_cast<float>(left);
+            s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, 254.0f);
+            ++s.cnt;
+        }
+        ++ticks_;
+    }
+}
+
+void Enhance::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    pillar_.draw(out, tex, base);
+    for (const Streak& s : streaks_) {
+        if (s.cnt < 1 || s.cnt > 50 || s.alpha <= 0.0f) continue;
+        // turned a quarter about x: (x, y, z) -> (x, -z, y); its place s.risen up
+        const auto at = [&](float x, float y, float z) {
+            const Vec3 w = toWorld(Vec3{s.x + x, -s.risen - z, s.z + y});
+            return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+        };
+        const float w = 7.0f, h = 0.25f;
+        const Vec3 planes[2][4] = {{at(-h, 0, w), at(-h, 0, -w), at(h, 0, w), at(h, 0, -w)},
+                                   {at(0, -h, w), at(0, -h, -w), at(0, h, w), at(0, h, -w)}};
+        for (const auto& p : planes) {
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(s.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = p[0], q.u[0] = 0, q.v[0] = 1;
+            q.p[1] = p[1], q.u[1] = 1, q.v[1] = 1;
+            q.p[2] = p[2], q.u[2] = 0, q.v[2] = 0;
+            q.p[3] = p[3], q.u[3] = 1, q.v[3] = 0;
+            out.add(q);
+        }
+    }
+}
+
 // ---- The ball of light ----------------------------------------------------------------------------------------------
 
 LightSphere::LightSphere(double born, std::uint32_t seed, int life) : born_(born), life_(life) {

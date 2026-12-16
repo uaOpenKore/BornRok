@@ -2338,6 +2338,8 @@ void GameScene::onExit(Application& app) {
     writeHotbar(app);  // flush the latest layout (incl. any debounced change) immediately on leaving
     if (collDirty_) collSave(app);
     conn_.disconnect();
+    pcLookQueue_.clear();
+    if (pcLookFut_.valid()) pcLookFut_.get();  // a look loading on the worker ends before the caches go
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
     warps_.clear();
     groundUnits_.clear();
@@ -4017,7 +4019,8 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
             log::warn("game: no sprite name for view class {}; mob/NPC sprite wrong/missing", e.class_);
         if (npcName) {
             a.spriteName = npcName;  // remember for the failed-load retry (retryActorSprites)
-            if (spawnLoadMs_ < kSpawnLoadBudgetMs) {  // over this frame's budget: retryActorSprites loads it later
+            std::unique_lock<std::recursive_mutex> cacheLock(CharacterActor::cacheMutex(), std::try_to_lock);
+            if (spawnLoadMs_ < kSpawnLoadBudgetMs && cacheLock.owns_lock()) {  // else retryActorSprites loads it later
                 const auto t0 = std::chrono::steady_clock::now();
                 a.sprite.loadActor(app.vfs(), npcName, e.class_);  // class picks 몬스터 vs npc folder
                 spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -4048,9 +4051,7 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
         }
         else if (!hiddenView && e.pc && spawnLoadMs_ < kSpawnLoadBudgetMs) {  // over budget: loaded by the retry
             const auto t0 = std::chrono::steady_clock::now();
-            a.sprite.load(app.vfs(), e.class_, e.sex, e.hair, e.headBottom, e.headMid, e.headTop,
-                          (e.option & 0x20) != 0, e.weapon, e.shield,
-                          e.hairColor, e.clothesColor);  // OPTION_RIDING -> peco; + weapon + shield
+            loadPcLook(app, e.gid, a, (e.option & 0x20) != 0);  // OPTION_RIDING -> peco; a new look on the worker
             spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         }
                                       // (peco class ids 13/21/4014/4022 are normalised to base+riding
@@ -4065,6 +4066,58 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
         const bool wantSprite = (npcName != nullptr) || (!hiddenView && e.pc);
         a.spriteTried = !wantSprite || a.sprite.ready();
     }
+}
+
+void GameScene::loadPcLook(Application& app, u32 gid, MapActor& a, bool riding) {
+    const net::ActorEntry& e = a.info;
+    PcLookJob j;
+    j.gid = gid, j.cls = e.class_, j.sex = e.sex, j.hair = e.hair, j.hb = e.headBottom, j.hm = e.headMid,
+    j.ht = e.headTop, j.riding = riding, j.weapon = e.weapon, j.shield = e.shield, j.hairColor = e.hairColor,
+    j.clothColor = e.clothesColor;
+    j.key = CharacterActor::lookKey(j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
+                                    j.clothColor);
+    if (CharacterActor::lookCached(j.key)) {  // composed before: instant
+        a.sprite.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
+                      j.clothColor);
+        a.lookPending.clear();
+        return;
+    }
+    if (a.lookPending == j.key) return;  // on its way
+    a.lookPending = j.key;
+    std::erase_if(pcLookQueue_, [gid](const PcLookJob& q) { return q.gid == gid; });  // an older look of his
+    pcLookQueue_.push_back(std::move(j));
+}
+
+void GameScene::pumpPcLooks(Application& app) {
+    if (pcLookFut_.valid() && pcLookFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        PcLookDone d = pcLookFut_.get();
+        auto it = actors_.find(d.job.gid);
+        if (it != actors_.end() && it->second.lookPending == d.job.key) {
+            MapActor& a = it->second;
+            a.sprite = std::move(d.actor);
+            a.lookPending.clear();
+            a.spriteTried = a.sprite.ready();
+            if (!a.spriteTried) a.spriteRetry.failed(time_);
+        }
+        if (d.ms >= 100.0)
+            log::info("game: player look '{}' loaded in the background in {:.0f} ms ({} more queued)", d.job.key, d.ms,
+                      pcLookQueue_.size());
+    }
+    if (pcLookFut_.valid() || pcLookQueue_.empty()) return;
+    PcLookJob j = std::move(pcLookQueue_.front());
+    pcLookQueue_.pop_front();
+    const Vfs* vfs = &app.vfs();
+    pcLookFut_ = std::async(std::launch::async, [vfs, j = std::move(j)]() mutable {
+        prof::g_background = true;  // not a frame's work
+        configureCurrentThread(ThreadRole::Background, "player looks");
+        const auto t0 = std::chrono::steady_clock::now();
+        PcLookDone d;
+        d.actor.load(*vfs, j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
+                     j.clothColor);
+        d.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        d.job = std::move(j);
+        return d;
+    });
 }
 
 void GameScene::pumpStream(Application& app) {
@@ -5901,11 +5954,7 @@ void GameScene::pumpStream(Application& app) {
                         a.info.opt1 = opt1;  // body ailment -> sprite tint
                         a.info.opt2 = opt2;  // health-state bits -> sprite tint
                         fireAilmentOnset(app, a.pos, o1o, o2o, opt1, opt2, it->first);  // follow the unit
-                        if (riding != was)
-                            a.sprite.load(app.vfs(), a.info.class_, a.info.sex, a.info.hair,
-                                          a.info.headBottom, a.info.headMid, a.info.headTop, riding,
-                                          a.info.weapon, a.info.shield,
-                                          a.info.hairColor, a.info.clothesColor);
+                        if (riding != was) loadPcLook(app, it->first, a, riding);
                     }
                 }
                 break;
@@ -8064,11 +8113,7 @@ void GameScene::pumpStream(Application& app) {
                                 changed = (val != a.info.clothesColor); a.info.clothesColor = val; break;
                             default: break;
                         }
-                        if (changed)
-                            a.sprite.load(app.vfs(), a.info.class_, a.info.sex, a.info.hair,
-                                          a.info.headBottom, a.info.headMid, a.info.headTop,
-                                          (a.info.option & 0x20) != 0, a.info.weapon, a.info.shield,
-                                          a.info.hairColor, a.info.clothesColor);
+                        if (changed) loadPcLook(app, gid, a, (a.info.option & 0x20) != 0);
                     }
                 }
                 break;
@@ -8280,6 +8325,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     updateMapBgm(app);     // switch BGM to the new map's track (no-op if it's the same theme)
     applySkyColor(app);    // per-map sky on warp too (light outdoors, dark in dungeons)
     actors_.clear();
+    pcLookQueue_.clear();  // their looks: not wanted any more (one loading still finishes, then is dropped)
     spiritBalls_.clear();  // per-unit overlays don't survive a map change (units all despawn)
     devotion_.clear();
     viewpoints_.clear();   // NPC minimap markers are per-map
@@ -12627,9 +12673,7 @@ void GameScene::update(Application& app, double dt) {
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
             if (!a.info.pc) continue;
-            a.sprite.load(app.vfs(), a.info.class_, a.info.sex, a.info.hair, a.info.headBottom, a.info.headMid,
-                          a.info.headTop, (a.info.option & 0x20) != 0, a.info.weapon, a.info.shield,
-                          a.info.hairColor, a.info.clothesColor);
+            loadPcLook(app, kv.first, a, (a.info.option & 0x20) != 0);
         }
     }
     // Put the mouse into LOGICAL space (physical / uiScale) ONCE per frame, right at the top of the
@@ -13890,18 +13934,22 @@ void GameScene::update(Application& app, double dt) {
         // 154 views) used to be re-probed EVERY frame - .spr + up to 64 .webp/.png frame probes + .act,
         // each through every candidate path and archive, hundreds of file lookups per frame per unit.
         spawnLoadMs_ = 0.0;  // a new frame: the new-unit sprite load budget starts over (see upsertActor)
+        pumpPcLooks(app);
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
-            if (a.spriteTried || a.sprite.ready()) continue;
+            if (a.spriteTried || a.sprite.ready() || !a.lookPending.empty()) continue;
             if (!a.spriteRetry.due(time_)) continue;
             if (spawnLoadMs_ >= kSpawnLoadBudgetMs) break;  // the rest next frame
             const auto t0 = std::chrono::steady_clock::now();
-            if (a.info.pc)
-                a.sprite.load(app.vfs(), a.info.class_, a.info.sex, a.info.hair, a.info.headBottom,
-                              a.info.headMid, a.info.headTop, (a.info.option & 0x20) != 0,
-                              a.info.weapon, a.info.shield, a.info.hairColor, a.info.clothesColor);
-            else if (!a.spriteName.empty())
+            if (a.info.pc) {
+                loadPcLook(app, kv.first, a, (a.info.option & 0x20) != 0);
+                if (!a.lookPending.empty()) continue;  // on the worker
+            } else if (!a.spriteName.empty()) {
+                // a background look load holds the caches: this one next frame, not a wait here
+                std::unique_lock<std::recursive_mutex> l(CharacterActor::cacheMutex(), std::try_to_lock);
+                if (!l.owns_lock()) break;
                 a.sprite.loadActor(app.vfs(), a.spriteName, a.info.class_);
+            }
             else
                 a.spriteTried = true;  // nothing to load (unknown view) -> don't spin on it
             spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

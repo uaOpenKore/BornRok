@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -91,6 +92,14 @@ public:
     bool load(const Vfs& vfs, u16 classId, u8 sex, u16 hair, u16 headBottom = 0, u16 headMid = 0,
               u16 headTop = 0, bool riding = false, u16 weapon = 0, u16 shield = 0,
               u16 hairColor = 0, u16 clothColor = 0);
+    // The shared-cache identity load() gives a PC look (appearanceKey_), and whether that look is composed already
+    // (a load of it is then instant). lookCached is false when a background load holds the caches.
+    static std::string lookKey(u16 classId, u8 sex, u16 hair, u16 headBottom, u16 headMid, u16 headTop, bool riding,
+                               u16 weapon, u16 shield, u16 hairColor, u16 clothColor);
+    static bool lookCached(const std::string& key);
+    // Every load()/loadActor()/cache clear holds this: a PC look may be loaded on a worker (S. 16.12: «сделай загрузку
+    // спрайтов мягче» -- 600-700 ms players' loads on the game thread). The game thread's budgeted loads try_lock it.
+    static std::recursive_mutex& cacheMutex();
 
     // Load a single NPC/monster sprite (no head) by base name, trying the npc/ and
     // monster/ sprite folders. For non-player actors. Returns false if not found.

@@ -59,6 +59,7 @@ struct MapActor {
     std::string spriteName;  // resolved 2D mob/NPC sprite name (for the failed-load retry); "" for PCs
     std::string gr2Path;     // non-empty: draw this Granny 3D model (flags/guardians/emperium) instead of a sprite
     bool spriteTried = false;
+    std::string lookPending;  // a PC look being loaded on the worker (its lookKey); the old sprite stays meanwhile
     RetryBackoff spriteRetry;  // failed sprite load: next attempt 0.1 s later, doubling to every 2 s
     double attackUntil = 0;  // play the attack motion while time < this (set on ZC_NOTIFY_ACT)
     double attackStart = 0;  // when the swing began (its duration varies: brief for mobs, 3s for PCs)
@@ -107,6 +108,24 @@ private:
     void pumpAuth(Application& app);
     void pumpStream(Application& app);                 // frame + handle post-spawn packets
     void upsertActor(Application& app, const net::ActorEntry& e);
+    // Other players' looks (S. 16.12: «сделай загрузку спрайтов мягче»): a composed look loads at once; a new one on
+    // a worker, one at a time, swapped in when done (the unit keeps its old sprite, or waits unseen if it had none).
+    void loadPcLook(Application& app, u32 gid, MapActor& a, bool riding);
+    void pumpPcLooks(Application& app);
+    struct PcLookJob {
+        u32 gid = 0;
+        std::string key;
+        u16 cls = 0, hair = 0, hb = 0, hm = 0, ht = 0, weapon = 0, shield = 0, hairColor = 0, clothColor = 0;
+        u8 sex = 0;
+        bool riding = false;
+    };
+    struct PcLookDone {
+        PcLookJob job;
+        CharacterActor actor;
+        double ms = 0.0;
+    };
+    std::deque<PcLookJob> pcLookQueue_;
+    std::future<PcLookDone> pcLookFut_;
     // Play the one-shot onset effect + sound when a body/health ailment newly turns on for an
     // actor (roBrowser EntityState: freeze/stun/poison/curse/blind etc.). Compares old vs new
     // opt1/opt2 so it fires only on the transition, not on every state-change packet.

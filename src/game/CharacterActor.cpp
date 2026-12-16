@@ -697,21 +697,37 @@ struct SlowSpriteLog {
 };
 }  // namespace
 
+std::recursive_mutex& CharacterActor::cacheMutex() {
+    static std::recursive_mutex m;
+    return m;
+}
+
+std::string CharacterActor::lookKey(u16 classId, u8 sex, u16 hair, u16 headBottom, u16 headMid, u16 headTop,
+                                    bool riding, u16 weapon, u16 shield, u16 hairColor, u16 clothColor) {
+    if (!g_charDye) hairColor = clothColor = 0;
+    return "P" + std::to_string(classId) + "_" + std::to_string(sex) + "_" + std::to_string(hair) + "_" +
+           std::to_string(headBottom) + "_" + std::to_string(headMid) + "_" + std::to_string(headTop) + "_" +
+           std::to_string(riding ? 1 : 0) + "_" + std::to_string(weapon) + "_" + std::to_string(shield) + "_" +
+           std::to_string(hairColor) + "_" + std::to_string(clothColor);
+}
+
+bool CharacterActor::lookCached(const std::string& key) {
+    std::unique_lock<std::recursive_mutex> l(cacheMutex(), std::try_to_lock);
+    return l.owns_lock() && s_metaCache.count(key) != 0;
+}
+
 bool CharacterActor::load(const Vfs& vfs, u16 classId, u8 sex, u16 hair, u16 headBottom,
                           u16 headMid, u16 headTop, bool riding, u16 weapon, u16 shield,
                           u16 hairColor, u16 clothColor) {
+    std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
     prof::Scope ps(prof::Sprite);
     SlowSpriteLog slow(&appearanceKey_);
     destroy();
-    if (!g_charDye) hairColor = clothColor = 0;  // Character Dye off: the sprites' own colours, no palette work
     // Shared-cache identity: every param that changes a composed pixel (job/sex/hair/headgear/mount/
     // weapon/shield + the two dye colours). Two PCs with an identical look share frame textures.
-    appearanceKey_ = "P" + std::to_string(classId) + "_" + std::to_string(sex) + "_" +
-                     std::to_string(hair) + "_" + std::to_string(headBottom) + "_" +
-                     std::to_string(headMid) + "_" + std::to_string(headTop) + "_" +
-                     std::to_string(riding ? 1 : 0) + "_" + std::to_string(weapon) + "_" +
-                     std::to_string(shield) + "_" + std::to_string(hairColor) + "_" +
-                     std::to_string(clothColor);
+    appearanceKey_ = lookKey(classId, sex, hair, headBottom, headMid, headTop, riding, weapon, shield, hairColor,
+                             clothColor);
+    if (!g_charDye) hairColor = clothColor = 0;  // Character Dye off: the sprites' own colours, no palette work
     isPlayer_ = true;  // composed PC body: attack uses motion 5 (ATTACK1)
     // uaRO.exe picks the body sprite (data/class_tab.txt) and the clothes-dye palette (data/reality_tab.txt)
     // by the class it renders: the server's class id, a base class + riding mapped to its peco id
@@ -1061,6 +1077,7 @@ std::string CharacterActor::probeSpriteFiles(const Vfs& vfs, const std::string& 
 
 bool CharacterActor::loadActor(const Vfs& vfs, const std::string& nameIn, int classId,
                                const std::string& actNameIn) {
+    std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
     prof::Scope ps(prof::Sprite);
     SlowSpriteLog slow(&nameIn);
     destroy();
@@ -1349,6 +1366,7 @@ constexpr int kXbrUploadsPerFrame = 6;
 }  // namespace
 
 void CharacterActor::clearSharedCache() {
+    std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
     s_xbrPool.clear();
     s_xbrReady.clear();
     for (auto& [k, e] : s_frameTex) e.tex.destroy();
@@ -1365,6 +1383,7 @@ void CharacterActor::clearSharedCache() {
 }
 
 void CharacterActor::clearActorCache() {
+    std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
     // Erase every mob/NPC entry (key prefix "M:"), keeping player looks ("P..."). loadActor keys its
     // appearanceKey as "M:<name>:<class>:<act>"; frameTex/nrmTex prefix skey with that appearanceKey, so
     // the same "M:" test frees their textures too. Sprites+animations+textures all drop together, so a

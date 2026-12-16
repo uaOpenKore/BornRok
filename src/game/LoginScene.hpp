@@ -1,4 +1,5 @@
 #pragma once
+#include <future>
 #include <string>
 
 #include "app/Scene.hpp"
@@ -23,6 +24,7 @@ public:
     void render(Application& app) override;
 
 private:
+    std::future<void> commonSprites_;  // the emoticon sheet into the shared sprite cache at game start (S. 16.12)
     enum class UiState { Service, Login };          // which screen is shown
     enum class Phase { Input, Connecting, WaitReply, Failed, Done };  // network state
 

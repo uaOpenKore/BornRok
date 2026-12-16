@@ -2,6 +2,7 @@
 #include "game/LoginScene.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -9,6 +10,9 @@
 #include "app/Application.hpp"
 #include "core/Lang.hpp"
 #include "core/Log.hpp"
+#include "core/FrameProf.hpp"
+#include "core/thread/ThreadRole.hpp"
+#include "game/CharacterActor.hpp"
 #include "game/CharSelectScene.hpp"
 #include "net/Protocol.hpp"
 #include "game/SceneAudio.hpp"
@@ -44,6 +48,23 @@ void LoginScene::onEnter(Application& app) {
     // Title/login/char-select share new_zone01's theme (S.). Resolve it via mp3nametable; idempotent
     // playBgm means it keeps going unbroken into char-select and back. (#103)
     app.audio().playBgm(app.vfs(), titleBgmPath(app.vfs()));
+    // S. 16.12: «эмоции тоже в кеш нужно грузить, причем этот кеш можно загружать при старте игры» -- the emoticon
+    // sheet (0.0.300 log: 498 ms on the game thread at the first emote) read and parsed into the shared sprite cache
+    // in the background while the player logs in; the game's first emote finds it there.
+    static bool once = false;
+    if (!once) {
+        once = true;
+        const Vfs* vfs = &app.vfs();
+        commonSprites_ = std::async(std::launch::async, [vfs]() {
+            prof::g_background = true;  // not a frame's work
+            configureCurrentThread(ThreadRole::Background, "sprite prefetch");
+            const auto t0 = std::chrono::steady_clock::now();
+            CharacterActor tmp;
+            const bool ok = tmp.loadActor(*vfs, "emotion");
+            log::info("sprites: emoticon sheet cached at start{} ({:.0f} ms in the background)", ok ? "" : " -- not found",
+                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        });
+    }
 }
 
 void LoginScene::onResume(Application& app) {

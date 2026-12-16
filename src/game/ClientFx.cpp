@@ -4073,6 +4073,115 @@ void bandTurn(float lat, float lon, float r[3][3]) {
 }
 }  // namespace
 
+// ---- Sparkles circling a unit ----------------------------------------------------------------------------------------
+
+OrbitSparkles::OrbitSparkles(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born), rnd_{seed} {
+    duration_ = kind == Kind::Cone ? 200 : kind == Kind::Sphere ? 500 : 100;
+    if (kind == Kind::Exit || kind == Kind::HealSp) {
+        static constexpr float kExit[1][3] = {{4.5f, 35, 90}};
+        static constexpr float kSp[3][3] = {{2.5f, 15, 16}, {3.5f, 25, 32}, {4.5f, 35, 64}};
+        const bool sp = kind == Kind::HealSp;
+        for (int i = 0; i < (sp ? 3 : 1); ++i) {
+            const float* p = sp ? kSp[i] : kExit[i];
+            Band b;
+            b.duration = 100;
+            b.longitude[1] = sp ? 5.0f : 0.0f;
+            b.outer[0] = b.inner[0] = p[0];
+            b.height[0] = p[1];
+            b.alpha = 0, b.maxAlpha = p[2], b.alphaSpeed = p[2] / 30.0f;
+            b.fadeOutCnt = 80;
+            pillars_.push_back(b);
+        }
+    }
+}
+
+void OrbitSparkles::launch(Orbiter o, float fromY, float fromOut) {
+    const float h = static_cast<float>(static_cast<int>(o.heading[0]));
+    o.lift[0] = sinDeg(h) * fromOut, o.lift[1] = fromY, o.lift[2] = cosDeg(h) * fromOut;
+    orbiters_.push_back(o);
+}
+
+void OrbitSparkles::rising(int sprite, int duration) {
+    rnd_.next();
+    Orbiter o;
+    o.sprite = sprite, o.duration = duration;
+    o.heading[0] = static_cast<float>(rnd_.range(360));
+    o.radius[0] = 3.0f;
+    o.rise[0] = -1.2f, o.rise[1] = (1.2f / duration) / 1.5f;
+    o.size = 0.55f;
+    o.fadeOutCnt = duration - duration / 3;
+    launch(o, 0.0f, 3.0f);
+}
+
+bool OrbitSparkles::finished(double now) const {
+    if (now < born_ || ticks_ < duration_) return false;
+    for (const Orbiter& o : orbiters_)
+        if (o.cnt <= o.duration && o.alpha > 0.0f) return false;
+    return true;
+}
+
+void OrbitSparkles::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 600) {
+        const int t = static_cast<int>(ticks_);
+        if (t < duration_) {
+            switch (kind_) {
+                case Kind::Exit: if (t % 9 == 0) rising(0, 50); break;
+                case Kind::HealSp: if ((t & 1) == 0) rising(1, 30); break;
+                case Kind::Sphere:
+                    if (t % 10 == 0) {
+                        duration_ = 500 - t;
+                        Orbiter o;
+                        o.duration = 300, o.size = 1.2f;
+                        o.radius[0] = 0.1f, o.radius[1] = 0.15f;
+                        o.rise[0] = 0.15f;
+                        o.heading[0] = 2, o.heading[1] = 8, o.heading[2] = -0.01f;
+                        o.changeAt = 95, o.change[0] = -0.15f, o.change[1] = 0;
+                        launch(o, -30.0f, 0.1f);
+                    }
+                    break;
+                case Kind::Cone:
+                    if (t % 130 == 0) {
+                        Orbiter o;
+                        o.duration = 300, o.size = 1.2f;
+                        o.radius[0] = 0.1f, o.radius[1] = 0.2f;
+                        o.rise[0] = 0.1f, o.rise[1] = 0.005f;
+                        o.heading[0] = 2, o.heading[1] = 15, o.heading[2] = -0.01f;
+                        launch(o, -30.0f, 0.1f);
+                    }
+                    break;
+            }
+        }
+        const long left = duration_ - t;
+        for (Band& b : pillars_) b.tick(left);
+        for (Orbiter& o : orbiters_) {
+            if (o.cnt > o.duration) continue;
+            o.radius[1] += o.radius[2];
+            o.rise[0] += o.rise[1];
+            o.heading[1] += o.heading[2];
+            o.radius[0] += o.radius[1];
+            o.heading[0] += o.heading[1];
+            o.lift[1] += o.rise[0];
+            if (o.cnt == o.changeAt) o.radius[1] = o.change[0], o.radius[2] = o.change[1];
+            // one that would outlast the effect fades out with it
+            if (!o.fading && left > 0 && o.duration - o.cnt > left + 1) {
+                o.fading = true;
+                o.alphaSpeed = -o.alpha / static_cast<float>(left);
+            }
+            if (o.cnt == o.fadeOutCnt) o.alphaSpeed = -o.alpha / static_cast<float>(std::max(1, o.duration - o.cnt));
+            o.alpha = std::clamp(o.alpha + o.alphaSpeed, 0.0f, 254.0f);
+            ++o.cnt;
+        }
+        ++ticks_;
+    }
+}
+
+void OrbitSparkles::drawPillars(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    for (const Band& b : pillars_)
+        if (kind_ == Kind::HealSp) b.draw(out, tex, base, 0x20, 0xb0, 0xe8);
+        else b.draw(out, tex, base);
+}
+
 bool Band::tick(long left) {
     rise[0] += rise[1];
     for (float* s : {height, outer, inner}) s[1] += s[2];

@@ -933,6 +933,52 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// Sparkles circling a unit (roBrowserLegacy Rag/OrbitParticle.js, PP_3DPARTICLEORBIT Orbiter), and pillars:
+// - Exit (EF_EXIT): a pillar of alpha_down.tga 4.5 across and 35 tall fading in to 90 over 30 ticks and out over the
+//   last 20 of 100; every 9 ticks a sparkle (particle1, 0.55) 3 out rising at 1.2 a tick, slowing to a third, 50 ticks;
+// - SP recovery (EF_HEALSP): three pale blue (32,176,232) pillars (2.5/3.5/4.5 across, 15/25/35 tall, to 16/32/64)
+//   turning 5 degrees a tick; every other tick such a sparkle of particle2 over 30 ticks;
+// - the sphere (EF_SPHERE): every 10 ticks a sparkle (1.2) 30 below spiralling out 0.15 a tick (8 degrees a tick,
+//   slowing 0.01) and rising 0.15, for 300 ticks; from its 95th it comes back in; the effect lasts 251 ticks;
+// - the cone (EF_CONE): at once and at 130 a sparkle 30 below spiralling out 0.2 a tick (15 degrees, slowing 0.01),
+//   rising 0.1 a tick faster by 0.005; the effect lasts 200 ticks (a sparkle outliving it fades out with it).
+class OrbitSparkles {
+public:
+    enum class Kind : std::uint8_t { Exit, HealSp, Sphere, Cone };
+    OrbitSparkles(Kind kind, double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    double born() const { return born_; }
+    void drawPillars(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    // each sparkle: its sprite (0 particle1, 1 particle2), world place, size and alpha (0..1)
+    template <class Fn>
+    void eachSparkle(const Vec3& base, Fn&& fn) const {
+        for (const Orbiter& o : orbiters_) {
+            if (o.cnt < 1 || o.cnt > o.duration || o.alpha <= 0.0f) continue;
+            const float h = static_cast<float>(static_cast<int>(o.heading[0]));
+            const Vec3 w = toWorld(Vec3{o.lift[0] + sinDeg(h) * o.radius[0], o.lift[1], o.lift[2] + cosDeg(h) * o.radius[0]});
+            fn(o.sprite, Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, o.size, o.alpha / 255.0f);
+        }
+    }
+
+private:
+    struct Orbiter {
+        int cnt = 0, duration = 0, fadeOutCnt = -1, changeAt = -1, sprite = 0;
+        float radius[3] = {}, heading[3] = {}, rise[2] = {}, lift[3] = {}, change[2] = {};
+        float size = 1, alpha = 254, alphaSpeed = 0;
+        bool fading = false;
+    };
+    void launch(Orbiter o, float fromY, float fromOut);
+    void rising(int sprite, int duration);
+    Kind kind_;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    int duration_ = 100;
+    std::vector<Orbiter> orbiters_;
+    std::vector<Band> pillars_;
+};
+
 // Resurrection's rings (EF_REVIVE, Cylinder.js), 250 ticks where the revived one was: every 25 ticks a yellow band
 // (ring_yellow.tga) 7.5 high, turning 1.5 degrees a tick and that 0.03 faster each tick, at 240: the first 11 across
 // at the foot and 7.5 at the head for as long as the effect, fading over its last tenth; the others 10.5 and 7.5,

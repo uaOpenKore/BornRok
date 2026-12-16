@@ -2472,6 +2472,7 @@ void GameScene::onExit(Application& app) {
     kouenkas_.clear();
     kyrieCages_.clear();
     glowAuras_.clear();
+    orbitFx_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9480,6 +9481,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     kouenkas_.clear();
     kyrieCages_.clear();
     glowAuras_.clear();
+    orbitFx_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11662,6 +11664,14 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             s.gid = 0, s.born = time_, s.pos = at, s.life = 50, s.animSpeed = 2, s.size = 1.5f;
             s.sprite = "PoisonHit";
             spriteFxs_.push_back(s);
+            return true;
+        }
+        case 7: case 14: case 71: case 72: {  // EF_EXIT / EF_HEALSP / EF_CONE / EF_SPHERE (OrbitParticle.js)
+            using K = cfx::OrbitSparkles::Kind;
+            const K kind = effectId == 7 ? K::Exit : effectId == 14 ? K::HealSp : effectId == 71 ? K::Cone : K::Sphere;
+            // the cone stays where it began; the others follow the unit
+            orbitFx_.push_back({cfx::OrbitSparkles(kind, time_, seed), kind == K::Cone ? 0u : gid, at});
+            if (kind == K::Exit || kind == K::HealSp) playWorldSfx(app, "_heal_effect.wav", at);
             return true;
         }
         case 22:  // EF_SIGHT: Sight's flames for the effect's 270 ticks
@@ -17299,6 +17309,30 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f);
                     return false;
                 });
+            }
+            // Sparkles circling units, and pillars (EF_EXIT, EF_HEALSP, EF_SPHERE, EF_CONE).
+            if (!orbitFx_.empty()) {
+                std::erase_if(orbitFx_, [&](const OrbitFx& o) { return o.eff.finished(time_); });
+                if (!orbitSpritesTried_) {
+                    orbitSpritesTried_ = true;
+                    orbitSprites_[0].loadActor(app.vfs(), "particle1");
+                    orbitSprites_[1].loadActor(app.vfs(), "particle2");
+                }
+                const Texture* down = fxTexture(app, "alpha_down.tga");
+                for (OrbitFx& o : orbitFx_) {
+                    if (o.gid == app.session().accountId) o.pos = playerPos_;
+                    else if (auto a = actors_.find(o.gid); a != actors_.end()) o.pos = a->second.pos;
+                    o.eff.advance(time_);
+                    o.eff.drawPillars(cfxBatch_, down, o.pos);
+                }
+                cfxBatch_.flush(pass);
+                for (OrbitFx& o : orbitFx_)
+                    o.eff.eachSparkle(o.pos, [&](int sprite, const Vec3& p, float size, float alpha) {
+                        CharacterActor& s = orbitSprites_[sprite];
+                        if (!s.ready()) return;
+                        s.setFrameInterp(app.fxInterp());
+                        s.renderWorld(pass, p, 0, Anim::Effect, time_, o.eff.born(), 0.0f, alpha, size, true, true, true);
+                    });
             }
             // Pictures facing the camera over units (EF_NPC_SLOWCAST's clock).
             if (!glowAuras_.empty()) {

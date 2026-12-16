@@ -699,6 +699,10 @@ SkillFxDef skillFxDef(u16 id) {
         case 141: return {"venomsplasher", false};    // AS_SPLASHER
         case 60:  return {"twohand", false};          // KN_TWOHANDQUICKEN
         case 156: return {"holyhit", false};          // AL_HOLYLIGHT
+        // Ninja / Gunslinger .str effects, as the client's switches (SkillUseEffect / PlaySkillEffect, Rag/StrEffect)
+        case 536: return {"fire dragon", false};      // NJ_BAKUENRYU: EF_BAKU on the target
+        case 539: return {"icy", false};              // NJ_HYOUSYOURAKU: EF_HYOUSYOURAKU on the ninja (self)
+        case 503: return {"\xba\xd2\xbd\xba\xbe\xc6\xc0\xcc", false};  // GS_BULLSEYE: EF_BULLSEYE 불스아이.str
         // Knight->Crusader / smith / rogue / stalker 2nd-class effects (roBrowser SkillEffect ->
         // EffectTable file entries, every .str verified present in this GRF).
         case 131: return {"spring", false};           // HT_SPRINGTRAP
@@ -747,6 +751,11 @@ const char* skillSfx(u16 id) {
         case 355: return "effect/\xbf\xc0\xb6\xf3 \xba\xed\xb7\xb9\xc0\xcc\xb5\xe5";  // LK_AURABLADE: 오라 블레이드 (SkillUseEffect)
         case 395: return "effect/\xb4\xde\xba\xfb";  // CG_MOONLIT: 달빛 (SkillUseEffect)
         case 370: return "effect/\xb8\xcd\xc8\xa3\xb0\xe6\xc6\xc4\xbb\xea";  // CH_PALMSTRIKE: 맹호경파산 (SkillMessage)
+        case 500: return "effect/\xc7\xc3\xb8\xb3";  // GS_GLITTERING: 플립 (SkillUseEffect)
+        case 508: return "effect/\xc5\xa9\xb7\xa1\xc4\xbf";  // GS_CRACKER: 크래커 (SkillUseEffect)
+        case 527: return "effect/\xb4\xd9\xb4\xd9\xb9\xcc\xb5\xda\xc1\xfd\xb1\xe2";  // NJ_TATAMIGAESHI: 다다미뒤집기
+        case 538: return "effect/\xbc\xf6\xb5\xd0";  // NJ_SUITON: 수둔 (GroundSkillEffect)
+        case 521: return "effect/\xb1\xd7\xb6\xf3\xbf\xee\xb5\xe5";  // GS_GROUNDDRIFT: 그라운드 (GroundSkillEffect)
         case 483: return "effect/ef_firewall";  // HW_GANBANTEIN: EF_FireWall.wav (GroundSkillEffect)  // CG_HERMODE: 헤르모드의 지팡이 (roBrowserLegacy 517_music)
         case 27: return "effect/warp";                   // AL_WARP
         case 35: return "effect/acolyte_cure";           // AL_CURE

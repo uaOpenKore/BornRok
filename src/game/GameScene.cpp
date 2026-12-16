@@ -5136,8 +5136,10 @@ void GameScene::pumpStream(Application& app) {
                     // Spear Boomerang (EF_SPEARBMR, roBrowserLegacy Rag/Fireballs.js): the client flies four
                     // 이펙트\창.spr spears from the caster, 15 up, to the target, set off at ticks 0, 4, 8 and 12,
                     // each over 15 ticks, the first as drawn and the others at alpha 180, 130 and 80; alpha
-                    // blended, turned along the flight like Fire Ball's.
-                    if (haveDst && sd.skillId == 151) {
+                    // blended, turned along the flight like Fire Ball's. (KN_SPEARBOOMERANG is 59; this was keyed
+                    // on 151, TF_PICKSTONE, by mistake.) Range Attack (160, NPC_RANGEATTACK) flies the same spears
+                    // (rbl PlaySkillEffect aimed EF_SPEARBMR).
+                    if (haveDst && (sd.skillId == 59 || sd.skillId == 160)) {
                         Vec3 cp;
                         if (posOf(sd.src, cp)) {
                             const Vec3 from{cp.x, cp.y + 1.5f, cp.z}, to{dstPos.x, dstPos.y + 1.5f, dstPos.z};
@@ -5306,7 +5308,7 @@ void GameScene::pumpStream(Application& app) {
                     // EF_FireWall.wav; Wide Confusion (667) amon_ra_die01.wav and EF_WIDECONFUSE (dfear.str) on it
                     if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 653 || sd.skillId == 338 ||
                                     sd.skillId == 339 || sd.skillId == 675 || sd.skillId == 659 || sd.skillId == 665 ||
-                                    sd.skillId == 673 || sd.skillId == 674 || sd.skillId == 667 || sd.skillId == 668 ||
+                                    sd.skillId == 673 || sd.skillId == 674 || sd.skillId == 669 || sd.skillId == 667 || sd.skillId == 668 ||
                                     sd.skillId == 654) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
@@ -5317,6 +5319,10 @@ void GameScene::pumpStream(Application& app) {
                                 if (haveSrc) soulWaves_.push_back({cfx::SoulWaves(time_, sd.src * 2654435761u + 661u), cp});
                                 break;
                             case 666: playWorldSfx(app, "_stonecurse.wav", cp); break;
+                            case 669:  // Wide Sight: EF_SIGHT's flames round the monster for the effect's 270 ticks
+                                sightFx_.erase(sd.src);
+                                sightFx_[sd.src] = {time_, time_ + 270 * cfx::kTickSec};
+                                break;
                             case 338:  // Dark Cross: EF_HOLYCROSS on the target
                                 skillFx_.push_back({dstPos, time_, "holy_cross", sd.dst});
                                 playWorldSfx(app, "effect/cru_holy cross.wav", dstPos);
@@ -5493,7 +5499,7 @@ void GameScene::pumpStream(Application& app) {
                             {62, 2, 0},   // KN_BOWLINGBASH
                             {148, 1, 0},  // AC_CHARGEARROW
                             {267, 2, 0},  // MO_FINGEROFFENSIVE
-                            {151, 4, 0},  // KN_SPEARBOOMERANG: EF_HIT4 (with its spears, EF_SPEARBMR)
+                            {59, 4, 0},   // KN_SPEARBOOMERANG: EF_HIT4 (with its spears, EF_SPEARBMR)
                             {136, 8, 0},  // AS_SONICBLOW: EF_SONICBLOWHIT, a red band each hit
                             {14, 16, 0},  // MG_COLDBOLT: EF_COLDHIT, ice shards and smoke each hit
                             {15, 16, 0},  // MG_FROSTDIVER
@@ -5604,7 +5610,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 668 && sd.skillId != 654 && sd.skillId != 653 && sd.skillId != 338 &&
                                  sd.skillId != 339 && sd.skillId != 675 && sd.skillId != 659 && sd.skillId != 665 &&
                                  sd.skillId != 673 && sd.skillId != 674 &&
-                                 sd.skillId != 341 &&  // Dark Thunder: Jupitel's ball  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 341 &&  // Dark Thunder: Jupitel's ball
+                                 sd.skillId != 669 && sd.skillId != 160 &&  // Wide Sight / Range Attack: below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above

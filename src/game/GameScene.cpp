@@ -5252,6 +5252,19 @@ void GameScene::pumpStream(Application& app) {
                             thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Stone, time_, to), from});
                         }
                     }
+                    // Throw Shuriken / Kunai / Huuma Shuriken / Throw Zeny (523-526): the client's EF_THROWITEM7-10, the
+                    // item spun from the ninja to the target (PlaySkillEffect throwItem, Rag/ThrowItem.js kind 3)
+                    if (haveDst && sd.skillId >= 523 && sd.skillId <= 526) {
+                        Vec3 from = dstPos;
+                        if (posOf(sd.src, from)) {
+                            const Vec3 to{-(dstPos.x - from.x) / cfx::kWorldPerUnit, -(dstPos.y - from.y) / cfx::kWorldPerUnit,
+                                          (dstPos.z - from.z) / cfx::kWorldPerUnit};
+                            static constexpr cfx::ThrownItem::Kind kNinja[4] = {
+                                cfx::ThrownItem::Kind::Shuriken, cfx::ThrownItem::Kind::Kunai,
+                                cfx::ThrownItem::Kind::Huuma, cfx::ThrownItem::Kind::Coin};
+                            thrown_.push_back({cfx::ThrownItem(kNinja[sd.skillId - 523], time_, to), from});
+                        }
+                    }
                     // Sand Attack (EF_SPRINKLESAND): the client's yellow sparks rising at the target
                     if (haveDst && sd.skillId == 149)
                         sandSparks_.push_back({cfx::SandSparks(time_, sd.dst * 2654435761u + 149u), dstPos});
@@ -5375,7 +5388,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 84 && sd.skillId != 86 &&  // Jupitel Thunder / Water Ball: dedicated caster->target bolt branches below
                                  sd.skillId != 90 && sd.skillId != 81 &&  // Earth Spike / Sight Rasher: dedicated doc16 branches below
                                  sd.skillId != 212 && sd.skillId != 219 && sd.skillId != 120 &&  // Back Stab / Intimidate / Flasher: dedicated doc16 branches below
-                                 sd.skillId != 467 && sd.skillId != 468 && sd.skillId != 469 &&  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 467 && sd.skillId != 468 && sd.skillId != 469 &&
+                                 !(sd.skillId >= 523 && sd.skillId <= 526) &&  // Ninja throws: EF_THROWITEM7-10 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -17285,7 +17299,14 @@ void GameScene::render(Application& app) {
                 static const std::string kItems = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/";
                 for (ThrownFx& t : thrown_) {
                     t.eff.advance(time_);
-                    const char* pic = t.eff.kind() == cfx::ThrownItem::Kind::Bottle   ? "\xba\xf3\xba\xb4.bmp"
+                    if (t.eff.kind() == cfx::ThrownItem::Kind::Coin) {
+                        t.eff.draw(cfxBatch_, fxTexture(app, "data/texture/effect/coin_a.bmp"), t.from, pass.right, pass.up);
+                        continue;
+                    }
+                    const char* pic = t.eff.kind() == cfx::ThrownItem::Kind::Shuriken ? "\xbc\xf6\xb8\xae\xb0\xcb.bmp"  // 수리검
+                                    : t.eff.kind() == cfx::ThrownItem::Kind::Kunai ? "\xc4\xed\xb3\xaa\xc0\xcc_\xb5\xb6.bmp"  // 쿠나이_독
+                                    : t.eff.kind() == cfx::ThrownItem::Kind::Huuma ? "\xc7\xb3\xb8\xb6_\xbf\xad\xc8\xad.bmp"  // 풍마_열화
+                                    : t.eff.kind() == cfx::ThrownItem::Kind::Bottle   ? "\xba\xf3\xba\xb4.bmp"
                                     : t.eff.kind() == cfx::ThrownItem::Kind::Potion ? "\xba\xf3\xc6\xf7\xbc\xc7\xba\xb4.bmp"
                                     : t.eff.kind() == cfx::ThrownItem::Kind::Berserk
                                         ? "\xb9\xf6\xbc\xad\xc5\xa9\xc6\xf7\xbc\xc7.bmp"  // 버서크포션

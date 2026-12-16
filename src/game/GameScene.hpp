@@ -529,7 +529,9 @@ private:
     double lastBlastAt_ = -1.0;  // one Cart Revolution blast per cast (one 0x1de per victim)
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     struct FacingSheetsFx { cfx::FacingSheets eff; u32 gid = 0; Vec3 pos; };  // gid 0: stays put
-    std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
+    std::vector<FacingSheetsFx> facingSheets_;
+    struct CurseSheetFx { cfx::CurseSheet eff; u32 gid; Vec3 pos; };
+    std::vector<CurseSheetFx> curseSheets_;  // EF_CURSEATTACK's turning card over the unit  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
     struct LevelSlashesFx { cfx::LevelSlashes eff; u32 gid = 0; Vec3 pos; const char* tex = "magic_blue.tga"; };

@@ -1467,6 +1467,22 @@ private:
 //   (thunder_pang.bmp) 5 up, growing 2.5 a tick each way for 10 ticks and fading out over them; at the 10th tick a
 //   ball of five pictures (thunder_plazma_blast_a/b, thunder_ball_d/e/f, a new one each tick) 15 across, fading out
 //   to end with the effect. Added; follows the target.
+// The curse's card (EF_CURSEATTACK, roBrowserLegacy Rag/TextureSheet.js curse): one upright sheet of curse.bmp, 8
+// across and 8 tall, its middle 30 over the unit, turning about the up axis 4.5 degrees a tick and fading out over the
+// effect's 150 ticks. Alpha blended; follows the unit.
+class CurseSheet {
+public:
+    explicit CurseSheet(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 150; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    float longitude_ = 0, alpha_ = 254, fade_ = 0;
+};
+
 class FacingSheets {
 public:
     enum class Kind { WaterSplash, JupitelHit };

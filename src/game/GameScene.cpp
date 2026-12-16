@@ -2600,6 +2600,7 @@ void GameScene::onExit(Application& app) {
     sightRashers_.clear();
     waterBalls_.clear();
     facingSheets_.clear();
+    curseSheets_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -9641,6 +9642,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     sightRashers_.clear();
     waterBalls_.clear();
     facingSheets_.clear();
+    curseSheets_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -12005,6 +12007,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 330: case 376:  // EF_HITLINE (white) / EF_HITLINE2 (red): the bouncing sparks (HitLine.js)
             hitLines_.push_back({cfx::HitLineSparks(time_, seed, effectId == 376 ? 2 : 0), at});
+            return true;
+        case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
+            curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
             return true;
         case 408:  // EF_BABY (FeatherRing.js burst): pink ivy rings bursting round the baby, the blessing's sound
             featherRings_.push_back({cfx::FeatherRings(time_, seed, true), gid, at, time_});
@@ -18514,6 +18519,17 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // The curse's turning card (EF_CURSEATTACK) over the unit.
+            if (!curseSheets_.empty()) {
+                std::erase_if(curseSheets_, [&](const CurseSheetFx& c) { return c.eff.finished(time_); });
+                for (CurseSheetFx& c : curseSheets_) {
+                    if (c.gid == app.session().accountId) c.pos = playerPos_;
+                    else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
+                    c.eff.advance(time_);
+                    c.eff.draw(cfxBatch_, fxTexture(app, "curse.bmp"), c.pos);
                 }
                 cfxBatch_.flush(pass);
             }

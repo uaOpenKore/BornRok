@@ -5453,6 +5453,37 @@ const std::vector<std::string>& FacingSheets::pictures(const Sheet& s) const {
     return kSets[s.set];
 }
 
+void CurseSheet::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 150) {
+        // (its own time is 9999: it fades out over what is left of the effect's from its first tick)
+        if (ticks_ == 0) fade_ = -alpha_ / 149.0f;
+        longitude_ += 4.5f;
+        alpha_ = std::max(0.0f, alpha_ + fade_);
+        ++ticks_;
+    }
+}
+
+void CurseSheet::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0.0f) return;
+    const float yaw = static_cast<float>(static_cast<int>(longitude_));
+    const float cy = cosDeg(yaw), sy = sinDeg(yaw);
+    // (0, y, z) turned about the up axis, 30 up: z runs across, y up and down 4 either way
+    const auto at = [&](float y, float z) {
+        const Vec3 w = toWorld(Vec3{z * sy, y - 30.0f, z * cy});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(255, 255, 255, static_cast<int>(alpha_));
+    q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+    q.p[0] = at(-4, 4), q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = at(-4, -4), q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = at(4, 4), q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = at(4, -4), q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
+}
+
 void FacingSheets::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 250) {

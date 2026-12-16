@@ -5800,6 +5800,16 @@ void GameScene::pumpStream(Application& app) {
                             grandCrosses_.push_back({cfx::GrandCross(time_), sn.src, cp, cp});
                         }
                     }
+                    // Sightless Mind (214, RG_RAID): the client's EF_TEIHIT3 light-blue plates bursting from the rogue
+                    // (roBrowserLegacy effectIdOnCaster 276, Rag/HitPlates.js)
+                    if (sn.skillId == 214) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) hitPlates_.push_back({cfx::HitPlates(time_, sn.src * 2654435761u + 214u, true), cp});
+                    }
                     // Mug (211, RG_STEALCOIN), on success: the client's EF_RG_COIN coins sprayed from the victim with
                     // rog_steal coin.wav (roBrowserLegacy successEffectId [268, 274]; 268 is the steal_coin .str)
                     if (sn.skillId == 211 && sn.fail != 0) {
@@ -16307,10 +16317,9 @@ void GameScene::render(Application& app) {
                 hitPlates_.erase(std::remove_if(hitPlates_.begin(), hitPlates_.end(),
                                                 [&](const HitPlatesFx& h) { return h.eff.finished(time_); }),
                                  hitPlates_.end());
-                const Texture* tex = fxTexture(app, "alpha_center.tga");
                 for (HitPlatesFx& h : hitPlates_) {
                     h.eff.advance(time_);
-                    h.eff.draw(cfxBatch_, tex, h.pos);
+                    h.eff.draw(cfxBatch_, fxTexture(app, h.eff.raid() ? "lens2.tga" : "alpha_center.tga"), h.pos);
                 }
                 cfxBatch_.flush(pass);
             }

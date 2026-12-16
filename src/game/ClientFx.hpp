@@ -853,13 +853,17 @@ private:
 // behind the middle at 3 a tick, brightening by 15 a tick from its 11th tick to its 20th and fading by 5 after.
 class HitPlates {
 public:
-    HitPlates(double born, std::uint32_t seed);
+    // `raid`: Sightless Mind's (EF_TEIHIT3): shorter, wider plates (lens2.tga, light blue 65,184,240, 2 wide and 32
+    // long) that wait 20 to 29 ticks and fly out at 2 a tick
+    HitPlates(double born, std::uint32_t seed, bool raid = false);
+    bool raid() const { return raid_; }
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ > 90; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
 private:
     struct Plate { int process = 0, heading = 0, tilt = 0, alpha = 0; float distance = -10; };
+    bool raid_ = false;
     double born_ = 0.0;
     ClientRand rnd_;
     int ticks_ = 0;

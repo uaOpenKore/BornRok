@@ -2210,9 +2210,9 @@ void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const 
 
 // ---- Chain Combo's plates ------------------------------------------------------------------------------------------
 
-HitPlates::HitPlates(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+HitPlates::HitPlates(double born, std::uint32_t seed, bool raid) : raid_(raid), born_(born), rnd_{seed} {
     for (Plate& p : plates_) {  // 20 sets of 4, the client's order of random numbers
-        p.process = -10 - rnd_.range(25);
+        p.process = raid ? -20 - rnd_.range(10) : -10 - rnd_.range(25);
         p.heading = rnd_.range(360);
         p.tilt = rnd_.range(360);
     }
@@ -2223,7 +2223,7 @@ void HitPlates::advance(double now) {
     while (ticks_ < due && ticks_ <= 90) {
         for (Plate& p : plates_) {
             p.process += 1;
-            if (p.process > 0) p.distance += 3.0f;
+            if (p.process > 0) p.distance += raid_ ? 2.0f : 3.0f;
             if (p.process >= 11 && p.process <= 20) p.alpha += 15;
             else p.alpha = std::max(0, p.alpha - 5);
         }
@@ -2233,7 +2233,7 @@ void HitPlates::advance(double now) {
 
 void HitPlates::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
     if (!tex) return;
-    constexpr float width = 0.7f, half = 24.0f * 0.7f;
+    const float width = raid_ ? 1.0f : 0.7f, half = raid_ ? 16.0f : 24.0f * 0.7f;
     for (const Plate& p : plates_) {
         if (p.alpha <= 0) continue;
         const float tc = cosDeg(static_cast<float>(p.tilt)), ts = sinDeg(static_cast<float>(p.tilt));
@@ -2247,7 +2247,7 @@ void HitPlates::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
         const float outer = half + p.distance, inner = p.distance - half;
         Quad q;
         q.tex = tex;
-        q.abgr = packColor(225, 225, 80, std::min(p.alpha, 255));
+        q.abgr = raid_ ? packColor(65, 184, 240, std::min(p.alpha, 255)) : packColor(225, 225, 80, std::min(p.alpha, 255));
         q.src = kSrcAlpha, q.dst = kOne;
         // RenderTeiRect: one (0,1), two (1,1), three (1,0), four (0,0)
         q.p[0] = corner(inner, -width), q.u[0] = 0, q.v[0] = 0;   // four

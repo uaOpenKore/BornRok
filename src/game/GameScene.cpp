@@ -5612,9 +5612,13 @@ void GameScene::pumpStream(Application& app) {
                         iceFx_.push_back({cfx::IceSpikes::burst(time_ + sd.sdelay / 1000.0, sd.dst * 2654435761u + 13u),
                                           sd.dst, dstPos});
                     }
-                    // Chain Combo (272, MO_CHAINCOMBO): the client's EF_TEIHIT1 plates bursting from the struck one
-                    if (haveDst && sd.skillId == 272)
+                    // Chain Combo (272, MO_CHAINCOMBO): as the client's SkillMessage switch, EF_TEIHIT1 plates bursting
+                    // from the struck one and EF_GUMGANG3 on the monk (EF_CHAINCOMBO on the target still to port)
+                    if (haveDst && sd.skillId == 272) {
                         hitPlates_.push_back({cfx::HitPlates(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) spinCrosses_.push_back({cfx::SpinCross(time_, 300, 1), sd.src, 371, cp});
+                    }
                     // Blitz Beat (129, HT_BLITZBEAT): the client's EF_BLITZBEAT on the hunter, streaks rushing in from
                     // toward the target and a green ring for each hit (on top of our falcon's flight)
                     if (haveDst && sd.skillId == 129 && (lastBlitzFxSkill_ != 129 || time_ - lastBlitzFxAt_ > 0.3)) {
@@ -6250,6 +6254,10 @@ void GameScene::pumpStream(Application& app) {
                                         std::erase_if(steelBubbles_, [&](const SteelFx& s) { return s.gid == sn.dst; });
                                         steelBubbles_.push_back(
                                             {cfx::SteelBubbles(time_, time_ + 30.0 * lv, sn.dst * 2654435761u + 268u), sn.dst, tp});
+                                        // and as the client's switch: mon_맹룡과강.wav and EF_GUMGANG2's slow yellow cross
+                                        // of rings (and a quake)
+                                        spinCrosses_.push_back({cfx::SpinCross(time_, 300, 0, true), sn.dst, 371, tp});
+                                        playWorldSfx(app, "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav", tp);
                                     } else if (sn.skillId == 111) {
                                         // BS_ADRENALINE: the client's EF_HASTEUP over the unit
                                         hasteUps_.push_back({cfx::HasteUp(time_, sn.dst * 2654435761u + 111u), sn.dst, tp});

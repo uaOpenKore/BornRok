@@ -2157,7 +2157,8 @@ void Spray::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
 
 // ---- Sage zones: the cast's spinning cross, the cells' flares and halos -------------------------------------------
 
-SpinCross::SpinCross(double born, int duration, int level) : born_(born), duration_(duration), level_(level) {
+SpinCross::SpinCross(double born, int duration, int level, bool slow)
+    : born_(born), duration_(duration), level_(level), slow_(slow) {
     for (int i = 0; i < 4; ++i)
         rings_[i].rotStart = i * 90, rings_[i].distance = static_cast<float>(i + 1),
         rings_[i].riseAngle = level == 2 ? 70 : 80;
@@ -2178,10 +2179,10 @@ void SpinCross::advance(double now) {
         for (int index = 0; index < 4; ++index) {
             Ring& r = rings_[index];
             ++r.process;
-            r.rotStart += 5;
+            r.rotStart += slow_ ? 3 : 5;
             if (r.rotStart >= 360) r.rotStart -= 360;
-            r.distance += 0.3f;
-            r.riseAngle = std::max(40, r.riseAngle - 1);
+            r.distance += slow_ ? 0.1f : 0.3f;
+            r.riseAngle = std::max(slow_ ? 30 : 40, r.riseAngle - 1);
             if (r.process > 10) r.alphaB = std::max(0, r.alphaB - (level_ == 2 ? 8 : 2));
             else r.alphaB += level_ == 1 ? 10 : 20;
             const int phase = (index * 90 + r.process) % 360;

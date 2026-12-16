@@ -1218,10 +1218,11 @@ private:
 // (magic_green), EF_LANDPROTECTOR (ring_white). Four white blended bands 25 tall, a quarter turn apart, 1 to 4 out,
 // spinning 5 degrees a tick as they spread 0.3 a tick and lean over from 80 to 40 degrees; they brighten 20 a tick
 // for 10 ticks and then fade 2 a tick; their heights ripple 15%.
-// `level` 2 (EF_GANBANTEIN, ring_white): 15 tall, leaning from 70, fading 8 a tick.
+// `level` 2 (EF_GANBANTEIN, ring_white): 15 tall, leaning from 70, fading 8 a tick. `slow` (EF_GUMGANG2,
+// TexturedCrossLevel): spinning 3 degrees a tick, spreading 0.1 and leaning over to 30.
 class SpinCross {
 public:
-    SpinCross(double born, int duration, int level = 0);
+    SpinCross(double born, int duration, int level = 0, bool slow = false);
     void advance(double now);
     bool finished(double now) const;
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -1234,6 +1235,7 @@ private:
     };
     double born_ = 0.0;
     int duration_ = 0, level_ = 0;
+    bool slow_ = false;
     long ticks_ = 0;
     Ring rings_[4];
 };

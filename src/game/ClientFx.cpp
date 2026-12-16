@@ -1894,9 +1894,10 @@ void LineStreaks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
         along(s.position + s.length, ex, ez);
         const Vec3 one = place(nearX + ex, nearZ + ez), two = place(nearX + sx, nearZ + sz);
         const Vec3 three = place(sx + farX, sz + farZ), four = place(ex + farX, ez + farZ);
-        static constexpr std::uint8_t kCol[13][3] = {{225, 225, 255}, {205, 205, 255}, {185, 185, 255}, {}, {}, {}, {}, {}, {}, {},
-                                                     {255, 255, 225}, {255, 255, 205}, {255, 255, 185}};
-        const std::uint8_t* c = s.color < 13 ? kCol[s.color] : kCol[10];
+        static constexpr std::uint8_t kCol[23][3] = {{225, 225, 255}, {205, 205, 255}, {185, 185, 255}, {}, {}, {}, {}, {}, {}, {},
+                                                     {255, 255, 225}, {255, 255, 205}, {255, 255, 185}, {}, {}, {}, {}, {}, {}, {},
+                                                     {225, 255, 225}, {205, 255, 205}, {185, 255, 185}};
+        const std::uint8_t* c = s.color < 23 ? kCol[s.color] : kCol[10];
         Quad q;
         q.tex = tex;
         q.abgr = packColor(c[0], c[1], c[2], std::min(255, s.alpha));
@@ -2862,7 +2863,7 @@ void AgiStreaks::advance(double now) {
             if (s.tick > kStreak) continue;
             s.risen += s.speed;
             if (s.tick == kStreak - 20) s.alphaSpeed = -s.alpha / 20.0f;
-            s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, 200.0f);
+            s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, s.maxAlpha);
             ++s.tick;
         }
         if (t < kLife && (t & 1) == 0) {
@@ -2873,8 +2874,14 @@ void AgiStreaks::advance(double now) {
             s.startX = sinDeg(static_cast<float>(turn)) * out;
             s.startZ = cosDeg(static_cast<float>(turn)) * out;
             s.speed = static_cast<float>(rnd_.range(50) + 20) / 100.0f;
-            s.width = static_cast<float>(rnd_.range(60) + 30) / 10.0f;
-            s.alphaSpeed = 200.0f / 20.0f;
+            if (agiUp_) {
+                s.width = static_cast<float>(rnd_.range(100) + 20) / 10.0f;
+                s.thick = rnd_.range(4) * 0.1f + 0.1f;
+                s.maxAlpha = 60.0f, s.alphaSpeed = 60.0f / 20.0f;
+            } else {
+                s.width = static_cast<float>(rnd_.range(60) + 30) / 10.0f;
+                s.alphaSpeed = 200.0f / 20.0f;
+            }
             streaks_.push_back(s);
         }
     }
@@ -2882,9 +2889,9 @@ void AgiStreaks::advance(double now) {
 
 void AgiStreaks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
     if (!tex) return;
-    constexpr float h = 0.18f;
     for (const Streak& s : streaks_) {
         if (s.tick < 1 || s.tick > kStreak || s.alpha <= 0.0f) continue;
+        const float h = s.thick;
         // turned a quarter about x: (x, y, z) -> (x, -z, y); its place s.risen up
         const auto at = [&](float x, float y, float z) {
             const Vec3 w = toWorld(Vec3{s.startX + x, -s.risen - z, s.startZ + y});

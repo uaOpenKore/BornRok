@@ -494,9 +494,11 @@ private:
 // Increase Agility's streaks (roBrowserLegacy Rag/IncAgility.js + StatusChange.js StatusStreak, EF_INCAGILITY 37):
 // every other tick of its 100 a white streak of ac_center2.tga (two thin planes crossed) rises steadily from 2 to 8
 // out round the character, for 50 ticks, fading in over 20 and out over the last 20 (to alpha 200). Alpha blended.
+// `agiUp` (EF_AGIUP, roBrowserLegacy Rag/AgilityUp.js: Increasing Accuracy's): 2 to 11.9 long, each plane 0.1 to 0.4
+// thick (at random), fading in only to 60.
 class AgiStreaks {
 public:
-    AgiStreaks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    AgiStreaks(double born, std::uint32_t seed, bool agiUp = false) : born_(born), rnd_{seed}, agiUp_(agiUp) {}
     void advance(double now);
     bool finished(double now) const { return (now - born_) / kTickSec > kLife + kStreak + 2; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -504,11 +506,13 @@ public:
 private:
     static constexpr int kLife = 100, kStreak = 50;
     struct Streak {
-        float startX = 0, startZ = 0, width = 0, speed = 0, risen = 0, alpha = 0, alphaSpeed = 20.0f;
+        float startX = 0, startZ = 0, width = 0, speed = 0, risen = 0, alpha = 0, alphaSpeed = 20.0f, thick = 0.18f,
+              maxAlpha = 200.0f;
         int tick = 0;
     };
     double born_ = 0.0;
     ClientRand rnd_;
+    bool agiUp_ = false;
     int ticks_ = 0;
     std::vector<Streak> streaks_;
 };
@@ -1482,7 +1486,8 @@ private:
 // running along `angle` (client degrees) on a 200 long track centred on the unit, 15 to 25 off to one side. Kind 10:
 // 0.5 to 1 wide, 40 to 70 long, pale yellow (255,255,225..185) blended, speed 1 to 2 gaining 0.05 a tick, brightening
 // 20 a tick for 10 ticks and from tick 21 fading 2. Kind 0: 0.3 to 0.7 wide, 20 to 50 long, blue, speed 1.5 to 3.5
-// kept, brightening 12 and fading 4.
+// kept, brightening 12 and fading 4. Kind 20 (EF_CHEMICAL4, Piercing Shot): line3y.tga, 0.4 to 0.7 wide, 30 to 60
+// long, pale green (225..185,255,225..185), speed 1.5 to 3.5 gaining 0.05 a tick, as kind 10 otherwise.
 class LineStreaks {
 public:
     LineStreaks(double born, std::uint32_t seed, int kind, int angle, int duration);

@@ -5296,6 +5296,20 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
                         }
                     }
+                    // Piercing Shot (514, GS_PIERCINGSHOT): the client's EF_CHEMICAL4, green streaks racing along the
+                    // ground from the gunslinger toward the target, 피어싱샷.wav at its tick 28 (PlaySkillEffect aimed
+                    // SOURCE toward TARGET, Rag/LineStreak.js layered kinds 20/21)
+                    if (haveDst && sd.skillId == 514 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            const int ang = cfx::LineStreaks::heading(-(dstPos.x - cp.x) / cfx::kWorldPerUnit,
+                                                                      (dstPos.z - cp.z) / cfx::kWorldPerUnit);
+                            lineStreaks_.push_back({cfx::LineStreaks(time_, sd.src * 2654435761u + 623u, 20, ang, 300), 0u,
+                                                    cp, time_ + 28 * cfx::kTickSec,
+                                                    "effect/\xc7\xc7\xbe\xee\xbd\xcc\xbc\xa6.wav"});
+                        }
+                    }
                     // Dust (518, GS_DUST): the client's EF_BASH3D5 on the target, six sets of grey-over-white beams (as
                     // EF_BASH3D4's, without its body mark) and 더스트샷.wav at once (PlaySkillEffect, Rag/FanBeam.js)
                     if (haveDst && sd.skillId == 518 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
@@ -5474,7 +5488,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 520 &&  // Ninja / Gunslinger sprites below
                                  sd.skillId != 542 &&  // Kamaitachi: EF_STIN5 below
                                  sd.skillId != 540 &&  // Huujin: EF_STIN4 below
-                                 sd.skillId != 518 &&  // Dust: EF_BASH3D5 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 518 &&  // Dust: EF_BASH3D5 below
+                                 sd.skillId != 514 &&  // Piercing Shot: EF_CHEMICAL4 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -6274,6 +6289,19 @@ void GameScene::pumpStream(Application& app) {
                         if (have) {
                             sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Coin, time_, sn.dst * 2654435761u + 211u), sn.dst, vp});
                             playWorldSfx(app, "effect/rog_steal coin.wav", vp);
+                        }
+                    }
+                    // Increasing Accuracy (506, GS_INCREASING): the client's EF_AGIUP on the gunslinger, white streaks
+                    // rising round it every other tick, EF_IncAgility.wav at once (SkillUseEffect onSource, AgilityUp.js)
+                    if (sn.skillId == 506) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            agiStreaks_.push_back({cfx::AgiStreaks(time_, sn.src * 2654435761u + 456u, true), sn.src, cp});
+                            playWorldSfx(app, "effect/ef_incagility.wav", cp);
                         }
                     }
                     // Disarm (513, GS_DISARM): the client's EF_RG_COIN3 on the target, four gun pictures sprayed from it,

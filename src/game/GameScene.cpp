@@ -11636,6 +11636,27 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             playWorldSfx(app, kIceArrow[cfx::ClientRand{seed}.range(3)], at);
             return true;
         }
+        // one sprite over the unit (SpriteEffect.js): a frame every animSpeed ticks, once through (M04 586 lasts for
+        // ever in the client, which needs the unit's lifetime: not here)
+        case 363: case 364:  // EF_VALLENTINE / 2: 이팩트/vallentine (action 0 / 1), vallentine.wav
+        case 583: case 585: case 587: case 588: case 589: {  // EF_M01, M03-M07: 이팩트/m_ef0N
+            SpriteFx s;
+            s.gid = gid, s.born = time_, s.pos = at, s.life = 100;
+            if (effectId == 363 || effectId == 364) {
+                s.sprite = "vallentine", s.action = effectId == 364 ? 1 : 0;
+                playWorldSfx(app, "effect/vallentine.wav", at);
+            } else {
+                static const char* const kM[7] = {"m_ef01", "m_ef02", "m_ef03", "m_ef04", "m_ef05", "m_ef06", "m_ef07"};
+                s.sprite = kM[effectId - 583];
+                s.animSpeed = 4;
+                if (effectId == 583) {  // M01: a frame every 3 ticks, at 220, ef_firehit.wav, 50 ticks
+                    s.animSpeed = 3, s.alpha = 220.0f / 255.0f, s.life = 50;
+                    playWorldSfx(app, "effect/ef_firehit.wav", at);
+                }
+            }
+            spriteFxs_.push_back(s);
+            return true;
+        }
         case 22:  // EF_SIGHT: Sight's flames for the effect's 270 ticks
             sightFx_.erase(gid);
             sightFx_[gid] = {time_, time_ + 270 * cfx::kTickSec};
@@ -17267,7 +17288,7 @@ void GameScene::render(Application& app) {
                     const Vec3 at{s.pos.x, s.pos.y + s.lift * cfx::kWorldPerUnit, s.pos.z};
                     actor->setFrameInterp(false);
                     actor->renderWorld(pass, at, static_cast<u8>(action), Anim::Effect,
-                                       actor->effectFrameTime(action, frame), 0.0, 0.0f, 1.0f, s.size, true, false,
+                                       actor->effectFrameTime(action, frame), 0.0, 0.0f, s.alpha, s.size, true, false,
                                        true, false, 0.0f);
                     return false;
                 });

@@ -978,6 +978,7 @@ private:
     struct SpriteFx { const char* sprite = nullptr; u32 gid = 0; Vec3 pos; double born = 0.0; int action = 0;
                       int animSpeed = 2, start = 0, life = 100; float lift = 0.0f, size = 1.0f;
                       bool loop = false;  // plays its frames over and over for its life
+                      float alpha = 1.0f;
                       std::array<int, 4> facing{-1, -1, -1, -1}; u32 toward = 0; };
     std::vector<SpriteFx> spriteFxs_;
     struct KouenkaFx { cfx::Kouenka eff; Vec3 pos; };

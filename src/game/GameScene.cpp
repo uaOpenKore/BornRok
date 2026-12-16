@@ -2474,6 +2474,7 @@ void GameScene::onExit(Application& app) {
     glowAuras_.clear();
     orbitFx_.clear();
     teleportRings_.clear();
+    portalFx_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9470,6 +9471,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     glowAuras_.clear();
     orbitFx_.clear();
     teleportRings_.clear();
+    portalFx_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11662,6 +11664,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             if (kind == K::Exit || kind == K::HealSp) playWorldSfx(app, "_heal_effect.wav", at);
             return true;
         }
+        case 35: case 36:  // EF_READYPORTAL / EF_PORTAL: the warp portal's rings (Ripple.js)
+            // (only the readied portal sounds, ef_readyportal.wav with each ring; sounded -1 keeps the portal quiet)
+            portalFx_.push_back({cfx::PortalRings(time_, effectId == 35), at, effectId == 35 ? 0 : -1});
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -17326,6 +17332,19 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f);
                     return false;
                 });
+            }
+            // The warp portal's bands and rings (EF_PORTAL), and the readied portal's (EF_READYPORTAL).
+            if (!portalFx_.empty()) {
+                std::erase_if(portalFx_, [&](const PortalFx& p) { return p.eff.finished(time_); });
+                const Texture* blue = fxTexture(app, "ring_blue.tga");
+                for (PortalFx& p : portalFx_) {
+                    p.eff.advance(time_);
+                    if (p.sounded >= 0)
+                        for (; p.sounded < p.eff.ringsStarted(); ++p.sounded)
+                            playWorldSfx(app, "effect/ef_readyportal.wav", p.pos);
+                    p.eff.draw(cfxBatch_, blue, p.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // The teleport's rising rings (EF_TELEPORTATION2), where the unit was.
             if (!teleportRings_.empty()) {

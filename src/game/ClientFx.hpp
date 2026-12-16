@@ -933,6 +933,34 @@ struct Band {
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int r = 255, int g = 255, int b = 255) const;
 };
 
+// The warp portal (EF_PORTAL, roBrowserLegacy Rag/Ripple.js, CRagEffect Portal), 100 ticks where it was put: two
+// bands of ring_blue.tga about the spot, 3.5 and 4 across and 40 and 50 high, turning 4 and 5 degrees a tick, fading
+// in over 6 ticks to 128 and out over the last 6; and every 14 ticks a flat ring of it 1 above the ground (PP_3DCIRCLE),
+// growing from nothing by 1 a tick slowing to half that over its 30 ticks, 8 wide, fading over its last 15.
+// `ready` (EF_READYPORTAL, 100 ticks): only the rings (each with ef_readyportal.wav, played by the caller).
+class PortalRings {
+public:
+    PortalRings(double born, bool ready);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 100 && ripples_.empty(); }
+    // whether a ring started this tick (for the readied portal's sound)
+    int ringsStarted() const { return started_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Ripple {
+        int cnt = 0;
+        float radius[3] = {0, 1, -(1.0f / 30.0f) * 0.5f}, alpha = 254, alphaSpeed = 0;
+        bool cutShort = false;
+    };
+    double born_ = 0.0;
+    bool ready_ = false;
+    long ticks_ = 0;
+    int started_ = 0;
+    std::vector<Band> bands_;
+    std::vector<Ripple> ripples_;
+};
+
 // The teleport's rising rings (EF_TELEPORTATION2, roBrowserLegacy Rag/TeleportRings.js, PP_TELEPORTATION2 drawn by
 // Render3DCasting), 200 ticks where the unit was: four bands of magic_violet.tga, blue (100,100,255) and added, ever
 // wider (1.5 to 5 out), lower (100 to 15 high) and fainter (100 to 40), leaning 90 to 87 degrees, each turning 5, 4,

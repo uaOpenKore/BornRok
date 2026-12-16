@@ -896,6 +896,73 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The warp portal ------------------------------------------------------------------------------------------------
+
+PortalRings::PortalRings(double born, bool ready) : born_(born), ready_(ready) {
+    if (ready) return;
+    static constexpr float kBands[2][3] = {{3.5f, 4, 40}, {4, 5, 50}};
+    for (const auto& k : kBands) {
+        Band b;
+        b.duration = 100;
+        b.longitude[1] = k[1];
+        b.outer[0] = b.inner[0] = k[0];
+        b.height[0] = k[2];
+        b.alpha = 0, b.maxAlpha = 128, b.alphaSpeed = 128.0f / 6.0f;
+        b.fadeOutCnt = 94;
+        bands_.push_back(b);
+    }
+}
+
+void PortalRings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && (ticks_ < 100 || !ripples_.empty())) {
+        const long t = ticks_;
+        const long left = 100 - t;
+        if (t < 100 && t % 14 == 0) ripples_.push_back({}), ++started_;
+        for (Band& b : bands_) b.tick(left);
+        for (Ripple& r : ripples_) {
+            r.radius[1] += r.radius[2];
+            r.radius[0] += r.radius[1];
+            if (!r.cutShort && left > 0 && 30 - r.cnt > left + 1) {
+                r.cutShort = true;
+                r.alphaSpeed = -r.alpha / static_cast<float>(left);
+            }
+            if (r.cnt == 15) r.alphaSpeed = -r.alpha / 15.0f;
+            r.alpha = std::clamp(r.alpha + r.alphaSpeed, 0.0f, 254.0f);
+            ++r.cnt;
+        }
+        std::erase_if(ripples_, [](const Ripple& r) { return r.cnt > 30; });
+        ++ticks_;
+    }
+}
+
+void PortalRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    for (const Band& b : bands_) b.draw(out, tex, base);
+    for (const Ripple& r : ripples_) {
+        if (r.cnt < 1 || r.alpha <= 0.0f) continue;
+        const float radius = r.radius[0], inner = radius - std::min(radius, 8.0f);
+        const auto point = [&](float size, int deg) {
+            const Vec3 w = toWorld(Vec3{size * cosDeg(static_cast<float>(deg)), -1.0f, size * sinDeg(static_cast<float>(deg))});
+            return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+        };
+        float u = 0.0f;
+        for (int a = 0; a <= 360 - 36; a += 36) {
+            const float across = u + 0.25f;
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(r.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = point(radius, a), q.u[0] = u, q.v[0] = 0;
+            q.p[1] = point(radius, a + 36), q.u[1] = across, q.v[1] = 0;
+            q.p[2] = point(inner, a), q.u[2] = u, q.v[2] = 1;
+            q.p[3] = point(inner, a + 36), q.u[3] = across, q.v[3] = 1;
+            out.add(q);
+            u = across >= 1.0f ? 0.0f : across;
+        }
+    }
+}
+
 // ---- The teleport's rising rings ------------------------------------------------------------------------------------
 
 TeleportRings::TeleportRings(double born) : born_(born) {

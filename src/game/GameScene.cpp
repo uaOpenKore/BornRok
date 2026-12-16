@@ -8811,6 +8811,13 @@ static u8 side_toward(float mx0, float mz0, float mx1, float mz1, float ox0, flo
 
 void GameScene::startSeams() {
     if (!renderer_.ready() || renderer_.data().rim.empty()) return;
+    // One at a time (S. 16.12: «после перехода подгрузка земли происходит долго» -- after the warp to izlude a free and
+    // a new standby map each restarted the rebuild, throwing the running one away, and izlude's ground never came):
+    // a request while one runs waits for it, is applied, then runs (pumpSeams).
+    if (seamFut_.valid() || !seamPending_.empty()) {
+        seamRestart_ = true;
+        return;
+    }
     struct Job {
         std::string name;
         Gnd gnd;
@@ -8997,7 +9004,13 @@ void GameScene::pumpSeams() {
         seamApplyMs_ = 0.0;
         if (seamPending_.empty()) log::info("[seamless] seams: nothing changed (worker {:.0f} ms)", (time_ - seamStartT_) * 1000.0);
     }
-    if (seamPending_.empty()) return;
+    if (seamPending_.empty()) {
+        if (seamRestart_ && !seamFut_.valid()) {  // asked for while the last one ran: now, from the state as it is
+            seamRestart_ = false;
+            startSeams();
+        }
+        return;
+    }
     // one map a frame: its mesh, lightmap and grass go up in that frame's submit, not all of them in one
     SeamGround g = std::move(seamPending_.front());
     seamPending_.erase(seamPending_.begin());

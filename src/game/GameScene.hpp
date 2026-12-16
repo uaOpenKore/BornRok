@@ -291,6 +291,7 @@ private:
     std::string seamWhat_;
     double seamApplyMs_ = 0.0;
     std::vector<std::future<std::vector<SeamGround>>> seamOld_;
+    bool seamRestart_ = false;  // startSeams asked for while one ran: started once it is applied
     double seamStartT_ = 0.0;
     void startSeams();
     void pumpSeams();

@@ -12442,6 +12442,13 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 340:  // EF_CALLZONE (CallZone.js): the client's half sphere here has no height -- nothing to see
             return true;
+        case 254: case 203:  // EF_STEELBODY (four rings) / EF_GUMGANG (one) by id (GumgangBubbles.js): blue bubbles on
+            // the unit for the effect's time (99999999 / 99999 ticks: until it leaves or the map changes)
+            std::erase_if(steelBubbles_, [&](const SteelFx& s) { return s.gid == gid; });
+            steelBubbles_.push_back({cfx::SteelBubbles(time_, time_ + (effectId == 254 ? 99999999 : 99999) * cfx::kTickSec, seed,
+                                                       false, effectId == 254 ? 4 : 1),
+                                     gid, at});
+            return true;
         case 436: case 437:  // EF_HALFSPHERE (200 ticks) / EF_ATTACKENERGY (3000; its burst of rings: not here)
             if (domes_.size() >= 16) domes_.erase(domes_.begin());
             domes_.push_back({cfx::Dome(time_, effectId == 436 ? 200 : 3000), gid, at});
@@ -19203,7 +19210,10 @@ void GameScene::render(Application& app) {
             // Steel Body's bubbles (EF_STEELBODY), following the unit for the status' time.
             if (!steelBubbles_.empty()) {
                 steelBubbles_.erase(std::remove_if(steelBubbles_.begin(), steelBubbles_.end(),
-                                                   [&](const SteelFx& s) { return s.eff.finished(time_); }),
+                                                   [&](const SteelFx& s) {
+                                                       return s.eff.finished(time_) ||
+                                                              (s.gid != app.session().accountId && !actors_.count(s.gid));
+                                                   }),
                                     steelBubbles_.end());
                 const Texture* pics[5] = {fxTexture(app, "super1.bmp"), fxTexture(app, "super2.bmp"),
                                           fxTexture(app, "super3.bmp"), fxTexture(app, "super4.bmp"),

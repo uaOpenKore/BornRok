@@ -5766,8 +5766,8 @@ void CloudTrail::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- Steel Body's bubbles -----------------------------------------------------------------------------------------
 
-SteelBubbles::SteelBubbles(double born, double until, std::uint32_t seed, bool npc)
-    : born_(born), until_(until), rnd_{seed}, count_(npc ? 8 : 16), npc_(npc) {
+SteelBubbles::SteelBubbles(double born, double until, std::uint32_t seed, bool npc, int rings)
+    : born_(born), until_(until), rnd_{seed}, count_(rings > 0 ? std::min(rings, 4) * 4 : npc ? 8 : 16), npc_(npc) {
     static const float kAlphas[4] = {70, 130, 190, 250};
     for (int i = 0; i < count_; ++i) {  // four rings of four, the client's order of random numbers
         Bubble& b = bubbles_[i];

@@ -1213,10 +1213,11 @@ private:
 // tick for 9 ticks and out by 12 a tick after, and when nearly gone starts again at a new heading, picture and
 // height (3 to 10 up); the four of a ring start at 70, 130, 190 and 250, already fading. A bubble's picture lies one
 // way or the other round as it is in front of the unit or behind, and by its picture.
-// `npc`: Power Up's (EF_GUMGANGNPC, NPC_POWERUP): two rings, red (255,20,20).
+// `npc`: Power Up's (EF_GUMGANGNPC, NPC_POWERUP): two rings, red (255,20,20). `rings` (1..4, 0 = by kind): EF_GUMGANG's
+// one ring, blue.
 class SteelBubbles {
 public:
-    SteelBubbles(double born, double until, std::uint32_t seed, bool npc = false);
+    SteelBubbles(double born, double until, std::uint32_t seed, bool npc = false, int rings = 0);
     void advance(double now);
     bool finished(double now) const { return now >= until_; }
     // camYaw: the camera's turn about up in the client's degrees (cameraTurn's yaw)

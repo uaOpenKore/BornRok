@@ -12166,6 +12166,64 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
             curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
             return true;
+        // Effects the skills already draw, here by id too (scripts' specialeffect, the 0x1f3 / 0x284 packets), on the
+        // unit or where it stands; their sounds as the rbl Rag files have them
+        case 51:  // EF_COLDHIT (ColdHit.js)
+            coldHits_.push_back({cfx::ColdHit(time_, seed), gid, at});
+            return true;
+        case 100:  // EF_REMOVETRAP (OrbitParticle.js)
+            removeTraps_.push_back({cfx::RemoveTrap(time_, seed), at});
+            return true;
+        case 227:  // EF_INTIMIDATE (Spray.js): EF_Bash.wav at once, rog_intimidate.wav at tick 35
+            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Intimidate, time_, seed), gid, at});
+            playWorldSfx(app, "effect/ef_bash.wav", at);
+            timedSfx_.push_back({time_ + 35 * cfx::kTickSec, "effect/rog_intimidate.wav", gid, at});
+            return true;
+        case 274:  // EF_RG_COIN (Spray.js): rog_steal coin.wav
+            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Coin, time_, seed), gid, at});
+            playWorldSfx(app, "effect/rog_steal coin.wav", at);
+            return true;
+        case 495:  // EF_RG_COIN2 (Spray.js): 복호격.wav at ticks 1, 11, 21, 31
+            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Arms, time_, seed), gid, at});
+            for (int t = 1; t <= 31; t += 10)
+                timedSfx_.push_back({time_ + t * cfx::kTickSec, "effect/\xba\xb9\xc8\xa3\xb0\xdd.wav", gid, at});
+            return true;
+        case 627:  // EF_RG_COIN3 (Spray.js): 디스암.wav at tick 21
+            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Disarm, time_, seed), gid, at});
+            timedSfx_.push_back({time_ + 21 * cfx::kTickSec, "effect/\xb5\xf0\xbd\xba\xbe\xcf.wav", gid, at});
+            return true;
+        case 275:  // EF_BACKSTAP (TeiHit.js), its sound when due
+            teiSparks_.push_back({cfx::TeiSparks(time_, seed), gid, at});
+            return true;
+        case 300:  // EF_CHEMICALPROTECTION (ShockwaveRing.js), apocalips_attack.wav
+            chemRays_.push_back({cfx::ChemRays(time_), gid, at});
+            playWorldSfx(app, "apocalips_attack.wav", at);
+            return true;
+        case 435:  // EF_STORMKICK (StormKick.js): the rings and two bursts of cloud arcs
+            stormRings_.push_back({cfx::StormRings(time_, seed), gid, at, false, time_});
+            windArcs_.push_back({cfx::WindArcs(time_, false, seed + 1u, 2), at, gid});
+            windArcs_.push_back({cfx::WindArcs(time_, false, seed + 2u, 3), at, gid});
+            return true;
+        case 503:  // EF_SOULLINK (SoulLink.js)
+            soulLinks_.push_back({cfx::SoulLink(time_, seed), gid, at});
+            return true;
+        case 518:  // EF_CARTTER (CartSparks.js), its sound when due
+            cartSparks_.push_back({cfx::CartSparks(time_, seed), gid, at});
+            return true;
+        case 537:  // EF_ACIDDEMON (AcidDemon.js), EF_FireWall.wav
+            acidWalls_.push_back({cfx::AcidWall(time_, seed), at});
+            playWorldSfx(app, "effect/ef_firewall.wav", at);
+            return true;
+        case 572:  // EF_HATED2 (RisingBubbles.js): red, mirrored, its sound at tick 10
+            risingBubbles_.push_back({cfx::RisingBubbles(time_, seed, 0, 80, 300, true), gid, at,
+                                      "effect/t_\xb5\xfb\xb5\xed\xc7\xd1\xb8\xb6\xb9\xfd.wav"});
+            return true;
+        case 590:  // EF_KAIZEL (LevelSlash.js)
+            levelSlashes_.push_back({cfx::LevelSlashes(time_, 15, 1.5f, false, 200), gid, at});
+            return true;
+        case 618:  // EF_KOUENKA (Kouenka.js), where it was put
+            kouenkas_.push_back({cfx::Kouenka(time_, seed), at});
+            return true;
         // the body blinks (Body.js blink): a colour on even ticks between two ticks of the effect
         case 500:  // EF_CHEMICALBODY: blue, to tick 30
             bodyFlickers_[gid] = {time_, Vec3{0.0f, 0.0f, 1.0f}, 0, 30, false};

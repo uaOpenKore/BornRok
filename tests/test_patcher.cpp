@@ -247,6 +247,27 @@ TEST_CASE(platform_osrelease_parse) {
     CHECK(linuxDistroFromOsRelease("ID=arch\n") == "");
 }
 
+// ---- the pack of original textures (orig/ -> texture.orig): alpha for the packs' opaque effect .webp ----
+
+TEST_CASE(manifest_orig_textures_every_quality) {
+    const std::string txt = "orig/texture_orig.zip ee mo\n4k/texture.zip aa m\n1k/texture.zip cc m\n";
+    auto all = PatchManifest::parse(txt);
+    for (const char* q : {"1k", "2k", "4k"}) {
+        ContentSelection sel{"win-x64", false, false, q, "1k"};
+        int orig = 0;
+        for (auto& e : PatchManifest::selectForContent(all, sel))
+            if (e.dest == kOrigTexturesDest) {
+                ++orig;
+                CHECK(e.kind == "texture-orig");
+                CHECK(e.sha512 == "ee");
+                CHECK(e.serverPath == "orig/texture_orig.zip");
+            }
+        CHECK(orig == 1);
+    }
+    ContentSelection sb{"", true, false, "1k", "1k"};  // bundled: events only
+    for (auto& e : PatchManifest::selectForContent(all, sb)) CHECK(e.dest != kOrigTexturesDest);
+}
+
 // ---- 2k/4k sprite packs: the 1k pack as the dye guide (sprite_1k.dyeguide) -------------------------------
 // WebP frames have no palette indices; the client recovers them from the 1k .spr bodies/heads, so a client
 // on 2k/4k sprites also keeps the 1k pack -- under its own name (the quality packs share "sprite.zip").

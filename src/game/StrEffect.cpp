@@ -14,6 +14,7 @@
 #include "formats/Evff.hpp"  // .ezv (EVFF) effects converted to Str and played by the same renderer
 #include "formats/ImageIO.hpp"  // decodeImage: hi-res PNG over BMP/TGA for .str effect frames (S.)
 #include "game/CharacterActor.hpp"  // WorldSpritePass
+#include "game/OrigTextures.hpp"
 #include "resource/Vfs.hpp"
 
 namespace uaro {
@@ -198,6 +199,7 @@ void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
     struct Job {
         usize li = 0, ti = 0;
         std::vector<u8> bytes;
+        std::string path;  // the original's path (for an opaque override's alpha)
         std::optional<Image> img;
     };
     std::vector<Job> jobs;
@@ -206,10 +208,11 @@ void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
         tex_[li].resize(L.textures.size());
         for (usize ti = 0; ti < L.textures.size(); ++ti) {
             ++expected;
-            auto tb = vfs.readPreferPng(base + dir + L.textures[ti]);  // .str-folder-relative (hi-res .png first)
-            if (!tb && !dir.empty()) tb = vfs.readPreferPng(base + L.textures[ti]);  // fallback: effect root
+            std::string path = base + dir + L.textures[ti];
+            auto tb = vfs.readPreferPng(path);  // .str-folder-relative (hi-res .png first)
+            if (!tb && !dir.empty()) tb = vfs.readPreferPng(path = base + L.textures[ti]);  // fallback: effect root
             if (!tb) continue;
-            jobs.push_back({li, ti, std::move(*tb), std::nullopt});
+            jobs.push_back({li, ti, std::move(*tb), std::move(path), std::nullopt});
         }
     }
     {
@@ -218,6 +221,9 @@ void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
             for (usize i; (i = next.fetch_add(1)) < jobs.size();) {
                 Job& j = jobs[i];
                 if (auto img = decodeImage(j.bytes); img && img->valid()) {
+                    // an opaque pack override: the alpha of the original (the pack of originals; the VFS stays
+                    // on the loading thread)
+                    restoreOverrideAlpha(*img, j.path, nullptr);
                     keyMagenta(img->rgba, static_cast<int>(img->width),
                                static_cast<int>(img->height));  // key magenta bg + edge-bleed (no pink halo)
                     j.img = std::move(img);

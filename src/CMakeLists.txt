@@ -459,6 +459,7 @@ add_library(client_app STATIC
   game/Gr2Models.cpp
   game/StrEffect.cpp
   game/PrimitiveEffect.cpp
+  game/OrigTextures.cpp
   game/ClientFx.cpp
   game/ActorSprites.cpp
   game/AccessorySprites.cpp

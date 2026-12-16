@@ -411,6 +411,7 @@ private:
     void applyDyeGuide(bool detect = true);
     std::vector<std::string> contentDirs_;  // the content folders of the last mount
     std::string dyeGuideApplied_;
+    std::string origTexturesApplied_;  // the pack of original textures opened (patcher kOrigTexturesDest)
     bool dyeGuideDone_ = false;
     bool configLoaded_ = false;
     std::string perfOverlayText_;

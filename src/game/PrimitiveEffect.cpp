@@ -10,6 +10,7 @@
 #include "core/Log.hpp"
 #include "formats/ImageIO.hpp"      // decodeImage + keyAndDespillMagenta (same path as StrEffect layers)
 #include "game/CharacterActor.hpp"  // WorldSpritePass
+#include "game/OrigTextures.hpp"
 #include "resource/Vfs.hpp"
 
 namespace uaro {
@@ -1108,37 +1109,8 @@ bool loadEffectTexture(const Vfs& vfs, const char* nameTga, Texture& out) {
         return false;
     }
     keyAndDespillMagenta(*img);  // key the magenta background + despill the rim (shared with StrEffect)
-    // A hi-res override that came out opaque lost what the original carries in its alpha: the texture packs'
-    // .webp of whitelight.tga / alpha_down.tga are plain white squares, ring_blue's a blue one, pikapika2's
-    // all white (S.'s 4k pack, 16.12: the level 99 aura drew squares). Take the alpha from the original
-    // (.tga with alpha), or the original itself when the override is one flat colour.
-    if (!hasTransparentPixels(*img)) {
-        const auto flat = [](const Image& im) {
-            for (usize i = 4; i + 3 < im.rgba.size(); i += 4)
-                if (std::memcmp(&im.rgba[i], &im.rgba[0], 3) != 0) return false;
-            return true;
-        };
-        if (auto raw = vfs.readQuiet(path)) {
-            if (auto orig = decodeImage(*raw); orig && orig->valid() &&
-                                                (orig->width != img->width || orig->height != img->height ||
-                                                 orig->rgba != img->rgba)) {
-                keyAndDespillMagenta(*orig);
-                if (hasTransparentPixels(*orig)) {
-                    // the original's alpha, sampled to the override's size
-                    for (u32 y = 0; y < img->height; ++y)
-                        for (u32 x = 0; x < img->width; ++x) {
-                            const u32 ox = x * orig->width / img->width, oy = y * orig->height / img->height;
-                            img->rgba[(static_cast<usize>(y) * img->width + x) * 4 + 3] =
-                                orig->rgba[(static_cast<usize>(oy) * orig->width + ox) * 4 + 3];
-                        }
-                    log::info("PrimitiveEffect: '{}' override is opaque, alpha taken from the original", path);
-                } else if (flat(*img) && !flat(*orig)) {
-                    *img = std::move(*orig);
-                    log::info("PrimitiveEffect: '{}' override is one flat colour, the original used", path);
-                }
-            }
-        }
-    }
+    // A hi-res override that came out opaque lost the original's alpha (the texture packs' effect .webp)
+    if (restoreOverrideAlpha(*img, path, &vfs)) log::info("PrimitiveEffect: '{}' opaque override, original alpha", path);
     out.create(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(), /*smooth=*/true);
     return out.valid();
 }

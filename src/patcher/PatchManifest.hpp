@@ -27,6 +27,11 @@ enum class PatchCat { Root, Platform, Quality, Events };
 // indices, so the client takes them from the 1k .spr bodies/heads (CharacterActor). Not a .zip/.grf, so the
 // content mount never mounts it (its 1k .spr would hide the 2k WebP frames).
 inline const std::string kDyeGuideDest = "sprite_1k.dyeguide";
+// Local name of the pack of ORIGINAL textures (manifest path orig/<file>): the texture packs' hi-res .webp of
+// effect textures lost their alpha and the packs carry no .tga, so the client takes the alpha from these
+// (game/OrigTextures). Not a .zip/.grf, so the content mount never mounts it (its .tga would lose to nothing,
+// but it must never shadow the hi-res packs either).
+inline const std::string kOrigTexturesDest = "texture.orig";
 
 struct PatchEntry {
     std::string serverPath;  // field 1, verbatim (used to build the server fallback URL)
@@ -69,6 +74,8 @@ public:
     //   - Bundled clients: nothing else (base content ships in the distro).
     //   - Otherwise: Root entries, the matching Platform entries, and exactly the Quality entries
     //     whose (kind, quality) match the chosen texture/sprite qualities.
+    //   - The pack of original textures (orig/, kind "texture-orig", saved as kOrigTexturesDest): every
+    //     non-bundled client, whatever its quality (the 1k pack lost the alpha too).
     //   - Sprites at 2k/4k: also the 1k sprite pack as kDyeGuideDest (kind "sprite-dyeguide"), placed before
     //     the sprite pack, unless the chosen pack IS the 1k file (same sha512).
     static std::vector<PatchEntry> selectForContent(const std::vector<PatchEntry>& all,

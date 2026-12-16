@@ -49,6 +49,7 @@
 #include "core/text/Bidi.hpp"
 #include "game/ActorSprites.hpp"
 #include "game/EffectFx.hpp"
+#include "game/OrigTextures.hpp"
 #include "net/JobNames.hpp"
 #include "net/SkillCastDelay.hpp"
 #include "net/SkillNames.hpp"
@@ -9631,6 +9632,8 @@ int GameScene::codedFxTexId(Application& app, const char* effName, bool flipV, b
     int idx = -1;
     if (auto bytes = app.vfs().readPreferPng(std::string("data/texture/effect/") + effName))
         if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
+            // an opaque pack override: the original's alpha first (the corner key below guesses it)
+            restoreOverrideAlpha(*dec, std::string("data/texture/effect/") + effName, &app.vfs());
             applyMagentaKey(*dec);  // RO effect .bmp (cross_old etc.) use a magenta transparent key (no-op on webp-with-alpha)
             // ALWAYS corner-key, not just when the caller asked (S. 2026-11-13: ice/stone/폭발 etc. drew
             // as big opaque SQUARES). applyCornerKey self-guards on hasTransparentPixels, so it acts ONLY

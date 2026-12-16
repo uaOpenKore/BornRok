@@ -25,7 +25,8 @@
 #include "game/PatcherScene.hpp"
 #include "game/ViewerScene2D.hpp"
 #include "net/Socket.hpp"
-#include "patcher/PatchManifest.hpp"  // kDyeGuideDest
+#include "patcher/PatchManifest.hpp"  // kDyeGuideDest, kOrigTexturesDest
+#include "game/OrigTextures.hpp"
 #include "patcher/ContentQuality.hpp"  // contentPlatformId / isBakedTokenPlatform (no-patcher decision)
 #include "platform/FileSystem.hpp"
 #include "render/SamplerFilter.hpp"
@@ -592,6 +593,16 @@ void Application::mountGameData() {
     }
     contentDirs_ = contentDirs;
     if (configLoaded_) applyDyeGuide();  // the first mount runs before loadConfig(), which applies it then
+    {
+        // the pack of original textures (patcher kOrigTexturesDest): alpha for the packs' opaque effect .webp
+        std::string orig;
+        for (const std::string& cd : contentDirs_)
+            if (stdfs::exists(cd + "/" + kOrigTexturesDest, ec)) { orig = cd + "/" + kOrigTexturesDest; break; }
+        if (orig != origTexturesApplied_) {
+            origTexturesApplied_ = orig;
+            setOriginalTextures(orig);
+        }
+    }
     for (usize c = 0; c < kContentCategories; ++c)
         vfs_.setContentMode(static_cast<ContentCategory>(c), contentModes_[c]);
     // Say plainly whether .webp overrides can be decoded at all -- a content maker's .webp only loads

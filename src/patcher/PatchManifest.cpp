@@ -46,6 +46,13 @@ bool resolvePath(const std::string& path, PatchEntry& e) {
         e.dest = path;
         return path.size() > 7;
     }
+    if (path.rfind("orig/", 0) == 0) {  // orig/<file> -> the pack of original textures, kOrigTexturesDest
+        e.category = PatchCat::Quality;
+        e.quality = "orig";
+        e.kind = "texture-orig";
+        e.dest = kOrigTexturesDest;
+        return path.size() > 5;
+    }
     if (path.rfind("1k/", 0) == 0 || path.rfind("2k/", 0) == 0 || path.rfind("4k/", 0) == 0) {  // <q>/<file>
         e.category = PatchCat::Quality;
         e.quality = path.substr(0, 2);
@@ -133,6 +140,7 @@ std::vector<PatchEntry> PatchManifest::selectForContent(const std::vector<PatchE
                 if (sel.bundled) break;
                 if (e.kind == "texture" && e.quality == sel.textureQuality) out.push_back(e);
                 else if (e.kind == "sprite" && e.quality == sel.spriteQuality) out.push_back(e);
+                else if (e.kind == "texture-orig") out.push_back(e);
                 break;
         }
     }

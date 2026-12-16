@@ -414,7 +414,9 @@ private:
     struct CritBurstFx { cfx::ScreenBurst eff; u32 gid = 0; Vec3 pos; };
     std::vector<CritBurstFx> critBursts_;  // critical hits' screen bursts (EF_HIT2)
     struct BlastFx { cfx::Blast eff; Vec3 pos; };
-    std::vector<BlastFx> blasts_;  // Magnum Break's blast (EF_MAGNUMBREAK)
+    std::vector<BlastFx> blasts_;  // Magnum Break's blast (EF_MAGNUMBREAK), Cart Revolution's
+    u16 lastBlastSkill_ = 0;
+    double lastBlastAt_ = -1.0;  // one Cart Revolution blast per cast (one 0x1de per victim)
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     std::vector<EndureFx> endures_;  // Endure (EF_ENDURE)
     struct PoisonFx { cfx::PoisonPuffs eff; bool detox = false; Vec3 pos; };

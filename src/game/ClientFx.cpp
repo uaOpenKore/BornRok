@@ -1236,6 +1236,17 @@ Blast::Blast(Kind kind, double born) : born_(born) {
         p.speed = i == 1 ? 1.15f : 1.75f;
         p.accel = -(p.speed / p.duration) * 0.5f;
     }
+    if (kind == Kind::Cart) {
+        ringWidth_ = 5.0f;
+        rings_[0].duration = sphere_.duration = 20;
+        rings_[0].fadeOut = sphere_.fadeOut = 5;
+        rings_[0].accel = -(1.75f / 20.0f) * 0.5f;
+        rings_[0].alphaSpeed = 12.0f;
+        sphere_.speed = 1.35f;
+        sphere_.accel = -(1.35f / 20.0f) * 0.5f;
+        sphere_.alphaSpeed = 240.0f / 7.0f;
+        rings_[1].duration = 0;  // one ring
+    }
 }
 
 void Blast::Part::step(float turnSpeed) {
@@ -1264,7 +1275,7 @@ void Blast::draw(QuadBatch& out, const Texture* ring, const Texture* sphere, con
     // the rings, flat on the ground: 12 wide (or the whole radius, while it is less)
     for (const Part& r : rings_) {
         if (!ring || !r.live() || r.alpha <= 0) continue;
-        const float size = std::min(r.radius, 12.0f), inner = r.radius - size;
+        const float size = std::min(r.radius, ringWidth_), inner = r.radius - size;
         float u = 0.0f;
         for (int a = 0; a <= 360 - 36; a += 36) {
             const float a0 = static_cast<float>(a), a1 = static_cast<float>(a + 36), across = u + 0.25f;

@@ -529,10 +529,12 @@ private:
 // (대폭발.tga / ice.tga, ten slices round by five up, the texture wrapped once round it) with its middle on the
 // ground, growing at 1.15 a tick slowing so, turning 3 degrees a tick. All fade in by 254/15 a tick and out from
 // their fade-out tick; alpha blended. Magnum Break: 30 ticks, fading from 15 (the second ring the same); the Water
-// Ball burst: 30 ticks fading from 10, its second ring 20.
+// Ball burst: 30 ticks fading from 10, its second ring 20. Cart Revolution's (cartBlast, twice, at ticks 7 and 20
+// of its EF_CARTREVOLUTION): one ring 5 wide fading in by 12 a tick, the sphere growing at 1.35 a tick fading in
+// by 240/7, both 20 ticks fading from 5.
 class Blast {
 public:
-    enum class Kind { Magnum, WaterBall };
+    enum class Kind { Magnum, WaterBall, Cart };
     Blast(Kind kind, double born);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 31; }
@@ -550,6 +552,7 @@ private:
     double born_ = 0.0;
     int ticks_ = 0;
     Part rings_[2], sphere_;
+    float ringWidth_ = 12.0f;
 };
 
 // Endure (EF_ENDURE, roBrowserLegacy Rag/Endure.js, CRagEffect Endure), drawn flat on the screen 20 px over the

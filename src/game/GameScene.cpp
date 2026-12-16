@@ -5046,6 +5046,13 @@ void GameScene::pumpStream(Application& app) {
                             //  generic impact ring; each skill shows only its own effect.)
                         }
                     }
+                    // Cart Revolution (EF_CARTREVOLUTION): with its .str, the client's two small blasts (Magnum
+                    // Break's ring and sphere) at its ticks 7 and 20, where the target is
+                    if (haveDst && sd.skillId == 153 && (sd.skillId != lastBlastSkill_ || time_ - lastBlastAt_ > 0.3)) {
+                        lastBlastSkill_ = sd.skillId, lastBlastAt_ = time_;
+                        blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 7 * cfx::kTickSec), dstPos});
+                        blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Cart, time_ + 20 * cfx::kTickSec), dstPos});
+                    }
                     // Stone Fling (EF_THROWITEM3): the client's stone thrown from the caster to the target
                     if (haveDst && sd.skillId == 152) {
                         Vec3 from = dstPos;

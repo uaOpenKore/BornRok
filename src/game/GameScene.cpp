@@ -2603,6 +2603,7 @@ void GameScene::onExit(Application& app) {
     curseSheets_.clear();
     magnumRings_.clear();
     flungShields_.clear();
+    hitStreaks_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -5395,6 +5396,14 @@ void GameScene::pumpStream(Application& app) {
                                                     cp, time_ + 44 * cfx::kTickSec,
                                                     "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                         }
+                    }
+                    // Down Kick (415) / Turn Kick (417): EF_PRESSEDBODY + EF_HITLINE6 / EF_SPINEDBODY2 + EF_HITLINE4 on the
+                    // target (PlaySkillEffect on TARGET)
+                    if (haveDst && (sd.skillId == 415 || sd.skillId == 417) &&
+                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        playClientEffect(app, sd.skillId == 415 ? 413 : 466, sd.dst, dstPos);
+                        playClientEffect(app, sd.skillId == 415 ? 431 : 429, sd.dst, dstPos);
                     }
                     // Shield Chain (480): EF_SHIELDBOOMERANG3 on the target (PlaySkillEffect on TARGET)
                     if (haveDst && sd.skillId == 480 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
@@ -9671,6 +9680,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     curseSheets_.clear();
     magnumRings_.clear();
     flungShields_.clear();
+    hitStreaks_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -12044,6 +12054,15 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
             curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
+            return true;
+        case 429: case 431: case 434:  // EF_HITLINE4 / 6 / 7 (HitLine.js Streaks)
+            hitStreaks_.push_back({cfx::HitStreaks(effectId == 429 ? 4 : effectId == 431 ? 6 : 7, time_, seed), gid, at});
+            return true;
+        case 413:  // EF_PRESSEDBODY (Body.js): T_내려찍기.wav at tick 5 (its pressed-body motion: no render rule known)
+            timedSfx_.push_back({time_ + 5 * cfx::kTickSec, "effect/T_\xb3\xbb\xb7\xc1\xc2\xef\xb1\xe2.wav", gid, at});
+            return true;
+        case 466:  // EF_SPINEDBODY2 (Body.js): T_돌려차기.wav at tick 5 (its spined-body motion: no render rule known)
+            timedSfx_.push_back({time_ + 5 * cfx::kTickSec, "effect/T_\xb5\xb9\xb7\xc1\xc2\xf7\xb1\xe2.wav", gid, at});
             return true;
         case 520:  // EF_SHIELDBOOMERANG3 (ShieldBoomerang.js): five shields flung past the unit, its sound
             flungShields_.push_back({cfx::FlungShields(time_, seed), at});
@@ -18578,6 +18597,17 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // The kicks' arcing streaks (EF_HITLINE4-7), following the unit.
+            if (!hitStreaks_.empty()) {
+                std::erase_if(hitStreaks_, [&](const HitStreaksFx& h) { return h.eff.finished(time_); });
+                for (HitStreaksFx& h : hitStreaks_) {
+                    if (h.gid == app.session().accountId) h.pos = playerPos_;
+                    else if (auto a = actors_.find(h.gid); a != actors_.end()) h.pos = a->second.pos;
+                    h.eff.advance(time_);
+                    h.eff.draw(cfxBatch_, fxTexture(app, "white02.bmp"), h.pos);
                 }
                 cfxBatch_.flush(pass);
             }

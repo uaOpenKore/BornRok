@@ -728,6 +728,34 @@ private:
     std::vector<Shield> shields_;
 };
 
+// Arcing hit streaks (roBrowserLegacy Rag/HitLine.js Streaks, CRagEffect WhiteSparkStreak / White02Burst /
+// WhiteSparkRing, PP_HITLINE3 drawn by RenderHitLine): four a tick over the kind's ticks, each a thin three-sided tube
+// of white02.bmp (added) along its last few places, flying one arc (6 a tick of a half turn) out across the ground and
+// back down, following the unit; from its 36th tick it fades 5 a tick. 200 ticks.
+// Kinds: 4 (EF_HITLINE4, Turn Kick: ticks 6-9, wait up to 30, 4 places, 0.05 thick), 5 (EF_HITLINE5, Counter Kick:
+// ticks 0-2, away from `away` give or take 60, 6-12 out, wait 25-45, 3 places), 6 (EF_HITLINE6, Down Kick: ticks 0-4,
+// wait 30-70, 4 places), all white with a blue glow round each; 7 (EF_HITLINE7: ticks 0-1, blue, part flown, 3 places).
+class HitStreaks {
+public:
+    HitStreaks(int kind, double born, std::uint32_t seed, int away = 0) : kind_(kind), away_(away), born_(born), rnd_{seed} {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Line {
+        int process = 0, alpha = 0, angle = 0, length = 4;
+        float radius = 0.1f, reach = 6, thickness = 1;
+        float arcs[21] = {};
+    };
+    Vec3 place(const Line& l, int back) const;
+    int kind_, away_;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Line> lines_;
+};
+
 class MagnumRings {
 public:
     explicit MagnumRings(double born) : born_(born) {}

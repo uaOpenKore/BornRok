@@ -535,7 +535,9 @@ private:
     struct MagnumRingsFx { cfx::MagnumRings eff; u32 gid; Vec3 pos; };
     std::vector<MagnumRingsFx> magnumRings_;
     struct FlungShieldsFx { cfx::FlungShields eff; Vec3 pos; };
-    std::vector<FlungShieldsFx> flungShields_;  // EF_SHIELDBOOMERANG3 (Shield Chain)  // EF_MAGNUM2 (Spiral Pierce)  // EF_CURSEATTACK's turning card over the unit  // Water Ball's splash, Jupitel Thunder's flashes
+    std::vector<FlungShieldsFx> flungShields_;
+    struct HitStreaksFx { cfx::HitStreaks eff; u32 gid; Vec3 pos; };
+    std::vector<HitStreaksFx> hitStreaks_;  // EF_HITLINE4-7 (the Taekwon kicks)  // EF_SHIELDBOOMERANG3 (Shield Chain)  // EF_MAGNUM2 (Spiral Pierce)  // EF_CURSEATTACK's turning card over the unit  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
     struct LevelSlashesFx { cfx::LevelSlashes eff; u32 gid = 0; Vec3 pos; const char* tex = "magic_blue.tga"; };

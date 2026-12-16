@@ -4137,6 +4137,113 @@ void FlungShields::draw(QuadBatch& out, const Texture* tex, const Vec3& base, co
         }
 }
 
+namespace {
+int clientHeading(float x, float y);
+}  // namespace
+
+void HitStreaks::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        const int tick = static_cast<int>(ticks_);
+        const int first = kind_ == 4 ? 6 : 0, last = kind_ == 4 ? 9 : kind_ == 5 ? 2 : kind_ == 6 ? 4 : 1;
+        // the lines already out move first (the client's primitives process before the master launches more)
+        for (Line& l : lines_) {
+            if (++l.process <= 0) continue;
+            if (l.process > 35) l.alpha = std::max(0, l.alpha - 5);
+            l.arcs[0] = std::min(180.0f, l.arcs[0] + 6.0f);
+            for (int k = l.length; k > 0; --k) l.arcs[k] = l.arcs[k - 1];
+        }
+        if (tick >= first && tick <= last)
+            for (int i = 0; i < 4; ++i) {
+                Line l;
+                if (kind_ == 4 || kind_ == 5) {
+                    const bool ring = kind_ == 5;
+                    l.process = ring ? -(25 + rnd_.range(21)) : -rnd_.range(31);
+                    l.alpha = rnd_.range(121) + 125;
+                    if (ring) {
+                        l.angle = away_ + rnd_.range(121) - 60;
+                        if (l.angle >= 360) l.angle -= 360;
+                        if (l.angle < 0) l.angle += 360;
+                    } else {
+                        l.angle = rnd_.range(360);
+                    }
+                    l.reach = static_cast<float>(ring ? rnd_.range(7) + 6 : rnd_.range(6) + 6);
+                    l.thickness = rnd_.range(7) * 0.1f + 0.8f;
+                    l.radius = ring ? 0.06f : 0.05f;
+                    l.length = ring ? 3 : 4;
+                } else {
+                    if (kind_ == 7) l.process = -rnd_.range(11), l.alpha = rnd_.range(51) + 125;
+                    else l.process = -30 - rnd_.range(41), l.radius = 0.07f, l.alpha = rnd_.range(121) + 125;
+                    l.angle = rnd_.range(360);
+                    l.reach = static_cast<float>(kind_ == 7 ? rnd_.range(5) + 5 : rnd_.range(6) + 6);
+                    l.length = kind_ == 7 ? 3 : 4;
+                    l.thickness = rnd_.range(7) * 0.1f + 0.6f;
+                    if (kind_ == 7)  // already part flown
+                        for (int s = 0; s < 10; ++s) {
+                            l.arcs[0] = std::min(180.0f, l.arcs[0] + 6.0f);
+                            for (int k = l.length; k > 0; --k) l.arcs[k] = l.arcs[k - 1];
+                        }
+                }
+                lines_.push_back(l);
+            }
+        ++ticks_;
+    }
+}
+
+Vec3 HitStreaks::place(const Line& l, int back) const {
+    const float arc = l.arcs[back];
+    const float reach = arc > 0 ? arc / 90.0f * l.reach : 0.0f;
+    const float y = -l.reach * sinDeg(static_cast<float>(static_cast<int>(arc))) * l.thickness;
+    return {reach * cosDeg(static_cast<float>(l.angle)), y, reach * sinDeg(static_cast<float>(l.angle))};
+}
+
+void HitStreaks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const auto world = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    const auto tube = [&](const Vec3& a, const Vec3& b, float radius, int alpha, int r, int g, int bl) {
+        if (alpha <= 0) return;
+        const float across = static_cast<float>((clientHeading(a.x - b.x, a.z - b.z) + 90) % 360);
+        Vec3 lastA{}, lastB{};
+        for (int side = 0; side <= 3; ++side) {
+            const float o = radius * cosDeg(static_cast<float>(side * 120));
+            const float up = radius * sinDeg(static_cast<float>(side * 120)) - 5.0f;
+            const float x = o * cosDeg(across), z = o * sinDeg(across);
+            const Vec3 na = world(Vec3{a.x + x, a.y + up, a.z + z}), nb = world(Vec3{b.x + x, b.y + up, b.z + z});
+            if (side > 0) {
+                // RenderTeiRect(nextA (0,1), nextB (1,1), lastB (1,0), lastA (0,0))
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(r, g, bl, std::min(255, alpha));
+                q.src = kSrcAlpha, q.dst = kOne;
+                q.p[0] = lastA, q.u[0] = 0, q.v[0] = 0;
+                q.p[1] = lastB, q.u[1] = 1, q.v[1] = 0;
+                q.p[2] = na, q.u[2] = 0, q.v[2] = 1;
+                q.p[3] = nb, q.u[3] = 1, q.v[3] = 1;
+                out.add(q);
+            }
+            lastA = na, lastB = nb;
+        }
+    };
+    for (const Line& l : lines_) {
+        if (l.alpha <= 0 || l.process <= 0) continue;
+        for (int back = 0; back < l.length; ++back) {
+            const Vec3 a = place(l, back), b = place(l, back + 1);
+            const int alpha = l.alpha - back * 10, shade = 5 - back;
+            if (kind_ == 7) {
+                tube(a, b, l.radius, alpha, 120 - shade * 22, 120 - shade * 22, 255);
+            } else {
+                const int c = 255 - shade * 30;
+                tube(a, b, l.radius, alpha, c, c, c);
+                // a blue glow round it, 4 times as wide (the client's effect icon radius)
+                tube(a, b, l.radius * 4.0f, static_cast<int>((l.alpha - back * 10) * 0.5f), 0, 0, 255);
+            }
+        }
+    }
+}
+
 void MagnumRings::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 100) {

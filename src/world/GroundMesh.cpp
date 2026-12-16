@@ -157,6 +157,49 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded)
         }
     }
 
+    // Steps with no wall tile closed (S. 16.12: «у нас есть плитки текстур на разной высоте - изза этого получаются дыры
+    // в перспективе... нужно делать вертикальную стенку из края текстуры, что бы объединить текстуры которые сходятся по
+    // Х и У, но разные по высоте»): two ground cells side by side whose shared edge is at different heights, where the
+    // GND has no front/right wall tile, get a wall between the two edges in the higher cell's top texture.
+    {
+        constexpr f32 kStep = 0.5f;  // GND height units (one cube = 10): less is the same edge
+        const auto stepWall = [&](const GndCube& hi, f32 ax, f32 ha, f32 az, f32 bx, f32 hb, f32 bz, f32 la, f32 lb) {
+            const GndSurface& s = surfs[hi.tileUp];
+            const u32 col = packColor(s.color);
+            Quad q;
+            q.tex = s.textureId;
+            q.v[0] = makeVert(ax, ha, az, s.u[0], s.v[0], col);
+            q.v[1] = makeVert(bx, hb, bz, s.u[1], s.v[1], col);
+            q.v[2] = makeVert(ax, la, az, s.u[2], s.v[2], col);
+            q.v[3] = makeVert(bx, lb, bz, s.u[3], s.v[3], col);
+            setNormal(q);
+            quads.push_back(q);
+        };
+        for (u32 y = 0; y < H; ++y)
+            for (u32 x = 0; x < W; ++x) {
+                const GndCube& c = cubeAt(x, y);
+                if (!surfaceOk(c.tileUp)) continue;
+                const f32 xm = static_cast<f32>(W - x), xm1 = static_cast<f32>(W - (x + 1));
+                const f32 fy = static_cast<f32>(y);
+                if (y + 1 < H && !surfaceOk(c.tileFront)) {  // the edge at y+1: ours [2],[3], theirs [0],[1]
+                    const GndCube& n = cubeAt(x, y + 1);
+                    if (surfaceOk(n.tileUp) &&
+                        (std::fabs(c.height[2] - n.height[0]) > kStep || std::fabs(c.height[3] - n.height[1]) > kStep)) {
+                        const bool oursUp = c.height[2] + c.height[3] < n.height[0] + n.height[1];  // up = smaller
+                        stepWall(oursUp ? c : n, xm, c.height[2], fy + 1, xm1, c.height[3], fy + 1, n.height[0], n.height[1]);
+                    }
+                }
+                if (x + 1 < W && !surfaceOk(c.tileRight)) {  // the edge at x+1: ours [1],[3], theirs [0],[2]
+                    const GndCube& n = cubeAt(x + 1, y);
+                    if (surfaceOk(n.tileUp) &&
+                        (std::fabs(c.height[1] - n.height[0]) > kStep || std::fabs(c.height[3] - n.height[2]) > kStep)) {
+                        const bool oursUp = c.height[1] + c.height[3] < n.height[0] + n.height[2];
+                        stepWall(oursUp ? c : n, xm1, c.height[1], fy, xm1, c.height[3], fy + 1, n.height[0], n.height[2]);
+                    }
+                }
+            }
+    }
+
     // The cut's edge closed (seamless warps): where the seams dropped a neighbour cell, the cell left gets a wall of its
     // top tile's texture from its edge down to the map's lowest ground, the tile repeated every cube of height, so a
     // mountain cut through shows a face, not its hollow inside.

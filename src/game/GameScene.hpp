@@ -552,7 +552,7 @@ private:
     std::vector<CometFx> comets_;  // Estun's comet (EF_STIN3)
     struct HomingBladesFx { cfx::HomingBlades eff; Vec3 pos; u32 target = 0; Vec3 lastTarget; };
     std::vector<HomingBladesFx> homingBlades_;  // Esma's blades (EF_STIN2)
-    struct SoulWavesFx { cfx::SoulWaves eff; Vec3 pos; };
+    struct SoulWavesFx { cfx::SoulWaves eff; Vec3 pos; bool sounded = true; };
     std::vector<SoulWavesFx> soulWaves_;  // Meteor Assault's slashes (EF_SOULBREAKER2)
     struct FeatherRingsFx { cfx::FeatherRings eff; u32 gid = 0; Vec3 pos; double born = 0.0; };
     std::vector<FeatherRingsFx> featherRings_;  // Sheltering Bliss's rings of ivy (EF_SPHEREWIND2)

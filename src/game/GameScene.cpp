@@ -5848,6 +5848,15 @@ void GameScene::pumpStream(Application& app) {
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastFxSkill_ = sd.skillId; lastBurstAt_ = time_;
                         emitSkillBurst(app, sd.skillId, dstPos);
+                        // Soul Breaker also: EF_SOULBREAKER from the caster toward the target (rbl PlaySkillEffect
+                        // aimed; Rag/SoulBreaker.js): four purple waves, the caster purple for 11 ticks
+                        Vec3 bp;
+                        if (sd.skillId == 379 && posOf(sd.src, bp)) {
+                            soulWaves_.push_back({cfx::SoulWaves(time_, sd.src * 2654435761u + 361u,
+                                                                 -(dstPos.x - bp.x) * 10.0f, (dstPos.z - bp.z) * 10.0f),
+                                                  bp, false});
+                            bodyFlickers_[sd.src] = {time_, Vec3{1.0f, 0.0f, 1.0f}, 0, 10, true};
+                        }
                         // Sharp Shooting (382): ALSO a vortex that TRAILS the arrow along its flight line
                         // (NOT a column at the target) -- the piercing arrow hits everyone in its path
                         // (S.: "должно быть следом за стрелой ... вихрь тянуться, стрела в полёте бьёт всех
@@ -17115,6 +17124,11 @@ void GameScene::render(Application& app) {
             if (!soulWaves_.empty()) {
                 std::erase_if(soulWaves_, [&](const SoulWavesFx& w) { return w.eff.finished(time_); });
                 for (SoulWavesFx& w : soulWaves_) {
+                    // Soul Breaker's sound at its 20th tick (기공포.wav)
+                    if (!w.sounded && time_ >= w.eff.born() + 20 * cfx::kTickSec) {
+                        w.sounded = true;
+                        playWorldSfx(app, "effect/\xb1\xe2\xb0\xf8\xc6\xf7.wav", w.pos);
+                    }
                     w.eff.advance(time_);
                     w.eff.draw(cfxBatch_, fxTexture(app, "purpleslash.tga"), w.pos);
                 }

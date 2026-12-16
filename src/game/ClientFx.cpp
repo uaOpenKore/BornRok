@@ -2208,14 +2208,33 @@ SoulWaves::SoulWaves(double born, std::uint32_t seed) : born_(born) {
     }
 }
 
+SoulWaves::SoulWaves(double born, std::uint32_t seed, float dx, float dz) : born_(born), count_(4), aimed_(true), rnd_{seed} {
+    for (int i = 0; i < 4; ++i) {
+        Wave& w = waves_[i];
+        w.process = i - 28;
+        w.at = {0.0f, rnd_.range(5) - 10.0f, 0.0f};
+    }
+    // the client's Get_Angle: the first whole degree whose cosine the heading's x reaches
+    const float len = std::sqrt(dx * dx + dz * dz);
+    const float nx = len > 0 ? dx / len : 1.0f, ny = len > 0 ? dz / len : 0.0f;
+    aim_ = 180;
+    for (int a = 0; a <= 180; ++a)
+        if (nx >= cosDeg(static_cast<float>(a))) { aim_ = ny >= 0 ? a : 360 - a; break; }
+}
+
 void SoulWaves::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 300) {
-        for (Wave& w : waves_) {
+        for (int k = 0; k < count_; ++k) {
+            Wave& w = waves_[k];
             if (!w.there) continue;
             const int process = w.process++;
             if (w.process <= 0) continue;
-            if (process > 0 && process < 10) {
+            if (process == 0 && aimed_) {
+                w.turn = aim_ + rnd_.range(31) - 15;
+                if (w.turn >= 360) w.turn -= 360;
+                if (w.turn < 0) w.turn += 360;
+            } else if (process > 0 && process < 10) {
                 w.alpha += 10;
                 w.speed *= 1.02f;
             } else if (process >= 10) {
@@ -2232,7 +2251,8 @@ void SoulWaves::advance(double now) {
 
 void SoulWaves::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
     if (!tex || ticks_ < 1) return;
-    for (const Wave& w : waves_) {
+    for (int k = 0; k < count_; ++k) {
+        const Wave& w = waves_[k];
         if (!w.there || w.alpha <= 0) continue;
         Vec3 c[4];
         int angle = (w.turn + 45) % 360;

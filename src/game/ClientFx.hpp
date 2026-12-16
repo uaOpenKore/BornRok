@@ -1985,6 +1985,10 @@ private:
 class SoulWaves {
 public:
     SoulWaves(double born, std::uint32_t seed);
+    // Soul Breaker's four waves (EF_SOULBREAKER, Waves.send): from the unit toward (dx, dz) client units off, each
+    // a tick apart after 28 ticks, 15 degrees either way off line
+    SoulWaves(double born, std::uint32_t seed, float dx, float dz);
+    double born() const { return born_; }
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -1994,6 +1998,11 @@ private:
     double born_ = 0.0;
     long ticks_ = 0;
     Wave waves_[32];
+    int count_ = 32;
+    // aimed: each wave's heading is drawn as it sets off
+    bool aimed_ = false;
+    int aim_ = 0;
+    ClientRand rnd_;
 };
 
 // Arrow Vulcan's streaks (EF_TRIPLEATTACK3, roBrowserLegacy Rag/CloudTrail.js, CRagEffect AlphaCenterStream's

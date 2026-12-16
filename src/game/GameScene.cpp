@@ -11845,6 +11845,18 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 9:  // EF_ENHANCE: the pillar and the streaks shooting up (CrossStreak.js)
             enhances_.push_back({cfx::Enhance(time_, seed), at});
             return true;
+        case 488:  // EF_FLOWERCAST: the Taekwon flowers (FlowerCast.js), its sound when due
+            flowerCasts_.push_back({cfx::FlowerCast(time_), gid, at});
+            return true;
+        case 543:  // EF_HATED: blue bubbles rising off the unit for 500 ticks (RisingBubbles.js; its body tint: Body block)
+            risingBubbles_.push_back({cfx::RisingBubbles(time_, seed, 0, 80, 500), gid, at});
+            return true;
+        case 365:  // EF_PRESSURE: Gloria Domini's ring and 프레셔.wav at tick 3 (Pressure.js)
+            pressures_.push_back({cfx::Pressure(time_, seed), gid, at, false, time_});
+            return true;
+        case 402:  // EF_PORTAL5: four pale yellow arcs round the unit (StormKick.js; its body tint: Body block)
+            windArcs_.push_back({cfx::WindArcs(time_, true, seed), at, gid});
+            return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);

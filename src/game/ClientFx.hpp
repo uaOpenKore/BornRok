@@ -1736,7 +1736,11 @@ private:
 // EF_GUARD green, 2 EF_GUARD3 (Anti Magic) orange, 3 EF_MAXPAIN, 4 EF_IMMUNE_PROPERTY, 5 EF_GUARD5 blue (no lit outer).
 class KyrieCage {
 public:
-    KyrieCage(double born, int look, int life) : born_(born), look_(look), life_(life) {}
+    // `maximize`: Maximize Power's cage (EF_GUARD2): 10 across and 12 up, of a01.bmp (inner and outer), spinning 10
+    // degrees a tick from the unit's facing
+    KyrieCage(double born, int look, int life, bool maximize = false)
+        : born_(born), look_(look), life_(life), maximize_(maximize) {}
+    bool maximize() const { return maximize_; }
     // facing: the unit's render angle in degrees ((server direction + 4) * 45)
     void advance(double now, int facing);
     bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
@@ -1748,6 +1752,7 @@ private:
     int look_ = 0, life_ = 200, process_ = 0, alpha_ = 0, facing_ = 0;
     long ticks_ = 0;
     float drift_ = 0.0f;
+    bool maximize_ = false;
 };
 
 // A picture facing the camera over a unit (roBrowserLegacy Rag/GlowAura.js, CRagEffect TexturedAura's

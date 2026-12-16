@@ -1312,7 +1312,8 @@ void KyrieCage::advance(double now, int facing) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < life_) {
         ++process_;
-        facing_ = ((facing + 270) % 360 + 360) % 360;  // it faces the way the unit faces
+        // it faces the way the unit faces (a spinning one at first, then turns 10 a tick)
+        facing_ = maximize_ && process_ > 1 ? (facing_ + 10) % 360 : ((facing + 270) % 360 + 360) % 360;
         if (process_ > 26) {
             drift_ += 0.1f;
             if (alpha_ > 0) alpha_ = std::max(0, alpha_ - 6);
@@ -1332,7 +1333,7 @@ void KyrieCage::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& ba
     const int look = std::clamp(look_, 0, 5);
     const bool outerLit = look != 5;
     const auto wrap = [](int a) { return a >= 360 ? a - 360 : a < 0 ? a + 360 : a; };
-    const float inner = 7.8f;
+    const float inner = maximize_ ? 10.0f : 7.8f;
     const float layers[3][2] = {{inner, inner + 2.0f}, {inner + 0.2f, inner}, {inner + 0.4f + drift_, inner}};
     for (int row = 0; row < 3; ++row) {
         const float half = row == 1 ? 3.0f : 2.0f;

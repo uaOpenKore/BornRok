@@ -6473,6 +6473,15 @@ void GameScene::pumpStream(Application& app) {
                             }
                         }
                     }
+                    // Preserve (475, ST_PRESERVE): the client's EF_GUARD2 spinning cage on the stalker (SkillUseEffect)
+                    if (sn.skillId == 475) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) playClientEffect(app, 496, sn.src, cp);
+                    }
                     // Power Up (349, NPC_POWERUP): the client's EF_GUMGANGNPC red bubbles round the monster for its
                     // 1500 ticks, mon_폭기.wav (SkillUseEffect onSource)
                     if (sn.skillId == 349) {
@@ -11583,6 +11592,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 336: case 675:  // EF_GUARD / EF_GUARD3: the barrier cage (KyrieGuard.js), kyrie_guard.wav
             kyrieCages_.push_back({cfx::KyrieCage(time_, effectId == 336 ? 0 : 2, 200), gid, at});
             playWorldSfx(app, "effect/kyrie_guard.wav", at);
+            return true;
+        case 496:  // EF_GUARD2: Maximize Power's spinning cage (KyrieGuard.js), black_maximize_power_sword_bic.wav
+                   // (its white flashes of the unit: the Body block)
+            kyrieCages_.push_back({cfx::KyrieCage(time_, 0, 200, true), gid, at});
+            playWorldSfx(app, "effect/black_maximize_power_sword_bic.wav", at);
             return true;
         case 253:  // EF_ABSORBSPIRITS: blue rings (Heal.js), 흡기.wav
             absorbRings_.push_back({cfx::AbsorbRings(time_, seed), gid, at});
@@ -17273,8 +17287,10 @@ void GameScene::render(Application& app) {
             // Barrier cages (EF_GUARD family) on their units, facing the way each faces.
             if (!kyrieCages_.empty()) {
                 std::erase_if(kyrieCages_, [&](const KyrieCageFx& k) { return k.eff.finished(time_); });
-                const Texture* tex[2] = {fxTexture(app, "guardK.tga"), fxTexture(app, "guardK2.tga")};
+                const Texture* kyrie[2] = {fxTexture(app, "guardK.tga"), fxTexture(app, "guardK2.tga")};
+                const Texture* maximize[2] = {fxTexture(app, "a01.bmp"), fxTexture(app, "a01.bmp")};
                 for (KyrieCageFx& k : kyrieCages_) {
+                    const Texture* const* tex = k.eff.maximize() ? maximize : kyrie;
                     int dir = -1;  // mirrored-world octant
                     if (k.gid == app.session().accountId) k.pos = playerPos_, dir = auth_.dir;
                     else if (auto a = actors_.find(k.gid); a != actors_.end()) k.pos = a->second.pos, dir = a->second.info.dir;

@@ -2408,6 +2408,7 @@ void GameScene::onExit(Application& app) {
     cloudTrails_.clear();
     steelBubbles_.clear();
     hitPlates_.clear();
+    hitLines_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5418,6 +5419,9 @@ void GameScene::pumpStream(Application& app) {
                     // Chain Combo (272, MO_CHAINCOMBO): the client's EF_TEIHIT1 plates bursting from the struck one
                     if (haveDst && sd.skillId == 272)
                         hitPlates_.push_back({cfx::HitPlates(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
+                    // Combo Finish (273, MO_COMBOFINISH): the client's EF_HITLINE sparks bouncing off the struck one
+                    if (haveDst && sd.skillId == 273)
+                        hitLines_.push_back({cfx::HitLineSparks(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
                     // Investigate (266, MO_INVESTIGATE): the client's EF_CHIMTO, 이팩트\침투경_.spr left on the
                     // target, 2.5 big at alpha 200, facing the monk, for its 16 ticks, with mon_침투경.wav
                     if (haveDst && sd.skillId == 266) {
@@ -8560,6 +8564,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     cloudTrails_.clear();
     steelBubbles_.clear();
     hitPlates_.clear();
+    hitLines_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16030,6 +16035,18 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Combo Finish's sparks (EF_HITLINE), where the unit was struck.
+            if (!hitLines_.empty()) {
+                hitLines_.erase(std::remove_if(hitLines_.begin(), hitLines_.end(),
+                                               [&](const HitLineFx& h) { return h.eff.finished(time_); }),
+                                hitLines_.end());
+                const Texture* tex = fxTexture(app, "white02.bmp");
+                for (HitLineFx& h : hitLines_) {
+                    h.eff.advance(time_);
+                    h.eff.draw(cfxBatch_, tex, h.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Chain Combo's plates (EF_TEIHIT1), where the unit was struck.
             if (!hitPlates_.empty()) {

@@ -815,6 +815,32 @@ private:
     Plate plates_[80];
 };
 
+// Combo Finish's sparks (EF_HITLINE, roBrowserLegacy Rag/HitLine.js, CRagEffect WhiteSparks): where the unit was
+// struck, four sparks a tick for its first four ticks, each a thin three-sided tube of white02.bmp (added, warm
+// white) along the path it has flown: it waits up to 25 ticks, then flies 6 to 13 out across the ground in arcs (8
+// degrees of a half turn a tick, 1.5 times as high as out), each bounce 70% the size of the last, trailing its last
+// 20 places fading toward the tail; from its 36th tick it fades by 5 a tick.
+class HitLineSparks {
+public:
+    HitLineSparks(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Line {
+        int process = 0, alpha = 0, angle = 0;
+        float reach = 0;
+        float arcs[21] = {};
+        int bounces[21] = {};
+    };
+    Vec3 place(const Line& l, int back) const;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    std::vector<Line> lines_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

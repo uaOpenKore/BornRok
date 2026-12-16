@@ -1822,6 +1822,89 @@ void HitPlates::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
     }
 }
 
+// ---- Combo Finish's sparks ----------------------------------------------------------------------------------------
+
+HitLineSparks::HitLineSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+
+void HitLineSparks::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 200) {
+        for (Line& l : lines_) {
+            if (++l.process <= 0) continue;
+            if (l.process > 35) l.alpha = std::max(0, l.alpha - 5);
+            l.arcs[0] += 8.0f;
+            if (l.arcs[0] > 180.0f) l.arcs[0] -= 180.0f, l.bounces[0] += 1;
+            for (int i = 20; i > 0; --i) l.arcs[i] = l.arcs[i - 1], l.bounces[i] = l.bounces[i - 1];
+        }
+        if (ticks_ <= 3)  // four sparks a tick for its first four (they move from the next)
+            for (int i = 0; i < 4; ++i) {
+                Line l;
+                l.process = -rnd_.range(26);
+                l.alpha = rnd_.range(51) + 125;
+                l.angle = rnd_.range(360);
+                l.reach = static_cast<float>(rnd_.range(8) + 6);
+                lines_.push_back(l);
+            }
+        ++ticks_;
+    }
+}
+
+bool HitLineSparks::finished(double now) const {
+    if (now < born_ || ticks_ <= 4) return false;
+    if (ticks_ > 200) return true;
+    for (const Line& l : lines_)
+        if (l.alpha > 0) return false;
+    return true;
+}
+
+Vec3 HitLineSparks::place(const Line& l, int back) const {
+    float reach = 0.0f, scale = 1.0f;
+    for (int b = 0; b < l.bounces[back]; ++b) {
+        reach += l.reach * 2.0f * scale;
+        scale *= 0.7f;
+    }
+    if (l.arcs[back] > 0.0f) reach += l.arcs[back] / 90.0f * (l.reach * scale);
+    const float y = -l.reach * sinDeg(static_cast<float>(static_cast<int>(l.arcs[back]))) * 1.5f * scale;
+    return Vec3{reach * cosDeg(static_cast<float>(l.angle)), y, reach * sinDeg(static_cast<float>(l.angle))};
+}
+
+void HitLineSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const auto world = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Line& l : lines_) {
+        if (l.alpha <= 0 || l.process <= 0) continue;
+        for (int back = 0; back < 20; ++back) {
+            const int alpha = l.alpha - back * 5;
+            if (alpha <= 0) break;
+            const Vec3 a = place(l, back), b = place(l, back + 1);
+            const int tail = (20 - back) * 7;
+            const float across = static_cast<float>((clientHeading(a.x - b.x, a.z - b.z) + 90) % 360);
+            Vec3 lastA{}, lastB{};
+            for (int side = 0; side <= 3; ++side) {
+                const float o = 0.1f * cosDeg(static_cast<float>(side * 120));
+                const float up = 0.1f * sinDeg(static_cast<float>(side * 120));
+                const float x = o * cosDeg(across), z = o * sinDeg(across);
+                const Vec3 na = world(Vec3{a.x + x, a.y + up, a.z + z}), nb = world(Vec3{b.x + x, b.y + up, b.z + z});
+                if (side > 0) {
+                    Quad q;
+                    q.tex = tex;
+                    q.abgr = packColor(255, 200, std::max(0, 150 - tail), alpha);
+                    q.src = kSrcAlpha, q.dst = kOne;
+                    q.p[0] = lastB, q.u[0] = 0, q.v[0] = 0;
+                    q.p[1] = nb, q.u[1] = 1, q.v[1] = 0;
+                    q.p[2] = lastA, q.u[2] = 0, q.v[2] = 1;
+                    q.p[3] = na, q.u[3] = 1, q.v[3] = 1;
+                    out.add(q);
+                }
+                lastA = na, lastB = nb;
+            }
+        }
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

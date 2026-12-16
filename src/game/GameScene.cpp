@@ -5394,6 +5394,14 @@ void GameScene::pumpStream(Application& app) {
                                                     "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                         }
                     }
+                    // Head Crush (398) / Joint Beat (399): EF_BASH3D3 / EF_BASH3D4 on the knight (PlaySkillEffect on SOURCE)
+                    if (sd.skillId == 398 || sd.skillId == 399) {
+                        Vec3 kp;
+                        if (posOf(sd.src, kp) && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            playClientEffect(app, sd.skillId == 398 ? 399 : 400, sd.src, kp);
+                        }
+                    }
                     // Martyr's Reckoning (368, PA_SACRIFICE, an attack here): the client's EF_BASH3D beams on the one
                     // struck, its sound (세크리파이스.wav) at tick 22 (roBrowserLegacy effectId 366, Rag/FanBeam.js)
                     if (haveDst && sd.skillId == 368 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
@@ -12009,6 +12017,16 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
             curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
             return true;
+        case 366: case 399: case 400: {  // EF_BASH3D / 3 / 4 (FanBeam.js): beams bursting out, the kind's sound
+            using K = cfx::FanBeams::Kind;
+            const K kind = effectId == 366 ? K::Bash3D : effectId == 399 ? K::Bash3D3 : K::Bash3D4;
+            const int soundTick = effectId == 399 ? 0 : 22;
+            const char* wav = effectId == 366 ? "effect/\xbc\xbc\xc5\xa9\xb8\xae\xc6\xc4\xc0\xcc\xbd\xba.wav"   // 세크리파이스
+                            : effectId == 399 ? "effect/\xc7\xec\xb5\xe5 \xc5\xa9\xb7\xaf\xbd\xac.wav"            // 헤드 크러쉬
+                                              : "effect/\xba\xf1\xc6\xae \xc1\xb6\xc0\xce\xc6\xae.wav";          // 비트 조인트
+            fanBeams_.push_back({cfx::FanBeams(kind, time_, seed), gid, at, time_ + soundTick * cfx::kTickSec, wav});
+            return true;
+        }
         case 408:  // EF_BABY (FeatherRing.js burst): pink ivy rings bursting round the baby, the blessing's sound
             featherRings_.push_back({cfx::FeatherRings(time_, seed, true), gid, at, time_});
             playWorldSfx(app, "effect/ef_blessing.wav", at);

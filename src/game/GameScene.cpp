@@ -2396,6 +2396,7 @@ void GameScene::onExit(Application& app) {
     agiStreaks_.clear();
     meleeHits_.clear();
     critBursts_.clear();
+    blasts_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5179,7 +5180,7 @@ void GameScene::pumpStream(Application& app) {
                         Vec3 cp = playerPos_;
                         if (sd.src != app.session().accountId)
                             if (auto si = actors_.find(sd.src); si != actors_.end()) cp = si->second.pos;
-                        magnumFx_.push_back({Vec3{cp.x, cp.y, cp.z}, time_});  // 3D dome (billboards can't do it)
+                        blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Magnum, time_), cp});  // EF_MAGNUMBREAK
                     }
                     // Fire Bolt (19) / Cold Bolt (14): the classic FALLING bolt (S. "делай больты
                     // падающими, как по робраузеру"). `div` element balls fall from the sky onto the
@@ -8365,6 +8366,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     agiStreaks_.clear();
     meleeHits_.clear();
     critBursts_.clear();
+    blasts_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -11574,7 +11576,7 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
         // here on the cast. The 0x1de path shares lastBurstAt_, so a cast that DOES hit won't double.
         if (id == 7 && time_ - lastBurstAt_ > 0.3) {
             lastBurstAt_ = time_;
-            magnumFx_.push_back({playerPos_, time_});  // 3D dome effect
+            blasts_.push_back({cfx::Blast(cfx::Blast::Kind::Magnum, time_), playerPos_});  // EF_MAGNUMBREAK
             playerAttackStart_ = time_;  // swing the cast motion too (no 0x1de on an empty cast)
             playerAttackUntil_ = time_ + kSkillAnimSecs;
         }
@@ -15826,6 +15828,20 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
                     c.eff.advance(time_);
                     c.eff.draw(cfxBatch_, lens, c.pos, pass.right, pass.up, CharacterActor::worldPerPx());
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Magnum Break's blast (EF_MAGNUMBREAK): two yellow rings on the ground and the 대폭발 sphere.
+            if (!blasts_.empty()) {
+                blasts_.erase(std::remove_if(blasts_.begin(), blasts_.end(),
+                                             [&](const BlastFx& b) { return b.eff.finished(time_); }),
+                              blasts_.end());
+                const Texture* ring = fxTexture(app, "ring_yellow.tga");
+                const Texture* sphere = fxTexture(app, "\xb4\xeb\xc6\xf8\xb9\xdf.tga");  // 대폭발
+                for (BlastFx& b : blasts_) {
+                    b.eff.advance(time_);
+                    const Vec3 at{b.pos.x, surfaceHeight(b.pos.x, b.pos.z), b.pos.z};
+                    b.eff.draw(cfxBatch_, ring, sphere, at);
                 }
                 cfxBatch_.flush(pass);
             }

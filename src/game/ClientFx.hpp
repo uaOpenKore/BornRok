@@ -2441,6 +2441,24 @@ private:
     bool maximize_ = false;
 };
 
+// A pale dome over a unit (EF_HALFSPHERE / the dome of EF_ATTACKENERGY, roBrowserLegacy Rag/HalfSphere.js, CRagEffect
+// TexturedPulse's PP_HALFSPHERE drawn by RenderHalfSphere): half a ball of white02.bmp 8 round, its middle 8 up, open
+// side down, half a turn of its round from behind the unit (its render angle + 180) and 5 out a quarter turn on from
+// there; (250,250,255), blended, brightening 5 a tick to 120. Follows the unit.
+class Dome {
+public:
+    explicit Dome(double born, int life) : born_(born), life_(life) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    // renderAngle: the unit's render angle (client degrees)
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, int renderAngle) const;
+
+private:
+    double born_ = 0.0;
+    int life_ = 200, process_ = 0, alpha_ = 0;
+    long ticks_ = 0;
+};
+
 // A bubble (EF_BUBBLE_DROP, roBrowserLegacy Rag/BubbleDrop.js, CRagEffect Bubble_Drop): a camera-facing square of
 // 썬더스톰파티클.tga 1 from its middle to its corners, spinning 15 degrees a tick, moving 1 a tick for 50 ticks from
 // 50 off the unit's origin (client y -50) toward it, pale blue (130,130,250), added; brightening 20 a tick for 10

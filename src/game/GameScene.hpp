@@ -454,6 +454,8 @@ private:
     // poison_f.bmp, 30 across, 150 to each side and 90 up and down of the unit (9 up), white, blended, brightening 5 a
     // tick to 50; for good (until the unit is gone or the map changes). gid -> born
     std::unordered_map<u32, double> poisonGrids_;
+    struct DomeFx { cfx::Dome eff; u32 gid = 0; Vec3 pos; };
+    std::vector<DomeFx> domes_;  // EF_HALFSPHERE / EF_ATTACKENERGY's dome on its unit
     std::vector<AuraGlowFx> auraGlows_;  // GlowAura.js kinds by id (EF_HITTEXTURE, TEMP_OK/FAIL, MAPSPHERE, GLOW1/2/11/12)
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };

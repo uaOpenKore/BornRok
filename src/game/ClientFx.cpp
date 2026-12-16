@@ -2084,6 +2084,48 @@ const AuraKind* auraKind(int k) {
 const int kFallThrough[6][3] = {{130, 130, 250}, {255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
 }  // namespace
 
+void Dome::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life_) {
+        ++process_;
+        if (process_ <= 50 && alpha_ < 120) alpha_ += 5;
+        ++ticks_;
+    }
+}
+
+void Dome::draw(QuadBatch& out, const Texture* tex, const Vec3& base, int renderAngle) const {
+    if (!tex || alpha_ <= 0) return;
+    int turn = (renderAngle + 180) % 360;
+    const int side = turn + (turn < 270 ? 90 : -270);
+    const float ox = cosDeg(static_cast<float>(side)) * 5.0f, oz = sinDeg(static_cast<float>(side)) * 5.0f;
+    const auto point = [&](int down, int round) {
+        const float across = sinDeg(static_cast<float>(down)) * 8.0f;
+        const Vec3 w = toWorld(Vec3{cosDeg(static_cast<float>(round)) * across + ox, cosDeg(static_cast<float>(down)) * 8.0f - 8.0f,
+                                    sinDeg(static_cast<float>(round)) * across + oz});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (int down = 0; down < 180; down += 18) {
+        Vec3 lastUpper, lastLower;
+        for (int count = 0; count <= 180; count += 18) {
+            const int round = count + turn >= 360 ? count + turn - 360 : count + turn;
+            const Vec3 upper = point(down, round), lower = point(down + 18, round);
+            if (count > 0) {
+                // [last.upper, upper, lower, last.lower]: one (0,1), two (1,1), three (1,0), four (0,0)
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(250, 250, 255, alpha_);
+                q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+                q.p[0] = lastLower, q.u[0] = 0, q.v[0] = 0;
+                q.p[1] = lower, q.u[1] = 1, q.v[1] = 0;
+                q.p[2] = lastUpper, q.u[2] = 0, q.v[2] = 1;
+                q.p[3] = upper, q.u[3] = 1, q.v[3] = 1;
+                out.add(q);
+            }
+            lastUpper = upper, lastLower = lower;
+        }
+    }
+}
+
 BubbleDrop::BubbleDrop(double born, std::uint32_t seed, bool dim) : born_(born), dim_(dim) {
     ClientRand rnd{seed};
     b_[0].spin = rnd.range(360);

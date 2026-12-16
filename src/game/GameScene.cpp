@@ -2603,6 +2603,7 @@ void GameScene::onExit(Application& app) {
     firstAids_.clear();
     bubbleDrops_.clear();
     poisonGrids_.clear();
+    domes_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9801,6 +9802,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     firstAids_.clear();
     bubbleDrops_.clear();
     poisonGrids_.clear();
+    domes_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12422,6 +12424,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             }
             return true;
         }
+        case 436: case 437:  // EF_HALFSPHERE (200 ticks) / EF_ATTACKENERGY (3000; its burst of rings: not here)
+            if (domes_.size() >= 16) domes_.erase(domes_.begin());
+            domes_.push_back({cfx::Dome(time_, effectId == 436 ? 200 : 3000), gid, at});
+            return true;
         case 335:  // EF_POISON (PoisonGrid.js): the grid over the unit for good
             poisonGrids_.try_emplace(gid, time_);
             return true;
@@ -18991,6 +18997,20 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Domes (EF_HALFSPHERE, EF_ATTACKENERGY) over their unit, turned with it.
+            if (!domes_.empty()) {
+                std::erase_if(domes_, [&](const DomeFx& d) { return d.eff.finished(time_); });
+                const Texture* tex = fxTexture(app, "white02.bmp");
+                for (DomeFx& d : domes_) {
+                    int dir = -1;
+                    if (d.gid == app.session().accountId) d.pos = playerPos_, dir = auth_.dir;
+                    else if (auto a = actors_.find(d.gid); a != actors_.end()) d.pos = a->second.pos, dir = a->second.info.dir;
+                    const int renderAngle = (((dir < 0 ? 0 : mirrorOct(static_cast<u8>(dir))) + 4) & 7) * 45;
+                    d.eff.advance(time_);
+                    d.eff.draw(cfxBatch_, tex, d.pos, renderAngle);
                 }
                 cfxBatch_.flush(pass);
             }

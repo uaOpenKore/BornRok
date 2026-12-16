@@ -2393,6 +2393,7 @@ void GameScene::onExit(Application& app) {
     iceFx_.clear();
     sightFx_.clear();
     healBursts_.clear();
+    agiStreaks_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5693,11 +5694,10 @@ void GameScene::pumpStream(Application& app) {
                                         // TARGET (roBrowserLegacy SkillEffect: effectId 312, hitEffectId 320).
                                         startHeal(sn.dst, tp);
                                     } else if (sn.skillId == 29) {
-                                        // AL_INCAGI: nostalre rising streak fountain on the buffed unit
-                                        // (follows it via agiFx_ gid), plus the "AGI UP!" overhead banner
-                                        // (emitSkillBurst now emits only the banner for 29, not the flower).
-                                        ensureAgiFx(app);
-                                        agiFx_.push_back({AgiUpEffect(tp, time_), sn.dst, tp});
+                                        // AL_INCAGI: the client's rising streaks (EF_INCAGILITY) on the buffed
+                                        // unit, following it, plus our smaller "AGI UP!" banner (S.: "верни
+                                        // банер, только меньше"; emitSkillBurst emits only the banner for 29).
+                                        agiStreaks_.push_back({cfx::AgiStreaks(time_, sn.dst * 2654435761u + 37u), sn.dst, tp});
                                         emitSkillBurst(app, 29, tp);
                                     } else if (sn.skillId == 30) {
                                         // AL_DECAGI: keep the coded grey flower (no nostalre source for the
@@ -8334,6 +8334,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     iceFx_.clear();
     sightFx_.clear();
     healBursts_.clear();
+    agiStreaks_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15754,6 +15755,20 @@ void GameScene::render(Application& app) {
                     it->second.ring.advance(time_);
                     it->second.ring.draw(cfxBatch_, tex, p);
                     ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Increase Agility's rising streaks (EF_INCAGILITY), following the unit.
+            if (!agiStreaks_.empty()) {
+                agiStreaks_.erase(std::remove_if(agiStreaks_.begin(), agiStreaks_.end(),
+                                                 [&](const AgiStreakFx& a) { return a.eff.finished(time_); }),
+                                  agiStreaks_.end());
+                const Texture* tex = fxTexture(app, "ac_center2.tga");
+                for (AgiStreakFx& a : agiStreaks_) {
+                    if (a.gid == app.session().accountId) a.pos = playerPos_;
+                    else if (auto it = actors_.find(a.gid); it != actors_.end()) a.pos = it->second.pos;
+                    a.eff.advance(time_);
+                    a.eff.draw(cfxBatch_, tex, a.pos);
                 }
                 cfxBatch_.flush(pass);
             }

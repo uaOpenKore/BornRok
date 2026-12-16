@@ -407,6 +407,8 @@ private:
     struct HealFx2 { cfx::HealBurst eff; u32 gid = 0; Vec3 pos; };
     std::vector<HealFx2> healBursts_;  // the client's Heal (EF_HEAL + EF_HEAL3) on its targets
     void startHeal(u32 gid, const Vec3& at);
+    struct AgiStreakFx { cfx::AgiStreaks eff; u32 gid = 0; Vec3 pos; };
+    std::vector<AgiStreakFx> agiStreaks_;  // Increase Agility's streaks (EF_INCAGILITY)
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

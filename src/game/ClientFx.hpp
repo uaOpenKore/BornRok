@@ -421,6 +421,28 @@ private:
     std::vector<Wave> waves_;
 };
 
+// Increase Agility's streaks (roBrowserLegacy Rag/IncAgility.js + StatusChange.js StatusStreak, EF_INCAGILITY 37):
+// every other tick of its 100 a white streak of ac_center2.tga (two thin planes crossed) rises steadily from 2 to 8
+// out round the character, for 50 ticks, fading in over 20 and out over the last 20 (to alpha 200). Alpha blended.
+class AgiStreaks {
+public:
+    AgiStreaks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void advance(double now);
+    bool finished(double now) const { return (now - born_) / kTickSec > kLife + kStreak + 2; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    static constexpr int kLife = 100, kStreak = 50;
+    struct Streak {
+        float startX = 0, startZ = 0, width = 0, speed = 0, risen = 0, alpha = 0, alphaSpeed = 20.0f;
+        int tick = 0;
+    };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    std::vector<Streak> streaks_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

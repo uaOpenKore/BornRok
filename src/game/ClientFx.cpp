@@ -3541,6 +3541,7 @@ void AgiStreaks::advance(double now) {
         const int t = ticks_++;
         for (Streak& s : streaks_) {
             if (s.tick > kStreak) continue;
+            s.speed += s.accel;
             s.risen += s.speed;
             if (s.tick == kStreak - 20) s.alphaSpeed = -s.alpha / 20.0f;
             s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, s.maxAlpha);
@@ -3548,6 +3549,20 @@ void AgiStreaks::advance(double now) {
         }
         if (t < kLife && (t & 1) == 0) {
             Streak s;
+            if (dance_ != 0) {  // Dance.js: turn, out, width, colour
+                const int turn = rnd_.range(360);
+                const float out = static_cast<float>(rnd_.range(7) + 3);
+                s.startX = sinDeg(static_cast<float>(turn)) * out;
+                s.startZ = cosDeg(static_cast<float>(turn)) * out;
+                s.risen = 5.0f, s.speed = 0.0f, s.accel = 0.015f;
+                s.width = static_cast<float>(rnd_.range(60) + 30) / 10.0f;
+                s.alphaSpeed = 200.0f / 20.0f;
+                const int c = rnd_.range(256);
+                if (dance_ == 1) s.g = c, s.b = c;
+                else s.r = c, s.g = c;
+                streaks_.push_back(s);
+                continue;
+            }
             const int turn = rnd_.range(360);
             const float out = static_cast<float>(rnd_.range(7) + 2);
             // (0, 0, out) turned about up: row 2 of a Y turn
@@ -3583,7 +3598,7 @@ void AgiStreaks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
         for (const auto& p : planes) {
             Quad q;
             q.tex = tex;
-            q.abgr = packColor(255, 255, 255, static_cast<int>(s.alpha));
+            q.abgr = packColor(s.r, s.g, s.b, static_cast<int>(s.alpha));
             q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
             // (one 0,1) (two 1,1) (three 0,0) / (four 1,0) (three) (two)
             q.p[0] = p[0], q.u[0] = 0, q.v[0] = 1;

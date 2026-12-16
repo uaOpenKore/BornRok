@@ -507,6 +507,14 @@ private:
 class AgiStreaks {
 public:
     AgiStreaks(double born, std::uint32_t seed, bool agiUp = false) : born_(born), rnd_{seed}, agiUp_(agiUp) {}
+    // EF_DANCE1 (1, pink) / EF_DANCE2 (2, violet) (roBrowserLegacy Rag/Dance.js + StatusChange.js Sparkle): every
+    // other tick of its 100 a sparkle 3 to 9 out and 5 up, rising ever faster (0.015 more a tick), 3 to 8.9 long,
+    // tinted (pink: red with a random green and blue alike; violet: a random red and green alike with blue)
+    static AgiStreaks dance(double born, std::uint32_t seed, int kind) {
+        AgiStreaks a(born, seed, false);
+        a.dance_ = kind;
+        return a;
+    }
     void advance(double now);
     bool finished(double now) const { return (now - born_) / kTickSec > kLife + kStreak + 2; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -515,12 +523,14 @@ private:
     static constexpr int kLife = 100, kStreak = 50;
     struct Streak {
         float startX = 0, startZ = 0, width = 0, speed = 0, risen = 0, alpha = 0, alphaSpeed = 20.0f, thick = 0.18f,
-              maxAlpha = 200.0f;
+              maxAlpha = 200.0f, accel = 0;
+        int r = 255, g = 255, b = 255;
         int tick = 0;
     };
     double born_ = 0.0;
     ClientRand rnd_;
     bool agiUp_ = false;
+    int dance_ = 0;
     int ticks_ = 0;
     std::vector<Streak> streaks_;
 };

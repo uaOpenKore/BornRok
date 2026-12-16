@@ -2581,6 +2581,7 @@ void GameScene::onExit(Application& app) {
     screenRings_.clear();
     hasteUps_.clear();
     bashFlashes_.clear();
+    bodyFlickers_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
@@ -9602,6 +9603,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     screenRings_.clear();
     hasteUps_.clear();
     bashFlashes_.clear();
+    bodyFlickers_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
@@ -12051,6 +12053,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         }
         case 563:  // EF_SCREEN_QUAKE (Body.js): a screen quake every 5 ticks for its first 100
             for (int qt = 0; qt < 100; qt += 5) quake(time_ + qt * cfx::kTickSec);
+            return true;
+        case 847: case 848:  // EF_DANCE1 / EF_DANCE2 (Dance.js): rising pink / violet sparkles, the body flickering
+            agiStreaks_.push_back({cfx::AgiStreaks::dance(time_, seed, effectId == 847 ? 1 : 2), gid, at});
+            bodyFlickers_[gid] = {time_, effectId == 847 ? Vec3{1.0f, 89.0f / 255.0f, 182.0f / 255.0f}
+                                                         : Vec3{182.0f / 255.0f, 89.0f / 255.0f, 1.0f}};
             return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
@@ -17452,7 +17459,7 @@ void GameScene::render(Application& app) {
                                          babyScale(a.info.class_),  // baby classes are 0.8x (roBrowser)
                                          false, false, onTop, false, 0.0f,
                                          hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
-                                                         renderer_.lightAt(a.pos.x, a.pos.z),
+                                                         bodyFlicker(kv.first, renderer_.lightAt(a.pos.x, a.pos.z)),
                                                          a.info.opt1, a.info.opt2),
                                                          [&]{ auto it = unitStatus_.find(kv.first);
                                                               return it != unitStatus_.end() && it->second.count(103) != 0; }()),
@@ -17566,7 +17573,7 @@ void GameScene::render(Application& app) {
                 {
                     player_.setFrameInterp(app.animInterp());  // char frame interpolation (S.)
                     Vec3 meLight = hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
-                                       renderer_.lightAt(playerPos_.x, playerPos_.z),
+                                       bodyFlicker(app.session().accountId, renderer_.lightAt(playerPos_.x, playerPos_.z)),
                                        playerOpt1_, playerOpt2_),
                                        activeStatus_.count(103) != 0),
                                        activeStatus_.count(105) != 0),
@@ -18559,6 +18566,7 @@ void GameScene::render(Application& app) {
                 agiStreaks_.erase(std::remove_if(agiStreaks_.begin(), agiStreaks_.end(),
                                                  [&](const AgiStreakFx& a) { return a.eff.finished(time_); }),
                                   agiStreaks_.end());
+                std::erase_if(bodyFlickers_, [&](const auto& kv) { return time_ - kv.second.born > 100 * cfx::kTickSec; });
                 const Texture* tex = fxTexture(app, "ac_center2.tga");
                 for (AgiStreakFx& a : agiStreaks_) {
                     if (a.gid == app.session().accountId) a.pos = playerPos_;

@@ -2410,6 +2410,7 @@ void GameScene::onExit(Application& app) {
     hitPlates_.clear();
     hitLines_.clear();
     revives_.clear();
+    auraSheets_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -6001,6 +6002,9 @@ void GameScene::pumpStream(Application& app) {
                             skillFx_.push_back({cell, time_, fx.str});
                         // AS_GRIMTOOTH on the ground channel: the client's stone-spike trail (EF_GRIMTOOTH) from
                         // the caster toward the cell, once a cast (its claws come with each 0x1de hit)
+                        // HT_DETECTING: the client's EF_DETECTING flash spreading on the ground (its sound comes with
+                        // the cast sound below)
+                        if (gs.skillId == 130) auraSheets_.push_back({cfx::AuraSheet(time_), cell});
                         if (gs.skillId == 137 && (lastGrimSkill_ != 137 || time_ - lastGrimAt_ > 0.3)) {
                             Vec3 cp;
                             bool have = true;
@@ -8575,6 +8579,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     hitPlates_.clear();
     hitLines_.clear();
     revives_.clear();
+    auraSheets_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16052,6 +16057,18 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Detecting's ground flash (EF_DETECTING), where it was cast.
+            if (!auraSheets_.empty()) {
+                auraSheets_.erase(std::remove_if(auraSheets_.begin(), auraSheets_.end(),
+                                                 [&](const AuraSheetFx& a) { return a.eff.finished(time_); }),
+                                  auraSheets_.end());
+                const Texture* tex = fxTexture(app, "fashasha.tga");
+                for (AuraSheetFx& a : auraSheets_) {
+                    a.eff.advance(time_);
+                    a.eff.draw(cfxBatch_, tex, a.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Resurrection's rings (EF_REVIVE), where the revived one was.
             if (!revives_.empty()) {

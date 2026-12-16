@@ -1956,6 +1956,38 @@ void PulseWall::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
     }
 }
 
+// ---- The spreading ground flash -------------------------------------------------------------------------------------
+
+void AuraSheet::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 57) {
+        if (ticks_ == 17) speed_ = 0.1f, growth_ = 0.1f / 30.0f;
+        speed_ += growth_;
+        width_ += speed_;
+        if (ticks_ == 40) fade_ = -alpha_ / static_cast<float>(57 - 40);
+        alpha_ = std::clamp(alpha_ + fade_, 0.0f, 254.0f);
+        ++ticks_;
+    }
+}
+
+void AuraSheet::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0.0f) return;
+    const auto at = [&](float x, float z) {
+        const Vec3 w = toWorld(Vec3{x, -5.0f, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    const float s = width_;
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(255, 255, 255, static_cast<int>(alpha_));
+    q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+    q.p[0] = at(-s, -s), q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = at(s, -s), q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = at(-s, s), q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = at(s, s), q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
+}
+
 // ---- Bands --------------------------------------------------------------------------------------------------------
 
 namespace {

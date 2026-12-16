@@ -1427,9 +1427,12 @@ private:
 // `portal5` (EF_PORTAL5, Zen's cast, Burst kind 1): four arcs 30 wide a quarter turn apart, 3 to 9 up, 2.5 to 3.5 out
 // and 1 high, rising at 80 to 100 degrees, pale yellow (255,255,170); from their 21st tick they fade 2 a tick and
 // spread 0.1 a tick; 200 ticks.
+// `wide` 2 / 3 (the Storm Kicks' bursts, Burst kinds 2 and 3): four white arcs a quarter turn apart, 48 / 28 up and 14 /
+// 6 out (each next 5 lower and 2 / 1 nearer), rising at 80 to 100 degrees, opening to 180; brightening 1 a tick for 11
+// ticks, from their 13th tick spreading 0.1 a tick and from their 51st fading 1 a tick; 100 ticks.
 class WindArcs {
 public:
-    explicit WindArcs(double born, bool portal5 = false, std::uint32_t seed = 1);
+    explicit WindArcs(double born, bool portal5 = false, std::uint32_t seed = 1, int wide = 0);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= duration_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
@@ -1439,6 +1442,7 @@ private:
     double born_ = 0.0;
     long ticks_ = 0, duration_ = 300;
     bool portal5_ = false;
+    int wide_ = 0;
     Arc arcs_[4];
 };
 
@@ -1610,6 +1614,24 @@ private:
     double born_ = 0.0;
     long ticks_ = 0;
     std::vector<Trail> trails_;
+};
+
+// The Storm Kicks' stack of rings (EF_STORMKICK, roBrowserLegacy Rag/StormKick.js Rings, CRagEffect TexturedMark's
+// PP_STORMKICK moved by PrimSpinFade, drawn by RenderStackedRings): ten squares of storm2.tga stacked from 50 up to 5
+// up, 40 out and each narrower, each turned 45 degrees on from the one under it, all turning 3 to 5 degrees a tick;
+// blue (50,50,255), added; brightening 1 a tick for 40 ticks and from the 61st fading 1 a tick. 100 ticks.
+class StormRings {
+public:
+    StormRings(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 100; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    ClientRand rnd_;
+    int process_ = 0, alpha_ = 0, turn_ = 0;
 };
 
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,

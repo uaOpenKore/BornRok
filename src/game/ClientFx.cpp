@@ -887,6 +887,48 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The Storm Kicks' rings -----------------------------------------------------------------------------------------
+
+StormRings::StormRings(double born, std::uint32_t seed) : born_(born), rnd_{seed} { turn_ = rnd_.range(360); }
+
+void StormRings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 100) {
+        ++process_;
+        turn_ += rnd_.range(3) + 3;
+        if (turn_ >= 360) turn_ -= 360;
+        if (process_ > 60) alpha_ -= 1;
+        if (process_ <= 40) alpha_ += 1;
+        alpha_ = std::max(0, alpha_);
+        ++ticks_;
+    }
+}
+
+void StormRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || alpha_ <= 0) return;
+    float y = -50.0f, radius = 40.0f;
+    for (int ring = 0; ring < 10; ++ring) {
+        if (ring > 0) y += 5.0f, radius -= (2.2f - ring * 0.2f) * 2.0f;
+        const int angle = (turn_ + 45 * ring) % 360;
+        Vec3 c[4];
+        for (int k = 0; k < 4; ++k) {
+            const float a = static_cast<float>((angle + 90 * k) % 360);
+            const Vec3 w = toWorld(Vec3{radius * cosDeg(a), k < 2 ? y - 1.0f : y, radius * sinDeg(a)});
+            c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+        }
+        // one (0,1), two (1,1), three (1,0), four (0,0)
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(50, 50, 255, alpha_);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Arrow Vulcan's streaks -----------------------------------------------------------------------------------------
 
 StreakTrails::StreakTrails(double born, std::uint32_t seed, const Vec3& to) : born_(born) {
@@ -1481,7 +1523,19 @@ void Pressure::drawRing(QuadBatch& out, const Texture* tex, const Vec3& base) co
 
 // ---- The wind's arcs (Ganbantein) ---------------------------------------------------------------------------------
 
-WindArcs::WindArcs(double born, bool portal5, std::uint32_t seed) : born_(born), portal5_(portal5) {
+WindArcs::WindArcs(double born, bool portal5, std::uint32_t seed, int wide) : born_(born), portal5_(portal5), wide_(wide) {
+    if (wide) {
+        duration_ = 100;
+        ClientRand rnd{seed};
+        for (int i = 0; i < 4; ++i) {
+            Arc& a = arcs_[i];
+            a.open = 30, a.turn = i * 90, a.length = 1.0f;
+            a.height = wide == 2 ? 48.0f - i * 5 : 28.0f - i * 5;
+            a.reach = wide == 2 ? 14.0f - i * 2 : 6.0f - i;
+            a.rise = rnd.range(21) + 80;
+        }
+        return;
+    }
     if (portal5) {
         duration_ = 200;
         ClientRand rnd{seed};
@@ -1506,7 +1560,13 @@ void WindArcs::advance(double now) {
             ++a.process;
             a.turn += 5;
             if (a.turn >= 360) a.turn -= 360;
-            a.open = std::min(a.open + 3, 120);
+            a.open = std::min(a.open + 3, wide_ ? 180 : 120);
+            if (wide_) {
+                if (a.process > 50) a.alpha = std::max(0, a.alpha - 1);
+                if (a.process > 12) a.reach += 0.1f;
+                if (a.process < 12) a.alpha += 1;
+                continue;
+            }
             if (portal5_ && a.process > 20) a.alpha = std::max(0, a.alpha - 2), a.reach += 0.1f;
             if (a.process < 12) a.alpha = std::min(250, a.alpha + 10);
         }
@@ -1535,7 +1595,9 @@ void WindArcs::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const 
                 const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
                 Quad q;
                 q.tex = tex;
-                q.abgr = portal5_ ? packColor(255, 255, 170, a.alpha) : packColor(100, 100, 255, a.alpha);
+                q.abgr = wide_     ? packColor(255, 255, 255, a.alpha)
+                         : portal5_ ? packColor(255, 255, 170, a.alpha)
+                                    : packColor(100, 100, 255, a.alpha);
                 q.src = kSrcAlpha, q.dst = kOne;
                 q.p[0] = place(lastHigh), q.u[0] = l, q.v[0] = 0;
                 q.p[1] = place(high), q.u[1] = r, q.v[1] = 0;

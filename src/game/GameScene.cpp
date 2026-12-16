@@ -2442,6 +2442,7 @@ void GameScene::onExit(Application& app) {
     featherRings_.clear();
     soulWaves_.clear();
     streakTrails_.clear();
+    stormRings_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5937,6 +5938,22 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Tornado Kick (413, TK_STORMKICK, a self skill): the client's EF_STORMKICK spinning stack of blue
+                    // storm2 rings over two bursts of cloud arcs round the taekwon, T_회오리차기.wav at tick 5
+                    // (roBrowserLegacy effectId 435, Rag/StormKick.js)
+                    if (sn.skillId == 413) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            const u32 seed = sn.src * 2654435761u + 435u;
+                            stormRings_.push_back({cfx::StormRings(time_, seed), sn.src, cp, false, time_});
+                            windArcs_.push_back({cfx::WindArcs(time_, false, seed + 1u, 2), cp, sn.src});
+                            windArcs_.push_back({cfx::WindArcs(time_, false, seed + 2u, 3), cp, sn.src});
+                        }
+                    }
                     // Meteor Assault (406, ASC_METEORASSAULT): the client's EF_SOULBREAKER2 purple slashes going out all
                     // round the assassin cross, 메테오 어썰트.wav (roBrowserLegacy effectIdOnCaster 409, Rag/SoulBreaker.js)
                     if (sn.skillId == 406 && sn.src == sn.dst) {
@@ -8909,6 +8926,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     featherRings_.clear();
     soulWaves_.clear();
     streakTrails_.clear();
+    stormRings_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15790,6 +15808,19 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Tornado Kick's stack of rings (EF_STORMKICK), following the taekwon.
+            if (!stormRings_.empty()) {
+                std::erase_if(stormRings_, [&](const StormRingsFx& s) { return s.eff.finished(time_); });
+                for (StormRingsFx& s : stormRings_) {
+                    if (s.gid == app.session().accountId) s.pos = playerPos_;
+                    else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
+                    s.eff.advance(time_);
+                    if (!s.sounded && time_ - s.born >= 5 * cfx::kTickSec)
+                        s.sounded = true, playWorldSfx(app, "effect/T_\xc8\xb8\xbf\xc0\xb8\xae\xc2\xf7\xb1\xe2.wav", s.pos);
+                    s.eff.draw(cfxBatch_, fxTexture(app, "storm2.tga"), s.pos);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -465,6 +465,8 @@ private:
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
+    struct StormRingsFx { cfx::StormRings eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
+    std::vector<StormRingsFx> stormRings_;  // Tornado Kick's stack of rings (EF_STORMKICK)
     struct StreakTrailsFx { cfx::StreakTrails eff; Vec3 pos; bool sounded = false; };
     std::vector<StreakTrailsFx> streakTrails_;  // Arrow Vulcan's streaks (EF_TRIPLEATTACK3)
     struct SoulWavesFx { cfx::SoulWaves eff; Vec3 pos; };

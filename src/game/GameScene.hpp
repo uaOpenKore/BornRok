@@ -302,7 +302,11 @@ private:
     std::set<std::string> prefetchFailed_;  // maps whose prepare failed (not retried)
     void updatePrefetch(Application& app);
     std::unique_ptr<MapRenderer> takeStandby(Application& app, const std::string& name);
-    void trimStandby(Application& app, const std::string& keepAlso);  // free maps not one portal away
+    // Free the maps not next to `srv`: one portal away, touching it on the world map, or drawn touching it (the old
+    // map's neighbours that lie against the new one after a warp: `touching`; else the ones beside now).
+    void trimStandby(Application& app, const std::string& srv, const std::set<std::string>* touching = nullptr);
+    std::set<std::string> drawnTouching_;  // standby maps drawn against the current one (set by placeNeighbors / a warp)
+    void noteDrawnTouching();
     void clearStandby();
     CharacterActor player_;
     bool charDyeSeen_ = true;  // the Character Dye setting (g_charDye) the PC sprites were composed with

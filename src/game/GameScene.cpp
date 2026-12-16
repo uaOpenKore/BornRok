@@ -151,6 +151,14 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
     }
     return out;
 }
+// Two maps' ground rectangles (world x/z, origin + size) touch: within kTouchGap of each other (the docks move maps
+// in by up to ~30 cells, so a little slack).
+bool rects_touch(float ax, float az, float aw, float ah, float bx, float bz, float bw, float bh) {
+    constexpr float kTouchGap = 16.0f;  // world units = 32 cells
+    const float gx = std::max(ax, bx) - std::min(ax + aw, bx + bw);
+    const float gz = std::max(az, bz) - std::min(az + ah, bz + bh);
+    return gx <= kTouchGap && gz <= kTouchGap;
+}
 // Their deferred uploads (textures, relief maps, water frames): ONE resource every few frames over all of them, in
 // turn (S. 16.12: «по одному ресурсу через 3-4 кадра -- детерминируем во времени, но сохраним фпс, дальний план не
 // критичен»). Was 2 MB a frame for each standby map.
@@ -8192,12 +8200,22 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     // starts there, so neither he nor the camera jumps (S. 15.12: «скачок телепорта некрасивый блинк»).
     bool carryPos = false;
     Vec3 carried{};
+    std::set<std::string> touchingNew;  // the old map's neighbours drawn against the new one: kept (S. 16.12)
     if (!sameMap && app.warpPrefetch())
         for (const auto& sm : standby_)
             if (sm.name == base && sm.beside) {
                 carried = Vec3{playerPos_.x - sm.offset.m[12], playerPos_.y - sm.offset.m[13],
                                playerPos_.z - sm.offset.m[14]};
                 carryPos = true;
+                const float nx = sm.offset.m[12], nz = sm.offset.m[14];
+                const float nw = static_cast<float>(sm.r->data().gnd.width());
+                const float nh = static_cast<float>(sm.r->data().gnd.height());
+                for (const auto& o : standby_)
+                    if (o.beside && o.name != base &&
+                        rects_touch(nx, nz, nw, nh, o.offset.m[12], o.offset.m[14],
+                                    static_cast<float>(o.r->data().gnd.width()),
+                                    static_cast<float>(o.r->data().gnd.height())))
+                        touchingNew.insert(o.name);
             }
     if (!sameMap && app.warpPrefetch()) {
         readyMap = takeStandby(app, base);
@@ -8231,7 +8249,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         }
         log::info("[seamless] '{}' -> '{}' without a loading screen ('{}' kept in standby)", left, base, left);
         spawnMapEffects(app);  // torch flames etc. for the new map
-        trimStandby(app, srvTo);
+        touchingNew.insert(left);
+        trimStandby(app, srvTo, &touchingNew);
     } else if (!sameMap) {
         if (app.warpPrefetch()) {
             log::info("[seamless] '{}' was not prepared: loading screen", base);
@@ -8240,7 +8259,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
                 std::swap(renderer_, *keep);
                 standby_.push_back({mapBase_, std::move(keep), time_, asciiLower(stripExt(app.session().mapName))});
             }
-            trimStandby(app, srvTo);  // free what is not one portal away from the new map before it loads
+            trimStandby(app, srvTo, &touchingNew);  // free what is not next to the new map before it loads
         }
         // "Map change without loading screen" (uaRO-HD 3.0.25, off by default): present nothing until the new map
         // is in, so the window keeps showing the last frame of the old map during the (blocking) load. The price:
@@ -8575,6 +8594,7 @@ void GameScene::placeNeighbors(Application& app) {
         GameScene* s;
         std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
         ~SeamsAfter() {
+            s->noteDrawnTouching();  // what lies against us now is kept by trimStandby
             const auto t1 = std::chrono::steady_clock::now();
             s->startSeams();
             // S. 16.12 log: 220-265 ms frames right after the placing lines -- where does it go?
@@ -8937,26 +8957,44 @@ std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::str
 
 // Keep only the maps one portal away from server map `srv` (S.: free the ones further), at most kMaxStandby of
 // them (the longest unused goes first).
-void GameScene::trimStandby(Application& app, const std::string& srv) {
+void GameScene::trimStandby(Application& app, const std::string& srv, const std::set<std::string>* touching) {
     std::set<std::string> near;
     for (const std::string& n : warp_neighbors(srv)) near.insert(renderMapName(app.vfs(), n));
     for (const std::string& n : sheet_touching_neighbors(srv)) near.insert(renderMapName(app.vfs(), n));
+    // lying against the current map as drawn (S. 16.12: «все соседи сбрасываются»)
+    if (touching) drawnTouching_ = *touching;
+    const std::set<std::string>& drawn = drawnTouching_;
     for (auto it = standby_.begin(); it != standby_.end();) {
-        if (near.count(it->name)) {
+        if (near.count(it->name) || drawn.count(it->name)) {
             ++it;
             continue;
         }
-        log::info("[seamless] freeing '{}' (not one portal away from '{}')", it->name, srv);
+        log::info("[seamless] freeing '{}' (not next to '{}')", it->name, srv);
         it->r->destroy();
         it = standby_.erase(it);
     }
-    while (standby_.size() > kMaxStandby) {
-        auto old = std::min_element(standby_.begin(), standby_.end(),
-                                    [](const StandbyMap& a, const StandbyMap& b) { return a.usedAt < b.usedAt; });
+    while (standby_.size() > kMaxStandby) {  // over the cap: the ones only drawn touching go first, oldest first
+        auto old = std::min_element(standby_.begin(), standby_.end(), [&](const StandbyMap& a, const StandbyMap& b) {
+            const bool na = near.count(a.name) != 0, nb = near.count(b.name) != 0;
+            if (na != nb) return !na;
+            return a.usedAt < b.usedAt;
+        });
         log::info("[seamless] freeing '{}' (more than {} maps in standby)", old->name, kMaxStandby);
         old->r->destroy();
         standby_.erase(old);
     }
+}
+
+void GameScene::noteDrawnTouching() {
+    drawnTouching_.clear();
+    if (!renderer_.ready()) return;
+    const float W = static_cast<float>(renderer_.data().gnd.width());
+    const float Hh = static_cast<float>(renderer_.data().gnd.height());
+    for (const StandbyMap& sm : standby_)
+        if (sm.beside && rects_touch(0.0f, 0.0f, W, Hh, sm.offset.m[12], sm.offset.m[14],
+                                     static_cast<float>(sm.r->data().gnd.width()),
+                                     static_cast<float>(sm.r->data().gnd.height())))
+            drawnTouching_.insert(sm.name);
 }
 
 void GameScene::clearStandby() {
@@ -8966,6 +9004,7 @@ void GameScene::clearStandby() {
     }
     for (auto& sm : standby_) sm.r->destroy();
     standby_.clear();
+    drawnTouching_.clear();
     prefetchFailed_.clear();
 }
 

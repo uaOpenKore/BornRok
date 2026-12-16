@@ -2358,6 +2358,77 @@ void SightRasher::drawRing(QuadBatch& out, const Texture* tex, const Vec3& base)
     }
 }
 
+// ---- Camera-facing sheets -------------------------------------------------------------------------------------------
+
+const std::vector<std::string>& FacingSheets::pictures(const Sheet& s) const {
+    static const std::vector<std::string> kSets[] = {
+        {"water_out_a.bmp", "water_out_b.bmp", "water_out_c.bmp"},
+        {"thunder_pang.bmp"},
+        {"thunder_plazma_blast_a.bmp", "thunder_plazma_blast_b.bmp", "thunder_ball_d.bmp", "thunder_ball_e.bmp",
+         "thunder_ball_f.bmp"},
+    };
+    return kSets[s.set];
+}
+
+void FacingSheets::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 250) {
+        const int tick = static_cast<int>(ticks_);
+        if (kind_ == Kind::WaterSplash && tick == 0) {
+            Sheet s;
+            s.duration = 250, s.w = s.h = 3.5f, s.driftY = -25.0f / 250.0f, s.animSpeed = 5, s.set = 0;
+            sheets_.push_back(s);
+        }
+        if (kind_ == Kind::JupitelHit && tick % 20 == 0) {
+            Sheet s;
+            s.duration = 10, s.ws = s.hs = 2.5f, s.stopAt = 10, s.fadeAt = 1, s.set = 1;
+            sheets_.push_back(s);
+        }
+        if (kind_ == Kind::JupitelHit && tick == 10) {
+            Sheet s;
+            s.duration = 300, s.w = s.h = 7.5f, s.animSpeed = 1, s.set = 2;
+            sheets_.push_back(s);
+        }
+        const int left = 250 - tick;
+        for (Sheet& s : sheets_) {
+            if (s.cnt == s.stopAt) s.ws = s.hs = 0;
+            s.y += s.driftY;
+            s.w += s.ws, s.h += s.hs;
+            if (!s.disappearing && s.duration - s.cnt > left + 1) {
+                s.disappearing = true;
+                s.alphaSpeed = -s.alpha / static_cast<float>(left);
+            }
+            if (s.cnt == s.fadeAt) s.alphaSpeed = -s.alpha / static_cast<float>(s.duration - s.cnt);
+            s.alpha = std::clamp(s.alpha + s.alphaSpeed, 0.0f, 254.0f);
+            if (s.cnt % s.animSpeed == 0) s.frame = (s.frame + 1) % static_cast<int>(pictures(s).size());
+            ++s.cnt;
+        }
+        sheets_.erase(std::remove_if(sheets_.begin(), sheets_.end(), [](const Sheet& s) { return s.cnt > s.duration; }),
+                      sheets_.end());
+        ++ticks_;
+    }
+}
+
+void FacingSheets::drawSheet(QuadBatch& out, const Texture* tex, const Sheet& s, const Vec3& base,
+                             const Vec3& camRight, const Vec3& camUp) const {
+    if (!tex || s.cnt < 1 || s.alpha <= 0.0f || s.w <= 0.0f || s.h <= 0.0f) return;
+    const float k = kWorldPerUnit;
+    const Vec3 c{base.x, base.y - s.y * k, base.z};  // its middle, s.y client units (up negative) from the base
+    const auto at = [&](float x, float y) {
+        return Vec3{c.x + camRight.x * x * k + camUp.x * y * k, c.y + camRight.y * x * k + camUp.y * y * k,
+                    c.z + camRight.z * x * k + camUp.z * y * k};
+    };
+    Quad q;
+    q.tex = tex;
+    q.abgr = packColor(255, 255, 255, static_cast<int>(s.alpha));
+    q.src = kSrcAlpha, q.dst = kOne;
+    q.p[0] = at(-s.w, s.h), q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = at(s.w, s.h), q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = at(-s.w, -s.h), q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = at(s.w, -s.h), q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

@@ -1047,6 +1047,41 @@ private:
     float ringRadius_ = 0, ringSpeed_ = 2.5f, ringAlpha_ = 150, ringFade_ = 0;
 };
 
+// Camera-facing textured sheets (roBrowserLegacy Rag/TextureSheet.js, the client's PP_3DTEXTURE drawn by
+// DrawEffectPrimitive15 facing the camera), 250 ticks:
+// - Kind::WaterSplash (EF_WATERBALL, Water Ball's before-hit on the caster): water_out_a/b/c (a new one every 5
+//   ticks), 7 across, 5 up, drifting 25 up over its life, added; it stays where it began.
+// - Kind::JupitelHit (EF_YUFITELHIT, Jupitel Thunder's before-hit on the target): every 20 ticks a flash
+//   (thunder_pang.bmp) 5 up, growing 2.5 a tick each way for 10 ticks and fading out over them; at the 10th tick a
+//   ball of five pictures (thunder_plazma_blast_a/b, thunder_ball_d/e/f, a new one each tick) 15 across, fading out
+//   to end with the effect. Added; follows the target.
+class FacingSheets {
+public:
+    enum class Kind { WaterSplash, JupitelHit };
+    FacingSheets(Kind kind, double born) : kind_(kind), born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 250; }
+    // `tex` loads a texture under data/texture/effect/ by name
+    template <class Tex>
+    void draw(QuadBatch& out, Tex&& tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const {
+        for (const Sheet& s : sheets_) drawSheet(out, tex(pictures(s)[s.frame]), s, base, camRight, camUp);
+    }
+
+private:
+    struct Sheet {
+        int cnt = 0, duration = 0, stopAt = -1, fadeAt = -1, animSpeed = 4, frame = 0, set = 0;
+        float w = 0, h = 0, ws = 0, hs = 0, alpha = 254, alphaSpeed = 0, y = -5, driftY = 0;
+        bool disappearing = false;
+    };
+    const std::vector<std::string>& pictures(const Sheet& s) const;
+    void drawSheet(QuadBatch& out, const Texture* tex, const Sheet& s, const Vec3& base, const Vec3& camRight,
+                   const Vec3& camUp) const;
+    Kind kind_;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Sheet> sheets_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

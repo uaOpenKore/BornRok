@@ -2416,6 +2416,7 @@ void GameScene::onExit(Application& app) {
     coldHits_.clear();
     sightRashers_.clear();
     waterBalls_.clear();
+    facingSheets_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5510,6 +5511,20 @@ void GameScene::pumpStream(Application& app) {
                         if (jupitelTexReady_ && posOf(sd.src, cp))
                             jupitelFx_.push_back({JupitelEffect(Vec3{cp.x, cp.y + 0.9f, cp.z}, dstPos, time_)});
                     }
+                    // Water Ball's splash on the caster (EF_WATERBALL) and Jupitel Thunder's flashes on the target
+                    // (EF_YUFITELHIT): the client's before-hit effects, one per hit 0.2 s apart
+                    // (roBrowserLegacy spamSkillBeforeHit, beforeHitEffectIdOnCaster 116 / beforeHitEffectId 94).
+                    if (haveDst && (sd.skillId == 86 || sd.skillId == 84)) {
+                        const bool water = sd.skillId == 86;
+                        Vec3 cp = dstPos;
+                        if (!water || posOf(sd.src, cp))
+                            for (int i = 0; i < std::clamp<int>(sd.div, 1, 20); ++i)
+                                facingSheets_.push_back(
+                                    {cfx::FacingSheets(water ? cfx::FacingSheets::Kind::WaterSplash
+                                                             : cfx::FacingSheets::Kind::JupitelHit,
+                                                       time_ + 0.2 * i),
+                                     water ? 0u : sd.dst, cp});
+                    }
                     // Water Ball (86, WZ_WATERBALL): the client's EF_WATERBALL2 on each hit, from the caster: one
                     // 이펙트\Waterball sprite (0.75 big, a 12-place trail) flying to the target in 40 ticks on Soul
                     // Strike's path, not curled aside (roBrowserLegacy Rag/SoulStrike.js, hitEffectIdOnCaster 117).
@@ -8583,6 +8598,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     coldHits_.clear();
     sightRashers_.clear();
     waterBalls_.clear();
+    facingSheets_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16280,6 +16296,21 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(e.gid); a != actors_.end()) e.pos = a->second.pos;
                     e.eff.advance(time_);
                     e.eff.draw(cfxBatch_, sign, streak, e.pos, pass.right, pass.up, CharacterActor::worldPerPx());
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Camera-facing sheets: Water Ball's splash (EF_WATERBALL), Jupitel Thunder's flashes (EF_YUFITELHIT).
+            if (!facingSheets_.empty()) {
+                facingSheets_.erase(std::remove_if(facingSheets_.begin(), facingSheets_.end(),
+                                                   [&](const FacingSheetsFx& f) { return f.eff.finished(time_); }),
+                                    facingSheets_.end());
+                for (FacingSheetsFx& f : facingSheets_) {
+                    if (f.gid == app.session().accountId) f.pos = playerPos_;
+                    else if (f.gid)
+                        if (auto a = actors_.find(f.gid); a != actors_.end()) f.pos = a->second.pos;
+                    f.eff.advance(time_);
+                    f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
+                               pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

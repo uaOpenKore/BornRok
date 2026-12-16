@@ -12374,6 +12374,17 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             floorMarks_.push_back(std::move(m));
             return true;
         }
+        case 298: case 299: case 308: case 541: case 600: case 613: case 614: case 615: case 616: {
+            // EF_THROWITEM / 2 / 3 / 5 / 6 / 7..10 by id (rbl ThrowItem.js): with no target the client throws it to
+            // the effect's own spot (deltaPos 0), so it rises and falls where the unit is. (EF_THROWITEM4: not here.)
+            using K = cfx::ThrownItem::Kind;
+            const K kind = effectId == 298 ? K::Bottle : effectId == 299 ? K::Potion : effectId == 308 ? K::Stone
+                         : effectId == 541 ? K::Berserk : effectId == 600 ? K::VenomKnife : effectId == 613 ? K::Shuriken
+                         : effectId == 614 ? K::Kunai : effectId == 615 ? K::Huuma : K::Coin;
+            if (thrown_.size() >= 32) thrown_.erase(thrown_.begin());
+            thrown_.push_back({cfx::ThrownItem(kind, time_, Vec3{0.0f, 0.0f, 0.0f}), at});
+            return true;
+        }
         case 34: case 6: case 221: case 138: {  // EF_TELEPORTATION / ENTRY / POTIONPILLAR / FIREPILLARON (Cylinder.js)
             const int kind = effectId == 34 ? 0 : effectId == 6 ? 1 : effectId == 221 ? 2 : 3;
             if (bandSets_.size() >= 16) bandSets_.erase(bandSets_.begin());

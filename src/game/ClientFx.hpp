@@ -185,6 +185,32 @@ private:
     std::vector<Slot> slots_;
 };
 
+// Cold Bolt (effect 26) and Fire Bolt (31) as the client plays them on the target when the damage arrives
+// (roBrowserLegacy BoltRainSim.js): n bolts (the packet's hit count), the first on tick 12 then one every 10, each
+// from 25-34 / 15-24 units aside and 60 up toward a point by the feet at 2.75 units a tick; two crossed quads along
+// its line; where it lands a ring (primitive 12) opens. Alpha blended. 16 ms ticks.
+class BoltRain {
+public:
+    BoltRain(bool fire, int count, double born, std::uint32_t seed);
+    bool fire() const { return fire_; }
+    bool finished(double now) const { return (now - born_) / kTickSec > 160.0; }
+    int count() const { return static_cast<int>(bolts_.size()); }
+    double landTime(int i) const;  // when bolt i lands (its ring opens, its damage shows)
+    // `frames` the bolt's textures (icearrow.tga, or the six 불화살 frames), `ring` ring_blue / ring_yellow
+    void draw(QuadBatch& out, const Texture* const* frames, int frameCount, const Texture* ring, const Vec3& base,
+              double now) const;
+
+private:
+    struct Bolt {
+        int spawn = 0, flight = 0;
+        Vec3 start, step;  // client (x, y on the ground, up)
+        Vec3 axes[3];      // the line, the level side axis, the upright one
+    };
+    bool fire_ = false;
+    double born_ = 0.0;
+    std::vector<Bolt> bolts_;
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

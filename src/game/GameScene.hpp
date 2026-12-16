@@ -399,6 +399,12 @@ private:
     void ensureAuraFx(Application& app);
     // effect textures by name (data/texture/effect/<name>), loaded once; null when the content lacks one
     std::unordered_map<std::string, Texture> fxTex_;
+    struct BoltFx {
+        cfx::BoltRain eff;
+        u32 gid = 0;  // the target (followed while in sight)
+        Vec3 pos;
+    };
+    std::vector<BoltFx> boltFx_;  // Cold Bolt as the client plays it (16.12)
     const Texture* fxTexture(Application& app, const std::string& name);
     void drawAuras(Application& app, const WorldSpritePass& pass);
     void ensureTurnUndeadFx(Application& app);  // load the three textures once

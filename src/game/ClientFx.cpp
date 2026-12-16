@@ -492,6 +492,111 @@ void SongMark::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const 
     }
 }
 
+// ---- Cold Bolt / Fire Bolt -------------------------------------------------------------------------------------
+
+namespace {
+constexpr int kBoltFirst = 12, kBoltEvery = 10, kBoltLife = 70, kBoltLandAge = 45, kBoltFadeStart = 50;
+constexpr float kBoltSpeed = 2.75f, kBoltHeight = 60.0f, kBoltAlpha = 254.0f;
+// a ground point (x, y in client units, `up` above) -> the world
+inline Vec3 groundAt(const Vec3& base, float x, float y, float up) {
+    const Vec3 w = toWorld({x, -up, y});
+    return {base.x + w.x, base.y + w.y, base.z + w.z};
+}
+}  // namespace
+
+BoltRain::BoltRain(bool fire, int count, double born, std::uint32_t seed) : fire_(fire), born_(born) {
+    ClientRand rnd{seed};
+    const int n = std::clamp(count, 1, 50);
+    for (int i = 0; i < n; ++i) {
+        Bolt b;
+        b.start = {25.0f + static_cast<float>(rnd.range(10)), 15.0f + static_cast<float>(rnd.range(10)), kBoltHeight};
+        const float aimX = static_cast<float>(rnd.range(4)) - 2.0f, aimY = static_cast<float>(rnd.range(4)) - 2.0f;
+        const float heading = std::atan2(aimY - b.start.y, aimX - b.start.x);
+        const float elevation = std::atan2(kBoltHeight, std::hypot(b.start.x, b.start.y));
+        const float flat = std::cos(elevation) * kBoltSpeed;
+        b.step = {std::cos(heading) * flat, std::sin(heading) * flat, -std::sin(elevation) * kBoltSpeed};
+        b.spawn = kBoltFirst + kBoltEvery * i;
+        b.flight = static_cast<int>(std::ceil(kBoltHeight / -b.step.z));
+        const float len = std::sqrt(b.step.x * b.step.x + b.step.y * b.step.y + b.step.z * b.step.z);
+        const float dx = b.step.x / len, dy = b.step.y / len, dz = b.step.z / len;
+        float fl = std::hypot(dx, dy);
+        if (fl == 0.0f) fl = 1.0f;
+        const float sx = -dy / fl, sy = dx / fl;
+        b.axes[0] = {dx, dy, dz};
+        b.axes[1] = {sx, sy, 0.0f};
+        b.axes[2] = {sy * dz, -sx * dz, sx * dy - sy * dx};
+        bolts_.push_back(b);
+    }
+}
+
+double BoltRain::landTime(int i) const {
+    const Bolt& b = bolts_[static_cast<std::size_t>(i)];
+    return born_ + (b.spawn + b.flight) * kTickSec;
+}
+
+void BoltRain::draw(QuadBatch& out, const Texture* const* frames, int frameCount, const Texture* ring,
+                    const Vec3& base, double now) const {
+    const int tick = static_cast<int>(std::floor((now - born_) / kTickSec));
+    const float L = fire_ ? 14.0f : 11.5f, W = fire_ ? 3.5f : 3.8f;
+    for (const Bolt& b : bolts_) {
+        const int age = tick - b.spawn;
+        if (age < 0) continue;
+        // the bolt: flying, then stuck where it landed with 25 ticks left (5 full, then fading)
+        const int moving = std::min(age, b.flight);
+        const int own = age <= b.flight ? age : kBoltLandAge + (age - b.flight);
+        if (own < kBoltLife && frameCount > 0) {
+            const float alpha = own <= kBoltFadeStart ? kBoltAlpha
+                                                      : kBoltAlpha * static_cast<float>(kBoltLife - own) /
+                                                            static_cast<float>(kBoltLife - kBoltFadeStart);
+            const Vec3 p{b.start.x + b.step.x * moving, b.start.y + b.step.y * moving, b.start.z + b.step.z * moving};
+            const Texture* tex = frames[age % frameCount];
+            if (tex)
+                for (int k = 1; k <= 2; ++k) {
+                    const Vec3& ax = b.axes[k];
+                    const Vec3 t{p.x - b.axes[0].x * L, p.y - b.axes[0].y * L, p.z - b.axes[0].z * L};
+                    const Vec3 h{p.x + b.axes[0].x * L, p.y + b.axes[0].y * L, p.z + b.axes[0].z * L};
+                    const Vec3 w{ax.x * W, ax.y * W, ax.z * W};
+                    Quad q;
+                    q.tex = tex;
+                    q.abgr = packColor(255, 255, 255, static_cast<int>(alpha));
+                    q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+                    q.p[0] = groundAt(base, t.x - w.x, t.y - w.y, t.z - w.z), q.u[0] = 0, q.v[0] = 1;
+                    q.p[1] = groundAt(base, h.x - w.x, h.y - w.y, h.z - w.z), q.u[1] = 1, q.v[1] = 1;
+                    q.p[2] = groundAt(base, t.x + w.x, t.y + w.y, t.z + w.z), q.u[2] = 0, q.v[2] = 0;
+                    q.p[3] = groundAt(base, h.x + w.x, h.y + w.y, h.z + w.z), q.u[3] = 1, q.v[3] = 0;
+                    out.add(q);
+                }
+        }
+        // its ring at the feet (primitive 12): 30 ticks, radius speed 1.2 slowing by 2.4/70 a tick, band 10, alpha
+        // up 25.4 a tick to 254, from tick 20 a straight fade to 0
+        const int rf = tick - (b.spawn + b.flight);
+        if (rf < 0 || rf >= 30 || !ring) continue;
+        float radius = 0, rspeed = 1.2f, alpha = 0, aspeed = 254.0f / 10.0f;
+        for (int f = 0; f < rf; ++f) {
+            if (f == 20) aspeed = -alpha / static_cast<float>(30 - 20);
+            alpha = std::clamp(alpha + aspeed, 0.0f, 254.0f);
+            rspeed += (1.2f / 70.0f) * -2.0f;
+            radius += rspeed;
+        }
+        const float inner = radius - std::min(10.0f, radius);
+        float u = 0;
+        for (int i = 0; i < 10; ++i) {
+            const float a0 = static_cast<float>(i) * 6.2831853f / 10.0f, a1 = a0 + 6.2831853f / 10.0f;
+            const float u1 = u + 0.25f;
+            Quad q;
+            q.tex = ring;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = groundAt(base, std::cos(a0) * radius, std::sin(a0) * radius, 0), q.u[0] = u, q.v[0] = 0;
+            q.p[1] = groundAt(base, std::cos(a1) * radius, std::sin(a1) * radius, 0), q.u[1] = u1, q.v[1] = 0;
+            q.p[2] = groundAt(base, std::cos(a0) * inner, std::sin(a0) * inner, 0), q.u[2] = u, q.v[2] = 1;
+            q.p[3] = groundAt(base, std::cos(a1) * inner, std::sin(a1) * inner, 0), q.u[3] = u1, q.v[3] = 1;
+            out.add(q);
+            u = u1 >= 1.0f ? 0.0f : u1;
+        }
+    }
+}
+
 int level99AuraKind(unsigned cls, unsigned level) {
     if (level != 99) return 0;
     if (cls >= 4023 && cls <= 4045) return 2;               // the baby jobs: the frozen circles

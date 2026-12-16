@@ -2387,6 +2387,7 @@ void GameScene::onExit(Application& app) {
     skillFx_.clear();
     windFx_.clear();
     auras_.clear();
+    boltFx_.clear();
     turnUndeadFx_.clear();
     blessingFx_.clear();
     agiFx_.clear();
@@ -5163,32 +5164,24 @@ void GameScene::pumpStream(Application& app) {
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_;
                         lastFxSkill_ = sd.skillId;
-                        const char* boltSpr = (sd.skillId == 19) ? "fireball" : "waterball";
-                        const int n = std::clamp<int>(sd.div, 1, 10);  // one ball per bolt (= skill level)
+                        // The client's Cold Bolt (effect 26, roBrowserLegacy BoltRainSim): `div` icearrow bolts
+                        // falling at a slant onto the target, a ring_blue ring opening where each lands; each
+                        // bolt's damage shows as it lands (S. 16.12: «хочу забрать у них все эффекты на скиллы»).
+                        const int n = std::clamp<int>(sd.div, 1, 10);
                         const i32 per = n > 0 ? sd.damage / n : sd.damage;
+                        boltFx_.push_back({cfx::BoltRain(false, n, time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)),
+                                           sd.dst, dstPos});
+                        const cfx::BoltRain& br = boltFx_.back().eff;
                         for (int i = 0; i < n; ++i) {
-                            const double t0 = time_ + i * 0.16;  // staggered falls
-                            const Vec3 to{dstPos.x, dstPos.y + 1.0f, dstPos.z};    // impact at the target body
-                            const Vec3 from{dstPos.x, dstPos.y + 9.0f, dstPos.z};  // ball starts high, falls down
-                            fireballs_.push_back({from, to, t0, 0.35, boltSpr, 3.14159265f, 0.5f});  // roll 180deg (authored point-up -> flip falling bolt); scale 0.5 so Cold Bolt reads as ice shards, not big snow (S.)
                             DamageText d;
                             d.pos = Vec3{dstPos.x, dstPos.y + 2.2f, dstPos.z};
-                            d.born = t0 + 0.3;  // the number flies out as the ball lands
+                            d.born = br.landTime(i);  // the number flies out as the bolt lands
                             d.drift = static_cast<float>((i % 5) - 2) * 12.0f;
                             d.toSelf = toPlayer;
                             d.fromSelf = (sd.src == app.session().accountId);
                             d.text = std::to_string(per);
                             d.kind = DmgKind::Number;
                             dmgTexts_.push_back(d);
-                        }
-                        if (sd.skillId == 14) {  // Cold Bolt hit-ring = the REAL effect\ring_blue.tga laid
-                            // flat on the ground at the target (exe FUN_005cae20). One expanding blue ring.
-                            skillParticles_.setEmitter(Vec3{dstPos.x, dstPos.y + 0.06f, dstPos.z});
-                            Particle p;
-                            p.r = 1.0f; p.g = 1.0f; p.b = 1.0f; p.a = 0.95f; p.da = -2.0f;  // real ring art
-                            p.size = 0.5f; p.growth = 1.2f; p.life = 0.45f;  // expands
-                            p.fxTex = codedFxTexId(app, "ring_blue.tga"); p.groundFlat = true; p.alphaBlend = true;
-                            skillParticles_.emit(p);
                         }
                     }
                     // Fire Bolt (19, MG_FIREBOLT): doc16 -> a fireball projectile that FLIES from the
@@ -15775,6 +15768,19 @@ void GameScene::render(Application& app) {
                     }
             }
             drawAuras(app, pass);
+            // Cold Bolt (the client's bolts + rings) at its target's live position.
+            if (!boltFx_.empty()) {
+                boltFx_.erase(std::remove_if(boltFx_.begin(), boltFx_.end(),
+                                             [&](const BoltFx& b) { return b.eff.finished(time_); }),
+                              boltFx_.end());
+                const Texture* cold[1] = {fxTexture(app, "icearrow.tga")};
+                for (BoltFx& b : boltFx_) {
+                    if (b.gid == app.session().accountId) b.pos = playerPos_;
+                    else if (auto it = actors_.find(b.gid); it != actors_.end()) b.pos = it->second.pos;
+                    b.eff.draw(cfxBatch_, cold, 1, fxTexture(app, "ring_blue.tga"), b.pos, time_);
+                }
+                cfxBatch_.flush(pass);
+            }
             // Turn Undead holy burst (halo + flash rays + ground ring) at the struck target.
             if (!turnUndeadFx_.empty()) {
                 for (TurnUndeadFx& t : turnUndeadFx_) t.eff.advance(time_);

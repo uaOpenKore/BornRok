@@ -887,6 +887,100 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Puffs of smoke (Taekwon Jump) ----------------------------------------------------------------------------------
+
+void Peong::drift(float* angles, int at) {
+    const auto randomOrNone = [&](int range) { return range <= 0 ? 0 : rnd_.range(range); };
+    if (angles[at + 1] > angles[at]) {
+        angles[at] = std::min(359.0f, angles[at] + 3.0f);
+        if (angles[at] > angles[at + 1]) angles[at + 1] = static_cast<float>(randomOrNone(static_cast<int>(angles[at])));
+    } else {
+        angles[at] = std::max(0.0f, angles[at] - 2.0f);
+        if (angles[at] <= angles[at + 1]) angles[at + 1] = static_cast<float>(359 - randomOrNone(static_cast<int>(angles[at])));
+    }
+}
+
+void Peong::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        if (ticks_ == 35) {
+            for (int i = 0; i < 30; ++i) {
+                Speck s;
+                s.sink = rnd_.range(16) * 0.01f + 0.1f;
+                s.size = rnd_.range(11) * 0.1f + 3.0f;
+                s.process = -rnd_.range(26);
+                s.at.y = static_cast<float>(-rnd_.range(8));
+                const int way = rnd_.range(360);
+                s.at.x = cosDeg(static_cast<float>(way)) * 2.5f, s.at.z = sinDeg(static_cast<float>(way)) * 2.5f;
+                for (float& a : s.angles) a = static_cast<float>(rnd_.range(360));
+                specks_.push_back(s);
+            }
+            static constexpr int kTextures[4] = {0, 1, 2, 1};
+            for (int quarter = 0; quarter < 4; ++quarter)
+                for (int texture : kTextures)
+                    for (int i = 0; i < 4; ++i) {
+                        Puff p;
+                        p.texture = texture;
+                        p.size = rnd_.range(11) * 0.2f + 2.5f;
+                        p.heading = (rnd_.range(90) + quarter * 90) % 360;
+                        p.process = -rnd_.range(11);
+                        for (int unread = 0; unread < 4; ++unread) rnd_.range(360);
+                        p.at = {cosDeg(static_cast<float>(p.heading)) * 4.0f, 0.0f, sinDeg(static_cast<float>(p.heading)) * 4.0f};
+                        puffs_.push_back(p);
+                    }
+        }
+        for (Speck& s : specks_) {
+            if (++s.process <= 0) continue;
+            s.alpha = std::max(0, s.alpha + (s.process >= 30 ? -2 : 5));
+            drift(s.angles, 0);
+            drift(s.angles, 2);
+            if (s.at.y < 0.0f) {
+                s.at.x += sinDeg(static_cast<float>(static_cast<int>(s.angles[0]))) * 0.03f;
+                s.at.z += sinDeg(static_cast<float>(static_cast<int>(s.angles[2]))) * 0.03f;
+            }
+            s.at.y -= s.sink;
+        }
+        for (Puff& p : puffs_) {
+            if (++p.process <= 0) continue;
+            if (p.process <= 90) {
+                p.at.x += cosDeg(static_cast<float>(p.heading)) * 0.03f;
+                p.at.z += sinDeg(static_cast<float>(p.heading)) * 0.03f;
+                p.at.y = -4.0f - sinDeg(static_cast<float>(p.process * 2)) * 0.03f * 50.0f;
+            }
+            if (p.process <= 25) p.alpha += 2;
+            if (p.process > 70) p.alpha = std::max(0, p.alpha - 1);
+        }
+        ++ticks_;
+    }
+}
+
+void Peong::draw(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight,
+                 const Vec3& camUp) const {
+    const auto billboard = [&](const Texture* t, const Vec3& at, float size, int r, int g, int b, int alpha, bool added) {
+        if (!t || alpha <= 0) return;
+        const Vec3 w = toWorld(at);
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const float s = size * kWorldPerUnit;
+        // RenderTeiRect(45, 135, 225, 315): one (0,1), two (1,1), three (1,0), four (0,0)
+        static constexpr int kAngles[4] = {315, 225, 45, 135};
+        static constexpr float kU[4] = {0, 1, 0, 1}, kV[4] = {0, 0, 1, 1};
+        Quad q;
+        q.tex = t;
+        q.abgr = packColor(r, g, b, std::min(255, alpha));
+        q.src = kSrcAlpha, q.dst = added ? kOne : kInvSrcAlpha;
+        for (int k = 0; k < 4; ++k) {
+            const float rx = cosDeg(static_cast<float>(kAngles[k])) * s, uy = -sinDeg(static_cast<float>(kAngles[k])) * s;
+            q.p[k] = {c.x + camRight.x * rx + camUp.x * uy, c.y + camRight.y * rx + camUp.y * uy, c.z + camRight.z * rx + camUp.z * uy};
+            q.u[k] = kU[k], q.v[k] = kV[k];
+        }
+        out.add(q);
+    };
+    for (const Speck& s : specks_)
+        if (s.process > 0 && s.at.y + s.size * 0.7f <= 0.0f) billboard(tex[3], s.at, s.size, 255, 255, 255, s.alpha, true);
+    for (const Puff& p : puffs_)
+        if (p.process > 0) billboard(tex[p.texture], p.at, p.size, 255, 255, 255, p.alpha, false);
+}
+
 // ---- Black Devil's rings (Hatred) ------------------------------------------------------------------------------------
 
 void BlackDevil::advance(double now) {

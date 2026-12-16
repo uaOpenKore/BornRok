@@ -2447,6 +2447,7 @@ void GameScene::onExit(Application& app) {
     electricRings_.clear();
     electricBolts_.clear();
     blackDevils_.clear();
+    peongs_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5955,6 +5956,17 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Taekwon Jump (426, TK_HIGHJUMP, a self skill sliding the taekwon on, 0x1ff): the client's EF_PEONG
+                    // puffs of smoke and white specks where they land, at its 35th tick (roBrowserLegacy groundEffectId
+                    // 411, Rag/Peong.js); it keeps to the taekwon until then
+                    if (sn.skillId == 426 && sn.fail != 0) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) peongs_.push_back({cfx::Peong(time_, sn.src * 2654435761u + 411u), sn.src, cp});
+                    }
                     // Hatred of the Sun, Moon and Stars (434, SG_HATE): the client's EF_BLACKDEVIL dark ring_black rings
                     // spreading out under the one marked (roBrowserLegacy groundEffectId 487, Rag/CastRing.js rising)
                     if (sn.skillId == 434 && sn.fail != 0) {
@@ -8995,6 +9007,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     electricRings_.clear();
     electricBolts_.clear();
     blackDevils_.clear();
+    peongs_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15876,6 +15889,21 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Taekwon Jump's puffs of smoke (EF_PEONG), where the taekwon landed.
+            if (!peongs_.empty()) {
+                std::erase_if(peongs_, [&](const PeongFx& p) { return p.eff.finished(time_); });
+                const Texture* tex[4] = {fxTexture(app, "peong1.tga"), fxTexture(app, "peong2.tga"),
+                                          fxTexture(app, "peong3.tga"), fxTexture(app, "whitelight.tga")};
+                for (PeongFx& p : peongs_) {
+                    if (!p.eff.burst()) {
+                        if (p.gid == app.session().accountId) p.pos = playerPos_;
+                        else if (auto a = actors_.find(p.gid); a != actors_.end()) p.pos = a->second.pos;
+                    }
+                    p.eff.advance(time_);
+                    p.eff.draw(cfxBatch_, tex, p.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

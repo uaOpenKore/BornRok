@@ -1719,6 +1719,32 @@ private:
     std::vector<Band> bands_;
 };
 
+// Puffs of smoke bursting out where something pops in (EF_PEONG, Taekwon Jump's landing; roBrowserLegacy Rag/Peong.js
+// + StormLight.js Specks, CRagEffect TexturedScatterArc's PP_PEONG / PP_PEONGUP): at its 35th tick 30 white whitelight
+// specks (2.5 out, up to 7 up, rising 0.1 to 0.25 a tick, wandering, brightening 5 a tick, from their 30th fading 2,
+// added) and for each quarter of the turn 16 camera-facing puffs of peong1/2/3/2.tga, 2.5 to 4.5 across, blended, 4
+// out and 4 up, each waiting up to 10 ticks, then for 90 ticks drifting out 0.03 a tick as it rises and falls 1.5,
+// brightening 2 a tick for 25 ticks and from its 71st fading 1 a tick. 300 ticks.
+class Peong {
+public:
+    Peong(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 300; }
+    bool burst() const { return ticks_ > 35; }
+    // tex: peong1, peong2, peong3, whitelight
+    void draw(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Puff { int texture = 0, heading = 0, process = 0, alpha = 0; float size = 0; Vec3 at{}; };
+    struct Speck { int process = 0, alpha = 0; float sink = 0, size = 0; float angles[4] = {}; Vec3 at{}; };
+    void drift(float* angles, int at);
+    double born_ = 0.0;
+    long ticks_ = 0;
+    ClientRand rnd_;
+    std::vector<Puff> puffs_;
+    std::vector<Speck> specks_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

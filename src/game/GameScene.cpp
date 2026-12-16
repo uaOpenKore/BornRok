@@ -5297,6 +5297,19 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
                         }
                     }
+                    // Moonlight (8009, HFLI_MOON) / S.B.R.44 (8012, HFLI_SBR44): the client's EF_HFLIMOON1-3 on the target,
+                    // moonlight_<lv>.str with h_moonlight_<lv>.wav (S.B.R.44: the 3rd; its 4WAYBODY is the Body block)
+                    // (PlaySkillEffect moonlight / on TARGET)
+                    if (haveDst && (sd.skillId == 8009 || sd.skillId == 8012) &&
+                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        const int lv = sd.skillId == 8012 ? 3 : std::clamp<int>(sd.level, 1, 3);
+                        static const char* const kStr[3] = {"moonlight_1", "moonlight_2", "moonlight_3"};
+                        static const char* const kWav[3] = {"effect/h_moonlight_1.wav", "effect/h_moonlight_2.wav",
+                                                            "effect/h_moonlight_3.wav"};
+                        skillFx_.push_back({dstPos, time_, kStr[lv - 1], sd.dst});
+                        playWorldSfx(app, kWav[lv - 1], dstPos);
+                    }
                     // Hyousensou (537, NJ_HYOUSENSOU): the client's EF_HYOUSENSOU on the target, a big ice spike and six
                     // leaning out round it, EF_IceArrow1-3.wav (PlaySkillEffect aimed TARGET, Rag/Spike.js earthSpike ice;
                     // its quake and red screen flash: the screen block)
@@ -5516,7 +5529,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 518 &&  // Dust: EF_BASH3D5 below
                                  sd.skillId != 514 &&  // Piercing Shot: EF_CHEMICAL4 below
                                  sd.skillId != 534 &&  // Kouenka: EF_KOUENKA below
-                                 sd.skillId != 537 &&  // Hyousensou: EF_HYOUSENSOU below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 537 &&  // Hyousensou: EF_HYOUSENSOU below
+                                 sd.skillId != 8009 && sd.skillId != 8012 &&  // Moonlight / S.B.R.44: EF_HFLIMOON below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -6593,7 +6607,63 @@ void GameScene::pumpStream(Application& app) {
                     if (haveT && sn.skillId == 335)
                         absorbRings_.push_back({cfx::AbsorbRings(time_, sn.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)),
                                                 sn.dst, tp});
-                    if (haveT && (sn.skillId == 334 || sn.skillId == 335) && sn.heal > 0) {
+                    // Homunculus skills (rbl SkillUseEffect): Healing Hands (8001) the heal above; Avoid (8002) EF_AGIUP
+                    // on the homunculus and its master; Castling (8005) 캐슬링.spr on both, h_castling.wav; Defense
+                    // (8006) defense.str on both, h_defence.wav; Bloodlust (8008) 블러드러스트.spr on the homunculus,
+                    // h_blood_lust.wav; Flitting / Accelerated Flight (8010, 8011) EF_HOMUNCASTING red gathering rings
+                    // with EF_BeginSpell.wav. Sprites: a frame every 2 ticks, once through, within 100 ticks.
+                    if (sn.skillId >= 8001 && sn.skillId <= 8011) {
+                        Vec3 sp;
+                        bool haveS = true;
+                        if (sn.src == app.session().accountId) sp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) sp = a->second.pos;
+                        else haveS = false;
+                        const u32 seed = sn.src * 2654435761u + static_cast<u32>(time_ * 1000.0);
+                        const auto sprite = [&](const char* name, u32 gid, const Vec3& at) {
+                            SpriteFx s;
+                            s.gid = gid, s.born = time_, s.animSpeed = 2, s.life = 100, s.pos = at;
+                            s.sprite = name;
+                            spriteFxs_.push_back(s);
+                        };
+                        static const char* const kCastling = "\xc4\xb3\xbd\xbd\xb8\xb5";               // 캐슬링
+                        static const char* const kBloodlust = "\xba\xed\xb7\xaf\xb5\xe5\xb7\xaf\xbd\xba\xc6\xae";  // 블러드러스트
+                        switch (sn.skillId) {
+                            case 8001:
+                                if (haveT && sn.heal >= 200 && sn.heal < 2000)
+                                    healBursts_.push_back({cfx::HealBurst(false, time_, seed + 1u), sn.dst, tp});
+                                break;
+                            case 8002:
+                                if (haveS) agiStreaks_.push_back({cfx::AgiStreaks(time_, seed + 2u, true), sn.src, sp});
+                                if (haveT) agiStreaks_.push_back({cfx::AgiStreaks(time_, seed + 3u, true), sn.dst, tp});
+                                playWorldSfx(app, "effect/ef_incagility.wav", haveS ? sp : tp);
+                                break;
+                            case 8005:
+                                if (haveS) sprite(kCastling, sn.src, sp);
+                                if (haveT && sn.dst != sn.src) sprite(kCastling, sn.dst, tp);
+                                playWorldSfx(app, "effect/h_castling.wav", haveS ? sp : tp);
+                                break;
+                            case 8006:
+                                if (haveS) skillFx_.push_back({sp, time_, "defense", sn.src});
+                                if (haveT && sn.dst != sn.src) skillFx_.push_back({tp, time_, "defense", sn.dst});
+                                playWorldSfx(app, "effect/h_defence.wav", haveS ? sp : tp);
+                                break;
+                            case 8008:
+                                if (haveS) {
+                                    sprite(kBloodlust, sn.src, sp);
+                                    playWorldSfx(app, "effect/h_blood_lust.wav", sp);
+                                }
+                                break;
+                            case 8010: case 8011:
+                                if (haveS) {
+                                    castRings_.erase(sn.src);
+                                    castRings_.emplace(sn.src, cfx::CastRings(564, time_, 60));
+                                    playWorldSfx(app, "effect/ef_beginspell.wav", sp);
+                                }
+                                break;
+                            default: break;
+                        }
+                    }
+                    if (haveT && (sn.skillId == 334 || sn.skillId == 335 || sn.skillId == 8001) && sn.heal > 0) {
                         DamageText d;
                         d.pos = Vec3{tp.x, tp.y + 2.2f, tp.z};
                         d.born = time_;

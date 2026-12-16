@@ -167,7 +167,7 @@ for line in open(os.path.join(root, "db/produce_db.txt"), encoding="utf-8", erro
 assert len(refine_rows) == 5 and all(len(r) >= 13 for r in refine_rows), "refine_db.txt: 5 rows of 13 numbers"
 
 spawns = {}  # mob -> {map: [count, delay]}
-npcs = []     # (map, name, x, y, kind 0 npc / 1 shop)
+npcs = []     # (map, name, x, y, kind 0 npc / 1 shop, sprite class)
 warps = []    # (map, x, y, to, tx, ty)
 shop_items = {}  # item id -> "npc name (map x,y)" of the first shop selling it
 def npc_name(n):
@@ -229,7 +229,7 @@ def load_npc(path):
             if len(a) >= 3 and a[0] != "-" and spr.lstrip("-").isdigit() and int(spr) not in (-1, 111, 139):
                 nm = npc_name(parts[2])
                 if nm:
-                    npcs.append((a[0].replace(".gat", "").strip(), nm, num(a[1]), num(a[2]), 0 if parts[1] in ("script",) or parts[1].startswith("duplicate(") else 1))
+                    npcs.append((a[0].replace(".gat", "").strip(), nm, num(a[1]), num(a[2]), 0 if parts[1] in ("script",) or parts[1].startswith("duplicate(") else 1, int(spr)))
             continue
         if len(parts) < 4 or parts[1] not in ("monster", "boss_monster"):
             continue
@@ -307,9 +307,9 @@ with open(OUT, "w", encoding="utf-8") as o:
         o.write("    {%d, %d},\n" % (iid, produce[iid]))
     o.write("};\nconst Produce* produce(std::size_t& n) { n = sizeof(kProduce) / sizeof(kProduce[0]); return kProduce; }\n\n")
     o.write("static const Npc kNpcs[] = {\n")
-    for mp, nm, x, y, k in npcs:
-        o.write("    {%s, %s, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k))
-    o.write('    {"", "", 0, 0, 0}};\nstatic const Warp kWarps[] = {\n')
+    for mp, nm, x, y, k, cls in npcs:
+        o.write("    {%s, %s, %d, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k, cls))
+    o.write('    {"", "", 0, 0, 0, 0}};\nstatic const Warp kWarps[] = {\n')
     for mp, x, y, to, tx, ty in warps:
         o.write("    {%s, %d, %d, %s, %d, %d},\n" % (cstr(mp), x, y, cstr(to), tx, ty))
     o.write('    {"", 0, 0, "", 0, 0}};\nstatic const short kAttr[400] = {\n')

@@ -292,6 +292,13 @@ private:
     double seamApplyMs_ = 0.0;
     std::vector<std::future<std::vector<SeamGround>>> seamOld_;
     bool seamRestart_ = false;  // startSeams asked for while one ran: started once it is applied
+    // Monster/NPC sprites of the map behind a near portal, cached in the background (pumpSpritePreload).
+    void pumpSpritePreload(Application& app);
+    std::future<int> spritePreFut_;
+    std::set<std::string> spritePreloaded_;  // server map names done (cleared with the sprite cache)
+    std::string spritePreName_;
+    int spritePreCount_ = 0;
+    double spritePreStartT_ = 0.0, spritePreCheckT_ = 0.0;
     double seamStartT_ = 0.0;
     void startSeams();
     void pumpSeams();

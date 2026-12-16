@@ -40,7 +40,7 @@ const Pet* pets(std::size_t& n);
 struct Produce { std::uint32_t item; std::uint16_t skill; };
 const Produce* produce(std::size_t& n);
 
-struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t kind; };   // kind 1 = shop
+struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t kind; std::uint16_t cls; };  // kind 1 = shop; cls = sprite (view) id
 struct Warp { const char* map; std::uint16_t x, y; const char* to; std::uint16_t tx, ty; };  // sorted by map
 struct ShopItem { std::uint32_t item; const char* where; };  // every item an NPC shop sells, the first seller
 const ShopItem* shopItems(std::size_t& n);

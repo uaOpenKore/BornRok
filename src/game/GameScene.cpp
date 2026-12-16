@@ -8275,6 +8275,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         // own (S. 2026-07-16). Player looks ("P...") stay cached — only mobs/NPCs ("M:...") drop, then
         // refill lazily as the new map's units spawn. Same-map warps keep everything.
         CharacterActor::clearActorCache();
+        spritePreloaded_.clear();  // their sprites went with the cache: cached again when he comes near
         // Let bgfx actually run those destroys BEFORE the new map allocates: it executes a frame's destroys
         // after that frame renders, so destroy + load in one frame kept BOTH maps' textures alive at once
         // (payon -> prontera ~3.5 GB of RGBA8 on the 1k pack; on a 4 GB Switch that is swap or worse). Two
@@ -8501,6 +8502,7 @@ void GameScene::updatePrefetch(Application& app) {
         if (standby_.size() == before) placeNeighbors(app);  // a free re-places next frame
     }
     pumpSeams();
+    pumpSpritePreload(app);
 
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
@@ -8990,6 +8992,73 @@ void GameScene::startSeams() {
         work();
         for (auto& t : pool) t.join();
         return out;
+    });
+}
+
+// The monsters' and NPCs' sprites of the map behind a portal the player comes near (S. 16.12: «с глобальной карты
+// подгрузку спрайтов мобов и нпц, если игрок подходит на 30-20 клеток к порталу ... все ассеты должны идти через
+// кеш»): who lives there comes from the embedded server data (mob spawns, NPC view ids); each sprite is read and
+// parsed on a worker into the shared sprite cache, which a seamless warp keeps, so they spawn without a file load.
+void GameScene::pumpSpritePreload(Application& app) {
+    if (spritePreFut_.valid()) {
+        if (spritePreFut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        const int ok = spritePreFut_.get();
+        log::info("[seamless] sprites of '{}' cached: {} of {} ({:.0f} ms in the background)", spritePreName_, ok,
+                  spritePreCount_, (time_ - spritePreStartT_) * 1000.0);
+    }
+    if (phase_ != Phase::InGame || time_ < spritePreCheckT_ || !renderer_.ready()) return;
+    spritePreCheckT_ = time_ + 0.5;
+    u16 px = 0, py = 0;
+    if (!worldToCell(playerPos_, px, py)) return;
+    const std::string srv = asciiLower(stripExt(app.session().mapName));
+    spritePreloaded_.insert(srv);  // its own are spawned anyway
+    constexpr int kSpritePreloadCells = 30;
+    std::string to;
+    int bestD = kSpritePreloadCells + 1;
+    for (const WarpLink* l : warp_links_from(srv)) {
+        const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
+        const std::string t = asciiLower(stripExt(l->to));
+        if (d < bestD && !spritePreloaded_.count(t)) bestD = d, to = t;
+    }
+    if (to.empty()) return;
+    spritePreloaded_.insert(to);
+    // who lives there: the mobs spawned on it, the NPCs placed on it (view ids)
+    std::set<u16> classes;
+    std::size_t nMobs = 0, nNpcs = 0;
+    const ref::Mob* mobs = ref::mobs(nMobs);
+    const ref::Spawn* spawns = ref::spawns();
+    for (std::size_t i = 0; i < nMobs; ++i)
+        for (std::uint32_t k = mobs[i].spawn0; k < mobs[i].spawn0 + mobs[i].spawnN; ++k)
+            if (to == spawns[k].map) classes.insert(mobs[i].id);
+    const ref::Npc* npcs = ref::npcs(nNpcs);
+    for (std::size_t i = 0; i < nNpcs; ++i)
+        if (to == npcs[i].map && npcs[i].cls > 45 && !isHiddenNpc(npcs[i].cls)) classes.insert(npcs[i].cls);
+    // their sprite names here (the GRF tables are the game thread's), the loads on the worker
+    std::vector<std::pair<std::string, u16>> jobs;
+    for (const u16 c : classes) {
+        std::string nm;
+        if (const char* n = actorSpriteName(c)) nm = n;
+        if (nm.empty()) nm = app.grfData().npcSpriteName(c);
+        if (nm.empty() || (nm.size() > 4 && nm.compare(nm.size() - 4, 4, ".gr2") == 0)) continue;  // no sprite / 3D
+        jobs.push_back({std::move(nm), c});
+    }
+    if (jobs.empty()) return;
+    log::info("[seamless] player {},{} on '{}': a portal to '{}' {} cells away; caching its {} monster/NPC sprites in "
+              "the background",
+              px, py, srv, to, bestD, jobs.size());
+    spritePreName_ = to;
+    spritePreCount_ = static_cast<int>(jobs.size());
+    spritePreStartT_ = time_;
+    const Vfs* vfs = &app.vfs();
+    spritePreFut_ = std::async(std::launch::async, [vfs, jobs = std::move(jobs)]() {
+        prof::g_background = true;  // not a frame's work
+        configureCurrentThread(ThreadRole::Background, "sprite prefetch");
+        int ok = 0;
+        for (const auto& [name, cls] : jobs) {
+            CharacterActor tmp;  // fills the shared .spr/.act cache; its frames upload on first draw
+            if (tmp.loadActor(*vfs, name, cls)) ++ok;
+        }
+        return ok;
     });
 }
 

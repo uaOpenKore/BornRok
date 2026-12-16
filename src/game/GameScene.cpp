@@ -2386,6 +2386,7 @@ void GameScene::onExit(Application& app) {
     skillFxCache_.clear();  // StrEffect dtors release their .str textures (bgfx still up here)
     skillFx_.clear();
     windFx_.clear();
+    auras_.clear();
     turnUndeadFx_.clear();
     blessingFx_.clear();
     agiFx_.clear();
@@ -3941,7 +3942,9 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
     MapActor& a = actors_[e.gid];
     const bool isNew = !a.spriteTried;
     const Vec3 oldPos = a.pos;
+    const u16 knownLevel = a.info.level;
     a.info = e;
+    if (e.level == 0) a.info.level = knownLevel;  // a new entry (0x22b) carries no level
     a.info.dir = mirrorOct(a.info.dir);  // server dir -> mirrored-world octant (X-flip)
     // A guild member carries its guild id + emblem version in every spawn/move packet; fetch
     // the emblem bitmap (once per version) so it can be drawn above the name.
@@ -10401,6 +10404,50 @@ void GameScene::ensureCloud11(Application& app) {
         log::warn("game: EF_WIND disabled -- cloud11.tga missing from the content pack");
 }
 
+void GameScene::ensureAuraFx(Application& app) {
+    if (auraTexTried_) return;
+    auraTexTried_ = true;
+    const bool a = loadEffectTexture(app.vfs(), "pikapika2.bmp", auraSparkleTex_);
+    const bool b = loadEffectTexture(app.vfs(), "ring_blue.tga", auraRingTex_);
+    const bool c = loadEffectTexture(app.vfs(), "whitelight.tga", auraOrbTex_);
+    const bool d = loadEffectTexture(app.vfs(), "freezing_circle.bmp", auraOrb2Tex_);
+    log::info("game: level 99 aura textures pikapika2={} ring_blue={} whitelight={} freezing_circle={}", a, b, c, d);
+}
+
+void GameScene::drawAuras(Application& app, const WorldSpritePass& pass) {
+    // who shows one now: ourselves and the players in sight at 99 (not hiding, cloaked or invisible)
+    constexpr u32 kHidden = 0x2 | 0x4 | 0x40;
+    std::unordered_map<u32, std::pair<int, Vec3>> want;
+    {
+        const unsigned lv = baseLevel_ > 0 ? static_cast<unsigned>(baseLevel_) : app.session().baseLevel;
+        if (const int k = cfx::level99AuraKind(app.session().charClass, lv))
+            want.emplace(app.session().accountId, std::make_pair(k, playerPos_));
+    }
+    for (const auto& [gid, a] : actors_)
+        if (a.info.pc && !(a.info.option & kHidden))
+            if (const int k = cfx::level99AuraKind(a.info.class_, a.info.level)) want.emplace(gid, std::make_pair(k, a.pos));
+    for (auto it = auras_.begin(); it != auras_.end();) {
+        const auto w = want.find(it->first);
+        if (w == want.end() || (w->second.first == 2) != it->second.baby()) it = auras_.erase(it);
+        else ++it;
+    }
+    if (want.empty()) return;
+    ensureAuraFx(app);
+    for (const auto& [gid, kw] : want) {
+        auto it = auras_.find(gid);
+        if (it == auras_.end())
+            it = auras_.emplace(gid, cfx::Level99Aura(kw.first == 2, time_, gid * 2654435761u + 1u)).first;
+        it->second.advance(time_);
+        cfx::Level99Aura::Textures t;
+        t.sparkle = auraSparkleTex_.valid() ? &auraSparkleTex_ : nullptr;
+        t.ring = auraRingTex_.valid() ? &auraRingTex_ : nullptr;
+        const Texture& orb = kw.first == 2 ? auraOrb2Tex_ : auraOrbTex_;
+        t.orb = orb.valid() ? &orb : nullptr;
+        it->second.draw(cfxBatch_, t, kw.second, pass.right, pass.up);
+    }
+    cfxBatch_.flush(pass);
+}
+
 void GameScene::ensureTurnUndeadFx(Application& app) {
     if (tuTexTried_) return;
     tuTexTried_ = true;
@@ -15736,6 +15783,7 @@ void GameScene::render(Application& app) {
                         w.eff.render(pass, cloud11Tex_, p);
                     }
             }
+            drawAuras(app, pass);
             // Turn Undead holy burst (halo + flash rays + ground ring) at the struck target.
             if (!turnUndeadFx_.empty()) {
                 for (TurnUndeadFx& t : turnUndeadFx_) t.eff.advance(time_);

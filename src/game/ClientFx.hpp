@@ -1,0 +1,148 @@
+#pragma once
+// The official client's CEffect particle runtime, for effects ported from roBrowserLegacy (GPL-3, as BornRok), whose
+// Renderer/Effects/Client/*.js and RagEffect/*.js re-write the client's CEffect classes (EffectLists, Ragexe) and
+// check them frame by frame against captures of the client (S. 16.12: «хочу забрать у них все эффекты на скиллы»).
+//
+// What a port needs, kept as the client keeps it so a class moves over line for line:
+// - client units (5 to a GAT cell, y down); BornRok's world is the client's x0.1 with y up and x mirrored
+//   (GroundMesh: world y = -height*0.1, world x = -x), so toWorld() is (-x, -y, z) * 0.1;
+// - a fixed clock of a tick every 16 ms (RAG_TICK_MS), OnProcess once a tick;
+// - CParticle: a quad of 4 corners (InitParticleQuad: x, y in +-1, z = 1), a 3x4 row-vector transform (AffineMatrix:
+//   Compose(first, second) = first, then second), colour + alpha 0..255, a texture and a source/destination blend;
+//   Render() places the corners by the transform then at the particle's position (the client also turns them by the
+//   camera's yaw; the ported auras are round, so the yaw is left out here -- noted where a port needs it);
+// - the client's rand() (MSVC: seed * 214013 + 2531011, bits 16..30) for its random numbers, in its order.
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/math/Math.hpp"
+#include "render/Texture.hpp"
+
+namespace uaro {
+
+class Vfs;
+struct WorldSpritePass;
+
+namespace cfx {
+
+constexpr double kTickSec = 0.016;     // RAG_TICK_MS
+constexpr float kWorldPerUnit = 0.1f;  // client units -> BornRok world units
+constexpr float kPi = 3.141592025756836f;  // pi as the client's float holds it
+
+inline float radians(float degrees) { return degrees / 180.0f * kPi; }
+inline float sinDeg(float degrees) { return std::sin(radians(degrees)); }
+inline float cosDeg(float degrees) { return std::cos(radians(degrees)); }
+
+// AffineMatrix: 3x4, row vectors. p' = (x*m0 + y*m3 + z*m6 + m9, x*m1 + y*m4 + z*m7 + m10, x*m2 + y*m5 + z*m8 + m11)
+struct Mat34 {
+    float m[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+    static Mat34 identity() { return {}; }
+    static Mat34 xRotation(float rad);
+    static Mat34 yRotation(float rad);
+    static Mat34 zRotation(float rad);
+    static Mat34 translate(float x, float y, float z);
+    static Mat34 scale(float x, float y, float z);
+    // matrix::Compose(first, second): first applied, then second
+    static Mat34 compose(const Mat34& first, const Mat34& second);
+    Mat34& appendX(float rad) { return *this = compose(*this, xRotation(rad)); }
+    Mat34& appendY(float rad) { return *this = compose(*this, yRotation(rad)); }
+    Vec3 apply(const Vec3& p) const {
+        return {p.x * m[0] + p.y * m[3] + p.z * m[6] + m[9], p.x * m[1] + p.y * m[4] + p.z * m[7] + m[10],
+                p.x * m[2] + p.y * m[5] + p.z * m[8] + m[11]};
+    }
+};
+
+// a client point (relative to the effect) -> a BornRok world offset
+inline Vec3 toWorld(const Vec3& c) { return {-c.x * kWorldPerUnit, -c.y * kWorldPerUnit, c.z * kWorldPerUnit}; }
+
+// the client's rand()
+struct ClientRand {
+    std::uint32_t seed = 1;
+    int next() {
+        seed = seed * 214013u + 2531011u;
+        return static_cast<int>((seed >> 16) & 0x7fff);
+    }
+    int range(int r) { return r <= 0 ? 0 : next() % r; }  // Random(range)
+};
+
+// D3DBLEND numbers the client keeps per particle (5 SRCALPHA, 2 ONE, 6 INVSRCALPHA ...)
+enum Blend : std::uint8_t { kZero = 1, kOne = 2, kSrcColor = 3, kInvSrcColor = 4, kSrcAlpha = 5, kInvSrcAlpha = 6 };
+
+// One quad in the world, as CParticle::Render submits it: corners in the order v0 (left, top), v1 (right, top),
+// v2 (left, bottom), v3 (right, bottom).
+struct Quad {
+    Vec3 p[4];
+    float u[4], v[4];
+    std::uint32_t abgr = 0xffffffffu;
+    const Texture* tex = nullptr;
+    std::uint8_t src = kSrcAlpha, dst = kOne;
+};
+
+// The frame's quads, drawn together (depth tested, no depth write, both faces) -- the client's topmost custom-blend
+// queue the ported auras draw in.
+class QuadBatch {
+public:
+    void clear() { quads_.clear(); }
+    void add(const Quad& q) { quads_.push_back(q); }
+    void flush(const WorldSpritePass& pass);
+
+private:
+    std::vector<Quad> quads_;
+};
+
+inline std::uint32_t packColor(int r, int g, int b, int a) {
+    const auto c = [](int v) { return static_cast<std::uint32_t>(v < 0 ? 0 : v > 255 ? 255 : v); };
+    return (c(a) << 24) | (c(b) << 16) | (c(g) << 8) | c(r);
+}
+
+// The level 99 aura (EF_LEVEL99 200 + EF_LEVEL99_ORB1 976 / EF_LEVEL99_ORB2 977 for the baby jobs), as the client's
+// Level99Effect.cpp / Level99Orb1Effect.cpp / Level99Orb2Effect.cpp draw it (roBrowserLegacy MaxLevelAura.js):
+// two pulsing pikapika2 sparkles flat on the ground, three tilted rings of 21 ring_blue strips turning, and 16 orbs
+// rising from under the character (whitelight, or freezing_circle upside down for a baby), each drawn twice.
+class Level99Aura {
+public:
+    struct Textures {
+        const Texture* sparkle = nullptr;  // pikapika2.bmp
+        const Texture* ring = nullptr;     // ring_blue.tga
+        const Texture* orb = nullptr;      // whitelight.tga / freezing_circle.bmp
+    };
+    Level99Aura(bool baby, double born, std::uint32_t seed);
+    bool baby() const { return baby_; }
+    void advance(double now);
+    // `base` the character's feet (world); `camRight` / `camUp` the camera's axes for the orbs facing it
+    void draw(QuadBatch& out, const Textures& t, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    void tick();
+    struct Sparkle {
+        float angle = 0, phase = 0, scale = 9;
+        Mat34 transform;
+    };
+    struct Ring {
+        int row = 0;
+        int angle = 0;
+        Vec3 inner[22], outer[22];  // each segment's points (segment 0 only starts the ring)
+    };
+    struct Orb {
+        Vec3 offset;
+        int alpha = 0;
+        int heading[4] = {0, 0, 0, 0};
+    };
+    void wander(Orb& o);
+
+    bool baby_ = false;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    ClientRand rand_;
+    Sparkle sparkles_[2];
+    Ring rings_[3];
+    Orb orbs_[16];
+};
+
+// The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
+// server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
+int level99AuraKind(unsigned cls, unsigned level);
+
+}  // namespace cfx
+}  // namespace uaro

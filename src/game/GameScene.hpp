@@ -18,6 +18,7 @@
 #include "game/MapRenderer.hpp"
 #include "game/StrEffect.hpp"
 #include "game/PrimitiveEffect.hpp"
+#include "game/ClientFx.hpp"
 #include "game/HomunAi.hpp"
 #include "game/Particles.hpp"
 #include "game/Gr2Models.hpp"
@@ -387,6 +388,14 @@ private:
     std::vector<TurnUndeadFx> turnUndeadFx_;
     Texture tuHaloTex_, tuSpikeTex_, tuRingTex_;  // alpha_down / alpha_center / ring_liner
     bool tuTexReady_ = false, tuTexTried_ = false;
+    // The level 99 aura (EF_LEVEL99 + its orbs) on every unit at 99, the client's CEffect classes ported from
+    // roBrowserLegacy (S. 16.12: «делай»): gid -> its aura; the textures loaded once.
+    std::unordered_map<u32, cfx::Level99Aura> auras_;
+    Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
+    bool auraTexTried_ = false;
+    cfx::QuadBatch cfxBatch_;
+    void ensureAuraFx(Application& app);
+    void drawAuras(Application& app, const WorldSpritePass& pass);
     void ensureTurnUndeadFx(Application& app);  // load the three textures once
     // EF_BLESSING (AL_BLESSING): nostalre-style cyan ground disc + rising 축복 angel sprites + particle6
     // twinkles. Replaces the older coded cherub-orbit Blessing (now unused for skill 34).

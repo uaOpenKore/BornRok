@@ -17360,9 +17360,24 @@ void GameScene::render(Application& app) {
                     return std::find(std::begin(it->second.target), std::end(it->second.target), t) ==
                            std::end(it->second.target);
                 });
+                // Marionette's EF_PINKBODY (rbl Body.js: both bodies pink 255,89,182 every tick) while the link stands;
+                // a blink of another effect running on the body goes first
+                const auto pink = [&](u32 gid) {
+                    static const Vec3 kPink{1.0f, 89.0f / 255.0f, 182.0f / 255.0f};
+                    auto f = bodyFlickers_.find(gid);
+                    const bool other = f != bodyFlickers_.end() &&
+                                       !(f->second.color.x == kPink.x && f->second.color.y == kPink.y && f->second.color.z == kPink.z) &&
+                                       (time_ - f->second.born) / cfx::kTickSec <= f->second.to;
+                    if (!other) bodyFlickers_[gid] = {time_, kPink, 0, 2, true};
+                };
                 for (const auto& [src, d] : devotion_) {
                     Vec3 a;
                     if (!where(src, a)) continue;
+                    if (d.marionette) {
+                        pink(src);
+                        for (u32 t : d.target)
+                            if (t != 0) pink(t);
+                    }
                     for (u32 t : d.target) {
                         Vec3 b;
                         if (t == 0 || !where(t, b)) continue;

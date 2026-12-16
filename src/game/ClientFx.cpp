@@ -1287,6 +1287,77 @@ void SlashSpin::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
     }
 }
 
+// ---- Estun's comet ---------------------------------------------------------------------------------------------------
+
+Comet::Comet(double born, std::uint32_t seed, const Vec3& to) : born_(born), rnd_{seed}, to_(to) {
+    at_ = {0.0f, static_cast<float>(rnd_.range(5)) - 10.0f, 0.0f};
+}
+
+void Comet::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 250) {
+        if (ticks_ < 200) {
+            if (++process_ > 0) {
+                if (process_ == 1) way_ = LineStreaks::heading(to_.x, to_.z);
+                at_.x += 0.8f * cosDeg(static_cast<float>(way_));
+                at_.z += 0.8f * sinDeg(static_cast<float>(way_));
+            }
+            // (the client launches EF_SMA3 each frame it draws the point; here each tick)
+            for (int index = 0; index < 4; ++index) {
+                Orb o;
+                o.index = index;
+                o.size = rnd_.range(10) * 0.08f + 1.2f;
+                const float x = static_cast<float>(rnd_.range(9)) + at_.x - 4.0f;
+                const float z = static_cast<float>(rnd_.range(9)) + at_.z - 4.0f;
+                o.rise = rnd_.range(20) * 0.01f + 0.1f;
+                o.at = {x, at_.y - 6.0f, z};
+                orbs_.push_back(o);
+            }
+        }
+        for (Orb& o : orbs_) {
+            if (++o.process <= 0) continue;
+            o.turn -= 5;
+            if (o.turn < 0) o.turn += 360;
+            if (o.process == 1) {
+            } else if (o.process <= 10) {
+                o.alpha += 15;
+            } else {
+                const int flash = 36 - 7 * o.index;
+                o.flash = o.process == flash - 1 || o.process == flash ? 1 : 0;
+                o.alpha = std::max(0, o.alpha - 3);
+            }
+            o.at.y -= o.rise;
+        }
+        std::erase_if(orbs_, [](const Orb& o) { return o.process > 50 || (o.process > 10 && o.alpha <= 0); });
+        ++ticks_;
+    }
+}
+
+void Comet::draw(QuadBatch& out, const Texture* const tex[2], const Vec3& base, const Vec3& camRight,
+                 const Vec3& camUp) const {
+    for (const Orb& o : orbs_) {
+        const Texture* t = tex[o.flash];
+        if (!t || o.alpha <= 0) continue;
+        const Vec3 w = toWorld(o.at);
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const float r = o.size * kWorldPerUnit;
+        const auto corner = [&](int angle) {
+            const float cx = cosDeg(static_cast<float>(angle % 360)) * r, cy = -sinDeg(static_cast<float>(angle % 360)) * r;
+            return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy, c.z + camRight.z * cx + camUp.z * cy};
+        };
+        // one (turn) (0,1), two (+90) (1,1), three (+180) (1,0), four (+270) (0,0)
+        Quad q;
+        q.tex = t;
+        q.abgr = packColor(150, 150, 250, std::min(o.alpha, 255));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = corner(o.turn + 270), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = corner(o.turn + 180), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = corner(o.turn), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = corner(o.turn + 90), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
 // ---- Meteor Assault's slashes ---------------------------------------------------------------------------------------
 
 SoulWaves::SoulWaves(double born, std::uint32_t seed) : born_(born) {

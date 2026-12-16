@@ -1641,6 +1641,30 @@ private:
     Square squares_[4];
 };
 
+// Estun's comet (EF_STIN3, roBrowserLegacy Rag/Sma.js, CRagEffect SMA's PP_SMA moved by PrimSMA, launching EF_SMA3,
+// Rag/RisingOrbs.js TexturedComet): a point 6 to 10 up where the unit stood that waits 3 ticks and then glides 0.8 a
+// tick toward the target (and on past it) for 200 ticks; every tick four balls of light start about it (within 4,
+// 6 lower), each a thunder_ball_0002.bmp square 1.2 to 1.92 across facing the camera, blue (150,150,250), added,
+// turning 5 degrees a tick and rising 0.1 to 0.29 a tick, brightening 15 a tick for 9 ticks then fading 3 a tick,
+// flashing (thunder_ball_0003.bmp) for two ticks; each lasts 50 ticks. `to`: the target in client units.
+class Comet {
+public:
+    Comet(double born, std::uint32_t seed, const Vec3& to);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 250; }
+    // tex: thunder_ball_0002, thunder_ball_0003
+    void draw(QuadBatch& out, const Texture* const tex[2], const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Orb { int index = 0, process = 0, alpha = 0, turn = 0, flash = 0; float size = 0, rise = 0; Vec3 at{}; };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    int process_ = -3, way_ = 0;
+    Vec3 to_{}, at_{};
+    std::vector<Orb> orbs_;
+};
+
 // The Storm Kicks' stack of rings (EF_STORMKICK, roBrowserLegacy Rag/StormKick.js Rings, CRagEffect TexturedMark's
 // PP_STORMKICK moved by PrimSpinFade, drawn by RenderStackedRings): ten squares of storm2.tga stacked from 50 up to 5
 // up, 40 out and each narrower, each turned 45 degrees on from the one under it, all turning 3 to 5 degrees a tick;

@@ -2466,6 +2466,7 @@ void GameScene::onExit(Application& app) {
     soulWaves_.clear();
     streakTrails_.clear();
     slashSpins_.clear();
+    comets_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
     blackDevils_.clear();
@@ -5799,9 +5800,21 @@ void GameScene::pumpStream(Application& app) {
                                                  "effect/t_\xb9\xd9\xb6\xf7\xb8\xb6\xb9\xfd.wav", sd.src, cp});
                         }
                     }
-                    // Soul Linker soul attacks — Estun (468) / Esma (469): still the old coded soul bolt until their
-                    // client effects (EF_STIN3 Sma.js, EF_STIN2 HomingBlade.js) are ported.
-                    if (haveDst && (sd.skillId == 468 || sd.skillId == 469) &&
+                    // Estun (468, SL_STUN): as the client's PlaySkillEffect, EF_STIN3's comet from the caster toward the
+                    // target with t_에너지방출.wav (EF_HITLINE4 on the target: still to port)
+                    if (haveDst && sd.skillId == 468 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            comets_.push_back({cfx::Comet(time_, sd.src * 2654435761u + 555u,
+                                                          Vec3{-(dstPos.x - cp.x) / cfx::kWorldPerUnit, 0.0f,
+                                                               (dstPos.z - cp.z) / cfx::kWorldPerUnit}),
+                                               cp});
+                            playWorldSfx(app, "effect/t_\xbf\xa1\xb3\xca\xc1\xf6\xb9\xe6\xc3\xe2.wav", cp);
+                        }
+                    }
+                    // Esma (469): still the old coded soul bolt until the client's EF_STIN2 (HomingBlade.js) is ported.
+                    if (haveDst && sd.skillId == 469 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         auto hh = [](int i) { const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f; return s - std::floor(s); };
@@ -9023,6 +9036,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     soulWaves_.clear();
     streakTrails_.clear();
     slashSpins_.clear();
+    comets_.clear();
     stormRings_.clear();
     flowerCasts_.clear();
     blackDevils_.clear();
@@ -16010,6 +16024,16 @@ void GameScene::render(Application& app) {
                 for (SlashSpinFx& s : slashSpins_) {
                     s.eff.advance(time_);
                     s.eff.draw(cfxBatch_, fxTexture(app, "270\xb9\xd9\xb6\xf7.tga"), s.pos);  // 270바람
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Estun's comet (EF_STIN3), from where the caster stood.
+            if (!comets_.empty()) {
+                std::erase_if(comets_, [&](const CometFx& c) { return c.eff.finished(time_); });
+                const Texture* tex[2] = {fxTexture(app, "thunder_ball_0002.bmp"), fxTexture(app, "thunder_ball_0003.bmp")};
+                for (CometFx& c : comets_) {
+                    c.eff.advance(time_);
+                    c.eff.draw(cfxBatch_, tex, c.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

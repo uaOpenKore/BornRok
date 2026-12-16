@@ -887,6 +887,59 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- The tube of light (Soul Change) --------------------------------------------------------------------------------
+
+void LineLink::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        ++process_;
+        if (process_ > 40) alpha_ = std::max(0, alpha_ - 3);
+        else if (process_ < 20) alpha_ += 6;
+        ++ticks_;
+    }
+}
+
+void LineLink::draw(QuadBatch& out, const Texture* tex, const Vec3& from, const Vec3& to) const {
+    if (!tex || ticks_ < 1 || alpha_ <= 0) return;
+    // client units relative to `from` (toWorld's inverse): 8 below each end
+    const Vec3 fromC{0.0f, -8.0f, 0.0f};
+    const Vec3 toC{-(to.x - from.x) / kWorldPerUnit, -(to.y - from.y) / kWorldPerUnit - 8.0f, (to.z - from.z) / kWorldPerUnit};
+    int side = LineStreaks::heading(fromC.x - toC.x, fromC.z - toC.z) + 90;
+    if (side >= 360) side -= 360;
+    Vec3 end = toC;
+    if (process_ < 15) {
+        const float t = sinDeg(static_cast<float>(6 * process_));
+        end = {(toC.x - fromC.x) * t + fromC.x, (toC.y - fromC.y) * t + fromC.y, (toC.z - fromC.z) * t + fromC.z};
+    }
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{from.x + w.x, from.y + w.y, from.z + w.z};
+    };
+    struct Pass { float radius; int alpha, r, g, b; };
+    const Pass passes[2] = {{0.2f, alpha_, 0, 100, 150}, {0.4f, 2 * alpha_, 255, 50, 0}};
+    for (const Pass& p : passes) {
+        Vec3 lastS{}, lastF{};
+        for (int step = 0; step <= 10; ++step) {
+            const float angle = static_cast<float>(step * 36);
+            const float across = p.radius * cosDeg(angle), up = p.radius * sinDeg(angle);
+            const float x = across * cosDeg(static_cast<float>(side)), z = across * sinDeg(static_cast<float>(side));
+            const Vec3 s{x + fromC.x, up + fromC.y, z + fromC.z}, fi{end.x + x, end.y + up, end.z + z};
+            if (step > 0) {
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(p.r, p.g, p.b, std::min(255, p.alpha));
+                q.src = kSrcAlpha, q.dst = kOne;
+                q.p[0] = place(lastF), q.u[0] = 0, q.v[0] = 0;
+                q.p[1] = place(fi), q.u[1] = 1, q.v[1] = 0;
+                q.p[2] = place(lastS), q.u[2] = 0, q.v[2] = 1;
+                q.p[3] = place(s), q.u[3] = 1, q.v[3] = 1;
+                out.add(q);
+            }
+            lastS = s, lastF = fi;
+        }
+    }
+}
+
 // ---- The layered streaks (Chain Crush) ------------------------------------------------------------------------------
 
 int LineStreaks::heading(float x, float z) {

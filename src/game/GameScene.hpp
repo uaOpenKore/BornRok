@@ -464,6 +464,8 @@ private:
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
+    struct LineLinkFx { cfx::LineLink eff; u32 from = 0, to = 0; Vec3 a, b; };
+    std::vector<LineLinkFx> lineLinks_;  // Soul Change's tube of light (EF_LINELINK2)
     struct LineStreaksFx { cfx::LineStreaks eff; u32 gid = 0; Vec3 pos; double soundAt = 0.0; const char* sound = nullptr; };
     std::vector<LineStreaksFx> lineStreaks_;  // Chain Crush's streaks (EF_CHEMICAL2DASH)
     struct WindArcsFx { cfx::WindArcs eff; Vec3 pos; u32 gid = 0; };

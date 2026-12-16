@@ -703,6 +703,7 @@ SkillFxDef skillFxDef(u16 id) {
         case 281: return {"enc_ice", false};          // SA_FROSTWEAPON
         case 282: return {"enc_wind", false};         // SA_LIGHTNINGLOADER
         case 283: return {"enc_earth", false};        // SA_SEISMICWEAPON
+        case 375: return {"\xbc\xd2\xbf\xef\xb9\xf8", false};  // PF_SOULBURN: 소울번.str (EF_SOULBURN 406)
         case 276: return {"\xb8\xc5\xc1\xf7\xb7\xce\xb5\xe5", false};  // SA_MAGICROD: 매직로드.str (EF_MAGICROD 244)
         case 277: return {"spell", false};            // SA_SPELLBREAKER: spell.str (EF_SPELLBREAKER 234)
         case 289: return {"\xb5\xf0\xbd\xba\xc6\xe7", false};  // SA_DISPELL: 디스펠.str (EF_DISPELL 235)
@@ -2433,6 +2434,7 @@ void GameScene::onExit(Application& app) {
     windArcs_.clear();
     pressures_.clear();
     lineStreaks_.clear();
+    lineLinks_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5875,6 +5877,21 @@ void GameScene::pumpStream(Application& app) {
                                                                                   (tp2.z - cp.z) / cfx::kWorldPerUnit}),
                                                      sn.src, cp});
                     }
+                    // Soul Change (374, PF_SOULCHANGE): the client's EF_LINELINK2 teal-and-orange tube of light from the
+                    // one whose SP is swapped to the professor, 소울 체인지.wav (roBrowserLegacy effectId 384,
+                    // Rag/LineLink.js)
+                    if (sn.skillId == 374 && sn.src != sn.dst) {
+                        const auto where = [&](u32 gid, Vec3& out) {
+                            if (gid == app.session().accountId) { out = playerPos_; return true; }
+                            if (auto a = actors_.find(gid); a != actors_.end()) { out = a->second.pos; return true; }
+                            return false;
+                        };
+                        Vec3 a, b;
+                        if (where(sn.dst, a) && where(sn.src, b)) {
+                            lineLinks_.push_back({cfx::LineLink(time_), sn.dst, sn.src, a, b});
+                            playWorldSfx(app, "effect/\xbc\xd2\xbf\xef \xc3\xbc\xc0\xce\xc1\xf6.wav", a);
+                        }
+                    }
                     // Aura Blade (355, LK_AURABLADE): the client's EF_AURABLADE gathering rings on the lord knight
                     // (roBrowserLegacy effectId 367, Rag/CastRing.js gather, 60 ticks)
                     if (sn.skillId == 355) {
@@ -8805,6 +8822,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     windArcs_.clear();
     pressures_.clear();
     lineStreaks_.clear();
+    lineLinks_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15682,6 +15700,22 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Soul Change's tube of light (EF_LINELINK2), gone the moment either end is.
+            if (!lineLinks_.empty()) {
+                const auto where = [&](u32 gid, Vec3& out) {
+                    if (gid == app.session().accountId) { out = playerPos_; return true; }
+                    if (auto a = actors_.find(gid); a != actors_.end()) { out = a->second.pos; return true; }
+                    return false;
+                };
+                std::erase_if(lineLinks_, [&](LineLinkFx& l) {
+                    return l.eff.finished(time_) || !where(l.from, l.a) || !where(l.to, l.b);
+                });
+                for (LineLinkFx& l : lineLinks_) {
+                    l.eff.advance(time_);
+                    l.eff.draw(cfxBatch_, fxTexture(app, "alpha_center.tga"), l.a, l.b);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -1461,6 +1461,23 @@ private:
     std::vector<Streak> streaks_;
 };
 
+// A tube of light from a unit to another (EF_LINELINK2, Soul Change; roBrowserLegacy Rag/LineLink.js, CRagEffect
+// TrackTarget, PP_LINELINK drawn by RenderTube): alpha_center.tga, 0.2 round, teal (0,100,150) in an orange sheath
+// (255,50,0) twice as wide and twice as bright, both added, from 8 below the one to 8 below the other, reaching it
+// over its first 15 ticks; brightening 6 a tick to its 20th tick, fading 3 a tick from its 41st; 200 ticks.
+class LineLink {
+public:
+    explicit LineLink(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& from, const Vec3& to) const;
+
+private:
+    double born_ = 0.0;
+    long ticks_ = 0;
+    int process_ = 0, alpha_ = 0;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

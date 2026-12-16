@@ -18366,6 +18366,8 @@ void GameScene::render(Application& app) {
                     if (!b.sounded && b.eff.kind() == cfx::BashFlash::Kind::TurnUndead && b.eff.ticks() > 37)
                         b.sounded = true, playWorldSfx(app, "effect/ef_bash.wav", b.pos);
                     b.eff.draw(cfxBatch_, down, center, flash, b.pos, pass.right, pass.up, CharacterActor::worldPerPx());
+                    if (b.eff.kind() == cfx::BashFlash::Kind::TurnUndead)
+                        b.eff.drawRing(cfxBatch_, fxTexture(app, "ring_liner.tga"), b.pos);
                 }
                 cfxBatch_.flush(pass);
             }

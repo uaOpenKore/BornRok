@@ -867,6 +867,9 @@ public:
     // the disc and the sparks (alphaDown / alphaCenter textures), then Flasher's flash (additive)
     void draw(QuadBatch& out, const Texture* alphaDown, const Texture* alphaCenter, const Texture* flash,
               const Vec3& base, const Vec3& camRight, const Vec3& camUp, float k) const;
+    // Turn Undead's ring (ScreenFlash.js, tick 50): ring_liner.tga lying 7 up, growing ever faster for 15 ticks then
+    // ever slower, fading over the last 10 of its 30 ticks
+    void drawRing(QuadBatch& out, const Texture* ringLiner, const Vec3& base) const;
 
 private:
     struct Fade {
@@ -889,6 +892,9 @@ private:
     float discRadius_ = 0, discSpeed_ = 0;
     Fade discFade_, flashFade_;
     std::vector<Spark> sparks_;
+    bool ring_ = false;
+    float ringSize_ = 0, ringSpeed_ = 1.5f, ringAccel_ = 0.15f;
+    Fade ringFade_;
 };
 
 class HasteUp {

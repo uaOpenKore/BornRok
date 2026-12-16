@@ -4411,7 +4411,7 @@ BashFlash::BashFlash(Kind kind, double born, std::uint32_t seed) : kind_(kind), 
             }
             break;
         case Kind::TurnUndead:
-            life_ = 50;
+            life_ = 80;
             disc_ = true, discRadius_ = 370, discSpeed_ = -370.0f / 20.0f;
             discFade_.maxAlpha = 130, discFade_.speed = 130.0f / 6.0f, discFade_.duration = 20, discFade_.fadeAt = 10;
             for (int i = 0; i < 5; ++i) {
@@ -4421,6 +4421,24 @@ BashFlash::BashFlash(Kind kind, double born, std::uint32_t seed) : kind_(kind), 
             }
             break;
     }
+}
+
+void BashFlash::drawRing(QuadBatch& out, const Texture* ringLiner, const Vec3& base) const {
+    if (!ring_ || !ringLiner || ticks_ > 81 || ringFade_.alpha <= 0.0f || ringSize_ <= 0.0f) return;
+    const float s = ringSize_;
+    const auto at = [&](float x, float z) {
+        const Vec3 w = toWorld(Vec3{x, -7.0f, z});
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    Quad q;
+    q.tex = ringLiner;
+    q.abgr = packColor(255, 255, 255, static_cast<int>(ringFade_.alpha));
+    q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+    q.p[0] = at(s, s), q.u[0] = 0, q.v[0] = 0;
+    q.p[1] = at(s, -s), q.u[1] = 1, q.v[1] = 0;
+    q.p[2] = at(-s, s), q.u[2] = 0, q.v[2] = 1;
+    q.p[3] = at(-s, -s), q.u[3] = 1, q.v[3] = 1;
+    out.add(q);
 }
 
 void BashFlash::advance(double now) {
@@ -4441,6 +4459,14 @@ void BashFlash::advance(double now) {
         if (kind_ == Kind::Flasher) {
             if (ticks_ == 40) flashFade_.alpha = 120, flashFade_.speed = 0;
             flashFade_.step(ticks_);
+        }
+        if (kind_ == Kind::TurnUndead && ticks_ >= 50 && ticks_ <= 80) {
+            const int t = ticks_ - 50;
+            if (t == 0) ring_ = true, ringFade_.alpha = 150, ringFade_.duration = 30, ringFade_.fadeAt = 20;
+            if (t == 15) ringSpeed_ = 0.5f, ringAccel_ = -0.5f / 15.0f;
+            ringSpeed_ += ringAccel_;
+            ringSize_ += ringSpeed_;
+            ringFade_.step(t);
         }
         ++ticks_;
     }

@@ -543,11 +543,13 @@ private:
         switch (it->second.effectId) {
             case 542: strength = tick <= 150 ? static_cast<int>(tick / 3) : 0; break;
             case 548: case 549: strength = tick <= 16 ? static_cast<int>(tick * 3) : 0; break;
+            case 449: strength = tick <= 50 ? static_cast<int>(tick) : 0; break;  // EF_TAE_READY (Body.js), 60 ticks
             default: strength = tick < 60 && tick % 4 == 0 ? 20 : 0; break;
         }
         if (strength <= 0) return light;
         const float k = std::min(1.0f, static_cast<float>(strength) / 50.0f);
-        const bool blue = it->second.effectId == 542 || it->second.effectId == 549 || it->second.effectId == 625;
+        const bool blue = it->second.effectId == 542 || it->second.effectId == 549 || it->second.effectId == 625 ||
+                          it->second.effectId == 449;
         const Vec3 c = blue ? Vec3{0.35f, 0.35f, 1.0f} : Vec3{1.0f, 0.35f, 0.35f};
         return Vec3{light.x * (1.0f + (c.x - 1.0f) * k), light.y * (1.0f + (c.y - 1.0f) * k),
                     light.z * (1.0f + (c.z - 1.0f) * k)};

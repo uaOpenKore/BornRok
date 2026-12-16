@@ -887,6 +887,67 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Cart Termination's sparks --------------------------------------------------------------------------------------
+
+CartSparks::CartSparks(double born, std::uint32_t seed) : born_(born) {
+    ClientRand rnd{seed};
+    static constexpr int kShades[3] = {200, 160, 120};
+    for (Group& g : groups_) {  // each group's size, its sparks' directions, then its colour
+        g.size = rnd.range(6) * 0.1f + 2.5f;
+        for (Spark& s : g.sparks) s.heading = rnd.range(360), s.pitch = rnd.range(180);
+        g.shade = kShades[rnd.range(3)];
+    }
+}
+
+void CartSparks::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        if (ticks_ > 30)  // they start at the effect's 30th tick
+            for (Group& g : groups_) {
+                ++g.process;
+                for (Spark& s : g.sparks) {
+                    s.at.y -= g.speed * sinDeg(static_cast<float>(s.pitch));
+                    const float along = g.speed * cosDeg(static_cast<float>(s.pitch));
+                    s.at.x += along * sinDeg(static_cast<float>(s.heading));
+                    s.at.z += along * cosDeg(static_cast<float>(s.heading));
+                }
+                if (g.process > 25) {
+                    g.speed *= 0.9f;
+                    for (Spark& s : g.sparks) s.alpha = std::max(0.0f, s.alpha - 6.0f);
+                }
+            }
+        ++ticks_;
+    }
+}
+
+void CartSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                      const Vec3& camUp) const {
+    if (!tex || ticks_ <= 31) return;
+    for (const Group& g : groups_) {
+        const float r = g.size * 0.7071f * kWorldPerUnit;
+        for (const Spark& s : g.sparks) {
+            if (s.alpha <= 0.0f) continue;
+            const Vec3 w = toWorld(s.at);
+            const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+            const auto corner = [&](float x, float y) {
+                return Vec3{c.x + camRight.x * x + camUp.x * y, c.y + camRight.y * x + camUp.y * y,
+                            c.z + camRight.z * x + camUp.z * y};
+            };
+            const Vec3 tr = corner(r, r), tl = corner(-r, r), bl = corner(-r, -r), br = corner(r, -r);
+            if (tr.y < base.y) continue;  // (none whose first corner is below the feet)
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(255, g.shade, g.shade, static_cast<int>(s.alpha));
+            q.src = kSrcAlpha, q.dst = kOne;
+            q.p[0] = tl, q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = tr, q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = bl, q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = br, q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        }
+    }
+}
+
 // ---- The tube of light (Soul Change) --------------------------------------------------------------------------------
 
 void LineLink::advance(double now) {

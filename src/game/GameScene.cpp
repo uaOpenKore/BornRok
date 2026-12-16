@@ -2435,6 +2435,7 @@ void GameScene::onExit(Application& app) {
     pressures_.clear();
     lineStreaks_.clear();
     lineLinks_.clear();
+    cartSparks_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5117,6 +5118,13 @@ void GameScene::pumpStream(Application& app) {
                                              sd.dst, dstPos, time_ + 5 * cfx::kTickSec,
                                              "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav"});
                     }
+                    // Cart Termination (485, WS_CARTTERMINATION): the client's EF_CARTTER pink sparks bursting from the
+                    // one struck at the effect's 30th tick, wizard_fire_pillar_b.wav (roBrowserLegacy effectId 518,
+                    // Rag/CartSparks.js)
+                    if (haveDst && sd.skillId == 485 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        cartSparks_.push_back({cfx::CartSparks(time_, sd.dst * 2654435761u + 518u), sd.dst, dstPos});
+                    }
                     // Chain Crush (372, CH_CHAINCRUSH): the client's EF_CHEMICAL2DASH pale yellow streaks racing along
                     // the ground past the one struck, the way the champion strikes, 연주붕권.wav at tick 44
                     // (roBrowserLegacy effectId 512, Rag/LineStreak.js layered 10/11)
@@ -5281,6 +5289,7 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 467 && sd.skillId != 468 && sd.skillId != 469 &&  // Soul Linker Estin/Estun/Esma soul bolts: dedicated branch below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
+                                 sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
                                  (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                             // "делай всех" — fallback burst for any offensive skill with no dedicated effect:
                             // elemental -> the real i_p_<ELEMENT>.tga kanji + tinted glow; neutral -> a white
@@ -5910,7 +5919,8 @@ void GameScene::pumpStream(Application& app) {
                     }
                     // Chemical Protection (234-237, AM_CP_*): the client's EF_CHEMICALPROTECTION rays on the target with
                     // apocalips_attack.wav (roBrowserLegacy effectId 300, Rag/ShockwaveRing.js)
-                    if (sn.skillId >= 234 && sn.skillId <= 237) {
+                    // Full Protection (479, CR_FULLPROTECTION) is the same (effectId [300, 500]; 500 is the body blink)
+                    if ((sn.skillId >= 234 && sn.skillId <= 237) || (sn.skillId == 479 && sn.fail != 0)) {
                         Vec3 vp;
                         bool have = true;
                         if (sn.dst == app.session().accountId) vp = playerPos_;
@@ -8839,6 +8849,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     pressures_.clear();
     lineStreaks_.clear();
     lineLinks_.clear();
+    cartSparks_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15716,6 +15727,18 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Cart Termination's sparks (EF_CARTTER), following the one struck.
+            if (!cartSparks_.empty()) {
+                std::erase_if(cartSparks_, [&](const CartSparksFx& c) { return c.eff.finished(time_); });
+                for (CartSparksFx& c : cartSparks_) {
+                    if (c.gid == app.session().accountId) c.pos = playerPos_;
+                    else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
+                    c.eff.advance(time_);
+                    if (!c.sounded && c.eff.soundDue()) c.sounded = true, playWorldSfx(app, "effect/wizard_fire_pillar_b.wav", c.pos);
+                    c.eff.draw(cfxBatch_, fxTexture(app, "whitelight.tga"), c.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

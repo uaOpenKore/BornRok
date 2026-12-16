@@ -1489,6 +1489,27 @@ private:
     int process_ = 0, alpha_ = 0;
 };
 
+// Cart Termination's sparks (EF_CARTTER, roBrowserLegacy Rag/CartSparks.js, CRagEffect TexturedTumble's PP_3DAURA_3
+// moved by PrimParticleSpread, drawn by RenderSoulParticle): from the unit's feet at the effect's 30th tick, sixteen
+// groups of three sparks of whitelight.tga, each 5 to 6 across facing the camera, added, pink (255,200..120,200..120)
+// by group; each flies off its own way (any way round, straight down to straight up) at 1 a tick, from its 26th tick
+// slowing by a tenth a tick and fading 6 a tick from 230. None below the feet. 200 ticks.
+class CartSparks {
+public:
+    CartSparks(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    bool soundDue() const { return ticks_ > 30; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Spark { int heading = 0, pitch = 0; float alpha = 230; Vec3 at{}; };
+    struct Group { float size = 2.5f, speed = 1; int process = 0, shade = 200; Spark sparks[3]; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    Group groups_[16];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

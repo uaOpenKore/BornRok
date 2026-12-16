@@ -4146,6 +4146,9 @@ namespace {
 int clientHeading(float x, float y);
 }  // namespace
 
+HitStreaks::HitStreaks(int kind, double born, std::uint32_t seed, float awayX, float awayZ)
+    : kind_(kind), away_(kind == 5 ? clientHeading(awayX, awayZ) : 0), born_(born), rnd_{seed} {}
+
 void HitStreaks::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 200) {

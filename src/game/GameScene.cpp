@@ -5399,6 +5399,20 @@ void GameScene::pumpStream(Application& app) {
                                                     "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                         }
                     }
+                    // Counter Kick (419): EF_KICKEDBODY on the target (EF_hit2.wav at tick 17, EF_hit4.wav at 25; its kicked-body
+                    // motion: no render rule) and EF_HITLINE5 on it aimed at the caster: streaks flying away from the caster
+                    if (haveDst && sd.skillId == 419 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) {
+                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            const u32 seed = sd.dst * 2654435761u + 430u * 40503u + static_cast<u32>(time_ * 1000.0);
+                            hitStreaks_.push_back({cfx::HitStreaks(5, time_, seed, -(dstPos.x - cp.x) / cfx::kWorldPerUnit,
+                                                                   (dstPos.z - cp.z) / cfx::kWorldPerUnit),
+                                                   sd.dst, dstPos});
+                            timedSfx_.push_back({time_ + 17 * cfx::kTickSec, "effect/ef_hit2.wav", sd.dst, dstPos});
+                            timedSfx_.push_back({time_ + 25 * cfx::kTickSec, "effect/ef_hit4.wav", sd.dst, dstPos});
+                        }
+                    }
                     // Down Kick (415) / Turn Kick (417): EF_PRESSEDBODY + EF_HITLINE6 / EF_SPINEDBODY2 + EF_HITLINE4 on the
                     // target (PlaySkillEffect on TARGET)
                     if (haveDst && (sd.skillId == 415 || sd.skillId == 417) &&
@@ -6268,7 +6282,7 @@ void GameScene::pumpStream(Application& app) {
                         }
                     }
                     // Estun (468, SL_STUN): as the client's PlaySkillEffect, EF_STIN3's comet from the caster toward the
-                    // target with t_에너지방출.wav (EF_HITLINE4 on the target: still to port)
+                    // target with t_에너지방출.wav, EF_HITLINE4 on the target
                     if (haveDst && sd.skillId == 468 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         Vec3 cp;
                         if (posOf(sd.src, cp)) {
@@ -6278,15 +6292,17 @@ void GameScene::pumpStream(Application& app) {
                                                                (dstPos.z - cp.z) / cfx::kWorldPerUnit}),
                                                cp});
                             playWorldSfx(app, "effect/t_\xbf\xa1\xb3\xca\xc1\xf6\xb9\xe6\xc3\xe2.wav", cp);
+                            playClientEffect(app, 429, sd.dst, dstPos);
                         }
                     }
                     // Esma (469, SL_SMA): as the client's PlaySkillEffect, EF_STIN2's two blades homing from the caster
-                    // on the target with t_날라차기.wav (EF_4WAYBODY / EF_HITLINE6 / EF_HITTEXTURE on the target: still to port)
+                    // on the target with t_날라차기.wav, EF_HITLINE6 on the target (EF_4WAYBODY / EF_HITTEXTURE: still to port)
                     if (haveDst && sd.skillId == 469 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         Vec3 cp;
                         if (posOf(sd.src, cp)) {
                             lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                             homingBlades_.push_back({cfx::HomingBlades(time_), cp, sd.dst, dstPos});
+                            playClientEffect(app, 431, sd.dst, dstPos);
                         }
                     }
                     // Fire Ball (17): one big 이펙트\fireball.spr ball FALLING from above onto the target, ball

@@ -737,7 +737,8 @@ private:
 // wait 30-70, 4 places), all white with a blue glow round each; 7 (EF_HITLINE7: ticks 0-1, blue, part flown, 3 places).
 class HitStreaks {
 public:
-    HitStreaks(int kind, double born, std::uint32_t seed, int away = 0) : kind_(kind), away_(away), born_(born), rnd_{seed} {}
+    // (awayX, awayZ): for kind 5, from where it was aimed to the unit, client units
+    HitStreaks(int kind, double born, std::uint32_t seed, float awayX = 0.0f, float awayZ = 0.0f);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;

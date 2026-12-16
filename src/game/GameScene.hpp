@@ -672,7 +672,8 @@ private:
     struct PulseBandsFx { cfx::PulseBands eff; u32 gid = 0; Vec3 pos; };
     std::vector<PulseBandsFx> pulseBands_;
     struct PortalCloudFx { cfx::PortalCloud eff; u32 gid = 0; Vec3 pos; };
-    std::vector<PortalCloudFx> portalClouds_;  // EF_PORTAL2 / EF_PORTAL3 (Portal.js), on their unit  // Heal.js's other columns (EF_HEAL4 / EXIT2 / ENTRY2 / GRADIUS_LASER)
+    std::vector<PortalCloudFx> portalClouds_;
+    double lastSharpStreaksAt_ = -1.0;  // Sharp Shooting's EF_TRIPLEATTACK2 streaks, debounced per cast  // EF_PORTAL2 / EF_PORTAL3 (Portal.js), on their unit  // Heal.js's other columns (EF_HEAL4 / EXIT2 / ENTRY2 / GRADIUS_LASER)
     std::vector<AbsorbRingsFx> absorbRings_;  // Absorb Spirits' rings (EF_ABSORBSPIRITS)
     struct GrandCrossFx { cfx::GrandCross eff; u32 gid = 0; Vec3 wallsAt, crossAt; };
     std::vector<GrandCrossFx> grandCrosses_;  // Grand Cross's walls and cross (EF_GRANDCROSS)

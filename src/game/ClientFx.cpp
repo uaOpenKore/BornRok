@@ -1850,22 +1850,22 @@ void StormRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- Arrow Vulcan's streaks -----------------------------------------------------------------------------------------
 
-StreakTrails::StreakTrails(double born, std::uint32_t seed, const Vec3& to) : born_(born) {
+StreakTrails::StreakTrails(double born, std::uint32_t seed, const Vec3& to, bool white) : born_(born), white_(white) {
     ClientRand rnd{seed};
     const float reach = std::sqrt(to.z * to.z + to.x * to.x);
     const int way = LineStreaks::heading(to.x, to.z);
-    for (int launch = 0; launch <= 8; ++launch)  // its first 9 ticks, all from where the unit stood
+    for (int launch = 0; launch <= (white ? 3 : 8); ++launch)  // its first 4 (9) ticks, all from where the unit stood
         for (int i = 0; i < 4; ++i) {
             Trail t;
-            t.process = -30 - rnd.range(110) - launch;  // (launched a tick apart)
+            t.process = (white ? -45 - rnd.range(20) : -30 - rnd.range(110)) - launch;  // (launched a tick apart)
             t.way = way;
             const float x = rnd.range(100) * 0.08f - 4.0f;
             const float z = rnd.range(100) * 0.08f - 4.0f;
             const float behind = rnd.range(100) * 0.15f;
             t.from = {x - cosDeg(static_cast<float>(way)) * behind, 0.0f, z - sinDeg(static_cast<float>(way)) * behind};
-            t.thickness = rnd.range(11) * 0.008f + 0.02f;
-            t.up = rnd.range(100) * 0.06f + 4.0f;
-            t.length = rnd.range(100) * 0.3f + reach;
+            t.thickness = white ? 0.05f : rnd.range(11) * 0.008f + 0.02f;
+            t.up = white ? rnd.range(100) * 0.04f + 8.0f : rnd.range(100) * 0.06f + 4.0f;
+            t.length = rnd.range(100) * (white ? 0.6f : 0.3f) + reach;
             t.to = t.from;
             trails_.push_back(t);
         }
@@ -1876,8 +1876,8 @@ void StreakTrails::advance(double now) {
     while (ticks_ < due && ticks_ < 200) {
         for (Trail& t : trails_) {
             if (++t.process <= 0) continue;
-            if (t.process < 6) t.alpha += 8;
-            else t.alpha = std::max(0, t.alpha - 4);
+            if (t.process < 6) t.alpha += white_ ? 2 : 8;
+            else t.alpha = std::max(0, t.alpha - (white_ ? 1 : 4));
             t.to.x = t.length * cosDeg(static_cast<float>(t.way)) + t.from.x;
             t.to.z = t.length * sinDeg(static_cast<float>(t.way)) + t.from.z;
         }
@@ -1894,7 +1894,7 @@ void StreakTrails::draw(QuadBatch& out, const Texture* tex, const Vec3& base) co
     for (const Trail& t : trails_) {
         if (t.alpha <= 0) continue;
         const float across = static_cast<float>((t.way + 90) % 360);
-        const float radii[2] = {t.thickness, t.thickness * 2.0f};
+        const float radii[2] = {t.thickness, white_ ? t.thickness + 0.25f : t.thickness * 2.0f};
         for (int pass = 0; pass < 2; ++pass) {
             Vec3 lastBase{}, lastTip{};
             for (int angle = 0; angle <= 360; angle += 72) {
@@ -1906,7 +1906,8 @@ void StreakTrails::draw(QuadBatch& out, const Texture* tex, const Vec3& base) co
                     // RenderTeiRect(prevBase, base, tip, prevTip): one (0,1), two (1,1), three (1,0), four (0,0)
                     Quad q;
                     q.tex = tex;
-                    q.abgr = packColor(255, 89, 182, std::min(255, t.alpha));
+                    q.abgr = white_ ? packColor(255, 255, 255, std::min(255, t.alpha))
+                                    : packColor(255, 89, 182, std::min(255, t.alpha));
                     q.src = kSrcAlpha, q.dst = pass == 0 ? kInvSrcAlpha : kOne;
                     q.p[0] = place(lastTip), q.u[0] = 0, q.v[0] = 0;
                     q.p[1] = place(tip), q.u[1] = 1, q.v[1] = 0;

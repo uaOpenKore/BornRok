@@ -5536,13 +5536,19 @@ void GameScene::pumpStream(Application& app) {
                     // Arrow Vulcan (394, CG_ARROWVULCAN): the client's EF_TRIPLEATTACK3 pink streaks running from about
                     // the clown/gypsy toward the target, 애로우 발칸.wav at tick 30 (roBrowserLegacy effectId 393,
                     // Rag/CloudTrail.js); the arrow itself flies below as before
-                    if (haveDst && sd.skillId == 394 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                    // Sharp Shooting (382, SN_SHARPSHOOTING) likewise: EF_TRIPLEATTACK2's white streaks, 샤프슈팅.wav
+                    // at tick 30 (rbl PlaySkillEffect; the grey scatter S. chose stays too)
+                    const bool sharpStreaks = sd.skillId == 382 && time_ - lastSharpStreaksAt_ > 0.3;  // its own debounce:
+                    // the grey scatter below keeps the shared one
+                    if (haveDst && (sharpStreaks || (sd.skillId == 394 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)))) {
                         Vec3 cp;
                         if (posOf(sd.src, cp)) {
-                            lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                            if (sd.skillId == 382) lastSharpStreaksAt_ = time_;
+                            else lastBurstAt_ = time_, lastFxSkill_ = sd.skillId;
                             streakTrails_.push_back({cfx::StreakTrails(time_, sd.src * 2654435761u + 393u,
                                                                      Vec3{-(dstPos.x - cp.x) / cfx::kWorldPerUnit, 0.0f,
-                                                                          (dstPos.z - cp.z) / cfx::kWorldPerUnit}),
+                                                                          (dstPos.z - cp.z) / cfx::kWorldPerUnit},
+                                                                     sd.skillId == 382),
                                                     cp});
                         }
                     }
@@ -18000,7 +18006,9 @@ void GameScene::render(Application& app) {
                 for (StreakTrailsFx& c : streakTrails_) {
                     c.eff.advance(time_);
                     if (!c.sounded && c.eff.soundDue())
-                        c.sounded = true, playWorldSfx(app, "effect/\xbe\xd6\xb7\xce\xbf\xec \xb9\xdf\xc4\xad.wav", c.pos);
+                        c.sounded = true,
+                        playWorldSfx(app, c.eff.white() ? "effect/\xbb\xfe\xc7\xc1\xbd\xb4\xc6\xc3.wav"
+                                                        : "effect/\xbe\xd6\xb7\xce\xbf\xec \xb9\xdf\xc4\xad.wav", c.pos);
                     c.eff.draw(cfxBatch_, fxTexture(app, "alpha_center.tga"), c.pos);
                 }
                 cfxBatch_.flush(pass);

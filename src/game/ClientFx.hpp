@@ -2380,9 +2380,13 @@ private:
 // fades 4 a tick; a thin one blended and one twice as wide added. `to`: the target in client units from the unit.
 class StreakTrails {
 public:
-    StreakTrails(double born, std::uint32_t seed, const Vec3& to);
+    // `white` (EF_TRIPLEATTACK2, Sharp Shooting's): on the first 4 ticks, white, 0.05 thick (the added one 0.25
+    // thicker), 8 to 12 up, as far as the target and up to 60 more; each waits 45 to 64 ticks, brightens 2 a tick for
+    // 5 ticks and fades 1 a tick; 샤프슈팅.wav at tick 30.
+    StreakTrails(double born, std::uint32_t seed, const Vec3& to, bool white = false);
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    bool white() const { return white_; }
     bool soundDue() const { return ticks_ > 30; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
@@ -2390,6 +2394,7 @@ private:
     struct Trail { int process = 0, way = 0, alpha = 0; float thickness = 0, up = 0, length = 0; Vec3 from{}, to{}; };
     double born_ = 0.0;
     long ticks_ = 0;
+    bool white_ = false;
     std::vector<Trail> trails_;
 };
 

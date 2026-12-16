@@ -2407,6 +2407,7 @@ void GameScene::onExit(Application& app) {
     hasteUps_.clear();
     cloudTrails_.clear();
     steelBubbles_.clear();
+    hitPlates_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5414,6 +5415,9 @@ void GameScene::pumpStream(Application& app) {
                         iceFx_.push_back({cfx::IceSpikes::burst(time_ + sd.sdelay / 1000.0, sd.dst * 2654435761u + 13u),
                                           sd.dst, dstPos});
                     }
+                    // Chain Combo (272, MO_CHAINCOMBO): the client's EF_TEIHIT1 plates bursting from the struck one
+                    if (haveDst && sd.skillId == 272)
+                        hitPlates_.push_back({cfx::HitPlates(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)), dstPos});
                     // Investigate (266, MO_INVESTIGATE): the client's EF_CHIMTO, 이팩트\침투경_.spr left on the
                     // target, 2.5 big at alpha 200, facing the monk, for its 16 ticks, with mon_침투경.wav
                     if (haveDst && sd.skillId == 266) {
@@ -8555,6 +8559,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     hasteUps_.clear();
     cloudTrails_.clear();
     steelBubbles_.clear();
+    hitPlates_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -16025,6 +16030,18 @@ void GameScene::render(Application& app) {
                                                     true, true, true);
                         });
                     }
+            }
+            // Chain Combo's plates (EF_TEIHIT1), where the unit was struck.
+            if (!hitPlates_.empty()) {
+                hitPlates_.erase(std::remove_if(hitPlates_.begin(), hitPlates_.end(),
+                                                [&](const HitPlatesFx& h) { return h.eff.finished(time_); }),
+                                 hitPlates_.end());
+                const Texture* tex = fxTexture(app, "alpha_center.tga");
+                for (HitPlatesFx& h : hitPlates_) {
+                    h.eff.advance(time_);
+                    h.eff.draw(cfxBatch_, tex, h.pos);
+                }
+                cfxBatch_.flush(pass);
             }
             // Steel Body's bubbles (EF_STEELBODY), following the unit for the status' time.
             if (!steelBubbles_.empty()) {

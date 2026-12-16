@@ -796,6 +796,25 @@ private:
     Bubble bubbles_[16];
 };
 
+// Chain Combo's plates (EF_TEIHIT1, roBrowserLegacy Rag/HitPlates.js, CRagEffect TexturedScatter): where the unit
+// was struck, 80 long thin plates of alpha_center.tga (yellow 225,225,80, added), each turned to a random heading
+// and tilted a random way about it, 1.4 wide and 33.6 long; each waits 10 to 34 ticks, then flies out from 10
+// behind the middle at 3 a tick, brightening by 15 a tick from its 11th tick to its 20th and fading by 5 after.
+class HitPlates {
+public:
+    HitPlates(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 90; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Plate { int process = 0, heading = 0, tilt = 0, alpha = 0; float distance = -10; };
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0;
+    Plate plates_[80];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

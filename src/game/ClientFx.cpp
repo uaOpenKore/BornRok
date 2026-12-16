@@ -1772,6 +1772,56 @@ void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const 
     }
 }
 
+// ---- Chain Combo's plates ------------------------------------------------------------------------------------------
+
+HitPlates::HitPlates(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    for (Plate& p : plates_) {  // 20 sets of 4, the client's order of random numbers
+        p.process = -10 - rnd_.range(25);
+        p.heading = rnd_.range(360);
+        p.tilt = rnd_.range(360);
+    }
+}
+
+void HitPlates::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 90) {
+        for (Plate& p : plates_) {
+            p.process += 1;
+            if (p.process > 0) p.distance += 3.0f;
+            if (p.process >= 11 && p.process <= 20) p.alpha += 15;
+            else p.alpha = std::max(0, p.alpha - 5);
+        }
+        ++ticks_;
+    }
+}
+
+void HitPlates::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    constexpr float width = 0.7f, half = 24.0f * 0.7f;
+    for (const Plate& p : plates_) {
+        if (p.alpha <= 0) continue;
+        const float tc = cosDeg(static_cast<float>(p.tilt)), ts = sinDeg(static_cast<float>(p.tilt));
+        const float hc = cosDeg(static_cast<float>(p.heading)), hs = sinDeg(static_cast<float>(p.heading));
+        // (along, across) turned by the tilt into (out, y), then out turned by the heading into (x, z)
+        const auto corner = [&](float along, float across) {
+            const float o = along * tc - across * ts, y = along * ts + across * tc;
+            const Vec3 w = toWorld(Vec3{o * hc, y, o * hs});
+            return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+        };
+        const float outer = half + p.distance, inner = p.distance - half;
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(225, 225, 80, std::min(p.alpha, 255));
+        q.src = kSrcAlpha, q.dst = kOne;
+        // RenderTeiRect: one (0,1), two (1,1), three (1,0), four (0,0)
+        q.p[0] = corner(inner, -width), q.u[0] = 0, q.v[0] = 0;   // four
+        q.p[1] = corner(inner, width), q.u[1] = 1, q.v[1] = 0;    // three
+        q.p[2] = corner(outer, -width), q.u[2] = 0, q.v[2] = 1;   // one
+        q.p[3] = corner(outer, width), q.u[3] = 1, q.v[3] = 1;    // two
+        out.add(q);
+    }
+}
+
 // ---- Sand Attack's sparks -----------------------------------------------------------------------------------------
 
 SandSparks::SandSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {

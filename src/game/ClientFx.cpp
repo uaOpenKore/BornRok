@@ -4079,6 +4079,68 @@ void ScreenFlash::draw(QuadBatch& out, const Texture* tex, const Vec3& base, con
 
 // ---- Magnum Break's blast ------------------------------------------------------------------------------------------
 
+void MagnumRings::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 100) {
+        const int tick = static_cast<int>(ticks_);
+        for (Band& b : bands_) {
+            if (!b.alive) continue;
+            if (++b.process < 9) b.alpha = b.second ? std::min(40, b.alpha + 5) : std::min(80, b.alpha + 10);
+            else if ((b.alpha -= 30) < 0) b.alpha = 0, b.alive = false;
+        }
+        if (tick >= 25 && tick <= 55 && tick % 3 == 0) {
+            const int time = tick - 25;
+            for (int i = 0; i < 2; ++i) {
+                Band b;
+                b.second = i == 1;
+                b.height = 20.0f - time * 0.7f;
+                b.turn = (i * 9 + time * 6) % 360;
+                b.radius = time * 0.2f + 5.0f;
+                b.lean = 70 - i * 8 - time * 2;
+                bands_.push_back(b);
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void MagnumRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const auto place = [&](const Vec3& c) {
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    for (const Band& b : bands_) {
+        if (!b.alive || b.alpha <= 0) continue;
+        const float outw = cosDeg(static_cast<float>(b.lean)) * b.height, up = sinDeg(static_cast<float>(b.lean)) * b.height;
+        int order = 0;
+        Vec3 pFoot{}, pHead{};
+        for (int count = 0; count <= 360; count += 18) {
+            int angle = b.turn + count;
+            if (angle >= 360) angle -= 360;
+            if (order == 20) angle = b.turn;
+            const float cs = cosDeg(static_cast<float>(angle)), sn = sinDeg(static_cast<float>(angle));
+            const Vec3 foot{cs * b.radius, -3.0f, sn * b.radius};
+            const Vec3 head{cs * outw + foot.x, -(up + 3.0f), sn * outw + foot.z};
+            if (order > 0) {
+                const int part = order - 1;
+                const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(255, 255, 255, b.alpha);
+                q.src = kSrcAlpha, q.dst = kOne;
+                q.p[0] = place(pHead), q.u[0] = l, q.v[0] = 0;
+                q.p[1] = place(head), q.u[1] = r, q.v[1] = 0;
+                q.p[2] = place(pFoot), q.u[2] = l, q.v[2] = 1;
+                q.p[3] = place(foot), q.u[3] = r, q.v[3] = 1;
+                out.add(q);
+            }
+            order = std::min(order + 1, 20);
+            pFoot = foot, pHead = head;
+        }
+    }
+}
+
 Blast::Blast(Kind kind, double born) : born_(born) {
     const bool magnum = kind == Kind::Magnum;
     const int durations[3] = {30, 30, magnum ? 30 : 20};

@@ -703,6 +703,24 @@ private:
 // Ball burst: 30 ticks fading from 10, its second ring 20. Cart Revolution's (cartBlast, twice, at ticks 7 and 20
 // of its EF_CARTREVOLUTION): one ring 5 wide fading in by 12 a tick, the sphere growing at 1.35 a tick fading in
 // by 240/7, both 20 ticks fading from 5.
+// Spiral Pierce's fire rings (EF_MAGNUM2, roBrowserLegacy Rag/MagnumBreak.js, CRagEffect Magnum2): every 3 ticks from
+// tick 27 to 54 a ring of ring_yellow.tga round the unit, each wider (5, and 0.2 more a tick of the effect) and lower;
+// a ring is two bands of 20 panels leaning out from 3 up, white and added. The first band brightens 10 a tick to 80,
+// the second 5 to 40, for 8 ticks, then they fade 30 a tick. 100 ticks; follows the unit.
+class MagnumRings {
+public:
+    explicit MagnumRings(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 100; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Band { bool alive = true, second = false; int process = 0, turn = 0, alpha = 0, lean = 0; float height = 0, radius = 0; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Band> bands_;
+};
+
 class Blast {
 public:
     enum class Kind { Magnum, WaterBall, Cart };

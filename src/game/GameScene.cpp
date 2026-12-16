@@ -2601,6 +2601,7 @@ void GameScene::onExit(Application& app) {
     waterBalls_.clear();
     facingSheets_.clear();
     curseSheets_.clear();
+    magnumRings_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -5393,6 +5394,11 @@ void GameScene::pumpStream(Application& app) {
                                                     cp, time_ + 44 * cfx::kTickSec,
                                                     "effect/\xbf\xac\xc1\xd6\xba\xd8\xb0\xdd.wav"});
                         }
+                    }
+                    // Spiral Pierce (397): EF_MAGNUM2 on the target (PlaySkillEffect on TARGET)
+                    if (haveDst && sd.skillId == 397 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        playClientEffect(app, 339, sd.dst, dstPos);
                     }
                     // Head Crush (398) / Joint Beat (399): EF_BASH3D3 / EF_BASH3D4 on the knight (PlaySkillEffect on SOURCE)
                     if (sd.skillId == 398 || sd.skillId == 399) {
@@ -9643,6 +9649,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     waterBalls_.clear();
     facingSheets_.clear();
     curseSheets_.clear();
+    magnumRings_.clear();
     quadRings_.clear();
     grandCrosses_.clear();
     absorbRings_.clear();
@@ -12016,6 +12023,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 196:  // EF_CURSEATTACK (TextureSheet.js curse): curse.bmp turning over the unit, 150 ticks
             curseSheets_.push_back({cfx::CurseSheet(time_), gid, at});
+            return true;
+        case 339:  // EF_MAGNUM2 (MagnumBreak.js): fire rings round the unit; sounds at ticks 20 and 30
+            magnumRings_.push_back({cfx::MagnumRings(time_), gid, at});
+            timedSfx_.push_back({time_ + 20 * cfx::kTickSec, "permeter_attack.wav", gid, at});
+            timedSfx_.push_back({time_ + 30 * cfx::kTickSec, "effect/ef_magnumbreak.wav", gid, at});
             return true;
         case 366: case 399: case 400: {  // EF_BASH3D / 3 / 4 (FanBeam.js): beams bursting out, the kind's sound
             using K = cfx::FanBeams::Kind;
@@ -18537,6 +18549,17 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Spiral Pierce's fire rings (EF_MAGNUM2), following the unit.
+            if (!magnumRings_.empty()) {
+                std::erase_if(magnumRings_, [&](const MagnumRingsFx& m) { return m.eff.finished(time_); });
+                for (MagnumRingsFx& m : magnumRings_) {
+                    if (m.gid == app.session().accountId) m.pos = playerPos_;
+                    else if (auto a = actors_.find(m.gid); a != actors_.end()) m.pos = a->second.pos;
+                    m.eff.advance(time_);
+                    m.eff.draw(cfxBatch_, fxTexture(app, "ring_yellow.tga"), m.pos);
                 }
                 cfxBatch_.flush(pass);
             }

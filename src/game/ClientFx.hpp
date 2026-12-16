@@ -1323,18 +1323,24 @@ private:
 // ticks, brightening 15 a tick) and Mug's coins (EF_RG_COIN: 30 sets of four coin_a.bmp, 3.5, yellow 250,250,155,
 // waiting 18 to 47 ticks, brightening 25 a tick). Each flies out from 12 away along a random direction 1.5 further a
 // tick, spinning 5 degrees a tick on its own axis, fading 7 a tick from its 26th; added.
+// Disarm's (EF_RG_COIN3): four sets, one per gun picture (골드룩스, 더개리슨, 더블샷건, 더스크; 5 big), each lying flat
+// facing the camera and turning 3 degrees a tick there, red (250,100,100), waiting 18 to 47 ticks, brightening 25 a
+// tick and flying 1 further a tick; drawn with drawFlat.
 class Spray {
 public:
-    enum class Kind : std::uint8_t { Intimidate, Coin };
+    enum class Kind : std::uint8_t { Intimidate, Coin, Disarm };
     Spray(Kind kind, double born, std::uint32_t seed);
     void advance(double now);
     bool finished(double now) const;
     Kind kind() const { return kind_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    // Disarm's: tex per set (four)
+    void drawFlat(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight,
+                  const Vec3& camUp) const;
 
 private:
     struct Square {
-        int process = 0, alpha = 0, direction = 0, up = 0, turn = 0, brighten = 15;
+        int set = 0, process = 0, alpha = 0, direction = 0, up = 0, turn = 0, brighten = 15;
         float distance = 12, spin = 0;
     };
     Kind kind_;

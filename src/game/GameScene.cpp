@@ -5296,6 +5296,13 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) timedSfx_.push_back({time_ + wavTick * cfx::kTickSec, wav, s.gid, s.pos});
                         }
                     }
+                    // Dust (518, GS_DUST): the client's EF_BASH3D5 on the target, six sets of grey-over-white beams (as
+                    // EF_BASH3D4's, without its body mark) and 더스트샷.wav at once (PlaySkillEffect, Rag/FanBeam.js)
+                    if (haveDst && sd.skillId == 518 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D4, time_, sd.dst * 2654435761u + 518u),
+                                             sd.dst, dstPos, time_, "effect/\xb4\xf5\xbd\xba\xc6\xae\xbc\xa6.wav"});
+                    }
                     // Huujin (540, NJ_HUUJIN): the client's EF_STIN4, as many green waves as the skill level homing from the
                     // ninja on the target, 풍인.wav at once (PlaySkillEffect aimed SOURCE towardTargetId count(LEVEL),
                     // Rag/HomingBlade.js)
@@ -5466,7 +5473,8 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 507 && sd.skillId != 512 && sd.skillId != 502 && sd.skillId != 519 &&
                                  sd.skillId != 520 &&  // Ninja / Gunslinger sprites below
                                  sd.skillId != 542 &&  // Kamaitachi: EF_STIN5 below
-                                 sd.skillId != 540 &&  // Huujin: EF_STIN4 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 540 &&  // Huujin: EF_STIN4 below
+                                 sd.skillId != 518 &&  // Dust: EF_BASH3D5 below  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -6266,6 +6274,19 @@ void GameScene::pumpStream(Application& app) {
                         if (have) {
                             sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Coin, time_, sn.dst * 2654435761u + 211u), sn.dst, vp});
                             playWorldSfx(app, "effect/rog_steal coin.wav", vp);
+                        }
+                    }
+                    // Disarm (513, GS_DISARM): the client's EF_RG_COIN3 on the target, four gun pictures sprayed from it,
+                    // 디스암.wav at its tick 21 (SkillUseEffect onTarget, Rag/Spray.js)
+                    if (sn.skillId == 513) {
+                        Vec3 vp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) vp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) vp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Disarm, time_, sn.dst * 2654435761u + 513u), sn.dst, vp});
+                            timedSfx_.push_back({time_ + 21 * cfx::kTickSec, "effect/\xb5\xf0\xbd\xba\xbe\xcf.wav", sn.dst, vp});
                         }
                     }
                     // Reflect Shield (252, CR_REFLECTSHIELD) / Defender (257, CR_DEFENDER): the client's four rings round
@@ -16353,8 +16374,18 @@ void GameScene::render(Application& app) {
             // Intimidate's squares / Mug's coins (EF_INTIMIDATE / EF_RG_COIN), where they were sprayed.
             if (!sprays_.empty()) {
                 std::erase_if(sprays_, [&](const SprayFx& s) { return s.eff.finished(time_); });
+                static const std::string kGuns = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/";
                 for (SprayFx& s : sprays_) {
                     s.eff.advance(time_);
+                    if (s.eff.kind() == cfx::Spray::Kind::Disarm) {
+                        // 골드룩스, 더개리슨, 더블샷건, 더스크
+                        const Texture* guns[4] = {fxTexture(app, kGuns + "\xb0\xf1\xb5\xe5\xb7\xe8\xbd\xba.bmp"),
+                                                  fxTexture(app, kGuns + "\xb4\xf5\xb0\xb3\xb8\xae\xbd\xbc.bmp"),
+                                                  fxTexture(app, kGuns + "\xb4\xf5\xba\xed\xbc\xa6\xb0\xc7.bmp"),
+                                                  fxTexture(app, kGuns + "\xb4\xf5\xbd\xba\xc5\xa9.bmp")};
+                        s.eff.drawFlat(cfxBatch_, guns, s.pos, pass.right, pass.up);
+                        continue;
+                    }
                     s.eff.draw(cfxBatch_, fxTexture(app, s.eff.kind() == cfx::Spray::Kind::Coin ? "coin_a.bmp" : "white01.bmp"),
                                s.pos);
                 }

@@ -2336,10 +2336,11 @@ void TeiSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const
 
 Spray::Spray(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
     ClientRand rnd{seed};
-    const int sets = kind == Kind::Intimidate ? 20 : 30;
+    const int sets = kind == Kind::Intimidate ? 20 : kind == Kind::Disarm ? 4 : 30;
     for (int set = 0; set < sets; ++set)
         for (int i = 0; i < 4; ++i) {
             Square q;
+            q.set = set;
             q.process = kind == Kind::Intimidate ? -70 - rnd.range(30) : -18 - rnd.range(30);
             q.brighten = kind == Kind::Intimidate ? 15 : 25;
             q.direction = rnd.range(360), q.up = rnd.range(360), q.turn = rnd.range(360);
@@ -2361,7 +2362,8 @@ void Spray::advance(double now) {
     while (ticks_ < due && ticks_ < 999) {
         for (Square& q : squares_) {
             ++q.process;
-            if (q.process > 0) q.distance += 1.5f;
+            if (q.process > 0) q.distance += kind_ == Kind::Disarm ? 1.0f : 1.5f;
+            if (kind_ == Kind::Disarm) q.turn = q.turn + 3 >= 360 ? q.turn + 3 - 360 : q.turn + 3;
             if (q.process > 0 && q.process <= 10) q.alpha += q.brighten;
             else if (q.process > 25) q.alpha = std::max(0, q.alpha - 7);
             q.spin += 5.0f;
@@ -2402,6 +2404,34 @@ void Spray::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
         sq.p[1] = c[2], sq.u[1] = 1, sq.v[1] = 0;
         sq.p[2] = c[0], sq.u[2] = 0, sq.v[2] = 1;
         sq.p[3] = c[1], sq.u[3] = 1, sq.v[3] = 1;
+        out.add(sq);
+    }
+}
+
+void Spray::drawFlat(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight,
+                     const Vec3& camUp) const {
+    const float r = 5.0f * kWorldPerUnit;
+    for (const Square& q : squares_) {
+        const Texture* t = tex[q.set & 3];
+        if (!t || q.alpha <= 0) continue;
+        const float out1 = cosDeg(static_cast<float>(q.up)) * q.distance;
+        const Vec3 local{out1 * cosDeg(static_cast<float>(q.direction)), sinDeg(static_cast<float>(q.up)) * q.distance,
+                         out1 * sinDeg(static_cast<float>(q.direction))};
+        const Vec3 w = toWorld(local);
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const auto corner = [&](int angle) {
+            const float cx = cosDeg(static_cast<float>(angle % 360)) * r, cy = -sinDeg(static_cast<float>(angle % 360)) * r;
+            return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy, c.z + camRight.z * cx + camUp.z * cy};
+        };
+        Quad sq;
+        sq.tex = t;
+        sq.abgr = packColor(250, 100, 100, std::min(255, q.alpha));
+        sq.src = kSrcAlpha, sq.dst = kOne;
+        // one (turn) (0,1), two (+90) (1,1), three (+180) (1,0), four (+270) (0,0)
+        sq.p[0] = corner(q.turn + 270), sq.u[0] = 0, sq.v[0] = 0;
+        sq.p[1] = corner(q.turn + 180), sq.u[1] = 1, sq.v[1] = 0;
+        sq.p[2] = corner(q.turn), sq.u[2] = 0, sq.v[2] = 1;
+        sq.p[3] = corner(q.turn + 90), sq.u[3] = 1, sq.v[3] = 1;
         out.add(sq);
     }
 }

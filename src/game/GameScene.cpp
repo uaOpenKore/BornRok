@@ -2582,6 +2582,7 @@ void GameScene::onExit(Application& app) {
     hasteUps_.clear();
     bashFlashes_.clear();
     bodyFlickers_.clear();
+    bodyShrinks_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
@@ -9604,6 +9605,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     hasteUps_.clear();
     bashFlashes_.clear();
     bodyFlickers_.clear();
+    bodyShrinks_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
     steelBubbles_.clear();
@@ -12053,6 +12055,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         }
         case 563:  // EF_SCREEN_QUAKE (Body.js): a screen quake every 5 ticks for its first 100
             for (int qt = 0; qt < 100; qt += 5) quake(time_ + qt * cfx::kTickSec);
+            return true;
+        case 420: case 421:  // EF_BABYBODY / EF_BABYBODY2: shrinking to half (over 45 ticks) / half size
+            bodyShrinks_[gid] = {time_, effectId == 420};
             return true;
         case 368:  // EF_REDBODY (Body.js): the body red (255, 100, 100) for good
             bodyFlickers_[gid] = {time_, Vec3{1.0f, 100.0f / 255.0f, 100.0f / 255.0f}, 0, 99999, true};
@@ -17463,7 +17468,7 @@ void GameScene::render(Application& app) {
                 {
                     a.sprite.setFrameInterp(app.animInterp());  // char/mob frame interpolation (S.)
                     a.sprite.renderWorld(pass, drawPos, f, anim, time_, animStart, 0.0f, alpha * bodyAlpha(kv.first),
-                                         babyScale(a.info.class_),  // baby classes are 0.8x (roBrowser)
+                                         babyScale(a.info.class_) * bodyScale(kv.first),  // baby classes 0.8x (roBrowser)
                                          false, false, onTop, false, 0.0f,
                                          hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
                                                          bodyFlicker(kv.first, renderer_.lightAt(a.pos.x, a.pos.z)),
@@ -17603,7 +17608,7 @@ void GameScene::render(Application& app) {
                         meLight = Vec3{meLight.x * 0.55f, meLight.y * 0.40f, meLight.z * 0.45f};  // darken the char
                     }
                     player_.renderWorld(pass, meDrawPos, f, anim, time_, animStart, 0.0f, meAlpha,
-                                        babyScale(app.session().charClass),  // baby = 0.8x (roBrowser)
+                                        babyScale(app.session().charClass) * bodyScale(app.session().accountId),  // baby = 0.8x
                                         false, false, meOnTop, false, 0.0f, meLight);
                 }
                 if (cartInFront)
@@ -18569,11 +18574,14 @@ void GameScene::render(Application& app) {
                 cfxBatch_.flush(pass);
             }
             // Increase Agility's rising streaks (EF_INCAGILITY), following the unit.
+            // body tints / shrinks: drop the spent ones and those of units gone
+            std::erase_if(bodyFlickers_, [&](const auto& kv) { return time_ - kv.second.born > (kv.second.to + 10) * cfx::kTickSec; });
+            std::erase_if(bodyShrinks_, [&](const auto& kv) {
+                return kv.first != app.session().accountId && actors_.find(kv.first) == actors_.end(); });
             if (!agiStreaks_.empty()) {
                 agiStreaks_.erase(std::remove_if(agiStreaks_.begin(), agiStreaks_.end(),
                                                  [&](const AgiStreakFx& a) { return a.eff.finished(time_); }),
                                   agiStreaks_.end());
-                std::erase_if(bodyFlickers_, [&](const auto& kv) { return time_ - kv.second.born > (kv.second.to + 10) * cfx::kTickSec; });
                 const Texture* tex = fxTexture(app, "ac_center2.tga");
                 for (AgiStreakFx& a : agiStreaks_) {
                     if (a.gid == app.session().accountId) a.pos = playerPos_;

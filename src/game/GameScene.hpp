@@ -470,6 +470,20 @@ private:
         if (tick < it->second.from || tick > it->second.to || (!it->second.steady && (tick & 1) != 0)) return light;
         return Vec3{light.x * it->second.color.x, light.y * it->second.color.y, light.z * it->second.color.z};
     }
+    // A shrunk body (EF_BABYBODY / EF_BABYBODY2: the server's small players and monsters, Body.js render flag 0x10):
+    // CRenderObject::ScaleByFadePulse with the shrink phase -- EF_BABYBODY counts it up to 45 a tick, EF_BABYBODY2
+    // holds it at 45 (half size). gid -> when it began, animated.
+    struct BodyShrink { double born; bool grows; };
+    std::unordered_map<u32, BodyShrink> bodyShrinks_;
+    float bodyScale(u32 gid) const {
+        auto it = bodyShrinks_.find(gid);
+        if (it == bodyShrinks_.end()) return 1.0f;
+        const long tick = static_cast<long>((time_ - it->second.born) / cfx::kTickSec);
+        const long phase = it->second.grows ? std::min<long>(tick, 45) : 45;
+        const long index = phase * 4 + 90;
+        if (index > 270) return 0.5f;
+        return (std::sin(static_cast<float>(index) * 0.017453292f) + 1.0f) * 0.25f + 0.5f;
+    }
     float bodyAlpha(u32 gid) const {
         auto it = bodyFlickers_.find(gid);
         if (it == bodyFlickers_.end()) return 1.0f;

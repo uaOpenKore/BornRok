@@ -12414,6 +12414,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             }
             return true;
         }
+        case 409:  // EF_SOULBREAKER2 by id (SoulBreaker.js spread): Meteor Assault's slashes where the unit is, its sound
+            soulWaves_.push_back({cfx::SoulWaves(time_, seed), at});
+            playWorldSfx(app, "effect/\xb8\xde\xc5\xd7\xbf\xc0 \xbe\xee\xbd\xe4\xc6\xae.wav", at);
+            return true;
         case 34: case 6: case 221: case 138: {  // EF_TELEPORTATION / ENTRY / POTIONPILLAR / FIREPILLARON (Cylinder.js)
             const int kind = effectId == 34 ? 0 : effectId == 6 ? 1 : effectId == 221 ? 2 : 3;
             if (bandSets_.size() >= 16) bandSets_.erase(bandSets_.begin());
@@ -12477,6 +12481,18 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             chemRays_.push_back({cfx::ChemRays(time_), gid, at});
             playWorldSfx(app, "apocalips_attack.wav", at);
             return true;
+        case 459: case 460: case 461: case 464: case 465: {
+            // EF_STORMKICK1 / 2 / 3 / 6 / 7 (StormKick.js): the rings in their kick's colours and two bursts of cloud
+            // arcs; EF_STORMKICK2 ice_titan_attack.wav at tick 5, EF_STORMKICK6 REVERBERATION.wav (EF_STORMKICK1's
+            // spin of the body: not here)
+            const int mark = effectId == 459 ? 1 : effectId == 460 ? 6 : effectId == 461 ? 3 : effectId == 464 ? 11 : 2;
+            stormRings_.push_back({cfx::StormRings(time_, seed, mark), gid, at, true, time_});
+            windArcs_.push_back({cfx::WindArcs(time_, false, seed + 1u, 2), at, gid});
+            windArcs_.push_back({cfx::WindArcs(time_, false, seed + 2u, 3), at, gid});
+            if (effectId == 460) timedSfx_.push_back({time_ + 5 * cfx::kTickSec, "ice_titan_attack.wav", gid, at});
+            if (effectId == 464) playWorldSfx(app, "effect/reverberation.wav", at);
+            return true;
+        }
         case 435:  // EF_STORMKICK (StormKick.js): the rings and two bursts of cloud arcs
             stormRings_.push_back({cfx::StormRings(time_, seed), gid, at, false, time_});
             windArcs_.push_back({cfx::WindArcs(time_, false, seed + 1u, 2), at, gid});

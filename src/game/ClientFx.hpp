@@ -2507,14 +2507,18 @@ private:
 // PP_STORMKICK moved by PrimSpinFade, drawn by RenderStackedRings): ten squares of storm2.tga stacked from 50 up to 5
 // up, 40 out and each narrower, each turned 45 degrees on from the one under it, all turning 3 to 5 degrees a tick;
 // blue (50,50,255), added; brightening 1 a tick for 40 ticks and from the 61st fading 1 a tick. 100 ticks.
+// `mark` (StormKick.js MARKS): 0 blue added (EF_STORMKICK); 1 brown (164,136,55) blended (EF_STORMKICK1); 2 pale
+// green (155,255,155) blended that never fades (EF_STORMKICK7, 1000 ticks); 3 blue (130,130,255) blended (EF_STORMKICK3);
+// 6 white blended (EF_STORMKICK2); 11 white blended at a third over red (255,55,55) added (EF_STORMKICK6).
 class StormRings {
 public:
-    StormRings(double born, std::uint32_t seed);
+    StormRings(double born, std::uint32_t seed, int mark = 0);
     void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 100; }
+    bool finished(double now) const { return now >= born_ && ticks_ >= (mark_ == 2 ? 1000 : 100); }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
 
 private:
+    int mark_ = 0;
     double born_ = 0.0;
     long ticks_ = 0;
     ClientRand rnd_;

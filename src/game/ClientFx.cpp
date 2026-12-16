@@ -1795,15 +1795,17 @@ void FlowerCast::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- The Storm Kicks' rings -----------------------------------------------------------------------------------------
 
-StormRings::StormRings(double born, std::uint32_t seed) : born_(born), rnd_{seed} { turn_ = rnd_.range(360); }
+StormRings::StormRings(double born, std::uint32_t seed, int mark) : mark_(mark), born_(born), rnd_{seed} {
+    turn_ = rnd_.range(360);
+}
 
 void StormRings::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 100) {
+    while (ticks_ < due && ticks_ < (mark_ == 2 ? 1000 : 100)) {
         ++process_;
         turn_ += rnd_.range(3) + 3;
         if (turn_ >= 360) turn_ -= 360;
-        if (process_ > 60) alpha_ -= 1;
+        if (process_ > 60 && mark_ != 2) alpha_ -= 1;
         if (process_ <= 40) alpha_ += 1;
         alpha_ = std::max(0, alpha_);
         ++ticks_;
@@ -1823,15 +1825,25 @@ void StormRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
             c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
         }
         // one (0,1), two (1,1), three (1,0), four (0,0)
-        Quad q;
-        q.tex = tex;
-        q.abgr = packColor(50, 50, 255, alpha_);
-        q.src = kSrcAlpha, q.dst = kOne;
-        q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
-        q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
-        q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
-        q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
-        out.add(q);
+        const auto quad = [&](int r, int g, int b, int alpha, bool added) {
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(r, g, b, alpha);
+            q.src = kSrcAlpha, q.dst = added ? kOne : kInvSrcAlpha;
+            q.p[0] = c[3], q.u[0] = 0, q.v[0] = 0;
+            q.p[1] = c[2], q.u[1] = 1, q.v[1] = 0;
+            q.p[2] = c[0], q.u[2] = 0, q.v[2] = 1;
+            q.p[3] = c[1], q.u[3] = 1, q.v[3] = 1;
+            out.add(q);
+        };
+        switch (mark_) {
+            case 1: quad(164, 136, 55, alpha_, false); break;
+            case 2: quad(155, 255, 155, alpha_, false); break;
+            case 3: quad(130, 130, 255, alpha_, false); break;
+            case 6: quad(255, 255, 255, alpha_, false); break;
+            case 11: quad(255, 255, 255, alpha_ / 3, false), quad(255, 55, 55, alpha_, true); break;
+            default: quad(50, 50, 255, alpha_, true); break;
+        }
     }
 }
 

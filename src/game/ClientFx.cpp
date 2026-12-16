@@ -887,6 +887,55 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Black Devil's rings (Hatred) ------------------------------------------------------------------------------------
+
+void BlackDevil::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        if (ticks_ == 1 || ticks_ == 2) {
+            const int turn = ticks_ == 2 ? 1 : 0;
+            const float growth = ticks_ == 2 ? 0.2f : 0.0f;
+            static constexpr std::pair<int, float> kBands[4] = {{270, 2.5f}, {0, 5.0f}, {90, 7.5f}, {180, 10.0f}};
+            for (const auto& [rot, distance] : kBands) {
+                Band b;
+                b.rotStart = rot + turn;
+                b.distance = b.maxHeight = distance + growth;
+                bands_.push_back(b);
+            }
+        }
+        for (Band& b : bands_) {
+            if (!b.live) continue;
+            ++b.process;
+            b.distance += 0.1f;
+            if (b.distance >= 13.0f) {
+                b.distance = 3.0f, b.alphaB = 0;
+                if (b.process > 50) b.live = false;
+            }
+            float height = b.distance - 3.0f;
+            if (height > 5.0f) {
+                height = 10.0f - height;
+                if (b.alphaB > 0) b.alphaB -= 2;
+            } else {
+                b.alphaB += 2;
+            }
+            b.maxHeight = height * 2.0f;
+            b.riseAngle = static_cast<int>(90.0f - (b.distance - 3.0f) * 5.0f);
+        }
+        ++ticks_;
+    }
+}
+
+void BlackDevil::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const Tint t = tintOf(12);
+    for (const Band& b : bands_) {
+        if (!b.live || b.alphaB <= 0) continue;
+        float h[21];
+        std::fill(std::begin(h), std::end(h), b.maxHeight < 0.0f ? 0.0f : b.maxHeight);
+        drawBand(out, tex, t, 360, b.rotStart, b.distance, b.riseAngle, h, b.alphaB, base);
+    }
+}
+
 // ---- Bolts of lightning (Union of the Sun, Moon and Stars) -----------------------------------------------------------
 
 ElectricBolts::ElectricBolts(double born, std::uint32_t seed, int way) : born_(born), way_(way), seed_(seed), rnd_{seed} {

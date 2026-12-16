@@ -465,6 +465,8 @@ private:
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
+    struct BlackDevilFx { cfx::BlackDevil eff; Vec3 pos; };
+    std::vector<BlackDevilFx> blackDevils_;  // Hatred's spreading dark rings (EF_BLACKDEVIL)
     struct ElectricBoltsFx { cfx::ElectricBolts eff; u32 gid = 0; Vec3 pos; };
     std::vector<ElectricBoltsFx> electricBolts_;  // Union's bolts of lightning (EF_ELECTRIC2)
     struct ElectricRingFx { cfx::ElectricRing eff; Vec3 pos; bool sounded = false; };

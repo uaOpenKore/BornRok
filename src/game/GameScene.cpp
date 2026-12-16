@@ -2446,6 +2446,7 @@ void GameScene::onExit(Application& app) {
     flowerCasts_.clear();
     electricRings_.clear();
     electricBolts_.clear();
+    blackDevils_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5954,6 +5955,16 @@ void GameScene::pumpStream(Application& app) {
                         else haveC = false;
                         if (haveC) splineDrains_.push_back({cfx::SplineDrain(time_, sn.src * 2654435761u + 383u), sn.src, cp});
                     }
+                    // Hatred of the Sun, Moon and Stars (434, SG_HATE): the client's EF_BLACKDEVIL dark ring_black rings
+                    // spreading out under the one marked (roBrowserLegacy groundEffectId 487, Rag/CastRing.js rising)
+                    if (sn.skillId == 434 && sn.fail != 0) {
+                        Vec3 tp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) tp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) tp = a->second.pos;
+                        else have = false;
+                        if (have) blackDevils_.push_back({cfx::BlackDevil(time_), tp});
+                    }
                     // Union of the Sun, Moon and Stars (444, SG_FUSION, a self skill): the client's EF_ELECTRIC2 bolts of
                     // lightning snaking out from the star gladiator's feet (roBrowserLegacy effectId 433,
                     // Rag/ElectricArc.js; with no target they run at angle 0)
@@ -8983,6 +8994,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     flowerCasts_.clear();
     electricRings_.clear();
     electricBolts_.clear();
+    blackDevils_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15864,6 +15876,15 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Hatred's spreading dark rings (EF_BLACKDEVIL), where the one marked stood.
+            if (!blackDevils_.empty()) {
+                std::erase_if(blackDevils_, [&](const BlackDevilFx& b) { return b.eff.finished(time_); });
+                for (BlackDevilFx& b : blackDevils_) {
+                    b.eff.advance(time_);
+                    b.eff.draw(cfxBatch_, fxTexture(app, "ring_black.tga"), b.pos);
                 }
                 cfxBatch_.flush(pass);
             }

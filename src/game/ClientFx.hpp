@@ -1700,6 +1700,25 @@ private:
     Bolt bolts_[8];
 };
 
+// Black Devil's rings (EF_BLACKDEVIL, Hatred of the Sun, Moon and Stars; roBrowserLegacy Rag/CastRing.js rising /
+// outward / spreadOut, CRagEffect TexturedRisingRing's PP_3DCASTING_5 drawn by Render3DCasting2): at its 2nd and 3rd
+// ticks a ring of four ring_black.tga bands a quarter turn apart, 2.5 to 10 out (the second a degree round and 0.2
+// further), dark grey (tint 12), blended; each band spreads 0.1 a tick out to 13 and starts again at 3 (over after its
+// 50th tick), standing to 10 halfway, leaning out as it goes, brightening 2 a tick then dimming 2. 200 ticks.
+class BlackDevil {
+public:
+    explicit BlackDevil(double born) : born_(born) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Band { bool live = true; int process = 0, rotStart = 0, alphaB = 0, riseAngle = 0; float distance = 0, maxHeight = 0; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Band> bands_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

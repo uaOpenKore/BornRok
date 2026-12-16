@@ -887,6 +887,45 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Acid Demonstration's wall ---------------------------------------------------------------------------------------
+
+AcidWall::AcidWall(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    static constexpr struct { int full; float height; int rot; float dist; int rise; } kBands[4] = {
+        {315, 25, 0, 2.4f, 70}, {315, 22, 90, 2.7f, 57}, {315, 19, 180, 3.0f, 45}, {360, 30, 0, 2.2f, 90}};
+    for (int i = 0; i < 4; ++i)
+        rings_[i].full = kBands[i].full, rings_[i].maxHeight = kBands[i].height, rings_[i].rotStart = kBands[i].rot,
+        rings_[i].distance = kBands[i].dist, rings_[i].riseAngle = kBands[i].rise;
+}
+
+void AcidWall::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 200) {
+        for (int index = 0; index < 4; ++index) {
+            Ring& r = rings_[index];
+            const int process = ++r.process;
+            const bool inner = index == 3;
+            r.rotStart += inner ? 2 + rnd_.range(2) : 4 + rnd_.range(3);
+            if (r.rotStart >= 360) r.rotStart -= 360;
+            if (process >= 40) r.alphaB = std::max(0, r.alphaB - 15);
+            else if (process < 20) r.alphaB = std::min(80, r.alphaB + 5);
+            r.maxHeight *= inner ? 1.025f : 1.005f;
+            if (process > 90) continue;
+            for (int s = 0; s < 21; ++s) {
+                const float h = sinDeg(static_cast<float>(90 + (s - 10) * 9)) * r.maxHeight * sinDeg(static_cast<float>(process));
+                r.height[s] = h < 0.0f ? 0.0f : h;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void AcidWall::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    const Tint t = tintOf(13);
+    for (const Ring& r : rings_)
+        drawBand(out, tex, t, r.full, r.rotStart, r.distance, r.riseAngle, r.height, r.alphaB, base);
+}
+
 // ---- Cart Termination's sparks --------------------------------------------------------------------------------------
 
 CartSparks::CartSparks(double born, std::uint32_t seed) : born_(born) {

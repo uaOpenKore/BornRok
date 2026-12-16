@@ -2436,6 +2436,7 @@ void GameScene::onExit(Application& app) {
     lineStreaks_.clear();
     lineLinks_.clear();
     cartSparks_.clear();
+    acidWalls_.clear();
     sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
@@ -5117,6 +5118,13 @@ void GameScene::pumpStream(Application& app) {
                         fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, sd.dst * 2654435761u + 377u),
                                              sd.dst, dstPos, time_ + 5 * cfx::kTickSec,
                                              "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav"});
+                    }
+                    // Acid Demonstration (490, CR_ACIDDEMONSTRATION): the client's EF_ACIDDEMON magenta wall of rings
+                    // where the one struck stands, EF_FireWall.wav (roBrowserLegacy effectId 537, Rag/AcidDemon.js)
+                    if (haveDst && sd.skillId == 490 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        acidWalls_.push_back({cfx::AcidWall(time_, sd.dst * 2654435761u + 537u), dstPos});
+                        playWorldSfx(app, "effect/ef_firewall.wav", dstPos);
                     }
                     // Cart Termination (485, WS_CARTTERMINATION): the client's EF_CARTTER pink sparks bursting from the
                     // one struck at the effect's 30th tick, wizard_fire_pillar_b.wav (roBrowserLegacy effectId 518,
@@ -8850,6 +8858,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     lineStreaks_.clear();
     lineLinks_.clear();
     cartSparks_.clear();
+    acidWalls_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
@@ -15727,6 +15736,15 @@ void GameScene::render(Application& app) {
                     }
                     p.eff.drawRing(cfxBatch_, fxTexture(app, "explosive_1_128.bmp"), p.pos);
                     p.eff.drawCross(cfxBatch_, fxTexture(app, "cross_old.bmp"), p.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Acid Demonstration's wall (EF_ACIDDEMON), where the one struck stood.
+            if (!acidWalls_.empty()) {
+                std::erase_if(acidWalls_, [&](const AcidWallFx& a) { return a.eff.finished(time_); });
+                for (AcidWallFx& a : acidWalls_) {
+                    a.eff.advance(time_);
+                    a.eff.draw(cfxBatch_, fxTexture(app, "ring_black.tga"), a.pos);
                 }
                 cfxBatch_.flush(pass);
             }

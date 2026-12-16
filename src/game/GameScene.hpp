@@ -464,6 +464,8 @@ private:
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
     struct PressureFx { cfx::Pressure eff; u32 gid = 0; Vec3 pos; bool sounded = false; double born = 0.0; };
     std::vector<PressureFx> pressures_;  // Gloria Domini's falling cross and ring (EF_PRESSURE)
+    struct AcidWallFx { cfx::AcidWall eff; Vec3 pos; };
+    std::vector<AcidWallFx> acidWalls_;  // Acid Demonstration's wall (EF_ACIDDEMON)
     struct CartSparksFx { cfx::CartSparks eff; u32 gid = 0; Vec3 pos; bool sounded = false; };
     std::vector<CartSparksFx> cartSparks_;  // Cart Termination's sparks (EF_CARTTER)
     struct LineLinkFx { cfx::LineLink eff; u32 from = 0, to = 0; Vec3 a, b; };

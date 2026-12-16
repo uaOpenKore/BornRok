@@ -1510,6 +1510,26 @@ private:
     Group groups_[16];
 };
 
+// Acid Demonstration's wall (EF_ACIDDEMON, roBrowserLegacy Rag/AcidDemon.js + CastRing.js acid/corrode, CRagEffect
+// TexturedFireWall's PP_ACIDDEMON drawn by Render3DCasting): ring_black.tga in magenta (tint 13, blended) where the
+// unit stood, three bands of 315 degrees a quarter turn apart (2.4 to 3 out, leaning 70, 57 and 45, 25, 22 and 19 tall)
+// and a whole upright one inside (2.2 out, 30 tall); they turn 4..6 (inner 2..3) degrees a tick, grow, rise over 90
+// ticks, brighten 5 a tick to 80 for 20 ticks and dim 15 a tick from their 40th. 200 ticks.
+class AcidWall {
+public:
+    AcidWall(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Ring { int process = 0, rotStart = 0, alphaB = 0, riseAngle = 90, full = 360; float distance = 0, maxHeight = 0; float height[21] = {}; };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    ClientRand rnd_;
+    Ring rings_[4];
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

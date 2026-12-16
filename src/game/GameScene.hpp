@@ -455,7 +455,12 @@ private:
     // tick to 50; for good (until the unit is gone or the map changes). gid -> born
     std::unordered_map<u32, double> poisonGrids_;
     struct DomeFx { cfx::Dome eff; u32 gid = 0; Vec3 pos; };
-    std::vector<DomeFx> domes_;  // EF_HALFSPHERE / EF_ATTACKENERGY's dome on its unit
+    std::vector<DomeFx> domes_;
+    // EF_GROUNDSAMPLE (rbl Rag/GroundSample.js, CRagEffect GROUNDSAMPLE / RenderMagicTarget): magic_target.tga laid on
+    // the 7 by 7 ground tiles about where it began, turning a degree a tick, each tile showing 1 to 2 of the texture's
+    // sevenths as the sine of its turn goes; twice: (153,153,255) at 0xaa, then a touch smaller at 0x55. 3000 ticks.
+    struct GroundSampleFx { Vec3 pos; double born = 0.0; };
+    std::vector<GroundSampleFx> groundSamples_;  // EF_HALFSPHERE / EF_ATTACKENERGY's dome on its unit
     std::vector<AuraGlowFx> auraGlows_;  // GlowAura.js kinds by id (EF_HITTEXTURE, TEMP_OK/FAIL, MAPSPHERE, GLOW1/2/11/12)
     std::vector<BandSetFx> bandSets_;  // EF_TELEPORTATION / EF_ENTRY / EF_POTIONPILLAR / EF_FIREPILLARON by id
     struct HitLineFx { cfx::HitLineSparks eff; Vec3 pos; };

@@ -2604,6 +2604,7 @@ void GameScene::onExit(Application& app) {
     bubbleDrops_.clear();
     poisonGrids_.clear();
     domes_.clear();
+    groundSamples_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -9803,6 +9804,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     bubbleDrops_.clear();
     poisonGrids_.clear();
     domes_.clear();
+    groundSamples_.clear();
     auraSheets_.clear();
     blitzBeats_.clear();
     removeTraps_.clear();
@@ -12424,6 +12426,12 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             }
             return true;
         }
+        case 513:  // EF_GROUNDSAMPLE (GroundSample.js): the magic target on the ground where the unit is
+            if (groundSamples_.size() >= 8) groundSamples_.erase(groundSamples_.begin());
+            groundSamples_.push_back({at, time_});
+            return true;
+        case 340:  // EF_CALLZONE (CallZone.js): the client's half sphere here has no height -- nothing to see
+            return true;
         case 436: case 437:  // EF_HALFSPHERE (200 ticks) / EF_ATTACKENERGY (3000; its burst of rings: not here)
             if (domes_.size() >= 16) domes_.erase(domes_.begin());
             domes_.push_back({cfx::Dome(time_, effectId == 436 ? 200 : 3000), gid, at});
@@ -18997,6 +19005,45 @@ void GameScene::render(Application& app) {
                 for (ReviveFx& r : revives_) {
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Magic targets on the ground (EF_GROUNDSAMPLE), where they began.
+            if (!groundSamples_.empty()) {
+                std::erase_if(groundSamples_, [&](const GroundSampleFx& g) { return time_ - g.born >= 3000 * cfx::kTickSec; });
+                const Texture* tex = fxTexture(app, "magic_target.tga");
+                for (const GroundSampleFx& g : groundSamples_) {
+                    if (!tex) break;
+                    const long ticks = static_cast<long>(std::floor((time_ - g.born) / cfx::kTickSec)) + 1;
+                    const int turn = static_cast<int>(ticks % 360);
+                    const float cs = cfx::cosDeg(static_cast<float>(turn)), sn = cfx::sinDeg(static_cast<float>(turn));
+                    const float scale = sn * 0.5f + 1.5f;
+                    const int col = static_cast<int>(std::floor(g.pos.x)), row = static_cast<int>(std::floor(g.pos.z));
+                    const auto corner = [&](int cx, int cz) {
+                        const float wx = static_cast<float>(cx), wz = static_cast<float>(cz);
+                        return Vec3{wx, renderer_.heightAt(wx, wz) - 0.02f, wz};
+                    };
+                    for (int z = 0; z < 7; ++z)
+                        for (int x = 0; x < 7; ++x) {
+                            const float x0 = x - 3.5f, x1 = x + 1 - 3.5f, z0 = z - 3.5f, z1 = z + 1 - 3.5f;
+                            const auto turned = [&](float a, float b) { return std::pair<float, float>{b * sn + a * cs, b * cs - a * sn}; };
+                            const std::pair<float, float> k[4] = {turned(x0, z0), turned(x1, z0), turned(x0, z1), turned(x1, z1)};
+                            const Vec3 p[4] = {corner(col - 3 + x, row - 3 + z), corner(col - 2 + x, row - 3 + z),
+                                               corner(col - 3 + x, row - 2 + z), corner(col - 2 + x, row - 2 + z)};
+                            for (int pass2 = 0; pass2 < 2; ++pass2) {
+                                const float s = pass2 == 0 ? scale : scale + 0.1f;
+                                cfx::Quad q;
+                                q.tex = tex;
+                                q.abgr = cfx::packColor(153, 153, 255, pass2 == 0 ? 0xaa : 0x55);
+                                q.src = cfx::kSrcAlpha, q.dst = cfx::kInvSrcAlpha;
+                                for (int i = 0; i < 4; ++i) {
+                                    q.p[i] = p[i];
+                                    q.u[i] = (k[i].first * s + 3.5f) / 7.0f;
+                                    q.v[i] = (k[i].second * s + 3.5f) / 7.0f;
+                                }
+                                cfxBatch_.add(q);
+                            }
+                        }
                 }
                 cfxBatch_.flush(pass);
             }

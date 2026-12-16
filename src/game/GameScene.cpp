@@ -6745,6 +6745,20 @@ void GameScene::pumpStream(Application& app) {
                             playWorldSfx(app, "effect/ef_incagility.wav", cp);
                         }
                     }
+                    // Full Strip (476, ST_FULLSTRIP): the client's EF_RG_COIN2 on the target, shields and swords sprayed
+                    // from it, 복호격.wav at ticks 1, 11, 21 and 31 (SkillUseEffect onTarget, Rag/Spray.js)
+                    if (sn.skillId == 476 && sn.fail != 0) {
+                        Vec3 vp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) vp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) vp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Arms, time_, sn.dst * 2654435761u + 476u), sn.dst, vp});
+                            for (int t = 1; t <= 31; t += 10)
+                                timedSfx_.push_back({time_ + t * cfx::kTickSec, "effect/\xba\xb9\xc8\xa3\xb0\xdd.wav", sn.dst, vp});
+                        }
+                    }
                     // Disarm (513, GS_DISARM): the client's EF_RG_COIN3 on the target, four gun pictures sprayed from it,
                     // 디스암.wav at its tick 21 (SkillUseEffect onTarget, Rag/Spray.js)
                     if (sn.skillId == 513) {
@@ -17449,7 +17463,14 @@ void GameScene::render(Application& app) {
                                                   fxTexture(app, kGuns + "\xb4\xf5\xb0\xb3\xb8\xae\xbd\xbc.bmp"),
                                                   fxTexture(app, kGuns + "\xb4\xf5\xba\xed\xbc\xa6\xb0\xc7.bmp"),
                                                   fxTexture(app, kGuns + "\xb4\xf5\xbd\xba\xc5\xa9.bmp")};
-                        s.eff.drawFlat(cfxBatch_, guns, s.pos, pass.right, pass.up);
+                        static const float kGunSizes[4] = {5, 5, 5, 5};
+                        s.eff.drawFlat(cfxBatch_, guns, kGunSizes, 4, s.pos, pass.right, pass.up);
+                        continue;
+                    }
+                    if (s.eff.kind() == cfx::Spray::Kind::Arms) {
+                        const Texture* arms[2] = {fxTexture(app, "shield.bmp"), fxTexture(app, "sword.bmp")};
+                        static const float kArmSizes[2] = {5, 9};
+                        s.eff.drawFlat(cfxBatch_, arms, kArmSizes, 2, s.pos, pass.right, pass.up);
                         continue;
                     }
                     s.eff.draw(cfxBatch_, fxTexture(app, s.eff.kind() == cfx::Spray::Kind::Coin ? "coin_a.bmp" : "white01.bmp"),

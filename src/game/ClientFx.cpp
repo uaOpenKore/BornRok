@@ -3220,7 +3220,7 @@ void TeiSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const
 
 Spray::Spray(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
     ClientRand rnd{seed};
-    const int sets = kind == Kind::Intimidate ? 20 : kind == Kind::Disarm ? 4 : 30;
+    const int sets = kind == Kind::Intimidate ? 20 : kind == Kind::Disarm ? 4 : kind == Kind::Arms ? 8 : 30;
     for (int set = 0; set < sets; ++set)
         for (int i = 0; i < 4; ++i) {
             Square q;
@@ -3246,8 +3246,9 @@ void Spray::advance(double now) {
     while (ticks_ < due && ticks_ < 999) {
         for (Square& q : squares_) {
             ++q.process;
-            if (q.process > 0) q.distance += kind_ == Kind::Disarm ? 1.0f : 1.5f;
-            if (kind_ == Kind::Disarm) q.turn = q.turn + 3 >= 360 ? q.turn + 3 - 360 : q.turn + 3;
+            const bool flat = kind_ == Kind::Disarm || kind_ == Kind::Arms;
+            if (q.process > 0) q.distance += flat ? 1.0f : 1.5f;
+            if (flat) q.turn = q.turn + 3 >= 360 ? q.turn + 3 - 360 : q.turn + 3;
             if (q.process > 0 && q.process <= 10) q.alpha += q.brighten;
             else if (q.process > 25) q.alpha = std::max(0, q.alpha - 7);
             q.spin += 5.0f;
@@ -3292,11 +3293,11 @@ void Spray::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
     }
 }
 
-void Spray::drawFlat(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight,
-                     const Vec3& camUp) const {
-    const float r = 5.0f * kWorldPerUnit;
+void Spray::drawFlat(QuadBatch& out, const Texture* const* tex, const float* sizes, int n, const Vec3& base,
+                     const Vec3& camRight, const Vec3& camUp) const {
     for (const Square& q : squares_) {
-        const Texture* t = tex[q.set & 3];
+        const Texture* t = tex[q.set % n];
+        const float r = sizes[q.set % n] * kWorldPerUnit;
         if (!t || q.alpha <= 0) continue;
         const float out1 = cosDeg(static_cast<float>(q.up)) * q.distance;
         const Vec3 local{out1 * cosDeg(static_cast<float>(q.direction)), sinDeg(static_cast<float>(q.up)) * q.distance,

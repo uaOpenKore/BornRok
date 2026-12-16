@@ -1831,15 +1831,16 @@ private:
 // tick and flying 1 further a tick; drawn with drawFlat.
 class Spray {
 public:
-    enum class Kind : std::uint8_t { Intimidate, Coin, Disarm };
+    // Arms (EF_RG_COIN2, Full Strip): Disarm's look, eight sets: shield.bmp (5) and sword.bmp (9) in turn
+    enum class Kind : std::uint8_t { Intimidate, Coin, Disarm, Arms };
     Spray(Kind kind, double born, std::uint32_t seed);
     void advance(double now);
     bool finished(double now) const;
     Kind kind() const { return kind_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
-    // Disarm's: tex per set (four)
-    void drawFlat(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight,
-                  const Vec3& camUp) const;
+    // Disarm's / Full Strip's: tex and size per set, in turn (n of them)
+    void drawFlat(QuadBatch& out, const Texture* const* tex, const float* sizes, int n, const Vec3& base,
+                  const Vec3& camRight, const Vec3& camUp) const;
 
 private:
     struct Square {

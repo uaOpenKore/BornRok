@@ -8288,7 +8288,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         // own (S. 2026-07-16). Player looks ("P...") stay cached — only mobs/NPCs ("M:...") drop, then
         // refill lazily as the new map's units spawn. Same-map warps keep everything.
         CharacterActor::clearActorCache();
-        spritePreloaded_.clear();  // their sprites went with the cache: cached again when he comes near
+        spritePreloaded_.clear(), emotePreloaded_ = false;  // their sprites went with the cache: cached again when he comes near
         // Let bgfx actually run those destroys BEFORE the new map allocates: it executes a frame's destroys
         // after that frame renders, so destroy + load in one frame kept BOTH maps' textures alive at once
         // (payon -> prontera ~3.5 GB of RGBA8 on the 1k pack; on a 4 GB Switch that is swap or worse). Two
@@ -8429,6 +8429,27 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
 // twice a second the nearest portal within kPrefetchCells of the player starts the prepare of its map (one at a
 // time) unless that map is current, in standby or failed before. Everything goes to the log with "[seamless]".
 void GameScene::updatePrefetch(Application& app) {
+    // Which step of the seamless work held a frame up (0.0.297/0.0.300 logs: 504-727 ms "update" freezes with no
+    // asset loads right as a prepare started): logged when the steps here took over 50 ms in all.
+    struct Steps {
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(), t = t0;
+        std::string parts;
+        void mark(const char* what) {
+            const auto n = std::chrono::steady_clock::now();
+            const double ms = std::chrono::duration<double, std::milli>(n - t).count();
+            if (ms >= 1.0) {
+                char b[64];
+                std::snprintf(b, sizeof(b), " %s %.0f", what, ms);
+                parts += b;
+            }
+            t = n;
+        }
+        ~Steps() {
+            mark("prefetch check");
+            const double all = std::chrono::duration<double, std::milli>(t - t0).count();
+            if (all >= 50.0) log::info("[seamless] slow frame step: {:.0f} ms ({} ms)", all, parts);
+        }
+    } steps;
     if (!app.warpPrefetch()) {
         if (!standby_.empty()) {
             log::info("[seamless] turned off: freeing {} standby map(s)", standby_.size());
@@ -8481,6 +8502,7 @@ void GameScene::updatePrefetch(Application& app) {
             }
         }
     }
+    steps.mark("prepared map in");
     if (!standby_.empty() && ++standbyUploadTick_ >= kStandbyUploadEvery) {
         standbyUploadTick_ = 0;
         // The map the player heads for first (S. 16.12: «в первую очередь грузить ту карту, к которой идёт игрок»):
@@ -8510,13 +8532,18 @@ void GameScene::updatePrefetch(Application& app) {
         for (const auto& [d, i] : order)
             if (standby_[i].r->pumpUploads(1)) break;  // a 1-byte budget: exactly one resource
     }
+    steps.mark("standby upload");
     if (!finishedThisFrame) {
         const usize before = standby_.size();
         pumpStandbyFree(app);  // one far map at a time (S. 16.12)
+        steps.mark("free");
         if (standby_.size() == before) placeNeighbors(app);  // a free re-places next frame
+        steps.mark("placing");
     }
     pumpSeams();
+    steps.mark("seams");
     pumpSpritePreload(app);
+    steps.mark("sprite preload");
 
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
@@ -9028,11 +9055,14 @@ void GameScene::pumpSpritePreload(Application& app) {
     u16 px = 0, py = 0;
     if (!worldToCell(playerPos_, px, py)) return;
     const std::string srv = asciiLower(stripExt(app.session().mapName));
-    spritePreloaded_.insert(srv);  // its own are spawned anyway
     constexpr int kSpritePreloadCells = 30;
     std::string to;
     int bestD = kSpritePreloadCells + 1;
-    for (const WarpLink* l : warp_links_from(srv)) {
+    // The current map's own first (0.0.300 log: lunatic 164 ms, pupa 78 ms read on the game thread as they came into
+    // view), with the emoticon sheet (498 ms on the first emote); then the maps behind the portals near him.
+    const bool own = !spritePreloaded_.count(srv);
+    if (own) to = srv, bestD = 0;
+    for (const WarpLink* l : own ? std::vector<const WarpLink*>{} : warp_links_from(srv)) {
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
         const std::string t = asciiLower(stripExt(l->to));
         if (d < bestD && !spritePreloaded_.count(t)) bestD = d, to = t;
@@ -9051,7 +9081,7 @@ void GameScene::pumpSpritePreload(Application& app) {
     for (std::size_t i = 0; i < nNpcs; ++i)
         if (to == npcs[i].map && npcs[i].cls > 45 && !isHiddenNpc(npcs[i].cls)) classes.insert(npcs[i].cls);
     // their sprite names here (the GRF tables are the game thread's), the loads on the worker
-    std::vector<std::pair<std::string, u16>> jobs;
+    std::vector<std::pair<std::string, int>> jobs;
     for (const u16 c : classes) {
         std::string nm;
         if (const char* n = actorSpriteName(c)) nm = n;
@@ -9059,10 +9089,17 @@ void GameScene::pumpSpritePreload(Application& app) {
         if (nm.empty() || (nm.size() > 4 && nm.compare(nm.size() - 4, 4, ".gr2") == 0)) continue;  // no sprite / 3D
         jobs.push_back({std::move(nm), c});
     }
+    if (!emotePreloaded_) {
+        emotePreloaded_ = true;
+        jobs.push_back({"emotion", -1});
+    }
     if (jobs.empty()) return;
-    log::info("[seamless] player {},{} on '{}': a portal to '{}' {} cells away; caching its {} monster/NPC sprites in "
-              "the background",
-              px, py, srv, to, bestD, jobs.size());
+    if (own)
+        log::info("[seamless] '{}': caching its {} monster/NPC sprites in the background", to, jobs.size());
+    else
+        log::info("[seamless] player {},{} on '{}': a portal to '{}' {} cells away; caching its {} monster/NPC sprites "
+                  "in the background",
+                  px, py, srv, to, bestD, jobs.size());
     spritePreName_ = to;
     spritePreCount_ = static_cast<int>(jobs.size());
     spritePreStartT_ = time_;

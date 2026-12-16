@@ -296,6 +296,7 @@ private:
     void pumpSpritePreload(Application& app);
     std::future<int> spritePreFut_;
     std::set<std::string> spritePreloaded_;  // server map names done (cleared with the sprite cache)
+    bool emotePreloaded_ = false;            // the emoticon sheet queued with the first sprite preload
     std::string spritePreName_;
     int spritePreCount_ = 0;
     double spritePreStartT_ = 0.0, spritePreCheckT_ = 0.0;

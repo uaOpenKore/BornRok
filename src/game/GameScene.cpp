@@ -114,6 +114,7 @@ std::string asciiLower(std::string s) {
 // Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
 constexpr int kPrefetchCells = 64;
 constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12: 3 -> 6; + the diagonal ones -> 10)
+constexpr double kStandbyFreeGap = 3.0;  // seconds between two maps freed (S. 16.12: выгружать поочерёдно, дальних первыми)
 
 // The maps touching this one on the world map with no portal between (the diagonal ones, S. 15.12: «нужно подгружать
 // не просто соседние локации, а диагональные тоже, а то смотрится пусто»; «нужно догружать по карте мира»): their world-map tile
@@ -8489,6 +8490,7 @@ void GameScene::updatePrefetch(Application& app) {
         for (const auto& [d, i] : order)
             if (standby_[i].r->pumpUploads(1)) break;  // a 1-byte budget: exactly one resource
     }
+    pumpStandbyFree(app);  // one far map at a time (S. 16.12)
     placeNeighbors(app);
     pumpSeams();
 
@@ -8955,34 +8957,62 @@ std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::str
     return nullptr;
 }
 
-// Keep only the maps one portal away from server map `srv` (S.: free the ones further), at most kMaxStandby of
-// them (the longest unused goes first).
+// Nothing is freed at once (S. 16.12: «соседей не сразу сбрасывать, а выгружать поочерёдно дальних соседей»): here only
+// a hard cap; pumpStandbyFree frees the maps not next to the current one, one every kStandbyFreeGap, farthest first.
 void GameScene::trimStandby(Application& app, const std::string& srv, const std::set<std::string>* touching) {
+    if (touching) drawnTouching_ = *touching;  // lying against the current map as drawn (S. 16.12)
+    constexpr usize kHardCap = kMaxStandby + 4;
+    while (standby_.size() > kHardCap) freeFarthestStandby(app, srv, /*anyOverCap=*/true);
+}
+
+void GameScene::pumpStandbyFree(Application& app) {
+    if (standby_.empty() || time_ < standbyFreeT_) return;
+    standbyFreeT_ = time_ + kStandbyFreeGap;
+    freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > kMaxStandby);
+}
+
+bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap) {
     std::set<std::string> near;
     for (const std::string& n : warp_neighbors(srv)) near.insert(renderMapName(app.vfs(), n));
     for (const std::string& n : sheet_touching_neighbors(srv)) near.insert(renderMapName(app.vfs(), n));
-    // lying against the current map as drawn (S. 16.12: «все соседи сбрасываются»)
-    if (touching) drawnTouching_ = *touching;
-    const std::set<std::string>& drawn = drawnTouching_;
-    for (auto it = standby_.begin(); it != standby_.end();) {
-        if (near.count(it->name) || drawn.count(it->name)) {
-            ++it;
-            continue;
+    const float W = renderer_.ready() ? static_cast<float>(renderer_.data().gnd.width()) : 0.0f;
+    const float Hh = renderer_.ready() ? static_cast<float>(renderer_.data().gnd.height()) : 0.0f;
+    // how far: a map not drawn beside us is the farthest; else the gap between the two grounds (world units)
+    auto farness = [&](const StandbyMap& sm) {
+        if (!sm.beside || !renderer_.ready()) return 1e9f;
+        const float x0 = sm.offset.m[12], z0 = sm.offset.m[14];
+        const float x1 = x0 + static_cast<float>(sm.r->data().gnd.width());
+        const float z1 = z0 + static_cast<float>(sm.r->data().gnd.height());
+        const float gx = std::max({x0 - W, 0.0f, -x1}), gz = std::max({z0 - Hh, 0.0f, -z1});
+        return std::sqrt(gx * gx + gz * gz);
+    };
+    auto keep = [&](const StandbyMap& sm) { return near.count(sm.name) || drawnTouching_.count(sm.name); };
+    auto pick = standby_.end();
+    float pickFar = -1.0f;
+    for (int pass = 0; pass < 2 && pick == standby_.end(); ++pass) {  // the unwanted first; over the cap, any
+        if (pass == 1 && !anyOverCap) break;
+        for (auto it = standby_.begin(); it != standby_.end(); ++it) {
+            if (pass == 0 && keep(*it)) continue;
+            if (pass == 1 && near.count(it->name)) continue;  // the real neighbours stay longest
+            const float f = farness(*it);
+            if (f > pickFar || (f == pickFar && pick != standby_.end() && it->usedAt < pick->usedAt)) {
+                pickFar = f;
+                pick = it;
+            }
         }
-        log::info("[seamless] freeing '{}' (not next to '{}')", it->name, srv);
-        it->r->destroy();
-        it = standby_.erase(it);
     }
-    while (standby_.size() > kMaxStandby) {  // over the cap: the ones only drawn touching go first, oldest first
-        auto old = std::min_element(standby_.begin(), standby_.end(), [&](const StandbyMap& a, const StandbyMap& b) {
-            const bool na = near.count(a.name) != 0, nb = near.count(b.name) != 0;
-            if (na != nb) return !na;
-            return a.usedAt < b.usedAt;
-        });
-        log::info("[seamless] freeing '{}' (more than {} maps in standby)", old->name, kMaxStandby);
-        old->r->destroy();
-        standby_.erase(old);
-    }
+    if (pick == standby_.end() && anyOverCap)  // only real neighbours left and still over: the oldest
+        pick = std::min_element(standby_.begin(), standby_.end(),
+                                [](const StandbyMap& a, const StandbyMap& b) { return a.usedAt < b.usedAt; });
+    if (pick == standby_.end()) return false;
+    if (pickFar >= 1e8f)
+        log::info("[seamless] freeing '{}' (not drawn beside '{}'; {} in standby)", pick->name, srv, standby_.size() - 1);
+    else
+        log::info("[seamless] freeing '{}' ({:.0f} cells off '{}'; {} in standby)", pick->name, pickFar * 2.0f, srv,
+                  standby_.size() - 1);
+    pick->r->destroy();
+    standby_.erase(pick);
+    return true;
 }
 
 void GameScene::noteDrawnTouching() {

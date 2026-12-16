@@ -254,8 +254,7 @@ private:
 // its line; where it lands a ring (primitive 12) opens. Alpha blended. 16 ms ticks.
 class BoltRain {
 public:
-    // `straight` (Fire Bolt, S. 16.12 «сделай сверху»): each bolt drops straight down from 60 over its aim point
-    BoltRain(bool fire, int count, double born, std::uint32_t seed, bool straight = false);
+    BoltRain(bool fire, int count, double born, std::uint32_t seed);
     bool fire() const { return fire_; }
     bool finished(double now) const { return (now - born_) / kTickSec > 160.0; }
     int count() const { return static_cast<int>(bolts_.size()); }

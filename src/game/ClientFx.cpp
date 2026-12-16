@@ -506,24 +506,13 @@ inline Vec3 groundAt(const Vec3& base, float x, float y, float up) {
 }
 }  // namespace
 
-BoltRain::BoltRain(bool fire, int count, double born, std::uint32_t seed, bool straight) : fire_(fire), born_(born) {
+BoltRain::BoltRain(bool fire, int count, double born, std::uint32_t seed) : fire_(fire), born_(born) {
     ClientRand rnd{seed};
     const int n = std::clamp(count, 1, 50);
     for (int i = 0; i < n; ++i) {
         Bolt b;
         b.start = {25.0f + static_cast<float>(rnd.range(10)), 15.0f + static_cast<float>(rnd.range(10)), kBoltHeight};
         const float aimX = static_cast<float>(rnd.range(4)) - 2.0f, aimY = static_cast<float>(rnd.range(4)) - 2.0f;
-        if (straight) {
-            b.start = {aimX, aimY, kBoltHeight};
-            b.step = {0.0f, 0.0f, -kBoltSpeed};
-            b.spawn = kBoltFirst + kBoltEvery * i;
-            b.flight = static_cast<int>(std::ceil(kBoltHeight / kBoltSpeed));
-            b.axes[0] = {0.0f, 0.0f, -1.0f};
-            b.axes[1] = {1.0f, 0.0f, 0.0f};
-            b.axes[2] = {0.0f, 1.0f, 0.0f};
-            bolts_.push_back(b);
-            continue;
-        }
         const float heading = std::atan2(aimY - b.start.y, aimX - b.start.x);
         const float elevation = std::atan2(kBoltHeight, std::hypot(b.start.x, b.start.y));
         const float flat = std::cos(elevation) * kBoltSpeed;

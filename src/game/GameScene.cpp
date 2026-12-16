@@ -7324,6 +7324,11 @@ void GameScene::pumpStream(Application& app) {
                                     } else if (sn.skillId == 50) {
                                         // TF_STEAL: the client's EF_STEAL sparkles thrown up where the target is
                                         scatters_.push_back({cfx::Scatter(cfx::Scatter::Kind::Steal, time_, sn.dst * 2654435761u + 50u), tp});
+                                    } else if (sn.skillId == 378) {
+                                        // ASC_EDP: the client's EF_EDP puffs (rbl SkillUseEffect onSource) with the
+                                        // coded toxic aura kept
+                                        playClientEffect(app, 493u, sn.dst, tp);
+                                        emitSkillBurst(app, sn.skillId, tp);
                                     } else if (sn.skillId == 138 || sn.skillId == 53) {
                                         // AS_ENCHANTPOISON (EF_PATTACK) / TF_DETOXIFY (EF_DETOXICATION): the
                                         // client's puffs rising where the unit is
@@ -12925,6 +12930,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             playWorldSfx(app, "effect/ef_bash.wav", at);
             timedSfx_.push_back({time_ + 35 * cfx::kTickSec, "effect/rog_intimidate.wav", gid, at});
             return true;
+        case 907:  // EF_RG_COIN7 (Spray.js): blue shields and swords sprayed out, LG_PINPOINTATTACK.wav at tick 26
+            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::ArmsBlue, time_, seed), gid, at});
+            timedSfx_.push_back({time_ + 26 * cfx::kTickSec, "effect/lg_pinpointattack.wav", gid, at});
+            return true;
         case 274:  // EF_RG_COIN (Spray.js): rog_steal coin.wav
             sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Coin, time_, seed), gid, at});
             playWorldSfx(app, "effect/rog_steal coin.wav", at);
@@ -13046,10 +13055,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
                                  time_ + (effectId == 885 ? 5 : 0) * cfx::kTickSec, wav});
             return true;
         }
-        case 328: case 510: {  // EF_BEGINASURA / 11 by id (Asura.js): its rings and pictures on the unit, 350 ticks
-            rings(350, "effect/ef_beginspell.wav");
+        case 328: case 510: {  // EF_BEGINASURA / 11 by id (Asura.js): its rings and pictures on the unit (lifetime 1000)
+            rings(1000, "effect/ef_beginspell.wav");
             asuraCasts_.erase(gid);
-            asuraCasts_.emplace(gid, cfx::AsuraCast(time_, effectId == 510, 350));
+            asuraCasts_.emplace(gid, cfx::AsuraCast(time_, effectId == 510, 1000));
             return true;
         }
         case 408:  // EF_BABY (FeatherRing.js burst): pink ivy rings bursting round the baby, the blessing's sound
@@ -13240,6 +13249,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             poisonPuffs_.push_back({cfx::PoisonPuffs(time_, seed), false, at});
             playWorldSfx(app, "effect/assasin_enchantpoison.wav", at);
             playWorldSfx(app, "effect/ef_poisonattack.wav", at);
+            return true;
+        case 493:  // EF_EDP (PoisonSmoke.js): small green puffs every 3 ticks, assasin_enchantpoison.wav at 6 cues
+            poisonPuffs_.push_back({cfx::PoisonPuffs(time_, seed, true), false, at});
+            for (int t : {0, 5, 11, 18, 26, 40})
+                timedSfx_.push_back({time_ + t * cfx::kTickSec, "effect/assasin_enchantpoison.wav", gid, at});
             return true;
         case 21:  // EF_DETOXICATION: white puffs, EF_Detoxication.wav
             poisonPuffs_.push_back({cfx::PoisonPuffs(time_, seed), true, at});
@@ -18475,6 +18489,12 @@ void GameScene::render(Application& app) {
                                                   fxTexture(app, kGuns + "\xb4\xf5\xbd\xba\xc5\xa9.bmp")};
                         static const float kGunSizes[4] = {5, 5, 5, 5};
                         s.eff.drawFlat(cfxBatch_, guns, kGunSizes, 4, s.pos, pass.right, pass.up);
+                        continue;
+                    }
+                    if (s.eff.kind() == cfx::Spray::Kind::ArmsBlue) {
+                        const Texture* arms[2] = {fxTexture(app, "shield.bmp"), fxTexture(app, "sword.bmp")};
+                        static const float kArmSizes[2] = {5, 9};
+                        s.eff.drawSets(cfxBatch_, arms, kArmSizes, 2, s.pos);
                         continue;
                     }
                     if (s.eff.kind() == cfx::Spray::Kind::Arms) {

@@ -3833,7 +3833,8 @@ void TeiSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const
 
 Spray::Spray(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
     ClientRand rnd{seed};
-    const int sets = kind == Kind::Intimidate ? 20 : kind == Kind::Disarm ? 4 : kind == Kind::Arms ? 8 : 30;
+    const int sets = kind == Kind::Intimidate ? 20 : kind == Kind::Disarm ? 4
+                   : kind == Kind::Arms || kind == Kind::ArmsBlue ? 8 : 30;
     for (int set = 0; set < sets; ++set)
         for (int i = 0; i < 4; ++i) {
             Square q;
@@ -3860,7 +3861,7 @@ void Spray::advance(double now) {
         for (Square& q : squares_) {
             ++q.process;
             const bool flat = kind_ == Kind::Disarm || kind_ == Kind::Arms;
-            if (q.process > 0) q.distance += flat ? 1.0f : 1.5f;
+            if (q.process > 0) q.distance += flat || kind_ == Kind::ArmsBlue ? 1.0f : 1.5f;
             if (flat) q.turn = q.turn + 3 >= 360 ? q.turn + 3 - 360 : q.turn + 3;
             if (q.process > 0 && q.process <= 10) q.alpha += q.brighten;
             else if (q.process > 25) q.alpha = std::max(0, q.alpha - 7);
@@ -3872,11 +3873,16 @@ void Spray::advance(double now) {
 }
 
 void Spray::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
-    if (!tex) return;
     const float size = 3.5f;
-    const std::uint32_t abgr0 = kind_ == Kind::Intimidate ? 0 : 1;
+    drawSets(out, &tex, &size, 1, base);
+}
+
+void Spray::drawSets(QuadBatch& out, const Texture* const* texs, const float* sizes, int n, const Vec3& base) const {
+    const std::uint32_t abgr0 = kind_ == Kind::Intimidate ? 0 : kind_ == Kind::ArmsBlue ? 2 : 1;
     for (const Square& q : squares_) {
-        if (q.alpha <= 0) continue;
+        const Texture* tex = texs[q.set % n];
+        const float size = sizes[q.set % n];
+        if (!tex || q.alpha <= 0) continue;
         const float out1 = cosDeg(static_cast<float>(q.up)) * q.distance;
         const float lift = sinDeg(static_cast<float>(q.up)) * q.distance;
         const float across = out1 * cosDeg(static_cast<float>(q.direction));
@@ -3895,7 +3901,7 @@ void Spray::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
         Quad sq;
         sq.tex = tex;
         const int a = std::min(255, q.alpha);
-        sq.abgr = abgr0 == 0 ? packColor(100, 150, 255, a) : packColor(250, 250, 155, a);
+        sq.abgr = abgr0 == 0 ? packColor(100, 150, 255, a) : abgr0 == 2 ? packColor(5, 5, 255, a) : packColor(250, 250, 155, a);
         sq.src = kSrcAlpha, sq.dst = kOne;
         // one (0,1), two (1,1), three (1,0), four (0,0)
         sq.p[0] = c[3], sq.u[0] = 0, sq.v[0] = 0;
@@ -5712,22 +5718,21 @@ void EndureSign::draw(QuadBatch& out, const Texture* sign, const Texture* streak
 
 // ---- Poison puffs -------------------------------------------------------------------------------------------------
 
-PoisonPuffs::PoisonPuffs(double born, std::uint32_t seed) : born_(born), rnd_{seed} {}
 
 void PoisonPuffs::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && (ticks_ < 100 || !puffs_.empty())) {
+    while (ticks_ < due && (ticks_ < life_ || !puffs_.empty())) {
         const int t = ticks_++;
-        if (t < 100 && t % 5 == 0) {
+        if (t < life_ && t % every_ == 0) {
             Puff p;
             p.launched = t;
             const float heading = static_cast<float>(rnd_.range(360));
             const float out = static_cast<float>(rnd_.range(6) + 2);
             p.offset = {sinDeg(heading) * out, 0.0f, cosDeg(heading) * out};
-            p.speed = static_cast<float>(rnd_.range(30) + 30) / 100.0f;
+            p.speed = static_cast<float>(rnd_.range(edp_ ? 50 : 30) + 30) / 100.0f;
             p.slowing = -(p.speed / 40.0f) * 0.5f;
-            p.size = static_cast<float>(rnd_.range(50) + 40) / 100.0f;
-            if (40 > 100 - t) p.fading = 0;  // would outlive the effect: never shows
+            p.size = edp_ ? static_cast<float>(rnd_.range(20) + 20) / 100.0f : static_cast<float>(rnd_.range(50) + 40) / 100.0f;
+            if (40 > life_ - t) p.fading = 0;  // would outlive the effect: never shows
             puffs_.push_back(p);
         }
         for (Puff& p : puffs_) {

@@ -977,11 +977,13 @@ private:
 // ticks), set 2 to 7 out in a random direction, rising at 0.3 to 0.59 a tick slowing to half over its 40 ticks,
 // spinning 3 degrees a tick, 0.4 to 0.89 big, fading in over 10 ticks and out over its last 8; those that would
 // outlive the effect (from tick 61) never show.
+// `edp`: Enchant Deadly Poison's (EF_EDP, 120 ticks): a puff every 3 ticks, rising at 0.3 to 0.79 a tick, 0.2 to 0.39 big.
 class PoisonPuffs {
 public:
-    PoisonPuffs(double born, std::uint32_t seed);
+    PoisonPuffs(double born, std::uint32_t seed, bool edp = false)
+        : born_(born), rnd_{seed}, life_(edp ? 120 : 100), every_(edp ? 3 : 5), edp_(edp) {}
     void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 100 && puffs_.empty(); }
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_ && puffs_.empty(); }
     double born() const { return born_; }
     // each puff shown: its world place, size, alpha (0..1), roll (degrees) and when its action started
     template <class Fn>
@@ -1002,6 +1004,8 @@ private:
     };
     double born_ = 0.0;
     ClientRand rnd_;
+    int life_ = 100, every_ = 5;
+    bool edp_ = false;
     int ticks_ = 0;
     std::vector<Puff> puffs_;
 };
@@ -2068,12 +2072,15 @@ private:
 class Spray {
 public:
     // Arms (EF_RG_COIN2, Full Strip): Disarm's look, eight sets: shield.bmp (5) and sword.bmp (9) in turn
-    enum class Kind : std::uint8_t { Intimidate, Coin, Disarm, Arms };
+    // ArmsBlue: EF_RG_COIN7's shields and swords, spinning (not flat), blue (5,5,255)
+    enum class Kind : std::uint8_t { Intimidate, Coin, Disarm, Arms, ArmsBlue };
     Spray(Kind kind, double born, std::uint32_t seed);
     void advance(double now);
     bool finished(double now) const;
     Kind kind() const { return kind_; }
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    // spinning squares with a texture and size per set, in turn (n of them): ArmsBlue's
+    void drawSets(QuadBatch& out, const Texture* const* tex, const float* sizes, int n, const Vec3& base) const;
     // Disarm's / Full Strip's: tex and size per set, in turn (n of them)
     void drawFlat(QuadBatch& out, const Texture* const* tex, const float* sizes, int n, const Vec3& base,
                   const Vec3& camRight, const Vec3& camUp) const;

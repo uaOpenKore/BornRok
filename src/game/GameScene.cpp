@@ -6598,6 +6598,38 @@ void GameScene::pumpStream(Application& app) {
                             if (wav) playWorldSfx(app, wav, wp);
                         }
                     }
+                    // Frost Joke (318) / Scream (326) by the player: the client's EF_TALK_FROSTJOKE / EF_TALK_SCREAM (game
+                    // message 165) -- the player says a random line of data/ba_frostjoke.txt / data/dc_scream.txt in
+                    // public chat (a header line, then one tab-indented line each; only plain ASCII lines are sent)
+                    if ((sn.skillId == 318 || sn.skillId == 326) && sn.src == app.session().accountId) {
+                        const bool joke = sn.skillId == 318;
+                        auto& lines = joke ? jokeLines_ : screamLines_;
+                        bool& loaded = joke ? jokeLinesLoaded_ : screamLinesLoaded_;
+                        if (!loaded) {
+                            loaded = true;
+                            if (auto t = app.vfs().read(joke ? "data/ba_frostjoke.txt" : "data/dc_scream.txt")) {
+                                std::string cur;
+                                const auto take = [&] {
+                                    while (!cur.empty() && (cur.back() == '\r' || cur.back() == ' ')) cur.pop_back();
+                                    const bool indented = !cur.empty() && cur.front() == '\t';
+                                    std::size_t b = cur.find_first_not_of(" \t");
+                                    const bool ascii = std::all_of(cur.begin(), cur.end(),
+                                                                   [](char c) { return static_cast<u8>(c) < 0x80; });
+                                    if (indented && ascii && b != std::string::npos) lines.push_back(cur.substr(b));
+                                    cur.clear();
+                                };
+                                for (u8 c : *t) {
+                                    if (c == '\n') take();
+                                    else cur.push_back(static_cast<char>(c));
+                                }
+                                take();
+                            }
+                        }
+                        if (!lines.empty()) {
+                            const u32 pick = (static_cast<u32>(time_ * 1000.0) * 2654435761u) >> 8;
+                            conn_.send(net::buildGlobalMessage(app.session().charName, lines[pick % lines.size()]));
+                        }
+                    }
                     // Stop (342, NPC_STOP): EF_NPC_STOP, 이펙트\스톱 under the one held, until its SI_STOP goes off
                     if (sn.skillId == 342 && sn.fail != 0) npcStops_[sn.dst] = time_;
                     // Baby (408, WE_BABY; server sends 0x11a since 13dc9f0c): EF_BABY on the target (SkillUseEffect.js)

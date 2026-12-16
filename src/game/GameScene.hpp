@@ -1614,6 +1614,9 @@ private:
     u32 cardDescId_ = 0;                          // a card RMB'd inside the info popup -> its own description window (S.)
     std::unordered_map<std::string, std::string> skillDesc_;  // internalName -> English description (GRF)
     std::vector<std::string> msgTable_;  // msgstringtable.txt lines (0x291 clif_msg id -> text)
+    // Frost Joke's / Scream's lines (data/ba_frostjoke.txt, data/dc_scream.txt), loaded on first use
+    std::vector<std::string> jokeLines_, screamLines_;
+    bool jokeLinesLoaded_ = false, screamLinesLoaded_ = false;
     std::unordered_map<std::string, std::string> bgmTable_;   // map base -> BGM file (mp3nametable, #103)
     std::string skillDescName_;                  // skill (internal name) whose RMB info window is open ("" = none)
     int skillDescScroll_ = 0;                     // first visible line in the skill-info window (wheel scroll)

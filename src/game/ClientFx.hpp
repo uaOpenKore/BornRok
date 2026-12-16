@@ -591,6 +591,29 @@ private:
 // slowing to a stop, narrowing from 5-19 px to nothing and growing ever faster from 20-39 px long, for 10 to 29 ticks,
 // fading in over 8. Alpha blended. Screen pixels are the client's (an 800 x 600 screen); `worldPerPx` turns them
 // into world units at the character.
+// The crossed hit flashes (EF_HIT5 / EF_HIT6, roBrowserLegacy Rag/ScreenHit.js flash), flat on the screen 20 px above
+// the character's place: two pictures of lens2.tga crossed at a random angle (a quarter turn apart), spinning back
+// at 5 degrees a tick slowing, narrowing from 20-24 (EF_HIT6: 10-14) px to nothing and growing ever faster from 30-39
+// (15-19) px tall, for 17 ticks, fading out over the last 9. Alpha blended.
+class ScreenFlash {
+public:
+    ScreenFlash(double born, std::uint32_t seed, bool small);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 17; }
+    void draw(QuadBatch& out, const Texture* lens, const Vec3& base, const Vec3& camRight, const Vec3& camUp,
+              float worldPerPx) const;
+
+private:
+    struct Pic {
+        float roll = 0, rollSpeed = -5, rollAccel = 0, width = 0, widthSpeed = 0, height = 0, heightSpeed = 0;
+        float alpha = 254, alphaSpeed = 0;
+        int tick = 0;
+    };
+    double born_ = 0.0;
+    int ticks_ = 0;
+    Pic pics_[2];
+};
+
 class ScreenBurst {
 public:
     ScreenBurst(double born, std::uint32_t seed);

@@ -3385,6 +3385,65 @@ void ScreenBurst::draw(QuadBatch& out, const Texture* const lens[2], const Vec3&
     }
 }
 
+// ---- The crossed hit flashes ---------------------------------------------------------------------------------------
+
+ScreenFlash::ScreenFlash(double born, std::uint32_t seed, bool small) : born_(born) {
+    ClientRand rnd{seed};
+    const int angle = rnd.range(360);
+    for (int i = 0; i < 2; ++i) {
+        Pic& p = pics_[i];
+        p.roll = static_cast<float>(angle + i * 90);
+        p.rollAccel = -(p.rollSpeed / 17.0f) / 1.5f;
+        p.width = static_cast<float>(rnd.range(5) + (small ? 10 : 20));
+        p.height = static_cast<float>(rnd.range(small ? 5 : 10) + (small ? 15 : 30));
+        p.widthSpeed = -p.width / 17.0f;
+        p.heightSpeed = small ? 1.7f : 2.5f;
+    }
+}
+
+void ScreenFlash::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 17) {
+        ++ticks_;
+        for (Pic& p : pics_) {
+            if (p.tick > 17) continue;
+            p.rollSpeed += p.rollAccel;
+            p.heightSpeed += 0.5f;
+            p.roll += p.rollSpeed;
+            p.width += p.widthSpeed;
+            p.height += p.heightSpeed;
+            if (p.tick == 9) p.alphaSpeed = -p.alpha / 8.0f;
+            p.alpha = std::clamp(p.alpha + p.alphaSpeed, 0.0f, 254.0f);
+            ++p.tick;
+        }
+    }
+}
+
+void ScreenFlash::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp,
+                       float k) const {
+    if (!tex) return;
+    for (const Pic& p : pics_) {
+        if (p.tick < 1 || p.tick > 17 || p.width <= 0.0f || p.alpha <= 0.0f) continue;
+        const float sn = sinDeg(static_cast<float>(static_cast<int>(p.roll)));
+        const float cs = cosDeg(static_cast<float>(static_cast<int>(p.roll)));
+        const float w = p.width, foot = p.height, head = -p.height, y = -20.0f;
+        const auto at = [&](float px, float py) {  // screen px from the character's place -> world
+            const float sx = px * k, sy = -(y + py) * k;
+            return Vec3{base.x + camRight.x * sx + camUp.x * sy, base.y + camRight.y * sx + camUp.y * sy,
+                        base.z + camRight.z * sx + camUp.z * sy};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(p.alpha));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = at(-w * cs - foot * sn, -w * sn + foot * cs), q.u[0] = 0, q.v[0] = 1;
+        q.p[1] = at(w * cs - foot * sn, w * sn + foot * cs), q.u[1] = 1, q.v[1] = 1;
+        q.p[2] = at(-w * cs - head * sn, -w * sn + head * cs), q.u[2] = 0, q.v[2] = 0;
+        q.p[3] = at(w * cs - head * sn, w * sn + head * cs), q.u[3] = 1, q.v[3] = 0;
+        out.add(q);
+    }
+}
+
 // ---- Magnum Break's blast ------------------------------------------------------------------------------------------
 
 Blast::Blast(Kind kind, double born) : born_(born) {

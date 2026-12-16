@@ -2475,6 +2475,7 @@ void GameScene::onExit(Application& app) {
     orbitFx_.clear();
     teleportRings_.clear();
     portalFx_.clear();
+    screenFlashes_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -9472,6 +9473,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     orbitFx_.clear();
     teleportRings_.clear();
     portalFx_.clear();
+    screenFlashes_.clear();
     splineDrains_.clear();
     windArcs_.clear();
     pressures_.clear();
@@ -11667,6 +11669,14 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 35: case 36:  // EF_READYPORTAL / EF_PORTAL: the warp portal's rings (Ripple.js)
             // (only the readied portal sounds, ef_readyportal.wav with each ring; sounded -1 keeps the portal quiet)
             portalFx_.push_back({cfx::PortalRings(time_, effectId == 35), at, effectId == 35 ? 0 : -1});
+            return true;
+        case 1:  // EF_HIT2: the screen burst of eight sparks (ScreenHit.js), EF_hit2.wav
+            critBursts_.push_back({cfx::ScreenBurst(time_, seed), gid, at});
+            playWorldSfx(app, "effect/ef_hit2.wav", at);
+            return true;
+        case 4: case 5:  // EF_HIT5 / EF_HIT6: two crossed flashes, EF_hit5.wav / EF_hit6.wav
+            screenFlashes_.push_back({cfx::ScreenFlash(time_, seed, effectId == 5), gid, at});
+            playWorldSfx(app, effectId == 4 ? "effect/ef_hit5.wav" : "effect/ef_hit6.wav", at);
             return true;
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
@@ -17843,6 +17853,18 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(r.gid); a != actors_.end()) r.pos = a->second.pos;
                     r.eff.advance(time_);
                     r.eff.draw(cfxBatch_, tex, r.pos, pass.right, pass.up, CharacterActor::worldPerPx());
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Crossed hit flashes (EF_HIT5, EF_HIT6), following the hit one, 20 px above its place.
+            if (!screenFlashes_.empty()) {
+                std::erase_if(screenFlashes_, [&](const ScreenFlashFx& s) { return s.eff.finished(time_); });
+                const Texture* lens2 = fxTexture(app, "lens2.tga");
+                for (ScreenFlashFx& s : screenFlashes_) {
+                    if (s.gid == app.session().accountId) s.pos = playerPos_;
+                    else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
+                    s.eff.advance(time_);
+                    s.eff.draw(cfxBatch_, lens2, s.pos, pass.right, pass.up, CharacterActor::worldPerPx());
                 }
                 cfxBatch_.flush(pass);
             }

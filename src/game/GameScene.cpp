@@ -2564,6 +2564,7 @@ void GameScene::onExit(Application& app) {
     windFx_.clear();
     auras_.clear();
     castRings_.clear();
+    levelAuras_.clear();
     groundScopes_.clear();
     lockOns_.clear();
     iceFx_.clear();
@@ -9589,6 +9590,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     chatRooms_.clear();
     castBars_.clear();     // drop any in-progress cast bars across the warp
     castRings_.clear();
+    levelAuras_.clear();
     groundScopes_.clear();
     lockOns_.clear();
     iceFx_.clear();
@@ -12015,6 +12017,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             // from the casts' rings (those are keyed by caster)
             lockOns_.erase(~gid);
             lockOns_.emplace(~gid, LockOnFx{gid, time_ + 200 * cfx::kTickSec, cfx::LockOn(time_)});
+            return true;
+        case 200:  // EF_LEVEL99 (CastRing.js triple): three blue rings round the unit for good, silent
+            levelAuras_.erase(gid);
+            levelAuras_.emplace(gid, cfx::CastRings(200, time_, 99999999));
             return true;
         case 826:  // EF_DARKCASTING2: EF_DARKCASTING's black rings, silent (CastRing.js)
             castRings_.erase(gid);
@@ -18706,6 +18712,19 @@ void GameScene::render(Application& app) {
                     if (it->first == app.session().accountId) p = playerPos_;
                     else if (auto a = actors_.find(it->first); a != actors_.end() && a->second.dyingUntil <= 0) p = a->second.pos;
                     else { it = castRings_.erase(it); continue; }
+                    it->second.advance(time_);
+                    it->second.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, p);
+                    ++it;
+                }
+                cfxBatch_.flush(pass);
+            }
+            // EF_LEVEL99's rings, following the unit for good
+            if (!levelAuras_.empty()) {
+                for (auto it = levelAuras_.begin(); it != levelAuras_.end();) {
+                    Vec3 p;
+                    if (it->first == app.session().accountId) p = playerPos_;
+                    else if (auto a = actors_.find(it->first); a != actors_.end() && a->second.dyingUntil <= 0) p = a->second.pos;
+                    else { it = levelAuras_.erase(it); continue; }
                     it->second.advance(time_);
                     it->second.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, p);
                     ++it;

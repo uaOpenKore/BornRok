@@ -329,6 +329,8 @@ private:
     };
     void gather(int baseAlpha, const char* texture, int kind);
     void stack(const char* texture, int kind);
+    // the level 99 aura's ring (CastRing.js triple, TripleRingStack): three fainter, lower bands, tint 4 (7 large)
+    void triple(const char* texture, bool large);
     void tick();
     void drawRing(QuadBatch& out, const Texture* tex, const Ring& r, const Vec3& base) const;
 

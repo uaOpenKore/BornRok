@@ -754,6 +754,7 @@ CastRings::CastRings(int id, double born, int castTicks) : born_(born), duration
         case 178: stacked("ring_white.tga", 3); break;  // EF_CHAINGEHOLY
         case 179: stacked("ring_purple.tga", 3); break; // EF_CHANGEPOISON
         case 911: pair("ring_white.tga", 15); break;    // EF_GREENCASTING
+        case 200: triple("ring_blue.tga", false); break; // EF_LEVEL99: lasts for good (99999999 ticks)
         default: break;
     }
 }
@@ -791,6 +792,22 @@ void CastRings::stack(const char* texture, int kind) {
         b.fullDisplayAngle = kB[i].full, b.maxHeight = kB[i].h, b.rotStart = kB[i].rot, b.alphaB = kB[i].alpha;
         b.distance = kB[i].d, b.riseAngle = kB[i].rise;
     }
+    rings_.push_back(r);
+}
+
+void CastRings::triple(const char* texture, bool large) {
+    Ring r;
+    r.motion = kRise;
+    r.tint = large ? 7 : 4;
+    r.texture = texture;
+    const struct { float h; int rot; float d; int rise; } kB[3] = {{15, 0, 3.9f, 55}, {13, 90, 4.1f, 50}, {11, 180, 4.3f, 45}};
+    for (int i = 0; i < 3; ++i) {
+        Band& b = r.bands[i];
+        b.fullDisplayAngle = 315, b.maxHeight = kB[i].h, b.rotStart = kB[i].rot, b.alphaB = 120;
+        b.distance = kB[i].d, b.riseAngle = kB[i].rise;
+    }
+    // the fourth band is not alive (life 0): nothing of it is drawn
+    r.bands[3].maxHeight = 0, r.bands[3].distance = 0, r.bands[3].alphaB = 0;
     rings_.push_back(r);
 }
 

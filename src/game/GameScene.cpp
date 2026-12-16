@@ -11678,6 +11678,29 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             screenFlashes_.push_back({cfx::ScreenFlash(time_, seed, effectId == 5), gid, at});
             playWorldSfx(app, effectId == 4 ? "effect/ef_hit5.wav" : "effect/ef_hit6.wav", at);
             return true;
+        case 42:  // EF_BLESSING: the blessing's disc, angels and sparkles on the unit, ef_blessing.wav
+            ensureBlessingFx(app);
+            blessingFx_.push_back({BlessingEffect(at, time_), gid, at});
+            playWorldSfx(app, "effect/ef_blessing.wav", at);
+            return true;
+        case 39: {  // EF_AQUA: the holy water sprite 20 above the unit, once through (DriftParticle.js), ef_aqua.wav
+            const Vec3 up{at.x, at.y + 20.0f * cfx::kWorldPerUnit, at.z};
+            fireballs_.push_back({up, up, time_, 84 * cfx::kTickSec, "\xbc\xba\xbc\xf6\xb6\xdf\xb1\xe2"});
+            playWorldSfx(app, "effect/ef_aqua.wav", at);
+            return true;
+        }
+        case 33:  // EF_RUWACH: Ruwach's lights circling the unit
+            ruwachFx_.push_back({at, time_, 24, gid});
+            return true;
+        case 212: {  // EF_DARKBREATH: its red sprite 20 above where it began, a frame a tick, 65 ticks
+            SpriteFx s;
+            s.sprite = "DarkBreath";
+            s.pos = at, s.born = time_;
+            s.animSpeed = 1, s.life = 65, s.lift = 20.0f, s.size = 0.8f, s.loop = true;
+            s.tint = Vec3{1.0f, 0.0f, 0.0f};
+            spriteFxs_.push_back(s);
+            return true;
+        }
         case 304:  // EF_TELEPORTATION2: rising blue rings where the unit was (TeleportRings.js)
             teleportRings_.push_back({cfx::TeleportRings(time_), at});
             playWorldSfx(app, "effect/ef_teleportation.wav", at);
@@ -17339,7 +17362,7 @@ void GameScene::render(Application& app) {
                     actor->setFrameInterp(false);
                     actor->renderWorld(pass, at, static_cast<u8>(action), Anim::Effect,
                                        actor->effectFrameTime(action, frame), 0.0, 0.0f, s.alpha, s.size, true, false,
-                                       true, false, 0.0f);
+                                       true, false, 0.0f, s.tint);
                     return false;
                 });
             }

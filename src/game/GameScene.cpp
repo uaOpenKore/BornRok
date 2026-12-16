@@ -5041,6 +5041,43 @@ void GameScene::pumpStream(Application& app) {
                             //  generic impact ring; each skill shows only its own effect.)
                         }
                     }
+                    // The client's hit flashes for skills that hit like a blow (roBrowserLegacy SkillEffect
+                    // hitEffectId / firstHitEffectId, EffectManager.spamSkillHit): EF_HIT1 (the blue band and
+                    // sparks) and EF_HIT2 (the screen burst), on each of the packet's hits 0.2 s apart (the
+                    // first hit only for firstHit), as the blow lands.
+                    if (haveDst && sd.damage > 0 && sd.src != sd.dst) {
+                        struct HitFx { u16 skill; u8 each, first; };  // bit 0 EF_HIT1, bit 1 EF_HIT2
+                        static constexpr HitFx kHitFx[] = {
+                            {5, 3, 0},    // SM_BASH
+                            {11, 3, 0},   // MG_NAPALMBEAT
+                            {13, 1, 2},   // MG_SOULSTRIKE
+                            {21, 1, 0},   // MG_THUNDERSTORM
+                            {24, 2, 0},   // AL_RUWACH
+                            {46, 1, 2},   // AC_DOUBLE
+                            {47, 3, 0},   // AC_SHOWER
+                            {62, 2, 0},   // KN_BOWLINGBASH
+                            {148, 1, 0},  // AC_CHARGEARROW
+                            {267, 2, 0},  // MO_FINGEROFFENSIVE
+                        };
+                        for (const HitFx& h : kHitFx) {
+                            if (h.skill != sd.skillId) continue;
+                            Vec3 srcPos = dstPos;
+                            posOf(sd.src, srcPos);
+                            const float cx = -(srcPos.x - dstPos.x), cz = srcPos.z - dstPos.z;
+                            const int facing =
+                                static_cast<int>(std::lround(std::atan2(cx, cz) * 57.29578f + 360.0f)) % 360;
+                            const double land = time_ + std::clamp(static_cast<double>(sd.sdelay) / 2000.0, 0.05, 0.5);
+                            u32 seed = sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0) + sd.skillId;
+                            const int hits = std::clamp<int>(sd.div, 1, 10);
+                            for (int i = 0; i < hits; ++i) {
+                                const u8 fx = h.each | (i == 0 ? h.first : 0);
+                                const double at = land + 0.2 * i;
+                                if (fx & 1) meleeHits_.push_back({cfx::MeleeHit(at, ++seed, facing), sd.dst, dstPos});
+                                if (fx & 2) critBursts_.push_back({cfx::ScreenBurst(at, ++seed), sd.dst, dstPos});
+                            }
+                            break;
+                        }
+                    }
                     // Play the skill's own .str effect at the target (even on a miss), reusing the
                     // level-up StrEffect renderer. Keyed by the packet's numeric skill id. Skip ground
                     // AoE (fx.ground) -- those play once at the cell (ZC_NOTIFY_GROUNDSKILL), not

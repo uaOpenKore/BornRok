@@ -87,6 +87,8 @@ private:
     u32 cellIdx0_ = 0;
     std::array<std::vector<u32>, 4> edgeCells_;  // per side (1, 2, 4, 8): the cells along it with water by the edge
     u32 w_ = 0, h_ = 0;
+    std::vector<u8> wet_;                        // cells with water now (reshape drops the ones cut away)
+    bool wallDirty_ = false;                     // the cut changed: the wall moves with it
     float waterY_ = 0.0f;                        // the plane's local height
     bgfx::VertexBufferHandle wallVbh_ = BGFX_INVALID_HANDLE;
     u32 wallVerts_ = 0;

@@ -153,6 +153,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     w_ = W;
     h_ = H;
     waterY_ = waterY;
+    wet_ = wet;
     cellIdx_ = static_cast<u32>(idx.size());
     if (!verts.empty()) {
         constexpr int kEdgeReach = 20;
@@ -316,6 +317,11 @@ void WaterRenderer::reshape(const Gnd& gnd) {
     strips_ = strips0_;
     for (Strip& st : strips_) st.start = st.start - cellIdx0_ + cells;
     cellIdx_ = cells;
+    // the water left after the cut (the wall stands at its outer edge, not the map's)
+    std::fill(wet_.begin(), wet_.end(), u8{0});
+    for (const u32 c : quadCell_)
+        if (c < wet_.size() && !(c < cubes.size() && cubes[c].tileUp < 0)) wet_[c] = 1;
+    wallDirty_ = true;
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
     ibh_ = bgfx::createIndexBuffer(bgfx::copy(idx.data(), static_cast<u32>(idx.size() * sizeof(u32))),
                                    BGFX_BUFFER_INDEX32);
@@ -349,6 +355,7 @@ void WaterRenderer::destroy() {
     wallMask_ = 0;
     wallDy_ = 0.0f;
     for (auto& e : edgeCells_) e.clear();
+    wet_.clear();
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(reflSampler_)) bgfx::destroy(reflSampler_);
     if (bgfx::isValid(fade_)) bgfx::destroy(fade_);
@@ -430,16 +437,19 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
 void WaterRenderer::setWall(u8 mask, float dy) {
     if (!ready_) return;
     if (std::fabs(dy) < 0.05f) mask = 0;
-    if (mask == wallMask_ && std::fabs(dy - wallDy_) < 0.01f) return;
+    if (!wallDirty_ && mask == wallMask_ && std::fabs(dy - wallDy_) < 0.01f) return;
+    wallDirty_ = false;
     wallMask_ = mask;
     wallDy_ = dy;
     if (bgfx::isValid(wallVbh_)) bgfx::destroy(wallVbh_);
     wallVbh_ = BGFX_INVALID_HANDLE;
     wallVerts_ = 0;
     if (!mask) return;
-    // quads on the edge line, the texture tiling every 5 cells along the edge and up the wall like the surface
+    // quads on the cut line (S. 16.12: «стена должна быть на крае обрезки, иначе она заходит на другую карту»): per
+    // column/row, the outer side of its outermost water cell left after the cut; the texture tiling every 5 cells
+    // along the edge and up the wall like the surface
     std::vector<WVertex> v;
-    const float W = static_cast<float>(w_), H = static_cast<float>(h_), y0 = waterY_, y1 = waterY_ + dy;
+    const float W = static_cast<float>(w_), y0 = waterY_, y1 = waterY_ + dy;
     const float v0 = 0.0f, v1 = dy / 5.0f;
     auto quad = [&](float ax, float az, float bx, float bz, float ua, float ub) {
         const WVertex p0{ax, y0, az, ua, v0, 0xffffffffu}, p1{bx, y0, bz, ub, v0, 0xffffffffu};
@@ -448,13 +458,30 @@ void WaterRenderer::setWall(u8 mask, float dy) {
     };
     for (int side = 0; side < 4; ++side) {
         if (!(mask & (1u << side))) continue;
+        const int iW = static_cast<int>(w_), iH = static_cast<int>(h_);
+        constexpr int kReach = 40;  // past the cut: the rim cut reaches up to ~30 cells in
+        auto wetAt = [&](int x, int y) { return wet_[static_cast<usize>(x) + static_cast<usize>(y) * w_] != 0; };
         for (const u32 c : edgeCells_[side]) {
+            const int ci = static_cast<int>(c);
             const float a = static_cast<float>(c), b = a + 1.0f, ua = a / 5.0f, ub = b / 5.0f;
+            int at = -1;  // the outermost cell with water left along this column/row
             switch (side) {
-                case 0: quad(W - a, 0.0f, W - b, 0.0f, ua, ub); break;  // world z low
-                case 1: quad(W - a, H, W - b, H, ua, ub); break;        // world z high
-                case 2: quad(W, a, W, b, ua, ub); break;                // cell x low = world x high
-                default: quad(0.0f, a, 0.0f, b, ua, ub); break;         // world x low
+                case 0:
+                    for (int y = 0; y < std::min(kReach, iH) && at < 0; ++y) if (wetAt(ci, y)) at = y;
+                    if (at >= 0) quad(W - a, static_cast<float>(at), W - b, static_cast<float>(at), ua, ub);
+                    break;
+                case 1:
+                    for (int y = iH - 1; y >= std::max(0, iH - kReach) && at < 0; --y) if (wetAt(ci, y)) at = y;
+                    if (at >= 0) quad(W - a, static_cast<float>(at + 1), W - b, static_cast<float>(at + 1), ua, ub);
+                    break;
+                case 2:
+                    for (int x = 0; x < std::min(kReach, iW) && at < 0; ++x) if (wetAt(x, ci)) at = x;
+                    if (at >= 0) quad(W - static_cast<float>(at), a, W - static_cast<float>(at), b, ua, ub);
+                    break;
+                default:
+                    for (int x = iW - 1; x >= std::max(0, iW - kReach) && at < 0; --x) if (wetAt(x, ci)) at = x;
+                    if (at >= 0) quad(W - static_cast<float>(at + 1), a, W - static_cast<float>(at + 1), b, ua, ub);
+                    break;
             }
         }
     }

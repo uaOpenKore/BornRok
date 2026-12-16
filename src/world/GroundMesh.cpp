@@ -48,7 +48,7 @@ GroundVertex makeVert(f32 x, f32 y, f32 z, f32 u, f32 v, u32 color) {
 }
 } // namespace
 
-GroundMesh GroundMesh::build(const Gnd& gnd) {
+GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded) {
     const u32 W = gnd.width(), H = gnd.height();
     const auto& cubes = gnd.cubes();
     const auto& surfs = gnd.surfaces();
@@ -155,6 +155,52 @@ GroundMesh GroundMesh::build(const Gnd& gnd) {
                 quads.push_back(q);
             }
         }
+    }
+
+    // The cut's edge closed (seamless warps): where the seams dropped a neighbour cell, the cell left gets a wall of its
+    // top tile's texture from its edge down to the map's lowest ground, the tile repeated every cube of height, so a
+    // mountain cut through shows a face, not its hollow inside.
+    if (loaded && loaded->size() == cubes.size()) {
+        f32 low = -1e30f;  // RO heights grow downward: the lowest ground is the largest
+        for (const GndCube& lc : *loaded)
+            if (lc.tileUp >= 0)
+                for (f32 h : lc.height) low = std::max(low, h);
+        const f32 bottom = low + 10.0f;
+        auto dropped = [&](i32 nx, i32 ny) {
+            if (nx < 0 || ny < 0 || nx >= static_cast<i32>(W) || ny >= static_cast<i32>(H)) return false;
+            const usize i = static_cast<usize>(ny) * W + static_cast<usize>(nx);
+            return cubes[i].tileUp < 0 && (*loaded)[i].tileUp >= 0;
+        };
+        for (u32 y = 0; y < H; ++y)
+            for (u32 x = 0; x < W; ++x) {
+                const GndCube& c = cubeAt(x, y);
+                if (!surfaceOk(c.tileUp)) continue;
+                const GndSurface& s = surfs[c.tileUp];
+                const u32 col = packColor(s.color);
+                const f32 xm = static_cast<f32>(W - x), xm1 = static_cast<f32>(W - (x + 1));
+                const f32 fy = static_cast<f32>(y);
+                const auto wall = [&](f32 ax, f32 ha, f32 az, f32 bx, f32 hb, f32 bz) {
+                    const f32 d = bottom - std::min(ha, hb);
+                    if (d <= 0.5f) return;
+                    const int n = std::max(1, static_cast<int>(std::ceil(d / 10.0f)));
+                    const f32 sa = std::max(0.0f, bottom - ha) / n, sb = std::max(0.0f, bottom - hb) / n;
+                    for (int k = 0; k < n; ++k) {
+                        Quad q;
+                        q.tex = s.textureId;
+                        q.v[0] = makeVert(ax, ha + sa * k, az, s.u[0], s.v[0], col);
+                        q.v[1] = makeVert(bx, hb + sb * k, bz, s.u[1], s.v[1], col);
+                        q.v[2] = makeVert(ax, ha + sa * (k + 1), az, s.u[2], s.v[2], col);
+                        q.v[3] = makeVert(bx, hb + sb * (k + 1), bz, s.u[3], s.v[3], col);
+                        setNormal(q);
+                        quads.push_back(q);
+                    }
+                };
+                const i32 ix = static_cast<i32>(x), iy = static_cast<i32>(y);
+                if (dropped(ix, iy - 1)) wall(xm, c.height[0], fy, xm1, c.height[1], fy);
+                if (dropped(ix, iy + 1)) wall(xm, c.height[2], fy + 1, xm1, c.height[3], fy + 1);
+                if (dropped(ix - 1, iy)) wall(xm, c.height[0], fy, xm, c.height[2], fy + 1);
+                if (dropped(ix + 1, iy)) wall(xm1, c.height[1], fy, xm1, c.height[3], fy + 1);
+            }
     }
 
     // Group quads by block of cells, then by texture: each (block, texture) is one contiguous index batch with its

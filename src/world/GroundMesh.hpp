@@ -33,7 +33,10 @@ struct GroundMesh {
     std::vector<u32> indices;
     std::vector<GroundBatch> batches;
 
-    static GroundMesh build(const Gnd& gnd);
+    // loaded: the cubes before the seams' cut (seamless warps). Given, every cell whose neighbour the cut dropped gets
+    // a wall of its own ground texture down to the map's lowest ground (S. 16.12: «текстурами земли нужно также как и
+    // водой закрывать края, а то горы пустые получаются»).
+    static GroundMesh build(const Gnd& gnd, const std::vector<GndCube>* loaded = nullptr);
 
     // Build the per-pixel lightmap image for a map: a (width*lmW) x (height*lmH) RGBA
     // texture, each ground cell's lmW*lmH (usually 8x8) lightmap tile placed at its map

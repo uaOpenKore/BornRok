@@ -8831,6 +8831,7 @@ void GameScene::startSeams() {
         std::string sig;
         bool skip = false;  // cut as last time: blended (it shapes the current map) but not rebuilt
         float ox = 0.0f, oz = 0.0f;  // its world offset (the current map's world)
+        std::vector<GndCube> loaded;  // its cubes before the cut: the mesh closes the cut's edge
     };
     std::vector<Job> jobs;
     const MapData& od = renderer_.data();
@@ -8856,6 +8857,7 @@ void GameScene::startSeams() {
     // grass band between Prontera's wall and the field)
     jobs.push_back({mapBase_, od.gnd, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
     jobs.back().gnd.cubesMutable() = od.cubesLoaded;
+    jobs.back().loaded = od.cubesLoaded;
     if (od.surfacesLoaded) jobs.back().gnd.surfacesMutable().resize(od.surfacesLoaded);  // the last seams' copies out
     jobs.back().grass = renderer_.grassSnapshot();
     bool any = renderer_.groundBlended();
@@ -8865,6 +8867,7 @@ void GameScene::startSeams() {
         if (!sm.beside && !sm.r->groundBlended()) continue;
         Job j{sm.name, nd.gnd, sm.beside ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
         j.gnd.cubesMutable() = nd.cubesLoaded;
+        j.loaded = nd.cubesLoaded;
         if (nd.surfacesLoaded) j.gnd.surfacesMutable().resize(nd.surfacesLoaded);
         j.grass = sm.r->grassSnapshot();
         if (sm.beside) {
@@ -8969,7 +8972,7 @@ void GameScene::startSeams() {
                     g.skip = true;
                     continue;
                 }
-                g.mesh = GroundMesh::build(jobs[i].gnd);
+                g.mesh = GroundMesh::build(jobs[i].gnd, &jobs[i].loaded);
                 g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
                 if (jobs[i].grass) {
                     GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);

@@ -4146,6 +4146,116 @@ namespace {
 int clientHeading(float x, float y);
 }  // namespace
 
+SpeckPuffs::SpeckPuffs(int kind, double born, std::uint32_t seed)
+    : kind_(kind), life_(kind == 2 ? 200 : 300), born_(born), rnd_{seed} {}
+
+void SpeckPuffs::start() {
+    const bool white = kind_ == 0;
+    const int count = white ? 1 : 4;
+    const int riseN = white ? 16 : 11, sizeN = 11;
+    const float riseK = white ? 0.01f : 0.005f, riseB = white ? 0.1f : 0.08f;
+    const float sizeK = white ? 0.1f : 0.05f, sizeB = white ? 3.0f : 2.0f, reach = white ? 2.5f : 3.5f;
+    for (int set = 0; set < 30; ++set)
+        for (int i = 0; i < count; ++i) {
+            Speck s;
+            s.sink = rnd_.range(riseN) * riseK + riseB;
+            s.size = rnd_.range(sizeN) * sizeK + sizeB;
+            s.process = -rnd_.range(26);
+            s.at.y = static_cast<float>(-rnd_.range(8));
+            const int way = rnd_.range(360);
+            s.at.x = cosDeg(static_cast<float>(way)) * reach;
+            s.at.z = sinDeg(static_cast<float>(way)) * reach;
+            for (float& a : s.angles) a = static_cast<float>(rnd_.range(360));
+            specks_.push_back(s);
+        }
+    if (kind_ >= 2) return;
+    static const int kTex[4] = {1, 2, 3, 2};
+    for (int quarter = 0; quarter < 4; ++quarter)
+        for (int t = 0; t < 4; ++t)
+            for (int i = 0; i < 4; ++i) {
+                Puff p;
+                p.tex = kTex[t];
+                p.size = rnd_.range(11) * 0.2f + 2.5f;
+                p.heading = rnd_.range(90) + quarter * 90;
+                if (p.heading >= 360) p.heading -= 360;
+                p.process = -rnd_.range(11);
+                for (int unread = 0; unread < 4; ++unread) rnd_.range(360);
+                p.at = Vec3{cosDeg(static_cast<float>(p.heading)) * 4.0f, 0.0f, sinDeg(static_cast<float>(p.heading)) * 4.0f};
+                puffs_.push_back(p);
+            }
+}
+
+void SpeckPuffs::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    const long at = kind_ == 0 ? 35 : 0;
+    // an angle drifting toward its goal (3 a tick up, 2 down), and once past it a new goal beyond
+    const auto drift = [&](float* a) {
+        if (a[1] > a[0]) {
+            a[0] = std::min(359.0f, a[0] + 3.0f);
+            if (a[0] > a[1]) { const int r = static_cast<int>(a[0]); a[1] = static_cast<float>(r == 0 ? 0 : rnd_.range(r)); }
+        } else {
+            a[0] = std::max(0.0f, a[0] - 2.0f);
+            if (a[0] <= a[1]) { const int r = static_cast<int>(a[0]); a[1] = static_cast<float>(359 - (r == 0 ? 0 : rnd_.range(r))); }
+        }
+    };
+    while (ticks_ < due && ticks_ < life_) {
+        for (Speck& s : specks_) {
+            if (++s.process <= 0) continue;
+            s.alpha = std::max(0, s.alpha + (s.process >= 30 ? -2 : 5));
+            drift(&s.angles[0]);
+            drift(&s.angles[2]);
+            if (s.at.y < 0) {
+                s.at.x += sinDeg(static_cast<float>(static_cast<int>(s.angles[0]))) * 0.03f;
+                s.at.z += sinDeg(static_cast<float>(static_cast<int>(s.angles[2]))) * 0.03f;
+            }
+            s.at.y -= s.sink;
+        }
+        for (Puff& p : puffs_) {
+            if (++p.process <= 0) continue;
+            if (p.process <= 90) {
+                p.at.x += cosDeg(static_cast<float>(p.heading)) * 0.03f;
+                p.at.z += sinDeg(static_cast<float>(p.heading)) * 0.03f;
+                p.at.y = -4.0f - sinDeg(static_cast<float>((p.process * 2) % 360)) * 0.03f * 50.0f;
+            }
+            if (p.process <= 25) p.alpha += 2;
+            if (p.process > 70) p.alpha = std::max(0, p.alpha - 1);
+        }
+        if (ticks_ == at) start();  // (the master launches them after its primitives have moved)
+        ++ticks_;
+    }
+}
+
+void SpeckPuffs::draw(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight,
+                      const Vec3& camUp) const {
+    const auto square = [&](const Vec3& at, float size, const Texture* t, int alpha, int r, int g, int b, bool added) {
+        if (!t || alpha <= 0) return;
+        const Vec3 w = toWorld(at);
+        const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
+        const auto corner = [&](int angle) {
+            const float cx = cosDeg(static_cast<float>(angle)) * size * kWorldPerUnit;
+            const float cy = sinDeg(static_cast<float>(angle)) * size * kWorldPerUnit;
+            return Vec3{c.x + camRight.x * cx + camUp.x * cy, c.y + camRight.y * cx + camUp.y * cy,
+                        c.z + camRight.z * cx + camUp.z * cy};
+        };
+        Quad q;
+        q.tex = t;
+        q.abgr = packColor(r, g, b, std::min(255, alpha));
+        q.src = kSrcAlpha, q.dst = added ? kOne : kInvSrcAlpha;
+        // one (45) (0,1), two (135) (1,1), three (225) (1,0), four (315) (0,0)
+        q.p[0] = corner(315), q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = corner(225), q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = corner(45), q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = corner(135), q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    };
+    const bool white = kind_ == 0;
+    for (const Speck& s : specks_)
+        if (s.process > 0 && s.at.y <= 0.0f)  // (one below the ground is not drawn)
+            square(s.at, s.size, tex[0], s.alpha, white ? 255 : 105, white ? 255 : 105, white ? 255 : 225, true);
+    for (const Puff& p : puffs_)
+        if (p.process > 0) square(p.at, p.size, tex[p.tex], p.alpha, 255, 255, 255, false);
+}
+
 void Rainbow::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 300) {

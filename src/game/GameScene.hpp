@@ -568,6 +568,8 @@ private:
     std::vector<HitStreaksFx> hitStreaks_;  // EF_HITLINE4-7 (the Taekwon kicks)
     struct ConfettiFx { cfx::Confetti eff; Vec3 pos; };
     struct RainbowFx { cfx::Rainbow eff; Vec3 pos; Vec3 across; bool set = false; };
+    struct SpeckPuffsFx { cfx::SpeckPuffs eff; Vec3 pos; };
+    std::vector<SpeckPuffsFx> speckPuffs_;  // EF_PEONG, EF_MOVE_COORDINATE, EF_STORMKICK4/5, where made
     std::vector<RainbowFx> rainbows_;  // EF_RAINBOW, where the unit was
     std::vector<ConfettiFx> confetti_;  // EF_COLORPAPER / 2 (the wedding), where it was thrown
     std::vector<cfx::Fireworks> fireworks_;  // EF_POKJUK over the player, until the map changes

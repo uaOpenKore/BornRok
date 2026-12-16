@@ -755,6 +755,36 @@ private:
     Spark sparks_[4];
 };
 
+// Specks of light rising and puffs of smoke bursting (roBrowserLegacy Rag/StormLight.js + Peong.js, CRagEffect
+// WhiteLightTrail / TexturedScatterArc, PP_PEONGUP / PP_PEONG): where it was made, at its tick (EF_PEONG 35, else 0),
+// 30 sets of specks -- camera-facing whitelight.tga squares, added, each 3.5 (white: 2.5) out and up to 7 up, waiting
+// up to 25 ticks, brightening 5 a tick (from their 30th fading 2), rising 0.08-0.13 (white 0.1-0.25) a tick and
+// wandering while above the ground; pale blue (105,105,225) four a set 2-2.5 across, or white one a set 3-4 across --
+// and (EF_PEONG, EF_MOVE_COORDINATE) for each quarter turn four sets of four puffs (peong1, 2, 3, 2), camera-facing,
+// 2.5-4.5 across, blended, from 4 out and 4 up heading out within their quarter, waiting up to 10 ticks, then for 90
+// ticks drifting out 0.03 a tick rising and falling once (1.5 at the top), brightening 2 a tick for 25 and from their
+// 71st fading 1. Kinds: 0 EF_PEONG (white specks, puffs, 300 ticks), 1 EF_MOVE_COORDINATE (pale, puffs, 300),
+// 2 EF_STORMKICK4 (pale, 200), 3 EF_STORMKICK5 (pale, 300).
+class SpeckPuffs {
+public:
+    SpeckPuffs(int kind, double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= life_; }
+    // tex: whitelight, peong1, peong2, peong3
+    void draw(QuadBatch& out, const Texture* const tex[4], const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Speck { float sink = 0, size = 2; int process = 0, alpha = 0; float angles[4] = {}; Vec3 at; };
+    struct Puff { float size = 2.5f; int heading = 0, process = 0, alpha = 0, tex = 1; Vec3 at; };
+    void start();
+    int kind_, life_;
+    double born_ = 0.0;
+    ClientRand rnd_;
+    long ticks_ = 0;
+    std::vector<Speck> specks_;
+    std::vector<Puff> puffs_;
+};
+
 // A rainbow (EF_RAINBOW, roBrowserLegacy Rag/Rainbow.js, CRagEffect Rainbow, PP_RAINBOW drawn by RenderRainbow):
 // where the unit was, a half circle 50 across and twice as high standing across the way the camera looked then, in
 // seven bands (red, orange, yellow, green, blue, indigo, violet, each 5 in 100 inward) of 21 pieces each, added, each

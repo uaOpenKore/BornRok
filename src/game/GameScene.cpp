@@ -2609,6 +2609,7 @@ void GameScene::onExit(Application& app) {
     fireworks_.clear();
     confetti_.clear();
     rainbows_.clear();
+    speckPuffs_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -9796,6 +9797,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     fireworks_.clear();
     confetti_.clear();
     rainbows_.clear();
+    speckPuffs_.clear();
     pokSounds_.clear();
     npcStops_.clear();
     quadRings_.clear();
@@ -12203,6 +12205,11 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             levelSlashes_.push_back({cfx::LevelSlashes(time_, 65, 2.0f, false, 200), gid, at, "ring_blue.tga"});
             return true;
         }
+        case 411: case 1150: case 462: case 463:  // EF_PEONG / EF_MOVE_COORDINATE (Peong.js), EF_STORMKICK4/5 (StormLight.js)
+            speckPuffs_.push_back({cfx::SpeckPuffs(effectId == 411 ? 0 : effectId == 1150 ? 1 : effectId == 462 ? 2 : 3, time_, seed), at});
+            if (effectId == 462 || effectId == 463)  // T_회피.wav at tick 15 (EF_STORMKICK5's motion 37: not here)
+                timedSfx_.push_back({time_ + 15 * cfx::kTickSec, "effect/t_\xc8\xb8\xc7\xc7.wav", gid, at});
+            return true;
         case 410:  // EF_RAINBOW (Rainbow.js)
             if (rainbows_.size() >= 8) rainbows_.erase(rainbows_.begin());
             rainbows_.push_back({cfx::Rainbow(time_), at, Vec3{}});
@@ -18906,6 +18913,17 @@ void GameScene::render(Application& app) {
                     f.eff.advance(time_);
                     f.eff.draw(cfxBatch_, [&](const std::string& n) { return fxTexture(app, n); }, f.pos, pass.right,
                                pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Specks of light and puffs of smoke (EF_PEONG, EF_MOVE_COORDINATE, EF_STORMKICK4/5), where made.
+            if (!speckPuffs_.empty()) {
+                std::erase_if(speckPuffs_, [&](const SpeckPuffsFx& s) { return s.eff.finished(time_); });
+                const Texture* tex[4] = {fxTexture(app, "whitelight.tga"), fxTexture(app, "peong1.tga"),
+                                         fxTexture(app, "peong2.tga"), fxTexture(app, "peong3.tga")};
+                for (SpeckPuffsFx& s : speckPuffs_) {
+                    s.eff.advance(time_);
+                    s.eff.draw(cfxBatch_, tex, s.pos, pass.right, pass.up);
                 }
                 cfxBatch_.flush(pass);
             }

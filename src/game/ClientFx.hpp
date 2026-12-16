@@ -1344,7 +1344,7 @@ private:
 // over yellow), Bash3D4 (EF_BASH3D4: 6 sets, grey over white).
 class FanBeams {
 public:
-    enum class Kind : std::uint8_t { Bash3D, Bash3D3, Bash3D4 };
+    enum class Kind : std::uint8_t { Bash3D, Bash3D3, Bash3D4, Bash3D2 };
     FanBeams(Kind kind, double born, std::uint32_t seed);
     void advance(double now);
     bool finished(double now) const;

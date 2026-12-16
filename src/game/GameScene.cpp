@@ -5103,6 +5103,17 @@ void GameScene::pumpStream(Application& app) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         pressures_.push_back({cfx::Pressure(time_, sd.dst * 2654435761u + 367u), sd.dst, dstPos, false, time_});
                     }
+                    // Glacier Fist (371, CH_TIGERFIST): the client's EF_GUMGANG3 yellow cross of rings on the champion
+                    // and EF_BASH3D2 beams on the one struck, mon_맹룡과강.wav at tick 5 (roBrowserLegacy
+                    // effectIdOnCaster 263, effectId 377; Rag/CastRing.js cross level 1, Rag/FanBeam.js kind 2)
+                    if (haveDst && sd.skillId == 371 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        Vec3 cp;
+                        if (posOf(sd.src, cp)) spinCrosses_.push_back({cfx::SpinCross(time_, 300, 1), sd.src, 371, cp});
+                        fanBeams_.push_back({cfx::FanBeams(cfx::FanBeams::Kind::Bash3D2, time_, sd.dst * 2654435761u + 377u),
+                                             sd.dst, dstPos, time_ + 5 * cfx::kTickSec,
+                                             "effect/mon_\xb8\xcd\xb7\xe6\xb0\xfa\xb0\xad.wav"});
+                    }
                     // Martyr's Reckoning (368, PA_SACRIFICE, an attack here): the client's EF_BASH3D beams on the one
                     // struck, its sound (세크리파이스.wav) at tick 22 (roBrowserLegacy effectId 366, Rag/FanBeam.js)
                     if (haveDst && sd.skillId == 368 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
@@ -15741,7 +15752,7 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(s.gid); a != actors_.end()) s.pos = a->second.pos;
                     s.eff.advance(time_);
                     const char* t = s.skill == 285 ? "ring_red.tga" : s.skill == 286 ? "ring_blue.tga"
-                                  : s.skill == 287 ? "magic_green.tga" : "ring_white.tga";
+                                  : s.skill == 287 ? "magic_green.tga" : s.skill == 371 ? "ring_yellow.tga" : "ring_white.tga";
                     s.eff.draw(cfxBatch_, fxTexture(app, t), s.pos);
                 }
                 cfxBatch_.flush(pass);

@@ -1088,13 +1088,14 @@ const FanKind& fanKind(FanBeams::Kind k) {
     static const FanKind k0{true, 20, 15, 12, {{2, 0, 250, 250, true}, {5, 250, 0, 0, true}}};
     static const FanKind k4{true, 20, 15, 12, {{2, 0, 0, 250, true}, {5, 250, 250, 0, false}}};
     static const FanKind k5{true, 20, 15, 12, {{2, 50, 50, 50, true}, {5, 250, 250, 250, false}}};
-    return k == FanBeams::Kind::Bash3D ? k0 : k == FanBeams::Kind::Bash3D3 ? k4 : k5;
+    static const FanKind k2{false, 10, 3, 11, {{1, 0, 0, 250, true}, {2, 250, 250, 0, true}}};  // EF_BASH3D2
+    return k == FanBeams::Kind::Bash3D ? k0 : k == FanBeams::Kind::Bash3D3 ? k4 : k == FanBeams::Kind::Bash3D2 ? k2 : k5;
 }
 }  // namespace
 
 FanBeams::FanBeams(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
     ClientRand rnd{seed};
-    const int sets = kind == Kind::Bash3D ? 5 : 6;
+    const int sets = kind == Kind::Bash3D ? 5 : kind == Kind::Bash3D2 ? 8 : 6;
     for (int set = 0; set < sets; ++set)
         for (int i = 0; i < 4; ++i) {
             Beam b;
@@ -1368,7 +1369,7 @@ void SpinCross::advance(double now) {
             r.distance += 0.3f;
             r.riseAngle = std::max(40, r.riseAngle - 1);
             if (r.process > 10) r.alphaB = std::max(0, r.alphaB - (level_ == 2 ? 8 : 2));
-            else r.alphaB += 20;
+            else r.alphaB += level_ == 1 ? 10 : 20;
             const int phase = (index * 90 + r.process) % 360;
             for (int s = 0; s < 21; ++s) {
                 const float full = sinDeg(static_cast<float>(s * 9)) * (level_ == 2 ? 15.0f : 25.0f);

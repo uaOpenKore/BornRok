@@ -409,6 +409,8 @@ private:
     void startHeal(u32 gid, const Vec3& at);
     struct AgiStreakFx { cfx::AgiStreaks eff; u32 gid = 0; Vec3 pos; };
     std::vector<AgiStreakFx> agiStreaks_;  // Increase Agility's streaks (EF_INCAGILITY)
+    struct MeleeHitFx { cfx::MeleeHit eff; u32 gid = 0; Vec3 pos; };
+    std::vector<MeleeHitFx> meleeHits_;  // the client's hit (EF_HIT1) on connecting blows
     Texture auraSparkleTex_, auraRingTex_, auraOrbTex_, auraOrb2Tex_;
     bool auraTexTried_ = false;
     cfx::QuadBatch cfxBatch_;

@@ -447,6 +447,55 @@ private:
     std::vector<Streak> streaks_;
 };
 
+// The melee hit (EF_HIT1, roBrowserLegacy Rag/MeleeHit.js + Cylinder.js Band, CRagEffect Hit1): where the hit is, the
+// way the hit one faces: a band of ring_blue.tga, 10 across where it starts and 5 where it ends, 3.5 long, thrown
+// that way from 10 up at 0.7 a tick slowing to half over its 10 ticks, fading over its last 5 (alpha blended); and
+// four white sparks of the sprite particle1, two flying up to 40 degrees either side of that way and up to 50 up or
+// down, from 4 to 7 out, at 0.6 to 1.49 a tick slowing to half, and two thrown up from behind, falling back ever
+// faster and bouncing off the ground; for 6 to 29 ticks each, fading all their time, each drawn three times (where it
+// is and the two ticks before, fainter and smaller). Client units from the hit one's feet; `facing` in degrees
+// (the client's heading: forward is (sin, cos) in its x, z).
+class MeleeHit {
+public:
+    MeleeHit(double born, std::uint32_t seed, int facing);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ > 31; }
+    double born() const { return born_; }
+    void drawBand(QuadBatch& out, const Texture* ring, const Vec3& base) const;
+    // each spark drawn: its world place, size and alpha (0..1), the oldest first
+    template <class Fn>
+    void eachSpark(const Vec3& base, Fn&& fn) const {
+        for (const Spark& s : sparks_) {
+            if (s.tick < 1 || s.tick > s.duration + 1) continue;
+            for (int i = 2; i >= 0; --i) {
+                if (s.tick - i < 1) continue;
+                const Vec3 w = toWorld(s.trail[i]);
+                fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, s.size - i * (s.size / 3.0f) / 2.0f,
+                   std::max(0.0f, s.alpha - i * (s.alpha / 3.0f)) / 255.0f);
+            }
+        }
+    }
+
+private:
+    struct Spark {
+        bool falls = false;
+        float row[3] = {};  // the way it flies (its turn's z row)
+        Vec3 offset{}, flown{};
+        float speed = 0, slowing = 0, lift = 0, pull = 0, size = 0, alpha = 254, fading = 0;
+        int duration = 0, tick = 0;
+        Vec3 trail[3] = {};
+    };
+    void tick();
+    double born_ = 0.0;
+    ClientRand rnd_;
+    int ticks_ = 0, facing_ = 0;
+    // the band
+    float rise_ = 0.7f, riseAccel_ = 0.0f, bandAlpha_ = 254, bandFade_ = 0;
+    Vec3 bandAt_{};
+    float turn_[3][3] = {};
+    Spark sparks_[4];
+};
+
 // The aura a unit at `level` of job `cls` shows (CGameActor::UpdateMaxLevelAura / AM_MAKE_LEVEL99_EFFECT for this
 // server's jobs): 0 none, 1 the level 99 aura, 2 the baby's.
 int level99AuraKind(unsigned cls, unsigned level);

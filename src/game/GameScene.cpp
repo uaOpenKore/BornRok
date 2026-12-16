@@ -2394,6 +2394,7 @@ void GameScene::onExit(Application& app) {
     sightFx_.clear();
     healBursts_.clear();
     agiStreaks_.clear();
+    meleeHits_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -4851,6 +4852,20 @@ void GameScene::pumpStream(Application& app) {
                         const bool haveDst = posOf(ad.dst, dstPos);
                         const bool haveSrc = posOf(ad.src, srcPos);
                         const bool toPlayer = (ad.dst == app.session().accountId);
+                        // The client's hit (EF_HIT1) on every connecting blow (CGameActor::ProcessHitMessage):
+                        // the hit one faces its attacker; a double attack hits twice 0.2 s apart, a left hand
+                        // after them.
+                        if (haveDst && haveSrc && ad.damage > 0 && ad.src != ad.dst && ad.type != 1 && ad.type != 2 &&
+                            ad.type != 3) {
+                            const float cx = -(srcPos.x - dstPos.x), cz = srcPos.z - dstPos.z;
+                            const int facing = static_cast<int>(std::lround(std::atan2(cx, cz) * 57.29578f + 360.0f)) % 360;
+                            const int hits = ad.type == 8 ? 2 : 1;
+                            u32 seed = ad.dst * 2654435761u + static_cast<u32>(time_ * 1000.0);
+                            for (int i = 0; i < hits; ++i)
+                                meleeHits_.push_back({cfx::MeleeHit(time_ + 0.2 * i, ++seed, facing), ad.dst, dstPos});
+                            if (ad.damage2 > 0)
+                                meleeHits_.push_back({cfx::MeleeHit(time_ + 0.35, ++seed, facing), ad.dst, dstPos});
+                        }
                         if (haveDst && ad.damage > 0) {  // a real hit: flinch the victim (dmotion-timed)
                             const double hurtSecs = ad.dmotion > 0
                                                         ? std::clamp(ad.dmotion / 1000.0, 0.2, 0.8)
@@ -8342,6 +8357,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     sightFx_.clear();
     healBursts_.clear();
     agiStreaks_.clear();
+    meleeHits_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15764,6 +15780,33 @@ void GameScene::render(Application& app) {
                     ++it;
                 }
                 cfxBatch_.flush(pass);
+            }
+            // Melee hits (EF_HIT1): the blue band and the particle1 sparks at the hit one.
+            if (!meleeHits_.empty()) {
+                meleeHits_.erase(std::remove_if(meleeHits_.begin(), meleeHits_.end(),
+                                                [&](const MeleeHitFx& m) { return m.eff.finished(time_); }),
+                                 meleeHits_.end());
+                if (!soulSpriteTried_) {
+                    soulSpriteTried_ = true;
+                    soulSprite_.loadActor(app.vfs(), "particle1");
+                    log::info("melee hit: sprite particle1 ready={}", soulSprite_.ready());
+                }
+                const Texture* ring = fxTexture(app, "ring_blue.tga");
+                for (MeleeHitFx& m : meleeHits_) {
+                    if (time_ < m.eff.born()) continue;
+                    m.eff.advance(time_);
+                    m.eff.drawBand(cfxBatch_, ring, m.pos);  // where the hit was: it does not follow
+                }
+                cfxBatch_.flush(pass);
+                if (soulSprite_.ready())
+                    for (const MeleeHitFx& m : meleeHits_) {
+                        if (time_ < m.eff.born()) continue;
+                        m.eff.eachSpark(m.pos, [&](const Vec3& p, float size, float alpha) {
+                            soulSprite_.setFrameInterp(app.fxInterp());
+                            soulSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, m.eff.born(), 0.0f, alpha, size,
+                                                    true, true, true);
+                        });
+                    }
             }
             // Increase Agility's rising streaks (EF_INCAGILITY), following the unit.
             if (!agiStreaks_.empty()) {

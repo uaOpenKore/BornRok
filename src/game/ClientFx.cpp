@@ -1058,6 +1058,107 @@ void AgiStreaks::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
     }
 }
 
+// ---- Melee hit ----------------------------------------------------------------------------------------------------
+
+MeleeHit::MeleeHit(double born, std::uint32_t seed, int facing) : born_(born), rnd_{seed}, facing_(facing) {
+    // the band: turned -90 about x (lying along the way), then `facing` about up; 10 up
+    riseAccel_ = -(0.7f / 10.0f) * 0.5f;
+    const float cy = cosDeg(static_cast<float>(facing)), sy = sinDeg(static_cast<float>(facing));
+    const float t[3][3] = {{cy, 0, -sy}, {-sy, 0, -cy}, {0, 1, 0}};
+    std::copy(&t[0][0], &t[0][0] + 9, &turn_[0][0]);
+    bandAt_ = {0, -10, 0};
+    for (int k = 0; k < 4; ++k) {
+        Spark& s = sparks_[k];
+        s.falls = k >= 2;
+        // aim: a heading up to 40 either side of the way (the falling ones: of behind), a pitch up to 50 up or down,
+        // 4 to 7 out (the client's order of random numbers)
+        const int heading = rnd_.range(80) + (s.falls ? facing + 140 : facing - 40);
+        const int pitch = rnd_.range(100) - 50;
+        const int out = rnd_.range(4) + 4;
+        // Y(heading) then X(pitch): row 2 = (cp sy, -sp, cp cy)
+        const float hy = static_cast<float>(heading), pp = static_cast<float>(pitch);
+        const float r2[3] = {cosDeg(pp) * sinDeg(hy), -sinDeg(pp), cosDeg(pp) * cosDeg(hy)};
+        s.offset = {r2[0] * out, r2[1] * out - 10.0f, r2[2] * out};
+        if (s.falls) {
+            s.duration = rnd_.range(24) + 6;
+            s.speed = static_cast<float>(rnd_.range(90) + 60) / 100.0f;
+            s.lift = -static_cast<float>(rnd_.range(90) + 30) / 100.0f;
+            s.pull = -(s.lift / s.duration) * 2.0f;
+            // it flies level: its turn is the heading's alone
+            s.row[0] = sinDeg(hy), s.row[1] = 0, s.row[2] = cosDeg(hy);
+        } else {
+            s.speed = static_cast<float>(rnd_.range(90) + 60) / 100.0f;
+            s.duration = rnd_.range(24) + 6;
+            std::copy(r2, r2 + 3, s.row);
+        }
+        s.size = static_cast<float>(rnd_.range(100) + 60) / 100.0f;
+        s.slowing = -(s.speed / s.duration) / 2.0f;
+        s.fading = -s.alpha / s.duration;  // fades out all its time
+        for (Vec3& p : s.trail) p = s.offset;
+    }
+}
+
+void MeleeHit::tick() {
+    const int t = ticks_++;
+    // the band
+    if (t < 10) {
+        rise_ += riseAccel_;
+        // (0, -rise, 0) turned: along the way
+        bandAt_ = {bandAt_.x - rise_ * turn_[1][0], bandAt_.y - rise_ * turn_[1][1], bandAt_.z - rise_ * turn_[1][2]};
+        if (t == 5) bandFade_ = -bandAlpha_ / 5.0f;
+        bandAlpha_ = std::clamp(bandAlpha_ + bandFade_, 0.0f, 254.0f);
+    }
+    for (Spark& s : sparks_) {
+        if (s.tick > s.duration) {
+            ++s.tick;
+            continue;
+        }
+        s.speed += s.slowing;
+        if (s.falls) s.lift += s.pull;
+        s.flown.x += s.speed * s.row[0];
+        s.flown.y += s.falls ? s.lift : s.speed * s.row[1];
+        s.flown.z += s.speed * s.row[2];
+        Vec3 p{s.offset.x + s.flown.x, s.offset.y + s.flown.y, s.offset.z + s.flown.z};
+        // a falling one bounces off the ground (down is +y), a third as fast again
+        if (s.falls && s.lift > 0 && p.y > 0.0f) s.lift /= -1.5f;
+        s.alpha = std::max(0.0f, s.alpha + s.fading);
+        s.trail[2] = s.trail[1], s.trail[1] = s.trail[0], s.trail[0] = p;
+        ++s.tick;
+    }
+}
+
+void MeleeHit::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ <= 32) tick();
+}
+
+void MeleeHit::drawBand(QuadBatch& out, const Texture* ring, const Vec3& base) const {
+    if (!ring || ticks_ < 1 || ticks_ > 10 || bandAlpha_ <= 0) return;
+    constexpr float inner = 5.0f, outer = 10.0f, height = 3.5f;
+    const auto point = [&](float x, float y, float z) {
+        const Vec3 c{x * turn_[0][0] + y * turn_[1][0] + z * turn_[2][0] + bandAt_.x,
+                     x * turn_[0][1] + y * turn_[1][1] + z * turn_[2][1] + bandAt_.y,
+                     x * turn_[0][2] + y * turn_[1][2] + z * turn_[2][2] + bandAt_.z};
+        const Vec3 w = toWorld(c);
+        return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+    };
+    float u = 0.0f;
+    for (int a = 0; a <= 360 - 36; a += 36) {
+        const float a0 = static_cast<float>(a), a1 = static_cast<float>(a + 36);
+        const float across = u + 0.25f;
+        Quad q;
+        q.tex = ring;
+        q.abgr = packColor(255, 255, 255, static_cast<int>(bandAlpha_));
+        q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+        q.p[0] = point(inner * cosDeg(a0), 0, inner * sinDeg(a0)), q.u[0] = u, q.v[0] = 1;
+        q.p[1] = point(inner * cosDeg(a1), 0, inner * sinDeg(a1)), q.u[1] = across, q.v[1] = 1;
+        q.p[2] = point(outer * cosDeg(a0), -height, outer * sinDeg(a0)), q.u[2] = u, q.v[2] = 0;
+        q.p[3] = point(outer * cosDeg(a1), -height, outer * sinDeg(a1)), q.u[3] = across, q.v[3] = 0;
+        out.add(q);
+        u = across >= 1.0f ? 0.0f : across;
+    }
+}
+
 // ---- Ice spikes ---------------------------------------------------------------------------------------------------
 
 IceSpikes IceSpikes::trail(double born, std::uint32_t seed, float targetX, float targetZ) {

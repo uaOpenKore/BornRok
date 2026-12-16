@@ -882,6 +882,149 @@ void CastRings::drawRing(QuadBatch& out, const Texture* tex, const Ring& r, cons
         drawBand(out, tex, t, b.fullDisplayAngle, b.rotStart, b.distance, b.riseAngle, b.height, b.alphaB, base);
 }
 
+// ---- Back Stab's sparks, Intimidate's / Mug's sprays ----------------------------------------------------------
+
+TeiSparks::TeiSparks(double born, std::uint32_t seed) : born_(born), rnd_{seed} {
+    for (int i = 0; i < 20 * 4; ++i) {
+        Spark s;
+        s.process = rnd_.range(10) - 40;
+        s.size = rnd_.range(16) * 0.05f + 0.1f;
+        s.speed = rnd_.range(50) * 0.01f + 0.75f;
+        s.rise = rnd_.range(200) * 0.01f - 1.0f;
+        s.at = Vec3{0.0f, -8.0f, 0.0f};
+        sparks_.push_back(s);
+    }
+}
+
+bool TeiSparks::finished(double now) const {
+    if (now < born_) return false;
+    if (ticks_ >= 300) return true;
+    for (const Spark& s : sparks_)
+        if (s.life) return false;
+    return ticks_ > 20;
+}
+
+void TeiSparks::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 300) {
+        for (Spark& s : sparks_) {
+            if (!s.life || ++s.process <= 0) continue;
+            s.turn = s.turn - 5 < 0 ? s.turn - 5 + 360 : s.turn - 5;
+            if (s.process == 1) {
+                int way = 180 + (rnd_.range(60) - 30);
+                s.way = way >= 360 ? way - 360 : way < 0 ? way + 360 : way;
+            } else if (s.process <= 10) {
+                s.alpha += 15;
+            } else if ((s.alpha -= 3) < 0) {
+                s.alpha = 0, s.life = false;
+            }
+            s.at.y += s.rise;
+            s.at.x += s.speed * cosDeg(static_cast<float>(s.way));
+            s.at.z += s.speed * sinDeg(static_cast<float>(s.way));
+        }
+        ++ticks_;
+    }
+}
+
+void TeiSparks::draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight,
+                     const Vec3& camUp) const {
+    if (!tex) return;
+    for (const Spark& s : sparks_) {
+        if (!s.life || s.alpha <= 0) continue;
+        const Vec3 c = toWorld(s.at);
+        const float r = s.size * kWorldPerUnit;
+        Vec3 p[4];
+        int angle = s.turn;
+        for (int k = 0; k < 4; ++k) {
+            if (k > 0) angle = angle + 90 < 360 ? angle + 90 : angle - 270;
+            const float cx = r * cosDeg(static_cast<float>(angle)), cy = r * sinDeg(static_cast<float>(angle));
+            p[k] = {base.x + c.x + camRight.x * cx + camUp.x * cy, base.y + c.y + camRight.y * cx + camUp.y * cy,
+                    base.z + c.z + camRight.z * cx + camUp.z * cy};
+        }
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(130, 130, 250, std::min(255, s.alpha));
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = p[0], q.u[0] = 0, q.v[0] = 0;
+        q.p[1] = p[1], q.u[1] = 1, q.v[1] = 0;
+        q.p[2] = p[3], q.u[2] = 0, q.v[2] = 1;
+        q.p[3] = p[2], q.u[3] = 1, q.v[3] = 1;
+        out.add(q);
+    }
+}
+
+Spray::Spray(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born) {
+    ClientRand rnd{seed};
+    const int sets = kind == Kind::Intimidate ? 20 : 30;
+    for (int set = 0; set < sets; ++set)
+        for (int i = 0; i < 4; ++i) {
+            Square q;
+            q.process = kind == Kind::Intimidate ? -70 - rnd.range(30) : -18 - rnd.range(30);
+            q.brighten = kind == Kind::Intimidate ? 15 : 25;
+            q.direction = rnd.range(360), q.up = rnd.range(360), q.turn = rnd.range(360);
+            q.spin = static_cast<float>(rnd.range(360));
+            squares_.push_back(q);
+        }
+}
+
+bool Spray::finished(double now) const {
+    if (now < born_) return false;
+    if (ticks_ >= 999) return true;
+    for (const Square& q : squares_)
+        if (q.process <= 25 || q.alpha > 0) return false;
+    return true;
+}
+
+void Spray::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < 999) {
+        for (Square& q : squares_) {
+            ++q.process;
+            if (q.process > 0) q.distance += 1.5f;
+            if (q.process > 0 && q.process <= 10) q.alpha += q.brighten;
+            else if (q.process > 25) q.alpha = std::max(0, q.alpha - 7);
+            q.spin += 5.0f;
+            if (q.spin >= 360.0f) q.spin -= 360.0f;
+        }
+        ++ticks_;
+    }
+}
+
+void Spray::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const float size = 3.5f;
+    const std::uint32_t abgr0 = kind_ == Kind::Intimidate ? 0 : 1;
+    for (const Square& q : squares_) {
+        if (q.alpha <= 0) continue;
+        const float out1 = cosDeg(static_cast<float>(q.up)) * q.distance;
+        const float lift = sinDeg(static_cast<float>(q.up)) * q.distance;
+        const float across = out1 * cosDeg(static_cast<float>(q.direction));
+        const float along = out1 * sinDeg(static_cast<float>(q.direction));
+        const int spin = static_cast<int>(q.spin);
+        Vec3 c[4];
+        int angle = q.turn;
+        for (int k = 0; k < 4; ++k) {
+            if (k > 0) angle = angle + 90 < 360 ? angle + 90 : angle - 270;
+            const float flat = size * cosDeg(static_cast<float>(angle));
+            const Vec3 local{across + cosDeg(static_cast<float>(spin)) * flat, lift + size * sinDeg(static_cast<float>(angle)),
+                             along + sinDeg(static_cast<float>(spin)) * flat};
+            const Vec3 w = toWorld(local);
+            c[k] = {base.x + w.x, base.y + w.y, base.z + w.z};
+        }
+        Quad sq;
+        sq.tex = tex;
+        const int a = std::min(255, q.alpha);
+        sq.abgr = abgr0 == 0 ? packColor(100, 150, 255, a) : packColor(250, 250, 155, a);
+        sq.src = kSrcAlpha, sq.dst = kOne;
+        // one (0,1), two (1,1), three (1,0), four (0,0)
+        sq.p[0] = c[3], sq.u[0] = 0, sq.v[0] = 0;
+        sq.p[1] = c[2], sq.u[1] = 1, sq.v[1] = 0;
+        sq.p[2] = c[0], sq.u[2] = 0, sq.v[2] = 1;
+        sq.p[3] = c[1], sq.u[3] = 1, sq.v[3] = 1;
+        out.add(sq);
+    }
+}
+
 // ---- Sage zones: the cast's spinning cross, the cells' flares and halos -------------------------------------------
 
 SpinCross::SpinCross(double born, int duration) : born_(born), duration_(duration) {

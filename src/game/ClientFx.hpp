@@ -1261,6 +1261,57 @@ private:
     int beat_ = 0;
 };
 
+// Back Stab's sparks (EF_BACKSTAP, roBrowserLegacy Rag/TeiHit.js, CRagEffect TEIHIT2): 20 sets of four
+// thunder_center.bmp sparks 8 up on the hit one; each waits 31 to 40 ticks, then flies off (180 degrees, within 30,
+// as the client's heading of a hit at the unit itself gives) 0.75 to 1.25 a tick, rising or sinking up to a unit a
+// tick, turning 5 degrees a tick in the camera's plane; 0.1 to 0.85 across, pale blue (130,130,250), added; it
+// brightens 15 a tick for 9 ticks, then fades 3 a tick until gone. Its sound (rog_back stap.wav) at tick 20.
+class TeiSparks {
+public:
+    TeiSparks(double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    bool soundDue() const { return ticks_ >= 20; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+
+private:
+    struct Spark {
+        int process = 0, way = 0, turn = 0, alpha = 0;
+        float size = 0, speed = 0, rise = 0;
+        Vec3 at;
+        bool life = true;
+    };
+    double born_ = 0.0;
+    long ticks_ = 0;
+    ClientRand rnd_;
+    std::vector<Spark> sparks_;
+};
+
+// Squares sprayed out from a unit (roBrowserLegacy Rag/Spray.js, CRagEffect WhiteSpray / TexturedSprayKind):
+// Intimidate's (EF_INTIMIDATE: 20 sets of four white01.bmp squares, 3.5, pale blue 100,150,255, waiting 70 to 99
+// ticks, brightening 15 a tick) and Mug's coins (EF_RG_COIN: 30 sets of four coin_a.bmp, 3.5, yellow 250,250,155,
+// waiting 18 to 47 ticks, brightening 25 a tick). Each flies out from 12 away along a random direction 1.5 further a
+// tick, spinning 5 degrees a tick on its own axis, fading 7 a tick from its 26th; added.
+class Spray {
+public:
+    enum class Kind : std::uint8_t { Intimidate, Coin };
+    Spray(Kind kind, double born, std::uint32_t seed);
+    void advance(double now);
+    bool finished(double now) const;
+    Kind kind() const { return kind_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Square {
+        int process = 0, alpha = 0, direction = 0, up = 0, turn = 0, brighten = 15;
+        float distance = 12, spin = 0;
+    };
+    Kind kind_;
+    double born_ = 0.0;
+    long ticks_ = 0;
+    std::vector<Square> squares_;
+};
+
 // Sand Attack's sparks (EF_SPRINKLESAND, roBrowserLegacy Rag/RisingOrbs.js, CRagEffect ThunderSparks), 300 ticks,
 // where the unit stood: 80 sparks of thunder_center.bmp (yellow 250,250,150, additive), each 0.1 to 0.55 across,
 // up to 4 out each way, waiting up to 10 ticks, then rising at 0.2 to 0.59 a tick and drifting up to 0.09 a tick

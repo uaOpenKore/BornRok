@@ -2426,6 +2426,8 @@ void GameScene::onExit(Application& app) {
     grandCrosses_.clear();
     absorbRings_.clear();
     spinCrosses_.clear();
+    teiSparks_.clear();
+    sprays_.clear();
     boltFx_.clear();
     soulFx_.clear();
     turnUndeadFx_.clear();
@@ -5587,7 +5589,14 @@ void GameScene::pumpStream(Application& app) {
                     // Back Stab (212, RG_BACKSTAP) / Flasher trap (120, HT_FLASHER): doc16 -> a white flash
                     // burst on the target (thunder_center.bmp) + spark streaks, sound @ f20. Coded as a
                     // bright white radial flash at the target.
-                    if (haveDst && (sd.skillId == 212 || sd.skillId == 120) &&
+                    // Back Stab (212): the client's EF_BACKSTAP sparks on the victim (roBrowserLegacy hitEffectId 275,
+                    // Rag/TeiHit.js), with its sound at tick 20; the coded flash below is the Flasher trap's only.
+                    if (haveDst && sd.skillId == 212 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                        lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
+                        teiSparks_.push_back({cfx::TeiSparks(time_, sd.dst * 2654435761u + static_cast<u32>(time_ * 1000.0)),
+                                              sd.dst, dstPos});
+                    }
+                    if (haveDst && sd.skillId == 120 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         auto hh = [](int i) { const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f; return s - std::floor(s); };
@@ -5610,25 +5619,12 @@ void GameScene::pumpStream(Application& app) {
                             skillParticles_.emit(p);
                         }
                     }
-                    // Intimidate (219, RG_INTIMIDATE): doc16 -> 20 white streaks fanning out along the
-                    // ground from the CASTER's feet (white01.bmp). Coded as 20 flat white ground streaks.
-                    if (sd.skillId == 219 &&
-                        (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
+                    // Intimidate (219, RG_INTIMIDATE): the client's EF_INTIMIDATE white squares sprayed out from the
+                    // victim (roBrowserLegacy effectId 227 on the target, Rag/Spray.js); it plays before both vanish.
+                    if (haveDst && sd.skillId == 219 && (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
-                        Vec3 cp;
-                        if (posOf(sd.src, cp)) {
-                            const int glow = codedFxTexId(app, "alpha_center.tga");
-                            for (int i = 0; i < 20; ++i) {
-                                const float a = static_cast<float>(i) / 20 * 6.2831853f;
-                                skillParticles_.setEmitter(Vec3{cp.x, cp.y + 0.06f, cp.z});
-                                Particle p;
-                                p.vel = Vec3{std::cos(a) * 2.6f, 0.05f, std::sin(a) * 2.6f};  // shoot out along the ground
-                                p.r = 1.0f; p.g = 1.0f; p.b = 1.0f; p.a = 0.85f; p.da = -1.9f;
-                                p.size = 0.1f; p.growth = 0.04f; p.life = 0.45f; p.fxTex = glow;
-                                p.groundFlat = true; p.stretch = 2.5f;  // elongated streaks
-                                skillParticles_.emit(p);
-                            }
-                        }
+                        sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Intimidate, time_, sd.dst * 2654435761u + 219u),
+                                           sd.dst, dstPos});
                     }
                     // Soul Linker soul attacks — Estin (467) / Estun (468) / Esma (469): data-driven in
                     // the original (no .str). Coded as a pale soul bolt streaming from the caster to the
@@ -5802,6 +5798,19 @@ void GameScene::pumpStream(Application& app) {
                         if (have) {
                             lastGcSkill_ = 254, lastGcAt_ = time_;
                             grandCrosses_.push_back({cfx::GrandCross(time_), sn.src, cp, cp});
+                        }
+                    }
+                    // Mug (211, RG_STEALCOIN), on success: the client's EF_RG_COIN coins sprayed from the victim with
+                    // rog_steal coin.wav (roBrowserLegacy successEffectId [268, 274]; 268 is the steal_coin .str)
+                    if (sn.skillId == 211 && sn.fail != 0) {
+                        Vec3 vp;
+                        bool have = true;
+                        if (sn.dst == app.session().accountId) vp = playerPos_;
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) vp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Coin, time_, sn.dst * 2654435761u + 211u), sn.dst, vp});
+                            playWorldSfx(app, "effect/rog_steal coin.wav", vp);
                         }
                     }
                     // Reflect Shield (252, CR_REFLECTSHIELD) / Defender (257, CR_DEFENDER): the client's four rings round
@@ -8691,6 +8700,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     grandCrosses_.clear();
     absorbRings_.clear();
     spinCrosses_.clear();
+    teiSparks_.clear();
+    sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
@@ -15537,6 +15548,28 @@ void GameScene::render(Application& app) {
                 }
             }
             cfxBatch_.flush(pass);
+            // Back Stab's sparks (EF_BACKSTAP), following the victim, its sound at tick 20.
+            if (!teiSparks_.empty()) {
+                std::erase_if(teiSparks_, [&](const TeiSparksFx& t) { return t.eff.finished(time_); });
+                for (TeiSparksFx& t : teiSparks_) {
+                    if (t.gid == app.session().accountId) t.pos = playerPos_;
+                    else if (auto a = actors_.find(t.gid); a != actors_.end()) t.pos = a->second.pos;
+                    t.eff.advance(time_);
+                    if (!t.sounded && t.eff.soundDue()) t.sounded = true, playWorldSfx(app, "effect/rog_back stap.wav", t.pos);
+                    t.eff.draw(cfxBatch_, fxTexture(app, "thunder_center.bmp"), t.pos, pass.right, pass.up);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // Intimidate's squares / Mug's coins (EF_INTIMIDATE / EF_RG_COIN), where they were sprayed.
+            if (!sprays_.empty()) {
+                std::erase_if(sprays_, [&](const SprayFx& s) { return s.eff.finished(time_); });
+                for (SprayFx& s : sprays_) {
+                    s.eff.advance(time_);
+                    s.eff.draw(cfxBatch_, fxTexture(app, s.eff.kind() == cfx::Spray::Kind::Coin ? "coin_a.bmp" : "white01.bmp"),
+                               s.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
             // The Sage zones' casts: the spinning cross of rings on the sage (EF_VOLCANO / ...).
             if (!spinCrosses_.empty()) {
                 std::erase_if(spinCrosses_, [&](const SpinCrossFx& s) { return s.eff.finished(time_); });

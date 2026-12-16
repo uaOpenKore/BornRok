@@ -459,6 +459,10 @@ private:
     struct EndureFx { cfx::EndureSign eff; u32 gid = 0; Vec3 pos; };
     struct FacingSheetsFx { cfx::FacingSheets eff; u32 gid = 0; Vec3 pos; };  // gid 0: stays put
     std::vector<FacingSheetsFx> facingSheets_;  // Water Ball's splash, Jupitel Thunder's flashes
+    struct TeiSparksFx { cfx::TeiSparks eff; u32 gid = 0; Vec3 pos; bool sounded = false; };
+    std::vector<TeiSparksFx> teiSparks_;  // Back Stab's sparks (EF_BACKSTAP)
+    struct SprayFx { cfx::Spray eff; u32 gid = 0; Vec3 pos; };
+    std::vector<SprayFx> sprays_;  // Intimidate's squares / Mug's coins (EF_INTIMIDATE / EF_RG_COIN)
     struct SpinCrossFx { cfx::SpinCross eff; u32 gid = 0; u16 skill = 0; Vec3 pos; };
     std::vector<SpinCrossFx> spinCrosses_;  // the Sage zones' cast rings (EF_VOLCANO / DELUGE / VIOLENTGALE / LANDPROTECTOR)
     struct AbsorbRingsFx { cfx::AbsorbRings eff; u32 gid = 0; Vec3 pos; };

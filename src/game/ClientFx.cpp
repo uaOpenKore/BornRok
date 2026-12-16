@@ -2307,11 +2307,21 @@ void HermodeBox::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- The rings of ivy (Sheltering Bliss) ----------------------------------------------------------------------------
 
-FeatherRings::FeatherRings(double born, std::uint32_t seed) : born_(born) {
-    ClientRand rnd{seed};
+FeatherRings::FeatherRings(double born, std::uint32_t seed, bool baby) : born_(born), baby_(baby), rnd_{seed} {
+    ClientRand& rnd = rnd_;  // one stream, as the client's rand(): the arcs, then the burst's tilts each tick
     for (int ring = 0; ring < 5; ++ring)
         for (int i = 0; i < 4; ++i) {
             Arc& a = arcs_[ring * 4 + i];
+            if (baby) {
+                a.process = -rnd.range(20);
+                a.width = rnd.range(11) * 0.2f + 2.0f;
+                a.turn = rnd.range(360);
+                a.tilted = i * 45 + ring * 9;
+                a.span = rnd.range(91) + 180;
+                a.speed = rnd.range(4) + 3;
+                a.radius = 5, a.lift = -10, a.alpha = 0;
+                continue;
+            }
             a.width = rnd.range(11) * 0.2f + 4.0f;
             a.turn = rnd.range(360);
             a.tilted = i * 45 + ring * 9;
@@ -2325,6 +2335,15 @@ void FeatherRings::advance(double now) {
     if (due - ticks_ > 400) ticks_ = due - 400;
     while (ticks_ < due) {
         for (Arc& a : arcs_) {
+            if (baby_) {
+                if (++a.process <= 0) continue;
+                if (a.process <= 25) a.alpha += 2;
+                else if (a.process > 70) a.alpha -= 2;
+                if (a.alpha < 0) a.alpha = 0;
+                a.radius *= 1.01f;
+                a.tilted += 1 + (rnd_.range(2) == 0 ? 1 : 0);
+                if (a.tilted >= 360) a.tilted -= 360;
+            }
             a.turn += a.speed;
             if (a.turn >= 360) a.turn -= 360;
         }
@@ -2348,15 +2367,15 @@ void FeatherRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) co
             int angle = a.turn + count;
             if (angle >= 360) angle -= 360;
             const float cs = cosDeg(static_cast<float>(angle)), sn = sinDeg(static_cast<float>(angle));
-            const Vec3 mid{cs * tx * 14.0f, cs * ty * 14.0f, sn * 14.0f};
-            const Vec3 foot{mid.x + across.x, mid.y + across.y - 14.0f, mid.z + across.z};
-            const Vec3 head{mid.x - across.x, mid.y - across.y - 14.0f, mid.z - across.z};
+            const Vec3 mid{cs * tx * a.radius, cs * ty * a.radius, sn * a.radius};
+            const Vec3 foot{mid.x + across.x, mid.y + across.y + a.lift, mid.z + across.z};
+            const Vec3 head{mid.x - across.x, mid.y - across.y + a.lift, mid.z - across.z};
             if (order > 0) {
                 const int part = order - 1;
                 const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
                 Quad q;
                 q.tex = tex;
-                q.abgr = packColor(255, 89, 182, 100);
+                q.abgr = packColor(255, 89, 182, a.alpha);
                 q.src = kSrcAlpha, q.dst = kOne;
                 q.p[0] = place(lastHead), q.u[0] = l, q.v[0] = 0;
                 q.p[1] = place(head), q.u[1] = r, q.v[1] = 0;

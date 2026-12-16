@@ -1956,14 +1956,24 @@ private:
 // 6 degrees a tick; each arc up to 20 panels of fire_ivy.bmp laid once along it, pink (255,89,182), added, at 100.
 class FeatherRings {
 public:
-    FeatherRings(double born, std::uint32_t seed);
+    // `baby` (EF_BABY, FeatherRing.js burst): the same five rings at 5 out and 10 up, 2 to 4 wide; each arc waits up
+    // to 19 ticks, brightens 2 a tick over 25 ticks and from its 70th dims 2 a tick, widening 1% and tilting 1 or 2
+    // degrees a tick; 200 ticks
+    FeatherRings(double born, std::uint32_t seed, bool baby = false);
     void advance(double now);
     void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    bool baby() const { return baby_; }
+    bool finished(double now) const { return baby_ && (now - born_) / kTickSec > 200; }
 
 private:
-    struct Arc { float width = 4; int turn = 0, tilted = 0, span = 180, speed = 3; };
+    struct Arc {
+        float width = 4, radius = 14, lift = -14;
+        int turn = 0, tilted = 0, span = 180, speed = 3, process = 0, alpha = 100;
+    };
     double born_ = 0.0;
     long ticks_ = 0;
+    bool baby_ = false;
+    ClientRand rnd_;
     Arc arcs_[20];
 };
 

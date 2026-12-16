@@ -6503,6 +6503,11 @@ void GameScene::pumpStream(Application& app) {
                             playWorldSfx(app, "effect/\xb8\xde\xc5\xd7\xbf\xc0 \xbe\xee\xbd\xe4\xc6\xae.wav", cp);
                         }
                     }
+                    // Baby (408, WE_BABY; server sends 0x11a since 13dc9f0c): EF_BABY on the target (SkillUseEffect.js)
+                    if (sn.skillId == 408 && sn.fail != 0) {
+                        if (sn.dst == app.session().accountId) playClientEffect(app, 408, sn.dst, playerPos_);
+                        else if (auto a = actors_.find(sn.dst); a != actors_.end()) playClientEffect(app, 408, sn.dst, a->second.pos);
+                    }
                     // Sheltering Bliss (395, CG_MOONLIT, a self skill here: 0x11a): the client's EF_SPHEREWIND2 pink rings
                     // of ivy round the clown/gypsy, for as long as its cells stand (roBrowserLegacy effectId 394,
                     // Rag/FeatherRing.js)
@@ -11992,6 +11997,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 330: case 376:  // EF_HITLINE (white) / EF_HITLINE2 (red): the bouncing sparks (HitLine.js)
             hitLines_.push_back({cfx::HitLineSparks(time_, seed, effectId == 376 ? 2 : 0), at});
             return true;
+        case 408:  // EF_BABY (FeatherRing.js burst): pink ivy rings bursting round the baby, the blessing's sound
+            featherRings_.push_back({cfx::FeatherRings(time_, seed, true), gid, at, time_});
+            playWorldSfx(app, "effect/ef_blessing.wav", at);
+            return true;
         case 394:  // EF_SPHEREWIND2: the pink rings of ivy round the unit (FeatherRing.js)
             featherRings_.push_back({cfx::FeatherRings(time_, seed), gid, at, time_});
             return true;
@@ -17114,6 +17123,7 @@ void GameScene::render(Application& app) {
             // Sheltering Bliss's rings of ivy (EF_SPHEREWIND2) on the caster, gone with its cells (unit 0xb5).
             if (!featherRings_.empty()) {
                 std::erase_if(featherRings_, [&](const FeatherRingsFx& f) {
+                    if (f.eff.baby()) return f.eff.finished(time_);
                     if (time_ - f.born < 1.0) return false;
                     if (time_ - f.born > 45.0) return true;
                     for (const auto& [gid, g] : groundUnits_)

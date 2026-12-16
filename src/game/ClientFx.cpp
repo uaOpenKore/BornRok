@@ -744,6 +744,15 @@ CastRings::CastRings(int id, double born, int castTicks) : born_(born), duration
         case 441: pair("ring_blue.tga", 5); break;      // EF_BLUECASTING
         case 454: pair("ring_black.tga", 6); break;     // EF_DARKCASTING
         case 564: pair("ring_red.tga", 3); break;       // EF_HOMUNCASTING
+        // the monsters' element changes (NPC_CHANGE*, CastRing.js stack, kind 3)
+        case 172: stacked("ring_black.tga", 3); break;  // EF_CHANGEDARK
+        case 173: stacked("ring_red.tga", 3); break;    // EF_CHANGEFIRE
+        case 174: stacked("ring_blue.tga", 3); break;   // EF_CHANGECOLD
+        case 175: stacked("ring_yellow.tga", 3); break; // EF_CHANGEWIND
+        case 176: stacked("ring_jadu.tga", 3); break;   // EF_CHANGEFLAME (telekinesis)
+        case 177: stacked("ring_brown.tga", 3); break;  // EF_CHANGEEARTH
+        case 178: stacked("ring_white.tga", 3); break;  // EF_CHAINGEHOLY
+        case 179: stacked("ring_purple.tga", 3); break; // EF_CHANGEPOISON
         case 911: pair("ring_white.tga", 15); break;    // EF_GREENCASTING
         default: break;
     }
@@ -2651,7 +2660,7 @@ void AbsorbRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
 
 // ---- Grand Cross ----------------------------------------------------------------------------------------------------
 
-GrandCross::GrandCross(double born) : born_(born) {
+GrandCross::GrandCross(double born, bool dark) : born_(born), dark_(dark) {
     static constexpr int kWalls[4][3] = {{180, 23, 23}, {90, 23, -23}, {0, -23, -23}, {270, -23, 23}};
     for (int i = 0; i < 4; ++i)
         walls_[i].rotStart = kWalls[i][0], walls_[i].x = static_cast<float>(kWalls[i][1]),
@@ -2706,8 +2715,9 @@ void GrandCross::draw(QuadBatch& out, const Texture* wallTex, const Texture* cro
                 if (part >= 0) {
                     Quad q;
                     q.tex = wallTex;
-                    q.abgr = packColor(255, 175, 175, std::min(255, w.alphaB));
-                    q.src = kSrcAlpha, q.dst = kOne;
+                    q.abgr = dark_ ? packColor(50, 50, 50, std::min(255, w.alphaB))
+                                   : packColor(255, 175, 175, std::min(255, w.alphaB));
+                    q.src = kSrcAlpha, q.dst = dark_ ? kInvSrcAlpha : kOne;
                     const float l = part == 0 ? 0.0f : part / 21.0f, r = (part + 1) / 21.0f;
                     q.p[0] = place(wallsAt, prevHead), q.u[0] = l, q.v[0] = 0;
                     q.p[1] = place(wallsAt, head), q.u[1] = r, q.v[1] = 0;

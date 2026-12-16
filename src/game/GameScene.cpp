@@ -5304,7 +5304,9 @@ void GameScene::pumpStream(Application& app) {
                     // Monster skills (rbl PlaySkillEffect): Pulse Strike (661) EF_SOULBREAKER2's purple slashes round the
                     // monster; Wide Stone Curse (666) _stonecurse.wav; Wide Sleep (668) widesleep.wav; Fire Breath (654)
                     // EF_FireWall.wav; Wide Confusion (667) amon_ra_die01.wav and EF_WIDECONFUSE (dfear.str) on it
-                    if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 653 || sd.skillId == 667 || sd.skillId == 668 ||
+                    if (haveDst && (sd.skillId == 661 || sd.skillId == 666 || sd.skillId == 653 || sd.skillId == 338 ||
+                                    sd.skillId == 339 || sd.skillId == 675 || sd.skillId == 659 || sd.skillId == 665 ||
+                                    sd.skillId == 673 || sd.skillId == 674 || sd.skillId == 667 || sd.skillId == 668 ||
                                     sd.skillId == 654) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
@@ -5315,6 +5317,35 @@ void GameScene::pumpStream(Application& app) {
                                 if (haveSrc) soulWaves_.push_back({cfx::SoulWaves(time_, sd.src * 2654435761u + 661u), cp});
                                 break;
                             case 666: playWorldSfx(app, "_stonecurse.wav", cp); break;
+                            case 338:  // Dark Cross: EF_HOLYCROSS on the target
+                                skillFx_.push_back({dstPos, time_, "holy_cross", sd.dst});
+                                playWorldSfx(app, "effect/cru_holy cross.wav", dstPos);
+                                break;
+                            case 339:  // Grand Darkness: EF_GRANDCROSS2 on the monster
+                                if (haveSrc) {
+                                    grandCrosses_.push_back({cfx::GrandCross(time_, true), sd.src, cp, cp});
+                                    playWorldSfx(app, "effect/cru_grand cross.wav", cp);
+                                }
+                                break;
+                            case 675:  // Stone Skin: EF_KEEPING on the monster
+                                if (haveSrc) skillFx_.push_back({cp, time_, "keeping", sd.src});
+                                break;
+                            case 659:  // Dragon Fear: dfear.str + dragonfear.wav on the monster
+                                if (haveSrc) skillFx_.push_back({cp, time_, "dfear", sd.src});
+                                playWorldSfx(app, "effect/dragonfear.wav", cp);
+                                break;
+                            case 665:  // Wide Bleeding: wideb.str + wideb.wav on the monster (its red wash: screen block)
+                                if (haveSrc) skillFx_.push_back({cp, time_, "wideb", sd.src});
+                                playWorldSfx(app, "effect/wideb.wav", cp);
+                                break;
+                            case 673:  // Critical Wound: cwound.str + wideb.wav on the target
+                                skillFx_.push_back({dstPos, time_, "cwound", sd.dst});
+                                playWorldSfx(app, "effect/wideb.wav", dstPos);
+                                break;
+                            case 674:  // Expulsion: EF_INTIMIDATE's squares (rbl: aimed at the player, toward the target)
+                                sprays_.push_back({cfx::Spray(cfx::Spray::Kind::Intimidate, time_, sd.dst * 2654435761u + 674u),
+                                                   sd.dst, dstPos});
+                                break;
                             case 653:
                                 // Earthquake: EF_NPC_EARTHQUAKE, 이팩트/어스퀘이크.spr on the monster (a frame every 4
                                 // ticks, once), earth_quake.wav (its three screen quakes: the screen block)
@@ -5570,7 +5601,10 @@ void GameScene::pumpStream(Application& app) {
                                  sd.skillId != 537 &&  // Hyousensou: EF_HYOUSENSOU below
                                  sd.skillId != 8009 && sd.skillId != 8012 &&  // Moonlight / S.B.R.44: EF_HFLIMOON below
                                  sd.skillId != 661 && sd.skillId != 666 && sd.skillId != 667 &&  // monster skills below
-                                 sd.skillId != 668 && sd.skillId != 654 && sd.skillId != 653 &&  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
+                                 sd.skillId != 668 && sd.skillId != 654 && sd.skillId != 653 && sd.skillId != 338 &&
+                                 sd.skillId != 339 && sd.skillId != 675 && sd.skillId != 659 && sd.skillId != 665 &&
+                                 sd.skillId != 673 && sd.skillId != 674 &&
+                                 sd.skillId != 341 &&  // Dark Thunder: Jupitel's ball  // Estin/Estun/Esma: the client's EF_STIN / EF_STIN3 / EF_STIN2 below
                                  sd.skillId != 17 &&  // Fire Ball: dedicated fireball.spr explosion below (NO element kanji — S.: "рисует китайский иероглиф")
                                  sd.skillId != 77 &&  // Turn Undead: dedicated coded TU burst above (halo+rays+ring)
                                  sd.skillId != 370 &&  // Raging Palm Strike: the client's EF_HITLINE2 sparks above
@@ -5909,7 +5943,8 @@ void GameScene::pumpStream(Application& app) {
                     // (thunder_center.bmp) + an animated 6-frame thunder ball (thunder_ball_a-f.bmp)
                     // flying from the caster to the target over 20 frames. Replaces the coded thunder-mote
                     // cluster + impact burst. Safe no-op if the thunder textures are absent.
-                    if (haveDst && sd.skillId == 84 &&
+                    // (Dark Thunder 341, NPC_DARKTHUNDER: the same EF_YUFITEL ball, rbl PlaySkillEffect)
+                    if (haveDst && (sd.skillId == 84 || sd.skillId == 341) &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastBurstAt_ = time_; lastFxSkill_ = sd.skillId;
                         ensureJupitelFx(app);
@@ -6391,6 +6426,35 @@ void GameScene::pumpStream(Application& app) {
                     }
                     // Increasing Accuracy (506, GS_INCREASING): the client's EF_AGIUP on the gunslinger, white streaks
                     // rising round it every other tick, EF_IncAgility.wav at once (SkillUseEffect onSource, AgilityUp.js)
+                    // Monster self skills (rbl SkillUseEffect onSource): element changes (162-169) EF_CHANGE* stacked
+                    // rings; Keeping (201) Keeping.str; Defender (205) Deffender.str; Self Destruction (173)
+                    // sui_explosion.str + EF_hit2.wav (its quakes: the screen block); Suicide (175) suicide.str
+                    if ((sn.skillId >= 162 && sn.skillId <= 169) || sn.skillId == 201 || sn.skillId == 205 ||
+                        sn.skillId == 173 || sn.skillId == 175) {
+                        Vec3 cp;
+                        bool have = true;
+                        if (sn.src == app.session().accountId) cp = playerPos_;
+                        else if (auto a = actors_.find(sn.src); a != actors_.end()) cp = a->second.pos;
+                        else have = false;
+                        if (have) {
+                            // NPC_CHANGEWATER 162 .. NPC_CHANGETELEKINESIS 169 -> EF_CHANGECOLD, EARTH, FIRE, WIND,
+                            // POISON, HOLY, DARK, FLAME
+                            static constexpr int kChange[8] = {174, 177, 173, 175, 179, 178, 172, 176};
+                            switch (sn.skillId) {
+                                case 201: skillFx_.push_back({cp, time_, "keeping", sn.src}); break;
+                                case 205: skillFx_.push_back({cp, time_, "deffender", sn.src}); break;
+                                case 173:
+                                    skillFx_.push_back({cp, time_, "sui_explosion", 0});
+                                    playWorldSfx(app, "effect/ef_hit2.wav", cp);
+                                    break;
+                                case 175: skillFx_.push_back({cp, time_, "suicide", sn.src}); break;
+                                default:
+                                    castRings_.erase(sn.src);
+                                    castRings_.emplace(sn.src, cfx::CastRings(kChange[sn.skillId - 162], time_, 70));
+                                    break;
+                            }
+                        }
+                    }
                     // Power Up (349, NPC_POWERUP): the client's EF_GUMGANGNPC red bubbles round the monster for its
                     // 1500 ticks, mon_폭기.wav (SkillUseEffect onSource)
                     if (sn.skillId == 349) {
@@ -17610,8 +17674,8 @@ void GameScene::render(Application& app) {
                     if (g.gid == app.session().accountId) g.crossAt = playerPos_;
                     else if (auto a = actors_.find(g.gid); a != actors_.end()) g.crossAt = a->second.pos;
                     g.eff.advance(time_);
-                    g.eff.draw(cfxBatch_, fxTexture(app, "ring_white.tga"), fxTexture(app, "ring_yellow.tga"), g.wallsAt,
-                               g.crossAt);
+                    g.eff.draw(cfxBatch_, fxTexture(app, g.eff.dark() ? "ring_black.tga" : "ring_white.tga"),
+                               fxTexture(app, g.eff.dark() ? "ring_black.tga" : "ring_yellow.tga"), g.wallsAt, g.crossAt);
                 }
                 cfxBatch_.flush(pass);
             }

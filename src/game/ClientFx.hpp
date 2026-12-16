@@ -1181,7 +1181,9 @@ private:
 // tick), blended, its face added at half their alpha; it brightens 9 a tick over 9 ticks and dims 1 a tick.
 class GrandCross {
 public:
-    explicit GrandCross(double born);
+    // `dark`: Grand Darkness's (EF_GRANDCROSS2): the walls dark grey (50,50,50) and blended, the cross ring_black.tga
+    explicit GrandCross(double born, bool dark = false);
+    bool dark() const { return dark_; }
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 200; }
     // `walls`: ring_white.tga at the walls' spot; `cross`: ring_yellow.tga at the crusader
@@ -1202,6 +1204,7 @@ private:
     long ticks_ = 0;
     Wall walls_[4];
     Bar bars_[2];
+    bool dark_ = false;
 };
 
 // Absorb Spirits' blue rings (EF_ABSORBSPIRITS, roBrowserLegacy Rag/Heal.js ringBands(18, 40) + CastRing.js throb),

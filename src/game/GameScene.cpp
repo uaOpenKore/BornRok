@@ -10808,7 +10808,9 @@ void GameScene::updatePrefetch(Application& app) {
     const WarpLink* inner = nullptr;
     int innerD = std::numeric_limits<int>::max();
     std::string innerName;
-    if (!memNear_) memFreed_.clear();  // room again: the maps freed for memory may come back
+    // The maps freed for memory come back only with room to spare or on another map (S. 17.12 log: at 95 % / 100 % they
+    // went and came back every few seconds -- izlude and mjolnir_09 in turn, prt_in a dozen times)
+    if (memShare_ < 0.8 || memFreedOn_ != srv) memFreed_.clear(), memFreedOn_ = srv;
     for (const WarpLink* l : warp_links_from(srv)) {
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
         const bool drawn = weOnSheet && onSheet(l->to);
@@ -10847,7 +10849,7 @@ void GameScene::updatePrefetch(Application& app) {
             for (std::size_t i = 0; i < nTiles && !t; ++i)
                 if (n == tiles[i].map) t = &tiles[i];
             if (!t) continue;
-            if (sidesOnly && sheet_corner_only(srv, n) && memFreed_.count(target)) continue;  // freed for memory: wait
+            if (memFreed_.count(target)) continue;  // freed for memory: waits for room
             const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
             const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
             // the side ones before any diagonal one (S. 17.12: diagonals at a lower priority)
@@ -11439,6 +11441,13 @@ void GameScene::trimStandby(Application& app, const std::string& srv, const std:
 // что бы они могли первыми выгрузится при нехватке памяти»): 0 a side / portal neighbour of the current map, 1 a
 // diagonal one, 2 drawn beside but further on in the graph (a neighbour's neighbour), 3 not drawn beside.
 int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm) const {
+    // behind a portal the player is right by (an interior's door too): wanted most
+    u16 px = 0, py = 0;
+    if (worldToCell(playerPos_, px, py))
+        for (const WarpLink* l : warp_links_from(srv))
+            if (l->to == sm.srv &&
+                std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py)) <= kUrgentCells)
+                return 0;
     if (!sm.beside) return 3;
     const std::vector<std::string> direct = warp_neighbors(srv);
     if (std::find(direct.begin(), direct.end(), sm.srv) != direct.end()) return 0;
@@ -11465,6 +11474,7 @@ void GameScene::checkMemLimits(Application& app) {
     const double ramShare = ramLimit > 0.0 && priv > 0 ? static_cast<double>(priv) / ramLimit : 0.0;
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
     const double share = std::max(ramShare, vramShare);
+    memShare_ = share;
     const bool was = memPressure_;
     memNear_ = share > 0.95;  // S. 17.12: «не 85% а 95% от лимита»
     if (share > 1.0) memPressure_ = true;

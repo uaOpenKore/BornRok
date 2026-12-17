@@ -12433,6 +12433,16 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             facingSheets_.push_back({cfx::FacingSheets(cfx::FacingSheets::Kind::WaterSplash, time_), 0u, at});
             playWorldSfx(app, "effect/wizard_waterball_chulung.wav", at);
             return true;
+        case 361: {  // EF_SOULBREAKER by id (SoulBreaker.js): four waves the way the unit faces, it flashes purple,
+                     // 기공포.wav at tick 20 (the skill itself aims them at its target)
+            u8 dir = 0;
+            if (auto a = actors_.find(gid); a != actors_.end()) dir = a->second.info.dir;
+            const float yaw = -static_cast<float>(dir) * (kPi / 4.0f);  // worldOctant's inverse
+            const float wx = std::sin(yaw), wz = std::cos(yaw);
+            soulWaves_.push_back({cfx::SoulWaves(time_, seed, -wx * 50.0f, wz * 50.0f), at, false});
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 0.0f, 1.0f}, 0, 10, true};
+            return true;  // (sounded=false: the draw loop plays 기공포.wav at tick 20)
+        }
         case 118:  // EF_FIREIVY by id (TextureSheet.js): Water Ball's splash of fire_ivy.bmp, wizard_fire_ivy.wav
             facingSheets_.push_back({cfx::FacingSheets(cfx::FacingSheets::Kind::FireIvy, time_), 0u, at});
             playWorldSfx(app, "effect/wizard_fire_ivy.wav", at);

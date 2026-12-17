@@ -10803,7 +10803,7 @@ void GameScene::updatePrefetch(Application& app) {
         for (auto it = standby_.begin(); it != standby_.end(); ++it) {  // the farthest of the ones not by his side
             const int rk = standbyFreeKey(srv, *it);
             if (rk > 0 && (low == standby_.end() || rk > lowRank ||
-                           (rk == lowRank && standbyFreeScore(*it) > standbyFreeScore(*low))))
+                           (rk == lowRank && standbyFreeScore(srv, *it) > standbyFreeScore(srv, *low))))
                 low = it, lowRank = rk;
         }
         if (sideMissing && low != standby_.end() && time_ >= standbyFreeT_) {
@@ -10932,15 +10932,13 @@ void GameScene::updatePrefetch(Application& app) {
     // и запад приоритезируются по растоянию, у северной приоритет ниже ... диагональные ещё ниже»)
     if (best) diagSrv.clear();
     if (!diagSrv.empty()) bestName = std::move(sheetName);
-    // an interior / dungeon door he is right by goes first (where he is heading); the others after every world-map
-    // one, a far one (past kPrefetchCells) only with room and a free standby place
-    if (inner && innerD <= kUrgentCells && (!best || innerD < bestD)) {
+    // an interior / dungeon behind our portal ranks with the portal sides, by distance, before a side with no portal and
+    // the diagonals (S. 17.12 «у них приоритет должен быть как у сторон ... раньше подгружать чем у соседей соседей и
+    // диагоналей»); past its door's reach only while a standby place is free (Prontera has dozens of doors)
+    if (inner && (innerD <= kUrgentCells || standby_.size() < kMaxStandby) && (!best || innerD < bestD)) {
         best = inner, bestD = innerD, bestName = std::move(innerName);
         diagSrv.clear();
     }
-    // (S. 17.12 log, 20 % limits: payon_in03 63 cells away was loaded over the limit, freed, loaded again at 39 ...)
-    if (!best && diagSrv.empty() && inner && memShare_ < kDiagonalRoom && standby_.size() < kMaxStandby)
-        best = inner, bestD = innerD, bestName = std::move(innerName);
     if (!best && diagSrv.empty()) return;
     if (!best) {
         log::info("[seamless] player {},{} on '{}': neighbour '{}' on the world map (no portal to it); preparing '{}' in the "
@@ -11573,9 +11571,11 @@ int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool wi
             if (l->to == sm.srv &&
                 std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py)) <= kUrgentCells)
                 return 0;
-    if (!sm.beside) return 4;
-    int rank = 0;
     const std::vector<std::string> direct = warp_neighbors(srv);
+    // an interior / dungeon behind one of our portals counts as a side one (S. 17.12 «у них приоритет должен быть как
+    // у сторон ... если выгрузишь, а чел захочет зайти в них»)
+    if (!sm.beside) return std::find(direct.begin(), direct.end(), sm.srv) != direct.end() ? 0 : 4;
+    int rank = 0;
     if (std::find(direct.begin(), direct.end(), sm.srv) == direct.end()) {
         const std::vector<std::string> sheet = sheet_touching_neighbors(srv);
         if (std::find(sheet.begin(), sheet.end(), sm.srv) == sheet.end()) rank = 3;
@@ -11592,8 +11592,28 @@ int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool wi
 // ресурсов», «у соседа соседа приоритет ниже, чем у прямого соседа») -- and walked away from before not within a kind.
 int GameScene::standbyFreeKey(const std::string& srv, const StandbyMap& sm) const {
     const int kind = standbyRank(srv, sm, false);
+    if (kind == 0 && !sm.beside)  // an interior behind our portal: stays while he is by its door, else with the sides
+        return standbyDoorCells(srv, sm) <= kUrgentCells ? 0 : 2;
     if (kind <= 1 && standbyRank(srv, sm, true) == kind) return 0;  // a side one he is not walking away from: stays
     return 1 + kind * 2 + (sm.receding ? 1 : 0);
+}
+
+// Cells from the player to the nearest of our portals to `sm` (1e9 none).
+float GameScene::standbyDoorCells(const std::string& srv, const StandbyMap& sm) const {
+    u16 px = 0, py = 0;
+    float best = 1e9f;
+    if (worldToCell(playerPos_, px, py))
+        for (const WarpLink* l : warp_links_from(srv))
+            if (l->to == sm.srv)
+                best = std::min(best, static_cast<float>(std::max(std::abs(static_cast<int>(l->x) - px),
+                                                                  std::abs(static_cast<int>(l->y) - py))));
+    return best;
+}
+
+float GameScene::standbyFreeScore(const std::string& srv, const StandbyMap& sm) const {
+    // world units (a cell is half of one); an interior by how far its door is
+    const float g = sm.beside ? standbyGap(sm) : standbyDoorCells(srv, sm) * 0.5f;
+    return g + (sm.receding ? 25.0f : 0.0f);
 }
 
 float GameScene::standbyGap(const StandbyMap& sm) const {
@@ -11670,7 +11690,7 @@ void GameScene::checkMemLimits(Application& app) {
             const int rk = standbyFreeKey(srv, *it);
             if (rk == 0) continue;  // by his side / by a portal he is at: stays
             // the less wanted kind first (the diagonals before a side one, S. 17.12), the farthest of a kind
-            if (far == standby_.end() || rk > farRank || (rk == farRank && standbyFreeScore(*it) > standbyFreeScore(*far)))
+            if (far == standby_.end() || rk > farRank || (rk == farRank && standbyFreeScore(srv, *it) > standbyFreeScore(srv, *far)))
                 far = it, farRank = rk;
         }
         if (far != standby_.end()) {
@@ -11678,8 +11698,10 @@ void GameScene::checkMemLimits(Application& app) {
             static const char* const kWhy[] = {"side", "side with no portal", "diagonal", "a neighbour's neighbour",
                                                "not drawn beside"};
             log::info("[seamless] freeing '{}' ({}{}, {:.0f} cells away; over the memory limit; {} in standby)", far->name,
-                      kWhy[standbyRank(srv, *far, false)], far->receding ? ", walked away from" : "",
-                      standbyGap(*far) * 2.0f, standby_.size() - 1);
+                      far->beside ? kWhy[standbyRank(srv, *far, false)]
+                      : standbyRank(srv, *far, false) == 0 ? "behind our portal" : "not drawn beside",
+                      far->receding ? ", walked away from" : "",
+                      far->beside ? standbyGap(*far) * 2.0f : standbyDoorCells(srv, *far), standby_.size() - 1);
             noteMemFreed(far->name);  // not loaded again until there is room for it
             const std::string gone = far->name;
             const i64 rss0 = readProcessPrivateBytes();

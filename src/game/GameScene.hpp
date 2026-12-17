@@ -366,6 +366,9 @@ private:
     double memCheckT_ = 0.0;
     bool memPressure_ = false;
     bool memNear_ = false;  // at 95 % of a limit or over: no new prefetch
+    // Neighbours prepared with half-size textures (S. 17.12 «да»: small video memory, or most of the limit used);
+    // the current map gets its full ones back when it becomes current (MapRenderer::startTextureUpgrade)
+    bool memHalf_ = false;
     i64 prefetchRss0_ = 0;  // process RSS when the running prepare began ([mem] log)
     void logStandbyMem(const std::string& name, const char* when);  // next time pumpStandbyFree may free a map
     void pumpStandbyFree(Application& app);

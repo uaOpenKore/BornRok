@@ -4,6 +4,8 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "core/math/Math.hpp"
@@ -28,7 +30,14 @@ public:
     bool load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep = nullptr);
     // Read + decode + key + mip every texture the map's models name (pure CPU and VFS reads, safe off the main
     // thread: the seamless-warp prefetch runs it in the background). load() takes the result instead of doing it.
-    static std::shared_ptr<ModelTexPrep> prepareTextures(Vfs& vfs, const MapData& map, unsigned threads);
+    // half: at half size per side (low video memory, MapPrep::half); only: just these names (the upgrade)
+    static std::shared_ptr<ModelTexPrep> prepareTextures(Vfs& vfs, const MapData& map, unsigned threads,
+                                                         bool half = false,
+                                                         const std::unordered_set<std::string>* only = nullptr);
+    static std::shared_ptr<ModelTexPrep> prepareNamed(Vfs& vfs, const std::vector<std::string>& names,
+                                                      unsigned threads, bool half);
+    // its half-size textures read again at full size on a worker, swapped in by pumpUploads (MapRenderer upgrade)
+    void startUpgrade(Vfs& vfs, const MapData& map);
     void destroy();
     u64 cpuBytes() const;  // RAM it holds (textures waiting for upload), for the [mem] log
     bool ready() const { return ready_; }
@@ -73,6 +82,7 @@ private:
         u8 fmt = 0;                     // bc::Format of data (BC1/BC3 when compressed, S. 17.12)
         std::vector<u8> data;           // the mip chain or the plain RGBA
         bgfx::TextureHandle placeholder = BGFX_INVALID_HANDLE;  // 1x1 average colour (cutout: clear)
+        bool half = false;  // a half-size copy: shared under 'M'
     };
     std::vector<PendingTex> pendingTex_;
     // Textures load() found neither prepared nor shared (unlisted, or another map's copy freed since the prepare
@@ -128,6 +138,11 @@ private:
     std::vector<Placed> placed_;                 // drawable placements in RSW order
     std::vector<bgfx::TextureHandle> textures_;  // owned; deduplicated per name (placeholders, the odd unshared one)
     std::vector<bgfx::TextureHandle> sharedRefs_;  // held in shared_tex (one hold each), released on destroy
+    // Low video memory (MapPrep::half): the textures held at half size, by name -> the handle the batches use now
+    std::unordered_map<std::string, bgfx::TextureHandle> halfTex_;
+    bool half_ = false;
+    std::future<std::shared_ptr<ModelTexPrep>> upgradeFut_;
+    void dropTexture(bgfx::TextureHandle h);  // released when shared, else destroyed (and out of its list)
     std::vector<bgfx::TextureHandle> normals_;   // owned relief maps (only while Normals is on)
     bool normalsBuilt_ = false;
     // Relief maps are built in the background (S. 2026-11-30: 1.2 s of Prontera's 2.9 s load): buildNormals reads

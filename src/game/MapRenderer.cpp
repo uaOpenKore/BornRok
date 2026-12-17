@@ -2,6 +2,7 @@
 #include "core/math/Frustum.hpp"
 
 #include "core/FrameProf.hpp"
+#include "core/thread/ThreadRole.hpp"
 #include "render/SharedTextures.hpp"
 
 #include <algorithm>
@@ -101,6 +102,24 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
 }
 
 namespace {
+// One ground tile as the GPU takes it: colour key + despill, xBR, the mip chain, its 1x1 average, BC on the fly.
+MapPrep::Tile groundTile(Image keyed) {
+    MapPrep::Tile t;
+    keyAndDespillMagenta(keyed);
+    xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
+    t.chain = buildMipChain(keyed);
+    t.w = static_cast<u16>(keyed.width);
+    t.h = static_cast<u16>(keyed.height);
+    std::copy_n(t.chain.end() - 4, 4, t.avg);
+    compressMipChain(t.chain, t.w, t.h, t.fmt);  // BC1/BC3 on the fly (S. 17.12)
+    return t;
+}
+// Half size per side (low video memory, MapPrep::half), never under 16.
+void halveImage(Image& img) {
+    if (!img.valid()) return;
+    const u32 m = std::max(img.width, img.height);
+    if (m > 32) downscaleToMaxDim(img, m / 2);
+}
 constexpr float kNoReliefFar = 100.0f;  // world units = 200 map cells: no ground relief past it (S. 17.12)
 // Run work(i) for i in [0, n) on `threads` threads (this one included).
 template <class F>
@@ -130,7 +149,7 @@ std::vector<u8> MapRenderer::lightmapChain(const Gnd& gnd, int& w, int& h) {
 }
 
 std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
-                                              bool healFiller) {
+                                              bool healFiller, bool half) {
     using LoadClock = std::chrono::steady_clock;
     const auto t0 = LoadClock::now();
     threads = std::max(1u, threads);
@@ -170,6 +189,10 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     if (g_texMaxDim > 0)
         for (auto& img : map.textures)
             if (img && img->valid()) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
+    p->half = half;
+    if (half)  // low video memory: a neighbour at half size per side (the relief maps made from these too)
+        for (auto& img : map.textures)
+            if (img) halveImage(*img);
     p->lift = neighbor_lift_stats(map.gnd, map.rsw.water().level);  // for the placing beside another map
     // Key + xBR + mip chain of every tile (pure CPU work on independent images).
     p->ground.resize(map.textures.size());
@@ -177,28 +200,28 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
         const auto& img = map.textures[i];
         if (!img || !img->valid()) return;
         // resident for another map already (S. 16.12: one copy of a tile the maps share)
-        if (i < map.gnd.textures().size() && shared_tex::has(shared_tex::key('g', map.gnd.textures()[i]))) {
-            p->ground[i].shared = true;
-            return;
+        if (i < map.gnd.textures().size()) {
+            if (shared_tex::has(shared_tex::key('g', map.gnd.textures()[i]))) {  // the full one: no more memory
+                p->ground[i].shared = true;
+                p->ground[i].kind = 'g';
+                return;
+            }
+            if (half && shared_tex::has(shared_tex::key('G', map.gnd.textures()[i]))) {
+                p->ground[i].shared = true;
+                p->ground[i].kind = 'G';
+                return;
+            }
         }
         // Punch out the magenta colour-key (#ff00ff) to alpha 0 so fs_ground can discard it --
         // RO's floating walkways/platforms use it for their transparent border (S.: "розовый
         // должен быть прозрачным") -- and despill the anti-aliased rim so a PNG override with
         // soft edges over magenta doesn't leave a pink halo (shared with the model path).
-        Image keyed = *img;
-        keyAndDespillMagenta(keyed);
-        xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
-        MapPrep::Tile& t = p->ground[i];
-        t.chain = buildMipChain(keyed);
-        t.w = static_cast<u16>(keyed.width);
-        t.h = static_cast<u16>(keyed.height);
-        std::copy_n(t.chain.end() - 4, 4, t.avg);
-        compressMipChain(t.chain, t.w, t.h, t.fmt);  // BC1/BC3 on the fly (S. 17.12)
+        p->ground[i] = groundTile(*img);
     });
 
     // The per-tile relief maps exist only while Normals is on (see syncNormals).
     if (g_normalsFactor > 0.001f) {
-        p->relief = buildReliefTiles(vfs, map, threads);
+        p->relief = buildReliefTiles(vfs, map, threads, half);
         p->reliefBuilt = true;
     }
 
@@ -296,40 +319,41 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     textures_.reserve(prep->ground.size());
     texShared_.clear();
     usize groundShared = 0;
-    const auto tileKey = [this](usize ti) {
-        return shared_tex::key('g', ti < map_.gnd.textures().size() ? map_.gnd.textures()[ti] : std::string());
+    half_ = prep->half;
+    reliefHalf_ = prep->half;
+    texHalf_.clear();
+    const auto tileKey = [this](usize ti, char kind) {
+        return shared_tex::key(kind, ti < map_.gnd.textures().size() ? map_.gnd.textures()[ti] : std::string());
     };
     for (usize ti = 0; ti < prep->ground.size(); ++ti) {
         MapPrep::Tile& t = prep->ground[ti];
         if (t.shared) {
-            const bgfx::TextureHandle h = shared_tex::acquire(tileKey(ti));
+            const bgfx::TextureHandle h = shared_tex::acquire(tileKey(ti, t.kind ? t.kind : 'g'));
             if (bgfx::isValid(h)) {
                 textures_.push_back(h);
                 texShared_.push_back(1);
+                texHalf_.push_back(t.kind == 'G' ? 1 : 0);
                 ++groundShared;
                 continue;
             }
             // freed since the prepare skipped it: keyed + mipped + compressed on a worker after all (white meanwhile)
             if (ti < map_.textures.size() && map_.textures[ti] && map_.textures[ti]->valid()) {
-                asyncGround_.push_back(std::async(std::launch::async, [ti, keyed = *map_.textures[ti]]() mutable {
+                asyncGround_.push_back(std::async(std::launch::async, [ti, img = *map_.textures[ti], half = half_]() {
                     prof::g_background = true;  // not a frame's work
-                    keyAndDespillMagenta(keyed);
-                    xbrUpscaleImage(keyed);
-                    PendingGround g{ti, static_cast<u16>(keyed.width), static_cast<u16>(keyed.height), 0,
-                                    buildMipChain(keyed)};
-                    compressMipChain(g.chain, g.w, g.h, g.fmt);
-                    return g;
+                    MapPrep::Tile t = groundTile(img);
+                    return PendingGround{ti, t.w, t.h, t.fmt, std::move(t.chain), half};
                 }));
             }
         }
         texShared_.push_back(0);
+        texHalf_.push_back(half_ ? 1 : 0);
         if (t.chain.size() >= 4) {  // deferred: the 1x1 average now (the last mip), the real one from pumpUploads
             textures_.push_back(bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
                                                       bgfx::copy(t.avg, 4)));
-            pendingGround_.push_back({ti, t.w, t.h, t.fmt, std::move(t.chain)});
+            pendingGround_.push_back({ti, t.w, t.h, t.fmt, std::move(t.chain), half_});
         } else if (!t.chain.empty()) {
             textures_.push_back(shared_tex::publish(
-                tileKey(ti),
+                tileKey(ti, half_ ? 'G' : 'g'),
                 bgfx::createTexture2D(t.w, t.h, true, 1, texFormatOf(t.fmt), kTexFlags,
                                       bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size()))),
                 t.chain.size()));
@@ -473,18 +497,19 @@ void MapRenderer::buildNormalMaps(Application& app) {
     freeNormalMaps();
     const bool hadCpu = !cpuTexReleased_;
     ensureCpuTextures(app);
+    reliefHalf_ = false;  // made from the full tiles read again
     uploadRelief(buildReliefTiles(app.vfs(), map_, std::clamp(std::thread::hardware_concurrency(), 1u, 8u)));
     normalsBuilt_ = true;
     if (!hadCpu) releaseCpuTextures();  // a rebuild later in the map: free them again
 }
 
 std::string MapRenderer::reliefKey(usize ti) const {
-    return shared_tex::key('n', ti < map_.gnd.textures().size() ? map_.gnd.textures()[ti] : std::string());
+    return shared_tex::key(reliefHalf_ ? 'N' : 'n', ti < map_.gnd.textures().size() ? map_.gnd.textures()[ti] : std::string());
 }
 
 // Read the optional _n maps, decode / derive the relief + mips on `threads` threads (S. 2026-11-30: 0.6 s for
 // Prontera one tile after another). VFS + CPU only: runs in the background for a seamless-warp prefetch.
-std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads) {
+std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads, bool half) {
     const usize n = map.gnd.textures().size();
     std::vector<std::optional<std::vector<u8>>> nbytes(n);
     for (usize ti = 0; ti < n; ++ti) {
@@ -498,7 +523,7 @@ std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData
     std::vector<MapPrep::Tile> out(n);
     parallelFor(n, std::max(1u, threads), [&](usize ti) {
         // resident for another map already: finish / uploadRelief take that copy
-        if (shared_tex::has(shared_tex::key('n', map.gnd.textures()[ti]))) {
+        if (shared_tex::has(shared_tex::key(half ? 'N' : 'n', map.gnd.textures()[ti]))) {
             out[ti].shared = true;
             nbytes[ti].reset();
             return;
@@ -616,6 +641,50 @@ void MapRenderer::syncGrass(Application& app) {
     log::info("MapRenderer: grass {}", g_grassEnabled ? (grass_.ready() ? "built" : "none on this map") : "freed");
 }
 
+// Ground tile ti's texture let go: released when shared, destroyed when its own (the 1x1 placeholders), never white.
+void MapRenderer::releaseTile(usize ti) {
+    if (ti >= textures_.size()) return;
+    const bgfx::TextureHandle t = textures_[ti];
+    if (ti < texShared_.size() && texShared_[ti]) shared_tex::release(t);
+    else if (bgfx::isValid(t) && t.idx != white_.idx) bgfx::destroy(t);
+    if (ti < texShared_.size()) texShared_[ti] = 0;
+    textures_[ti] = white_;
+}
+
+void MapRenderer::startTextureUpgrade(Vfs& vfs) {
+    if (!ready_ || !half_ || groundUpgrade_.valid()) return;
+    half_ = false;
+    // the half-size uploads still waiting are dropped: the full ones take their place
+    std::erase_if(pendingGround_, [](const PendingGround& p) { return p.half; });
+    std::vector<std::pair<usize, std::string>> todo;
+    for (usize ti = 0; ti < texHalf_.size() && ti < map_.gnd.textures().size(); ++ti)
+        if (texHalf_[ti]) todo.push_back({ti, map_.gnd.textures()[ti]});
+    log::info("MapRenderer: '{}' current now: {} half-size ground tiles read again at full size", map_.name, todo.size());
+    groundUpgrade_ = std::async(std::launch::async, [vfsp = &vfs, todo = std::move(todo)]() {
+        prof::g_background = true;
+        configureCurrentThread(ThreadRole::Background, "texture upgrade");
+        std::vector<GroundUpgrade> out;
+        for (const auto& [ti, name] : todo) {
+            GroundUpgrade u;
+            u.ti = ti;
+            if (shared_tex::has(shared_tex::key('g', name))) {
+                u.shared = true;
+            } else if (auto bytes = vfsp->readPreferPng("data/texture/" + name)) {
+                auto img = decodeImage(*bytes);
+                if (!img || !img->valid()) continue;
+                if (g_texMaxDim > 0) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
+                MapPrep::Tile t = groundTile(std::move(*img));
+                u.tile = PendingGround{ti, t.w, t.h, t.fmt, std::move(t.chain), false};
+            } else {
+                continue;
+            }
+            out.push_back(std::move(u));
+        }
+        return out;
+    });
+    models_.startUpgrade(vfs, map_);
+}
+
 bool MapRenderer::pumpUploads(u64 budgetBytes) {
     const u64 budget0 = budgetBytes;
     auto collect = [](std::vector<std::future<PendingGround>>& from, std::vector<PendingGround>& to) {
@@ -628,6 +697,23 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     };
     collect(asyncGround_, pendingGround_);
     if (normalsBuilt_) collect(asyncRelief_, pendingRelief_);
+    // the full-size tiles of a map made current (startTextureUpgrade)
+    if (groundUpgrade_.valid() && groundUpgrade_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        for (GroundUpgrade& u : groundUpgrade_.get()) {
+            if (u.ti >= textures_.size()) continue;
+            if (u.shared) {
+                const bgfx::TextureHandle h = shared_tex::acquire(
+                    shared_tex::key('g', u.ti < map_.gnd.textures().size() ? map_.gnd.textures()[u.ti] : std::string()));
+                if (!bgfx::isValid(h)) continue;  // gone meanwhile: the half one stays
+                releaseTile(u.ti);
+                textures_[u.ti] = h;
+                if (u.ti < texShared_.size()) texShared_[u.ti] = 1;
+                if (u.ti < texHalf_.size()) texHalf_[u.ti] = 0;
+            } else if (!u.tile.chain.empty()) {
+                pendingGround_.push_back(std::move(u.tile));
+            }
+        }
+    }
     constexpr u64 kTexFlags = kGroundTexFlags;
     while (!pendingRelief_.empty() && budgetBytes > 0) {  // the ground's relief maps finish() left for later
         PendingGround p = std::move(pendingRelief_.back());
@@ -647,16 +733,18 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     while (!pendingGround_.empty() && budgetBytes > 0) {
         PendingGround p = std::move(pendingGround_.back());
         pendingGround_.pop_back();
+        if (p.half && !half_) continue;  // a late half-size one after the upgrade began: the full one comes instead
         const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags,
                                                                bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size())));
         budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
         if (!bgfx::isValid(real) || p.ti >= textures_.size()) continue;
-        if (bgfx::isValid(textures_[p.ti]) && textures_[p.ti].idx != white_.idx) bgfx::destroy(textures_[p.ti]);
+        releaseTile(p.ti);  // the 1x1 placeholder, or the half-size copy it replaces
         // shared with the other maps from now on (or theirs, uploaded meanwhile)
         textures_[p.ti] = shared_tex::publish(
-            shared_tex::key('g', p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string()), real,
-            p.chain.size());
+            shared_tex::key(p.half ? 'G' : 'g', p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string()),
+            real, p.chain.size());
         if (p.ti < texShared_.size()) texShared_[p.ti] = 1;
+        if (p.ti < texHalf_.size()) texHalf_[p.ti] = p.half ? 1 : 0;
     }
     models_.pumpUploads(budgetBytes);
     return budgetBytes < budget0;
@@ -727,6 +815,10 @@ void MapRenderer::destroy() {
     pendingRelief_.clear();
     asyncGround_.clear();  // waits for the workers (they own copies of their images)
     asyncRelief_.clear();
+    if (groundUpgrade_.valid()) groundUpgrade_.wait();
+    groundUpgrade_ = {};
+    texHalf_.clear();
+    half_ = reliefHalf_ = false;
     for (usize i = 0; i < textures_.size(); ++i) {
         const bgfx::TextureHandle t = textures_[i];
         if (i < texShared_.size() && texShared_[i]) shared_tex::release(t);  // the last map holding it frees it

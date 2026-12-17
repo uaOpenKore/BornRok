@@ -132,7 +132,7 @@ struct PreparedTex {
     bool ok = false;
 };
 
-PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool compress = true) {
+PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool compress = true, bool half = false) {
     PreparedTex out;
     auto img = decodeImage(bytes);  // BMP/PNG/TGA/JPG by magic (model textures may ship as PNG)
     if (!img || !img->valid()) return out;
@@ -164,6 +164,8 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     }
     // Texture size cap (g_texMaxDim, Settings -> Video -> Texture Size): shrink before the upload/mips.
     downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
+    if (half && std::max(img->width, img->height) > 32)  // low video memory: half size per side
+        downscaleToMaxDim(*img, std::max(img->width, img->height) / 2);
     // Alpha-cutout textures (foliage, flags) stay POINT-sampled with no mips: any blend bleeds
     // their thin geometry below the discard cutoff so it frays at distance ("only stumps"). Opaque
     // building textures take mips + anisotropic filtering so they stay crisp far away (S.).
@@ -198,32 +200,43 @@ bgfx::TextureHandle uploadPrepared(const PreparedTex& t) {
 struct ModelTexPrep {
     std::unordered_map<std::string, PreparedTex> prepared;
     usize sharedSkipped = 0;  // resident for another map: not read nor decoded
+    bool half = false;        // made at half size per side (low video memory)
 };
 
-std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const MapData& map, unsigned threads) {
+std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const MapData& map, unsigned threads,
+                                                             bool half, const std::unordered_set<std::string>* only) {
+    std::vector<std::string> list;
+    std::unordered_set<std::string> seen;
+    for (const Rsm& rsm : map.rsmCache)
+        for (const std::string& n : rsm.textures())
+            if (!n.empty() && (!only || only->count(n)) && seen.insert(n).second) list.push_back(n);
+    return prepareNamed(vfs, list, threads, half);
+}
+
+std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::vector<std::string>& list,
+                                                          unsigned threads, bool half) {
     auto out = std::make_shared<ModelTexPrep>();
+    out->half = half;
     auto& prepared = out->prepared;
     std::vector<std::string> names;
     std::vector<std::vector<u8>> blobs;
-    std::unordered_set<std::string> seen;
-    for (const Rsm& rsm : map.rsmCache)
-        for (const std::string& n : rsm.textures()) {
-            if (n.empty() || !seen.insert(n).second) continue;
-            // resident for another map already (S. 16.12): not read nor decoded, load() takes the shared one
-            if (shared_tex::has(shared_tex::key('m', n))) {
-                ++out->sharedSkipped;
-                continue;
-            }
-            prepared.emplace(n, PreparedTex{});
-            if (auto bytes = vfs.readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
-                names.push_back(n);
-                blobs.push_back(std::move(*bytes));
-            }
+    for (const std::string& n : list) {
+        // resident for another map already (S. 16.12): not read nor decoded, load() takes the shared one
+        if (shared_tex::has(shared_tex::key('m', n)) || (half && shared_tex::has(shared_tex::key('M', n)))) {
+            ++out->sharedSkipped;
+            continue;
         }
+        prepared.emplace(n, PreparedTex{});
+        if (auto bytes = vfs.readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
+            names.push_back(n);
+            blobs.push_back(std::move(*bytes));
+        }
+    }
     std::vector<PreparedTex> results(names.size());
     std::atomic<usize> next{0};
     auto work = [&] {
-        for (usize i; (i = next.fetch_add(1)) < names.size();) results[i] = prepareTex(blobs[i], names[i].c_str());
+        for (usize i; (i = next.fetch_add(1)) < names.size();)
+            results[i] = prepareTex(blobs[i], names[i].c_str(), true, half);
     };
     const unsigned nThreads = std::max(1u, threads);
     std::vector<std::thread> pool;
@@ -298,6 +311,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     // Prepared in the background already (seamless-warp prefetch), or here on all cores.
     if (!prep) prep = prepareTextures(app.vfs(), map, std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
     std::unordered_map<std::string, PreparedTex>& prepared = prep->prepared;
+    half_ = prep->half;
+    halfTex_.clear();
     const double msTex = lapMs();  // read + decode + key + mips (the uploads land in 'meshes', on first use)
     std::unordered_map<std::string, bgfx::TextureHandle> texCache;
     usize sharedHits = 0;
@@ -306,10 +321,13 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         auto it = texCache.find(name);
         if (it != texCache.end()) return it->second;
         bgfx::TextureHandle h = shared_tex::acquire(shared_tex::key('m', name));  // another map's copy (S. 16.12)
+        bool halfHit = false;
+        if (!bgfx::isValid(h) && half_) h = shared_tex::acquire(shared_tex::key('M', name)), halfHit = bgfx::isValid(h);
         if (bgfx::isValid(h)) {
             sharedRefs_.push_back(h);
             ++sharedHits;
             texCache.emplace(name, h);
+            if (halfHit) halfTex_[name] = h;
             return h;
         }
         if (auto pi = prepared.find(name); pi != prepared.end()) {
@@ -331,6 +349,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 p.fmt = pt.fmt;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
                 p.placeholder = h;
+                p.half = half_;
+                if (half_) halfTex_[name] = h;
                 pendingTex_.push_back(std::move(p));
             }
             prepared.erase(pi);
@@ -721,6 +741,41 @@ void ModelRenderer::freeNormals() {
 }
 
 void ModelRenderer::pumpUploads(u64& budgetBytes) {
+    // the full-size textures of a map made current (startUpgrade): each half one replaced as the placeholders are
+    if (upgradeFut_.valid() && upgradeFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        std::shared_ptr<ModelTexPrep> up = upgradeFut_.get();
+        if (!up) up = std::make_shared<ModelTexPrep>();
+        for (auto& [name, old] : halfTex_) {
+            auto pi = up->prepared.find(name);
+            if (pi != up->prepared.end() && pi->second.ok) {
+                PreparedTex& pt = pi->second;
+                PendingTex p;
+                p.name = name;
+                p.w = static_cast<u16>(pt.img.width);
+                p.h = static_cast<u16>(pt.img.height);
+                p.mips = !pt.chain.empty();
+                p.fmt = pt.fmt;
+                p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
+                p.placeholder = old;  // swapped and let go when it is uploaded
+                pendingTex_.push_back(std::move(p));
+                continue;
+            }
+            // the full one resident for another map
+            const bgfx::TextureHandle h = shared_tex::acquire(shared_tex::key('m', name));
+            if (!bgfx::isValid(h)) continue;  // neither: the half one stays
+            auto swap = [&](std::vector<Batch>& batches) {
+                for (Batch& b : batches)
+                    if (b.tex.idx == old.idx) b.tex = h;
+            };
+            for (Model& m : models_) {
+                swap(m.batches);
+                for (AnimNode& an : m.animNodes) swap(an.batches);
+            }
+            sharedRefs_.push_back(h);
+            dropTexture(old);
+        }
+        halfTex_.clear();  // the pending ones above are full-size (half = false)
+    }
     for (auto it = asyncTex_.begin(); it != asyncTex_.end();) {  // the worker's textures, as they are done
         if (it->fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             ++it;
@@ -742,7 +797,8 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         budgetBytes = budgetBytes > p.data.size() ? budgetBytes - p.data.size() : 0;
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays
         // shared with the other maps from now on (another map may have uploaded it meanwhile: that one is used)
-        const bgfx::TextureHandle shared = shared_tex::publish(shared_tex::key('m', p.name), real, p.data.size());
+        const bgfx::TextureHandle shared =
+            shared_tex::publish(shared_tex::key(p.half ? 'M' : 'm', p.name), real, p.data.size());
         auto swap = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
                 if (b.tex.idx == p.placeholder.idx) b.tex = shared;
@@ -751,14 +807,46 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
             swap(m.batches);
             for (AnimNode& an : m.animNodes) swap(an.batches);
         }
-        std::erase_if(textures_, [&](bgfx::TextureHandle t) { return t.idx == p.placeholder.idx; });
+        dropTexture(p.placeholder);  // the 1x1 placeholder, or the half-size copy it replaces
         sharedRefs_.push_back(shared);
-        bgfx::destroy(p.placeholder);
+        if (p.half) halfTex_[p.name] = shared;
+        else if (auto hi = halfTex_.find(p.name); hi != halfTex_.end() && hi->second.idx == p.placeholder.idx)
+            halfTex_.erase(hi);
     }
     pumpNormals(budgetBytes);  // the relief maps once the diffuse textures are in
 }
 
+void ModelRenderer::dropTexture(bgfx::TextureHandle h) {
+    if (!bgfx::isValid(h)) return;
+    if (auto it = std::find_if(sharedRefs_.begin(), sharedRefs_.end(), [&](bgfx::TextureHandle t) { return t.idx == h.idx; });
+        it != sharedRefs_.end()) {
+        sharedRefs_.erase(it);
+        shared_tex::release(h);
+        return;
+    }
+    std::erase_if(textures_, [&](bgfx::TextureHandle t) { return t.idx == h.idx; });
+    bgfx::destroy(h);
+}
+
+void ModelRenderer::startUpgrade(Vfs& vfs, const MapData& map) {
+    if (!half_ || upgradeFut_.valid()) return;
+    half_ = false;
+    (void)map;  // the names are copied: a seamless swap moves the map while the worker runs
+    std::vector<std::string> names;
+    for (const auto& [n, h] : halfTex_) names.push_back(n);
+    // the half-size uploads still waiting: dropped, their placeholders stay until the full ones come
+    std::erase_if(pendingTex_, [](const PendingTex& p) { return p.half; });
+    upgradeFut_ = std::async(std::launch::async, [vfsp = &vfs, names = std::move(names)]() {
+        prof::g_background = true;
+        return prepareNamed(*vfsp, names, 2, false);
+    });
+}
+
 void ModelRenderer::destroy() {
+    if (upgradeFut_.valid()) upgradeFut_.wait();  // it reads this map's model list
+    upgradeFut_ = {};
+    halfTex_.clear();
+    half_ = false;
     pendingTex_.clear();  // their placeholders are in textures_, freed below
     asyncTex_.clear();    // waits for the workers (they own copies of their bytes); placeholders as above
     freeNormals();

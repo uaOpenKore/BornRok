@@ -32,6 +32,7 @@ struct MapPrep {
         u8 fmt = 0;             // bc::Format of chain (RGBA8 / BC1 / BC3, render/TexCompress.hpp)
         u8 avg[4] = {255, 255, 255, 255};  // the 1x1 mip (the placeholder until the upload)
         bool shared = false;    // resident for another map (shared_tex): not keyed nor mipped, finish takes that one
+        char kind = 0;          // the shared_tex kind it is resident under ('g' full, 'G' half, 'n' / 'N' relief)
     };
     std::vector<Tile> ground;   // parallel to map.textures
     std::vector<Tile> relief;   // parallel to gnd.textures(), or empty when Normals was off
@@ -48,6 +49,9 @@ struct MapPrep {
     std::vector<Image> water;   // the 32 water frames decoded (WaterRenderer::decodeFrames); empty = decode later
     std::shared_ptr<GrassRenderer::Prepared> grass;  // the tufts + mesh (GrassRenderer::prepare); null/!ok = in finish
     double msRead = 0, msCpu = 0;  // timings for the log
+    // Low video memory (S. 17.12: «что будет на видеокартах с маленькой памятью»): a neighbour's textures at half
+    // size per side (a quarter of the memory), shared under their own keys; full again when it becomes current.
+    bool half = false;
 };
 
 // Owns the GPU resources for one map's ground mesh and draws it with a
@@ -60,7 +64,12 @@ public:
     // The CPU half (see MapPrep): VFS reads and image work only, safe on a background thread. nullptr when the
     // map cannot be read or has no ground. `threads` = worker threads for the image work (1 = this one only).
     static std::unique_ptr<MapPrep> prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
-                                            bool healFiller = false);
+                                            bool healFiller = false, bool half = false);
+    // A map prepared at half size (MapPrep::half) made current: its ground and model textures read again at full
+    // size on a worker and swapped in by pumpUploads (its relief maps stay as they are).
+    void startTextureUpgrade(Vfs& vfs);
+    void releaseTile(usize ti);
+    bool halfTextures() const { return half_; }
     // The GPU half, on the main thread: buffers, uniforms, placeholders (the real textures follow through
     // pumpUploads), models, water, grass. The renderer must be empty (fresh or destroyed).
     bool finish(Application& app, std::unique_ptr<MapPrep> prep);
@@ -151,7 +160,8 @@ private:
     std::vector<u8> sandCells_;  // per GND cell, 1 = sand (see sandAt)
     u32 sandW_ = 0, sandH_ = 0;
     static void buildSandMask(const MapData& map, bool snowMap, std::vector<u8>& cells, u32& w, u32& h);
-    static std::vector<MapPrep::Tile> buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads);
+    static std::vector<MapPrep::Tile> buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads,
+                                                       bool half = false);
     void uploadRelief(const std::vector<MapPrep::Tile>& tiles);
     static MapPrep::Tile reliefTile(const std::vector<u8>* authored, const Image* diffuse);
     std::string reliefKey(usize ti) const;  // shared_tex key of ground tile ti's relief map
@@ -163,6 +173,7 @@ private:
         u16 w = 0, h = 0;
         u8 fmt = 0;  // bc::Format of chain
         std::vector<u8> chain;
+        bool half = false;  // a half-size copy: shared under 'G'
     };
     std::vector<PendingGround> pendingGround_;
     std::vector<PendingGround> pendingRelief_;  // the ground's relief maps from the prepare, uploaded a few a frame
@@ -187,6 +198,15 @@ private:
     // 128,128,255 = tangent-space "up" texel) stands in where a tile ships no _n.png so the
     // ground shader always has a valid slot-2 binding and renders relief-free. (#107)
     std::vector<u8> texShared_;  // parallel to textures_: 1 = held in shared_tex (released, not destroyed)
+    std::vector<u8> texHalf_;    // parallel to textures_: 1 = a half-size copy (MapPrep::half)
+    bool half_ = false;          // prepared with half-size textures, not upgraded yet
+    bool reliefHalf_ = false;    // its relief maps were made from the half-size tiles (shared under 'N')
+    struct GroundUpgrade {
+        usize ti = 0;
+        bool shared = false;  // the full copy is resident for another map: acquired instead
+        PendingGround tile;   // else the full one, uploaded by pumpUploads
+    };
+    std::future<std::vector<GroundUpgrade>> groundUpgrade_;
     std::vector<bgfx::TextureHandle> normalTextures_;
     LiftStats liftStats_;
     std::vector<u8> nrmShared_;  // parallel to normalTextures_: 1 = held in shared_tex (released, not destroyed)

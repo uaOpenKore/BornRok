@@ -10290,6 +10290,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     if (swapped) {
         const std::string left = mapBase_;
         std::swap(renderer_, *readyMap);
+        renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
         if (!left.empty()) {
             standby_.push_back({left, std::move(readyMap), time_, asciiLower(stripExt(app.session().mapName))});
         } else {
@@ -10864,17 +10865,17 @@ void GameScene::updatePrefetch(Application& app) {
     if (!best && diagSrv.empty()) return;
     if (!best) {
         log::info("[seamless] player {},{} on '{}': neighbour '{}' on the world map (no portal to it); preparing '{}' in the "
-                  "background ({} in standby)",
-                  px, py, srv, diagSrv, bestName, standby_.size());
+                  "background ({} in standby){}",
+                  px, py, srv, diagSrv, bestName, standby_.size(), memHalf_ ? "; half-size textures" : "");
         prefetchName_ = bestName;
         prefetchSrv_ = diagSrv;
         prefetchStartT_ = time_;
         prefetchRss0_ = readProcessPrivateBytes();
         Vfs* vfs = &app.vfs();
-        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName]() {
+        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_]() {
             prof::g_background = true;
             configureCurrentThread(ThreadRole::Background, "map prefetch");
-            return MapRenderer::prepare(*vfs, name, 2, /*healFiller=*/true);  // 2 threads (S. 17.12: «долго»)
+            return MapRenderer::prepare(*vfs, name, 2, /*healFiller=*/true, half);  // 2 threads (S. 17.12: «долго»)
         });
         return;
     }
@@ -10883,17 +10884,18 @@ void GameScene::updatePrefetch(Application& app) {
     // (S. 17.12: «долго происходит подгрузка соседей у соседей»: 1 thread took 2-10 s a map -> 2, 3 by its portal)
     const unsigned threads = bestD <= kUrgentCells ? 3u : 2u;
     log::info("[seamless] player {},{} on '{}': portal {},{} -> {} {},{} is {} cells away; preparing '{}' in the "
-              "background ({} thread(s); {} in standby)",
-              px, py, srv, best->x, best->y, best->to, best->tx, best->ty, bestD, bestName, threads, standby_.size());
+              "background ({} thread(s); {} in standby){}",
+              px, py, srv, best->x, best->y, best->to, best->tx, best->ty, bestD, bestName, threads, standby_.size(),
+              memHalf_ ? "; half-size textures" : "");
     prefetchName_ = bestName;
     prefetchSrv_ = best->to;
     prefetchStartT_ = time_;
     prefetchRss0_ = readProcessPrivateBytes();
     Vfs* vfs = &app.vfs();
-    prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads]() {
+    prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads, half = memHalf_]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
         configureCurrentThread(ThreadRole::Background, "map prefetch");
-        return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true);
+        return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true, half);
     });
 }
 
@@ -11477,6 +11479,9 @@ void GameScene::checkMemLimits(Application& app) {
     memShare_ = share;
     const bool was = memPressure_;
     memNear_ = share > 0.95;  // S. 17.12: «не 85% а 95% от лимита»
+    // small video memory (a limit under 4 GB: S. 17.12 «что будет на видеокартах с маленькой памятью») or 3/4 of it
+    // used: the neighbours come at half size per side, a quarter of the memory
+    memHalf_ = vramLimit > 0.0 && (vramLimit < 4.0 * 1073741824.0 || vramShare > 0.75);
     if (share > 1.0) memPressure_ = true;
     else if (share < 0.9) memPressure_ = false;
     g_spriteTexBudgetMB = memPressure_ ? std::max(128, kBaseSpriteMB / 2) : kBaseSpriteMB;

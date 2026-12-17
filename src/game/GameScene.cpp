@@ -223,6 +223,7 @@ bool rects_touch(float ax, float az, float aw, float ah, float bx, float bz, flo
 // turn (S. 16.12: «по одному ресурсу через 3-4 кадра -- детерминируем во времени, но сохраним фпс, дальний план не
 // критичен»). Was 2 MB a frame for each standby map.
 constexpr int kStandbyUploadEvery = 2;  // S. 16.12: 3 -> 2 frames
+constexpr int kPortalAvoidCells = 8;  // a walk keeps this far off the portals on its way (S. 17.12)
 constexpr double kDeepGap2 = 10.0;  // seconds after a neighbour's neighbour is done before the next deep one (S. 17.12)
 constexpr double kDeepGap3 = 20.0;  // ... after a map 3 steps away
 constexpr double kPrefetchGap = 1.0;  // seconds between two neighbours' prepares (S.: растянуть; 17.12: 3 -> 1, «долго»)
@@ -4580,7 +4581,19 @@ void GameScene::sendNextWalkSegment() {
     u16 px = 0, py = 0;
     const bool haveCell = md.gat && worldToCell(playerPos_, px, py);
     if (haveCell) {
-        auto path = findPath(*md.gat, px, py, walkTargetX_, walkTargetY_);
+        // 8 cells off the portals on the way (S. 17.12 «обходил порталы в радиусе 8 клеток»): not the one he walks to
+        // or stands by; replanned each hop, and at once when a portal comes into view (upsertActor)
+        std::vector<std::pair<u16, u16>> portals;
+        for (const auto& [gid, a] : actors_)
+            if (a.beyond.empty() && a.info.class_ == 45) portals.push_back({a.info.x, a.info.y});
+        const Gat& gat = *md.gat;
+        const int gw = static_cast<int>(gat.width()), gh = static_cast<int>(gat.height());
+        const auto walk = [&gat, gw, gh](int x, int y) {
+            return x >= 0 && y >= 0 && x < gw - 1 && y < gh - 1 && gat.at(x, y).walkable();
+        };
+        auto path = portals.empty() ? findPath(gat, px, py, walkTargetX_, walkTargetY_)
+                                    : findPathAvoiding(gw, gh, walk, portals, kPortalAvoidCells, px, py, walkTargetX_,
+                                                       walkTargetY_);
         if (path.empty()) {
             // The target is unreachable -- the click/hold resolved onto a wall (type 1) or cliff
             // (type 5). Sending the raw target got NO 0x0087 and the desync recovery yanked the char
@@ -4756,6 +4769,8 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
         a.pos = cellToWorld(e.x, e.y);
         a.move.active = false;
     }
+    // a portal come into view while walking (S. 17.12): the route is planned again round it now, not a hop later
+    if (isNew && e.class_ == 45 && a.beyond.empty() && haveWalkTarget_ && attackTarget_ == 0) walkReplan_ = true;
     if (isNew) {
         // Choose the sprite by what the CLASS is, not which packet delivered it: the
         // server sends a unit via the PC packet whenever its view is a job sprite, so
@@ -18505,6 +18520,11 @@ void GameScene::update(Application& app, double dt) {
     if (!playerMove_.active && haveWalkTarget_ && !dead_ && !sitting_ &&
         (lastDstX_ != walkTargetX_ || lastDstY_ != walkTargetY_) && time_ - moveReqAt_ > 0.4)
         sendNextWalkSegment();
+    // a portal came into view on the way: round it from now on (S. 17.12)
+    if (walkReplan_) {
+        walkReplan_ = false;
+        if (haveWalkTarget_ && !dead_ && !sitting_ && attackTarget_ == 0) sendNextWalkSegment();
+    }
     // Far-target continuous run (S.: "при перемещении на дистанцию больше 4 хопов клиент должен
     // имитировать каждые 0,5 сек клик на 4 хопа вперёд"). While the goal is more than 4 cells away,
     // re-issue a 4-hop walk toward it every 0.5s rather than waiting for each glide to finish; the

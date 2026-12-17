@@ -143,3 +143,29 @@ TEST_CASE(pathfind_default_is_unbounded_for_long_detours) {
         CHECK_EQ(p.back().second, 10);
     }
 }
+
+// A route keeps 8 cells off a portal (S. 17.12 «обходил порталы в радиусе 8 клеток»): around it when there is room,
+// straight on when there is no other way, and a portal by the start or the goal (the one he walks to) is not avoided.
+TEST_CASE(pathfind_avoids_portals_by_8_cells) {
+    const int W = 60, H = 60;
+    auto open = [&](int x, int y) { return x >= 0 && y >= 0 && x < W && y < H; };
+    const std::vector<std::pair<u16, u16>> portals{{30, 30}};
+    auto far = [&](const std::vector<std::pair<u16, u16>>& p) {
+        for (const auto& c : p) {
+            const int dx = c.first - 30, dy = c.second - 30;
+            if (dx * dx + dy * dy <= 64) return false;
+        }
+        return true;
+    };
+    auto p = findPathAvoiding(W, H, open, portals, 8, 10, 30, 50, 30);
+    CHECK(!p.empty());
+    CHECK(far(p));
+    CHECK(p.back() == std::make_pair(u16(50), u16(30)));
+    // the goal by the portal: walked to it
+    p = findPathAvoiding(W, H, open, portals, 8, 10, 30, 31, 30);
+    CHECK(!p.empty() && p.back() == std::make_pair(u16(31), u16(30)));
+    // a corridor 3 cells wide through the portal's circle: no way round, the plain route
+    auto corridor = [&](int x, int y) { return x >= 0 && x < W && y >= 29 && y <= 31; };
+    p = findPathAvoiding(W, H, corridor, portals, 8, 10, 30, 50, 30);
+    CHECK(!p.empty() && p.back() == std::make_pair(u16(50), u16(30)));
+}

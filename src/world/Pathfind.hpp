@@ -19,6 +19,13 @@ std::vector<std::pair<u16, u16>> findPath(int width, int height,
                                           const std::function<bool(int, int)>& walkable, u16 sx,
                                           u16 sy, u16 dx, u16 dy, int maxNodes = 0);
 
+// findPath that keeps `radius` cells off each of `portals` (S. 17.12: a route walked into a warp by accident): the
+// cells in a portal's circle count as blocked, except a portal whose circle holds the start or the goal (he is
+// leaving it or walking to it). With no such route, the plain one.
+std::vector<std::pair<u16, u16>> findPathAvoiding(int width, int height, const std::function<bool(int, int)>& walkable,
+                                                  const std::vector<std::pair<u16, u16>>& portals, int radius, u16 sx,
+                                                  u16 sy, u16 dx, u16 dy, int maxNodes = 0);
+
 // Convenience overload over a parsed GAT (uses GatCell::walkable() and the
 // server's border rule: the last row/column is impassable).
 std::vector<std::pair<u16, u16>> findPath(const Gat& gat, u16 sx, u16 sy, u16 dx, u16 dy,

@@ -1331,6 +1331,7 @@ private:
     bool sitting_ = false;         // our own sit/stand posture (Insert or /sit; server-reconciled)
     Mover playerMove_;             // our own glide (from ZC_NOTIFY_PLAYERMOVE)
     u16 walkTargetX_ = 0, walkTargetY_ = 0;  // last clicked cell (for long-walk re-request)
+    bool walkReplan_ = false;  // a portal came into view while walking: the next frame plans the route again
     u16 lastDstX_ = 0, lastDstY_ = 0;        // dst the server last walked us to
     u16 predDstX_ = 0, predDstY_ = 0;        // hop cell our client-side prediction is gliding to
     bool predActive_ = false;                // a predicted glide is in flight (skip the 0x0087 restart)

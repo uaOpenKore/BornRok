@@ -183,6 +183,30 @@ std::vector<std::pair<u16, u16>> findPath(int W, int H, const std::function<bool
     return serverAStar(walkable, W, H, sx, sy, dx, dy, maxNodes);
 }
 
+std::vector<std::pair<u16, u16>> findPathAvoiding(int width, int height, const std::function<bool(int, int)>& walkable,
+                                                  const std::vector<std::pair<u16, u16>>& portals, int radius, u16 sx,
+                                                  u16 sy, u16 dx, u16 dy, int maxNodes) {
+    const int r2 = radius * radius;
+    const auto in = [r2](const std::pair<u16, u16>& p, int x, int y) {
+        const int ex = x - p.first, ey = y - p.second;
+        return ex * ex + ey * ey <= r2;
+    };
+    std::vector<std::pair<u16, u16>> avoid;
+    for (const auto& p : portals)
+        if (!in(p, sx, sy) && !in(p, dx, dy)) avoid.push_back(p);
+    if (!avoid.empty() && radius > 0) {
+        const auto away = [&](int x, int y) {
+            if (!walkable(x, y)) return false;
+            for (const auto& p : avoid)
+                if (in(p, x, y)) return false;
+            return true;
+        };
+        auto path = findPath(width, height, away, sx, sy, dx, dy, maxNodes);
+        if (!path.empty()) return path;
+    }
+    return findPath(width, height, walkable, sx, sy, dx, dy, maxNodes);
+}
+
 std::vector<std::pair<u16, u16>> findPath(const Gat& gat, u16 sx, u16 sy, u16 dx, u16 dy,
                                           int maxNodes) {
     const int W = static_cast<int>(gat.width()), H = static_cast<int>(gat.height());

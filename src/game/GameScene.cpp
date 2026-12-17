@@ -10291,6 +10291,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         const std::string left = mapBase_;
         std::swap(renderer_, *readyMap);
         renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
+        for (StandbyMap& sm : standby_) sm.gap = -1.0f, sm.receding = false;  // measured afresh from the new map
         if (!left.empty()) {
             standby_.push_back({left, std::move(readyMap), time_, asciiLower(stripExt(app.session().mapName))});
         } else {
@@ -11451,17 +11452,47 @@ int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm) const {
                 std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py)) <= kUrgentCells)
                 return 0;
     if (!sm.beside) return 3;
+    int rank = 0;
     const std::vector<std::string> direct = warp_neighbors(srv);
-    if (std::find(direct.begin(), direct.end(), sm.srv) != direct.end()) return 0;
-    const std::vector<std::string> sheet = sheet_touching_neighbors(srv);
-    if (std::find(sheet.begin(), sheet.end(), sm.srv) == sheet.end()) return 2;
-    return sheet_corner_only(srv, sm.srv) ? 1 : 0;
+    if (std::find(direct.begin(), direct.end(), sm.srv) == direct.end()) {
+        const std::vector<std::string> sheet = sheet_touching_neighbors(srv);
+        if (std::find(sheet.begin(), sheet.end(), sm.srv) == sheet.end()) rank = 2;
+        else rank = sheet_corner_only(srv, sm.srv) ? 1 : 0;
+    }
+    // walked away from (S. 17.12 «снижать приоритет соседей, если от них отдаляешься»): one rank lower; a side
+    // neighbour only once he is 100+ cells from it (by its rim it must stay)
+    if (sm.receding && (rank > 0 || sm.gap > 50.0f)) rank = std::min(3, rank + 1);
+    return rank;
+}
+
+float GameScene::standbyGap(const StandbyMap& sm) const {
+    if (!sm.beside || !sm.r || !sm.r->ready()) return 1e9f;
+    const float x0 = sm.offset.m[12], z0 = sm.offset.m[14];
+    const float x1 = x0 + static_cast<float>(sm.r->data().gnd.width());
+    const float z1 = z0 + static_cast<float>(sm.r->data().gnd.height());
+    const float ex = std::max({x0 - playerPos_.x, 0.0f, playerPos_.x - x1});
+    const float ez = std::max({z0 - playerPos_.z, 0.0f, playerPos_.z - z1});
+    return std::sqrt(ex * ex + ez * ez);
 }
 
 void GameScene::checkMemLimits(Application& app) {
     if (time_ < memCheckT_) return;
     memCheckT_ = time_ + 2.0;
     static const int kBaseSpriteMB = g_spriteTexBudgetMB;
+    // which neighbours he walks away from (2 wu = 4 cells in these 2 s; standing still keeps the last verdict)
+    for (StandbyMap& sm : standby_) {
+        const float g = standbyGap(sm);
+        if (g >= 1e8f) {
+            sm.gap = -1.0f;
+            sm.receding = false;
+            continue;
+        }
+        if (sm.gap >= 0.0f) {
+            if (g > sm.gap + 2.0f) sm.receding = true;
+            else if (g < sm.gap - 2.0f) sm.receding = false;
+        }
+        sm.gap = g;
+    }
     const MemInfo mi = readMemInfo();
     const i64 priv = readProcessPrivateBytes();
     const double ramLimit = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) * 1024.0 * app.maxRamPct() / 100.0 : 0.0;
@@ -11503,8 +11534,8 @@ void GameScene::checkMemLimits(Application& app) {
         }
         if (far != standby_.end()) {
             static const char* const kWhy[] = {"", "diagonal", "a neighbour's neighbour", "not drawn beside"};
-            log::info("[seamless] freeing '{}' ({}; over the memory limit; {} in standby)", far->name, kWhy[farRank],
-                      standby_.size() - 1);
+            log::info("[seamless] freeing '{}' ({}{}; over the memory limit; {} in standby)", far->name, kWhy[farRank],
+                      far->receding ? ", walked away from" : "", standby_.size() - 1);
             memFreed_.insert(far->name);  // not loaded again while the memory stays near the limit
             const std::string gone = far->name;
             const i64 rss0 = readProcessPrivateBytes();

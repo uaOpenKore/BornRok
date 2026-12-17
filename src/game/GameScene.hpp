@@ -306,6 +306,10 @@ private:
         bool beside = false;                // drawn beside the current map (placeNeighbors)
         Mat4 offset = Mat4::identity();     // its world -> the current map's world
         std::vector<u8> hidden;             // its models left out: seam copies of the current map's (NeighborGround)
+        // S. 17.12 «можно снижать приоритет соседей, если от них отдаляешься»: the gap to the player at the last memory
+        // check (world units, -1 = not measured) and whether he walked away from it since
+        float gap = -1.0f;
+        bool receding = false;
     };
     double placeMsLift_ = 0.0, placeMsCopies_ = 0.0, placeMsModels_ = 0.0;  // placeNeighbors' parts (log)
     int standbyUploadTick_ = 0;    // frames since the last standby upload (kStandbyUploadEvery)
@@ -376,7 +380,8 @@ private:
     double memShare_ = 0.0;           // the last memory check's share of the limit (RAM or VRAM, the higher)
     std::string memFreedOn_;          // the current map memFreed_ was made on
     std::set<std::string> memFreed_;  // standby maps freed for memory: not prepared again while it stays near the limit
-    int standbyRank(const std::string& srv, const StandbyMap& sm) const;  // 0 side .. 3 not beside (S. 17.12)
+    int standbyRank(const std::string& srv, const StandbyMap& sm) const;
+    float standbyGap(const StandbyMap& sm) const;  // player -> its ground, world units (1e9 not beside)  // 0 side .. 3 not beside (S. 17.12)
     void clearStandby();
     CharacterActor player_;
     bool charDyeSeen_ = true;  // the Character Dye setting (g_charDye) the PC sprites were composed with

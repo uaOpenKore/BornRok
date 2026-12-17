@@ -390,7 +390,8 @@ private:
     bool freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap);
     int graphDepth(const std::string& srv, const std::string& to) const;  // steps by portals + world-map edges (9 far)
     usize standbyCap() const;  // maps held: more while memory has room (kDeepRoom)
-    double deepNextT_ = 0.0;   // the next 3-steps-away map no sooner (soft mode)
+    double deepNextT_ = 0.0;   // the next deep map (2-3 steps away) no sooner (soft mode)
+    int prefetchDeepDepth_ = 0; // the map being prepared is that many steps away (0 = a direct neighbour)
     double memFreeSettleT_ = 0.0;     // no map freed for memory before this (the last one's memory still going)
     double memShare_ = 0.0;           // the last memory check's share of the limit (RAM or VRAM, the higher)
     // Standby maps freed for memory -> the share of the limit they held (measured at the next check; 1 until then):

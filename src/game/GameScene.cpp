@@ -223,6 +223,8 @@ bool rects_touch(float ax, float az, float aw, float ah, float bx, float bz, flo
 // turn (S. 16.12: «по одному ресурсу через 3-4 кадра -- детерминируем во времени, но сохраним фпс, дальний план не
 // критичен»). Was 2 MB a frame for each standby map.
 constexpr int kStandbyUploadEvery = 2;  // S. 16.12: 3 -> 2 frames
+constexpr double kDeepGap2 = 10.0;  // seconds after a neighbour's neighbour is done before the next deep one (S. 17.12)
+constexpr double kDeepGap3 = 20.0;  // ... after a map 3 steps away
 constexpr double kPrefetchGap = 1.0;  // seconds between two neighbours' prepares (S.: растянуть; 17.12: 3 -> 1, «долго»)
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
 // Which map's files to draw: a server map with no files of its own (airplane_01, y_airport, PvP/guild
@@ -10347,6 +10349,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
                 drawLoadingOverlay(app);
             std::unique_ptr<MapPrep> prep = prefetchFut_.get();
             prefetchName_.clear();
+            if (prefetchDeepDepth_ > 0) deepNextT_ = time_ + (prefetchDeepDepth_ >= 3 ? kDeepGap3 : kDeepGap2);
+            prefetchDeepDepth_ = 0;
             const double waitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count();
             if (prep) {
                 readyMap = std::make_unique<MapRenderer>();
@@ -10705,6 +10709,8 @@ void GameScene::updatePrefetch(Application& app) {
         const std::string name = prefetchName_;
         prefetchName_.clear();
         prefetchCheckT_ = time_ + kPrefetchGap;  // the next neighbour a little later (S. 15.12: растянуть во времени)
+        if (prefetchDeepDepth_ > 0) deepNextT_ = time_ + (prefetchDeepDepth_ >= 3 ? kDeepGap3 : kDeepGap2);
+        prefetchDeepDepth_ = 0;
         const double bgMs = (time_ - prefetchStartT_) * 1000.0;
         if (!prep) {
             prefetchFailed_.insert(name);
@@ -11066,7 +11072,7 @@ void GameScene::updatePrefetch(Application& app) {
         log::info("[seamless] player {},{} on '{}': {} '{}' on the world map{}; preparing '{}' in the "
                   "background ({} cells away; {} in standby){}",
                   px, py, srv,
-                  deepPick ? (deepDepth >= 3 ? "3 steps away (soft: 1 thread, one in 5 s)" : "a neighbour's neighbour")
+                  deepPick ? (deepDepth >= 3 ? "3 steps away (soft: 1 thread, 20 s after the last)" : "a neighbour's neighbour (soft: 1 thread, 10 s after the last)")
                            : "neighbour",
                   diagSrv,
                   deepPick ? " (memory " + std::to_string(static_cast<int>(memShare_ * 100.0)) + "%)" : " (no portal to it)",
@@ -11077,10 +11083,12 @@ void GameScene::updatePrefetch(Application& app) {
         prefetchRss0_ = readProcessPrivateBytes();
         Vfs* vfs = &app.vfs();
         ++memEvents_;  // a footprint being measured now is not one map's alone
-        // the third step in a soft mode (S. 17.12 «в какомнить мягком режиме, что бы меньше влияло на фпс»): one
-        // thread, and the next such map no sooner than 5 s after this one was asked
-        const unsigned thr = deepDepth >= 3 ? 1u : 2u;
-        if (deepDepth >= 3) deepNextT_ = time_ + 5.0;
+        // the deep ones in a soft mode (S. 17.12 «в какомнить мягком режиме, что бы меньше влияло на фпс», «подгрузку
+        // глубоких графов нужно увеличить во времени ... перекодировка сильно просаживает проц»): one thread, and the
+        // next deep one only a while after this one is DONE (kDeepGap2 / kDeepGap3, set when it is taken in)
+        const unsigned thr = deepPick ? 1u : 2u;
+        prefetchDeepDepth_ = deepPick ? std::max(2, deepDepth) : 0;
+        if (deepPick) deepNextT_ = time_ + 1e9;  // until this one is done
         prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_, thr]() {
             prof::g_background = true;
             configureCurrentThread(ThreadRole::Background, "map prefetch");
@@ -12162,6 +12170,8 @@ void GameScene::clearStandby() {
         std::unique_ptr<MapPrep> drop = prefetchFut_.get();
         prefetchName_.clear();
     }
+    prefetchDeepDepth_ = 0;
+    deepNextT_ = 0.0;
     for (auto& sm : standby_) sm.r->destroy();
     standby_.clear();
     pumpRetired(true);  // waits for their workers: the scene is going away

@@ -115,6 +115,7 @@ enum : u16 {
     PKT_CZ_ACK_SELECT_DEALTYPE  = 0x00c5,  // C->M  picked: type 0 = buy, 1 = sell
     PKT_ZC_PC_PURCHASE_ITEMLIST = 0x00c6,  // M->C  buy list  (var: 11B entries)
     PKT_ZC_PC_SELL_ITEMLIST     = 0x00c7,  // M->C  sell list (var: 10B entries)
+    PKT_ZC_BRK_LIVE             = 0x7b02,  // M->C  uAthena -> BornRok 0.0.556+: a live event of a unit beyond a portal (22)
     PKT_ZC_BRK_PEEK             = 0x7b01,  // M->C  uAthena -> BornRok only: the units beyond a nearby portal (var)
     PKT_ZC_BRK_ITEMINFO         = 0x7b00,  // M->C  uAthena -> BornRok only: items the GRF lacks (var, see GameScene)
     PKT_CZ_PC_PURCHASE_ITEMLIST = 0x00c8,  // C->M  buy these  (var: amount+nameid)

@@ -174,7 +174,16 @@ private:
     // A click on one: walk into the portal to its map; once it shows up there as a real unit, attack / talk
     void goBeyond(Application& app, u32 gid);
     void tickBeyond(Application& app);
+    // 0x7b02 (option B, S. 17.12): a unit beyond a portal walks / stands / goes / swings, between two snapshots
+    void onPeekLive(Application& app, u8 type, u8 dir, u32 gid, u16 x, u16 y, u16 tx, u16 ty, u16 speed, u32 aux);
     struct BeyondGo { u32 gid = 0; bool talk = false; double until = 0.0; std::string map; } beyondGo_;
+    // A click on a walkable cell of the map beside ours (S. 17.12): walk into the portal to it, then on to that cell
+    struct BeyondCell { std::string map; u16 x = 0, y = 0; double until = 0.0; } beyondCell_;
+    // the cell of a standby map drawn beside ours under the cursor (only a walkable one), with that map's server name
+    bool screenToBeyondCell(int mx, int my, std::string& srvMap, u16& cx, u16& cy, Vec3* world = nullptr) const;
+    bool goBeyondCell(Application& app, const std::string& srvMap, u16 cx, u16 cy);
+    // the portal from our map to `srvMap` nearest the player, and the walkable cell to step on (false: none)
+    bool portalTo(Application& app, const std::string& srvMap, u16& tx, u16& ty) const;
     bool actorScreenPos(u32 gid, float& sx, float& sy) const;  // a unit's mid-body screen pos (cursor magnetism)
     bool selfScreenPos(float& sx, float& sy) const;  // the player's own char screen pos (buff magnetism)
     u32 pickGroundItem(int mx, int my) const;          // id of the floor item under the cursor, or 0

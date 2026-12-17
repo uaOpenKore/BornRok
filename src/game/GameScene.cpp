@@ -3490,6 +3490,60 @@ void GameScene::onPeek(Application& app, const std::string& map, const std::vect
     }
 }
 
+// Option B (S. 17.12 «в риалтайме видеть объекты на соседе»): between the 0.5 s snapshots the server forwards what
+// the units there do -- a walk starts, a stop, a death or leaving, a swing -- so they move as they do on their map.
+// Units the last snapshot did not bring are left for the next one (their looks come with it).
+void GameScene::onPeekLive(Application& app, u8 type, u8 dir, u32 gid, u16 x, u16 y, u16 tx, u16 ty, u16 speed,
+                           u32 aux) {
+    (void)app;
+    const auto it = actors_.find(gid);
+    if (it == actors_.end() || it->second.beyond.empty()) return;
+    MapActor& a = it->second;
+    const StandbyMap* sm = nullptr;
+    for (const StandbyMap& s : standby_)
+        if (s.beside && s.r && s.srv == a.beyond) { sm = &s; break; }
+    if (!sm) return;
+    a.beyondSeen = time_;  // still there: keep it till the next snapshot
+    Mover& m = a.move;
+    m.straight = true;
+    switch (type) {
+        case 0: {  // walks: straight from where it is drawn to its goal, at its speed
+            const Vec3 dst = standbyCellToWorld(*sm, tx, ty);
+            const Vec3 from = m.active ? a.pos : standbyCellToWorld(*sm, x, y);
+            m.waypoints = {dst};
+            m.idx = 0;
+            m.from = from;
+            m.to = dst;
+            m.start = time_;
+            m.secPerCell = (speed > 0 ? speed : 150) / 1000.0;
+            const float dx = dst.x - from.x, dz = dst.z - from.z;
+            m.end = time_ + std::sqrt(dx * dx + dz * dz) * m.cellsPerWorld * m.secPerCell;
+            m.endDir = mirrorOct(dir & 7);
+            m.active = true;
+            a.pos = from;
+            break;
+        }
+        case 1:  // stands on / is set on a cell
+            m.active = false;
+            a.pos = standbyCellToWorld(*sm, x, y);
+            a.info.dir = mirrorOct(dir & 7);
+            break;
+        case 2:  // gone (died, warped, logged out)
+            actors_.erase(it);
+            return;
+        case 3: {  // swings / casts at someone: face it, play the attack motion
+            const Vec3 to = standbyCellToWorld(*sm, tx, ty);
+            if (tx != x || ty != y) a.info.dir = worldOctant(to.x - a.pos.x, to.z - a.pos.z);
+            m.active = false;
+            a.attackStart = time_;
+            a.attackUntil = time_ + (a.beyondType == 2 ? 0.5 : kAttackAnimSecs);
+            (void)aux;
+            break;
+        }
+        default: break;
+    }
+}
+
 void GameScene::tickBeyond(Application& app) {
     for (auto it = actors_.begin(); it != actors_.end();) {
         const MapActor& a = it->second;
@@ -3499,6 +3553,16 @@ void GameScene::tickBeyond(Application& app) {
                 if (s.beside && s.r && s.srv == a.beyond) { keep = true; break; }
         if (keep) ++it;
         else it = actors_.erase(it);
+    }
+    if (!beyondCell_.map.empty()) {
+        if (time_ > beyondCell_.until) {
+            beyondCell_ = {};
+        } else if (haveAuth_ && !runInGlide_ && asciiLower(stripExt(app.session().mapName)) == beyondCell_.map) {
+            // on that map now (the run-in over): on to the clicked cell
+            log::info("[peek] through the portal to {}: on to {},{}", beyondCell_.map, beyondCell_.x, beyondCell_.y);
+            if (cellWalkable(beyondCell_.x, beyondCell_.y)) requestWalk(beyondCell_.x, beyondCell_.y);
+            beyondCell_ = {};
+        }
     }
     if (!beyondGo_.gid) return;
     if (time_ > beyondGo_.until) {
@@ -3522,32 +3586,114 @@ void GameScene::tickBeyond(Application& app) {
     (void)app;
 }
 
-void GameScene::goBeyond(Application& app, u32 gid) {
-    const auto it = actors_.find(gid);
-    if (it == actors_.end() || it->second.beyond.empty()) return;
+bool GameScene::portalTo(Application& app, const std::string& srvMap, u16& tx, u16& ty) const {
     const std::string srv = asciiLower(stripExt(app.session().mapName));
     u16 px = 0, py = 0;
-    if (!worldToCell(playerPos_, px, py)) return;
+    if (!worldToCell(playerPos_, px, py)) return false;
     const WarpLink* best = nullptr;
     int bestD = std::numeric_limits<int>::max();
     for (const WarpLink* l : warp_links_from(srv)) {
-        if (it->second.beyond != l->to) continue;
+        if (srvMap != l->to) continue;
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
         if (d < bestD) bestD = d, best = l;
     }
-    if (!best) return;
+    if (!best) return false;
     // into the portal: its centre cell, or the nearest walkable one round it (as a click on the warp swirl)
-    u16 tx = best->x, ty = best->y;
-    if (!cellWalkable(tx, ty)) {
-        bool found = false;
-        for (int r = 1; r <= 3 && !found; ++r)
-            for (int dy = -r; dy <= r && !found; ++dy)
-                for (int dx = -r; dx <= r && !found; ++dx) {
-                    const int nx = static_cast<int>(best->x) + dx, ny = static_cast<int>(best->y) + dy;
-                    if (nx >= 0 && ny >= 0 && cellWalkable(static_cast<u16>(nx), static_cast<u16>(ny)))
-                        tx = static_cast<u16>(nx), ty = static_cast<u16>(ny), found = true;
+    tx = best->x, ty = best->y;
+    if (cellWalkable(tx, ty)) return true;
+    for (int r = 1; r <= 3; ++r)
+        for (int dy = -r; dy <= r; ++dy)
+            for (int dx = -r; dx <= r; ++dx) {
+                const int nx = static_cast<int>(best->x) + dx, ny = static_cast<int>(best->y) + dy;
+                if (nx >= 0 && ny >= 0 && cellWalkable(static_cast<u16>(nx), static_cast<u16>(ny))) {
+                    tx = static_cast<u16>(nx), ty = static_cast<u16>(ny);
+                    return true;
                 }
+            }
+    return true;  // the centre cell anyway (the server warps on touch)
+}
+
+// The cell under the cursor on a map drawn beside ours: the click ray marched over that map's own ground (its GAT
+// heights, moved by its placement offset), first crossing wins; only a cell a unit can stand on counts.
+bool GameScene::screenToBeyondCell(int mx, int my, std::string& srvMap, u16& cx, u16& cy, Vec3* world) const {
+    if (!haveLastVp_ || lastViewW_ <= 0 || lastViewH_ <= 0) return false;
+    const Mat4 inv = lastVp_.inverse();
+    const float ndcX = static_cast<float>(mx) / lastViewW_ * 2.0f - 1.0f;
+    const float ndcY = 1.0f - static_cast<float>(my) / lastViewH_ * 2.0f;
+    auto un = [&](float z) {
+        const Vec4 p = inv * Vec4{ndcX, ndcY, z, 1.0f};
+        return Vec3{p.x / p.w, p.y / p.w, p.z / p.w};
+    };
+    const Vec3 p0 = un(0.0f), p1 = un(1.0f);
+    Vec3 dir{p1.x - p0.x, p1.y - p0.y, p1.z - p0.z};
+    const float total = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    if (total < 1e-4f) return false;
+    dir.x /= total, dir.y /= total, dir.z /= total;
+    float bestS = std::numeric_limits<float>::max();
+    bool found = false;
+    for (const StandbyMap& sm : standby_) {
+        if (!sm.beside || !sm.r || sm.srv.empty()) continue;
+        const MapData& md = sm.r->data();
+        if (!md.gat || md.gat->width() == 0 || md.gat->height() == 0) continue;
+        const float ox = sm.offset.m[12], oy = sm.offset.m[13], oz = sm.offset.m[14];
+        const float sx = static_cast<float>(md.gnd.width()) / md.gat->width();
+        const float sz = static_cast<float>(md.gnd.height()) / md.gat->height();
+        const int W = static_cast<int>(md.gat->width()), H = static_cast<int>(md.gat->height());
+        // height above that map's ground at a world point (its own coordinates = ours minus the offset); off it = none
+        auto above = [&](const Vec3& p, bool& on, int& gxOut, int& gyOut) {
+            const float gx = (static_cast<float>(md.gnd.width()) - (p.x - ox)) / sx, gy = (p.z - oz) / sz;
+            const int ix = static_cast<int>(std::floor(gx)), iy = static_cast<int>(std::floor(gy));
+            on = ix >= 0 && iy >= 0 && ix < W && iy < H;
+            gxOut = ix, gyOut = iy;
+            if (!on) return 1.0f;
+            const GatCell& gc = md.gat->at(static_cast<u32>(ix), static_cast<u32>(iy));
+            const float fx = gx - static_cast<float>(ix), fy = gy - static_cast<float>(iy);
+            const float x1 = gc.h[0] + (gc.h[1] - gc.h[0]) * fx, x2 = gc.h[2] + (gc.h[3] - gc.h[2]) * fx;
+            return (p.y - oy) - (-(x1 + (x2 - x1) * fy) * 0.1f);
+        };
+        const float ds = 0.5f * std::min(sx, sz);
+        const int maxSteps = std::min(4000, static_cast<int>(total / ds) + 1);
+        bool onPrev = false;
+        int gxp = 0, gyp = 0;
+        float dPrev = above(p0, onPrev, gxp, gyp);
+        for (int i = 1; i <= maxSteps; ++i) {
+            const float s = static_cast<float>(i) * ds;
+            if (s >= bestS) break;
+            const Vec3 p{p0.x + dir.x * s, p0.y + dir.y * s, p0.z + dir.z * s};
+            bool on = false;
+            int gx = 0, gy = 0;
+            const float d = above(p, on, gx, gy);
+            if (on && onPrev && dPrev > 0.0f && d <= 0.0f) {
+                if (gx < W - 1 && gy < H - 1 && md.gat->at(static_cast<u32>(gx), static_cast<u32>(gy)).walkable()) {
+                    bestS = s, found = true;
+                    srvMap = sm.srv, cx = static_cast<u16>(gx), cy = static_cast<u16>(gy);
+                    if (world) *world = standbyCellToWorld(sm, cx, cy);
+                }
+                break;  // the first crossing of this map's ground (a wall in front hides what is behind)
+            }
+            onPrev = on, dPrev = d;
+        }
     }
+    return found;
+}
+
+bool GameScene::goBeyondCell(Application& app, const std::string& srvMap, u16 cx, u16 cy) {
+    u16 tx = 0, ty = 0;
+    if (!portalTo(app, srvMap, tx, ty)) return false;
+    requestWalk(tx, ty);
+    attackTarget_ = 0;
+    beyondGo_ = {};
+    beyondCell_ = {srvMap, cx, cy, time_ + 30.0};
+    log::info("[peek] click on {} {},{} beside us: walking into the portal at ({},{})", srvMap, cx, cy, tx, ty);
+    return true;
+}
+
+void GameScene::goBeyond(Application& app, u32 gid) {
+    const auto it = actors_.find(gid);
+    if (it == actors_.end() || it->second.beyond.empty()) return;
+    u16 tx = 0, ty = 0;
+    if (!portalTo(app, it->second.beyond, tx, ty)) return;
+    beyondCell_ = {};
     requestWalk(tx, ty);
     attackTarget_ = 0;
     beyondGo_ = {gid, it->second.beyondType == 1, time_ + 20.0, it->second.beyond};
@@ -8794,6 +8940,17 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeBuyList(rx.data(), rx.size(), shopBuy_) != 0) {
                     shopQty_.assign(shopBuy_.size(), 0);
                     shopMode_ = ShopMode::Buy;
+                }
+                break;
+            }
+            case net::PKT_ZC_BRK_LIVE: {  // what a unit beyond a portal does now (uAthena -> BornRok, option B)
+                if (rx.size() >= 22) {
+                    auto rd16 = [&](usize at) { return static_cast<u16>(rx[at] | (rx[at + 1] << 8)); };
+                    auto rd32 = [&](usize at) {
+                        return static_cast<u32>(rx[at] | (rx[at + 1] << 8) | (rx[at + 2] << 16) |
+                                                (static_cast<u32>(rx[at + 3]) << 24));
+                    };
+                    onPeekLive(app, rx[2], rx[3], rd32(4), rd16(8), rd16(10), rd16(12), rd16(14), rd16(16), rd32(18));
                 }
                 break;
             }
@@ -16962,7 +17119,18 @@ void GameScene::update(Application& app, double dt) {
                 u16 cx = 0, cy = 0;
                 // Only walk to a cell a unit can stand on; a wall/water/off-map click
                 // is ignored. Walking elsewhere cancels the current attack.
-                if (screenToCell(in.mouseX, in.mouseY, cx, cy) && cellWalkable(cx, cy)) {
+                std::string bMap;
+                u16 bx = 0, by = 0;
+                const bool ours = screenToCell(in.mouseX, in.mouseY, cx, cy) && cellWalkable(cx, cy);
+                if (!ours && screenToBeyondCell(in.mouseX, in.mouseY, bMap, bx, by)) {
+                    // a walkable cell of the map beside ours (S. 17.12): through the portal, then on to it
+                    if (sitting_) {
+                        sitting_ = false;
+                        conn_.send(net::buildAttack(0, net::ACT_STAND));
+                    }
+                    goBeyondCell(app, bMap, bx, by);
+                } else if (ours) {
+                    beyondCell_ = {};
                     if (sitting_) {  // the server won't walk a seated character: stand up first
                         sitting_ = false;
                         conn_.send(net::buildAttack(0, net::ACT_STAND));
@@ -17790,9 +17958,17 @@ void GameScene::drawGroundOverlays(const InputState& in) {
     u16 hx = 0, hy = 0;
     if (!padHideCursor_ && !pointerOverUi_ && !hoveredGid_ && !aimingUnitSkill && !stuckToMob &&
         screenToCell(in.mouseX, in.mouseY, hx, hy)) {
+        std::string bMap;
+        u16 bx = 0, by = 0;
+        Vec3 bw{};
         if (cellWalkable(hx, hy))
             cellTile(hx, hy, 0.46f, 0x66ffffffu);  // white (hidden with the cursor in pad non-mouse mode)
-        else if (redCellOn_ && md.gat && hx < md.gat->width() && hy < md.gat->height())
+        else if (screenToBeyondCell(in.mouseX, in.mouseY, bMap, bx, by, &bw)) {
+            // a walkable cell of the map beside ours: white too, on that map's ground
+            const float h = 0.46f * sx, y = bw.y + lift;
+            quad(Vec3{bw.x - h, y, bw.z - h}, Vec3{bw.x + h, y, bw.z - h}, Vec3{bw.x + h, y, bw.z + h},
+                 Vec3{bw.x - h, y, bw.z + h}, 0x66ffffffu);
+        } else if (redCellOn_ && md.gat && hx < md.gat->width() && hy < md.gat->height())
             cellTile(hx, hy, 0.46f, 0x553030ffu);  // soft red: wall, house, deep water, cliff (uaRO-HD option)
     }
     // Party marks (uaRO-HD option): a ring on the marked cell for 10 s, gold for a target, green for a place

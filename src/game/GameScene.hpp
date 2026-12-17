@@ -125,6 +125,10 @@ private:
     // a worker, one at a time, swapped in when done (the unit keeps its old sprite, or waits unseen if it had none).
     void loadPcLook(Application& app, u32 gid, MapActor& a, bool riding);
     void pumpPcLooks(Application& app);
+    // Our own look after a change (equipment, peco, dye): composed on the same worker, first in its queue; the old one
+    // is drawn meanwhile (S. 17.12 «все загрузки вынесем из главного потока»)
+    void reloadPlayerLook(Application& app);
+    std::string playerLookPending_;
     struct PcLookJob {
         u32 gid = 0;
         std::string key;

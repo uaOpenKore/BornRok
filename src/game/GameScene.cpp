@@ -2560,6 +2560,7 @@ void GameScene::onEnter(Application& app) {
     renderer_.load(app, mapBase_);  // visuals are best-effort; the link can work regardless
     applySkyColor(app);             // background from the map's RSW light (light outdoors, dark in dungeons)
     spawnMapEffects(app);           // torch flames etc. from the map's RSW effects
+    playerLookPending_.clear();
     player_.load(app.vfs(), s.charClass, s.sex, s.charHair, s.charHeadBottom, s.charHeadMid,
                  s.charHeadTop, false, s.charWeapon, s.charShield, s.charHairColor, s.charClothColor);
     initSpritePass(app);
@@ -2587,6 +2588,7 @@ void GameScene::onExit(Application& app) {
     if (collDirty_) collSave(app);
     conn_.disconnect();
     pcLookQueue_.clear();
+    playerLookPending_.clear();
     if (pcLookFut_.valid()) pcLookFut_.get();  // a look loading on the worker ends before the caches go
     cancelEffectTextures();  // none put into a texture of this scene after it is gone
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
@@ -4815,11 +4817,37 @@ void GameScene::loadPcLook(Application& app, u32 gid, MapActor& a, bool riding) 
     pcLookQueue_.push_back(std::move(j));
 }
 
+void GameScene::reloadPlayerLook(Application& app) {
+    const auto& s = app.session();
+    PcLookJob j;
+    j.gid = s.accountId, j.cls = s.charClass, j.sex = s.sex, j.hair = s.charHair, j.hb = s.charHeadBottom,
+    j.hm = s.charHeadMid, j.ht = s.charHeadTop, j.riding = playerRiding_, j.weapon = s.charWeapon,
+    j.shield = s.charShield, j.hairColor = s.charHairColor, j.clothColor = s.charClothColor;
+    j.key = CharacterActor::lookKey(j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
+                                    j.clothColor);
+    if (CharacterActor::lookCached(j.key)) {  // composed before: instant
+        player_.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
+                     j.clothColor);
+        playerLookPending_.clear();
+        return;
+    }
+    if (playerLookPending_ == j.key) return;  // on its way
+    playerLookPending_ = j.key;
+    const u32 gid = j.gid;
+    std::erase_if(pcLookQueue_, [gid](const PcLookJob& q) { return q.gid == gid; });  // an older look of ours
+    pcLookQueue_.push_front(std::move(j));  // ours before the others'
+}
+
 void GameScene::pumpPcLooks(Application& app) {
     if (pcLookFut_.valid() && pcLookFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         PcLookDone d = pcLookFut_.get();
         auto it = actors_.find(d.job.gid);
-        if (it != actors_.end() && it->second.lookPending == d.job.key) {
+        if (d.job.gid == app.session().accountId) {
+            if (playerLookPending_ == d.job.key) {
+                if (d.actor.ready()) player_ = std::move(d.actor);  // else the old one stays
+                playerLookPending_.clear();
+            }
+        } else if (it != actors_.end() && it->second.lookPending == d.job.key) {
             MapActor& a = it->second;
             a.sprite = std::move(d.actor);
             a.lookPending.clear();
@@ -7873,9 +7901,7 @@ void GameScene::pumpStream(Application& app) {
                         if (riding) activeStatus_.insert(27); else activeStatus_.erase(27);
                         if (riding != playerRiding_) {
                             playerRiding_ = riding;
-                            player_.load(app.vfs(), s.charClass, s.sex, s.charHair, s.charHeadBottom,
-                                         s.charHeadMid, s.charHeadTop, riding, s.charWeapon,
-                                         s.charShield, s.charHairColor, s.charClothColor);
+                            reloadPlayerLook(app);
                         }
                     } else if (auto it = actors_.find(gid);
                                it != actors_.end() && it->second.info.pc) {
@@ -9764,10 +9790,7 @@ void GameScene::pumpStream(Application& app) {
                         const bool riding = flag != 0;
                         if (riding != playerRiding_) {
                             playerRiding_ = riding;
-                            auto& s = app.session();
-                            player_.load(app.vfs(), s.charClass, s.sex, s.charHair,
-                                         s.charHeadBottom, s.charHeadMid, s.charHeadTop, riding,
-                                         s.charWeapon, s.charShield, s.charHairColor, s.charClothColor);
+                            reloadPlayerLook(app);
                         }
                     } else if (type == net::SI_FALCON && gid == app.session().accountId) {
                         // Falcon is signalled to our own fd by clif_status_load(SI_FALCON) — the
@@ -10084,9 +10107,7 @@ void GameScene::pumpStream(Application& app) {
                             default: break;  // shoes: palette support pending
                         }
                         if (changed)
-                            player_.load(app.vfs(), s.charClass, s.sex, s.charHair, s.charHeadBottom,
-                                         s.charHeadMid, s.charHeadTop, playerRiding_, s.charWeapon,
-                                         s.charShield, s.charHairColor, s.charClothColor);
+                            reloadPlayerLook(app);
                     } else if (auto it = actors_.find(gid); it != actors_.end() && it->second.info.pc) {
                         MapActor& a = it->second;
                         bool changed = false;
@@ -10338,6 +10359,10 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     applySkyColor(app);    // per-map sky on warp too (light outdoors, dark in dungeons)
     actors_.clear();
     pcLookQueue_.clear();  // their looks: not wanted any more (one loading still finishes, then is dropped)
+    if (!playerLookPending_.empty()) {  // ours still is
+        playerLookPending_.clear();
+        reloadPlayerLook(app);
+    }
     spiritBalls_.clear();  // per-unit overlays don't survive a map change (units all despawn)
     devotion_.clear();
     devotionTubes_.clear();
@@ -16037,9 +16062,7 @@ void GameScene::update(Application& app, double dt) {
     updatePrefetch(app);           // seamless warps: prepare the map behind a near portal, keep the last one
     if (charDyeSeen_ != g_charDye) {  // Character Dye toggled: every visible PC (and we) re-composed at once
         charDyeSeen_ = g_charDye;
-        const auto& s = app.session();
-        player_.load(app.vfs(), s.charClass, s.sex, s.charHair, s.charHeadBottom, s.charHeadMid, s.charHeadTop,
-                     playerRiding_, s.charWeapon, s.charShield, s.charHairColor, s.charClothColor);
+        reloadPlayerLook(app);
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
             if (!a.info.pc) continue;

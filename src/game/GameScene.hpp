@@ -1185,7 +1185,9 @@ private:
     struct PortalFx { cfx::PortalRings eff; Vec3 pos; int sounded = 0; };
     std::vector<PortalFx> portalFx_;
     struct BowlingFx { cfx::BowlingBash eff; u32 gid; Vec3 pos; };
-    std::vector<BowlingFx> bowlingFx_;  // Bowling Bash's bursts (EF_BOWLINGBASH, by id), following the unit  // the warp portal's bands and rings (EF_PORTAL, EF_READYPORTAL)
+    std::vector<BowlingFx> bowlingFx_;
+    struct SpreadWallsFx { cfx::SpreadWalls eff; Vec3 pos; };
+    std::vector<SpreadWallsFx> spreadWalls_;  // EF_REDLINE / EF_BLUELINE's little walls, where the unit was  // Bowling Bash's bursts (EF_BOWLINGBASH, by id), following the unit  // the warp portal's bands and rings (EF_PORTAL, EF_READYPORTAL)
     struct TeleportRingsFx { cfx::TeleportRings eff; Vec3 pos; };
     std::vector<TeleportRingsFx> teleportRings_;  // the teleport's rising rings (EF_TELEPORTATION2)
     struct OrbitFx { cfx::OrbitSparkles eff; u32 gid = 0; Vec3 pos; };

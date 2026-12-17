@@ -1508,6 +1508,30 @@ private:
     bool ringOn_ = false;
 };
 
+// Little round walls scattered on a spot (EF_REDLINE 800 / EF_BLUELINE 899, roBrowserLegacy Rag/SpreadWalls.js +
+// TetraVortex.js Walls, CRagEffect TexturedSpreadFlat, PP_HEIGHT_RAMP drawn by RenderArcWalls), where the unit was:
+// scatters of four walls each (red: 3 of ring_red.tga, 5 out, 120 high, starting 60 to 99 ticks along; blue: 6 of
+// ring_blue.tga, up to 16 out, 30/60/90/120 high, fainter, 50 to 99 along, each scatter blue, darker or darkest),
+// each an inner faint red ring (alpha blended) and an outer one in the scatter's colour, half as wide again and turned
+// 45 degrees on (added), turning a degree a tick; each rises over 15 ticks from its 100th, then from its 125th sinks
+// 5 and fades 15 a tick. Red lasts 75 ticks (cut short), blue 999.
+class SpreadWalls {
+public:
+    SpreadWalls(double born, std::uint32_t seed, bool blue);
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && (ticks_ >= life_ || ticks_ >= 140); }
+    bool blue() const { return blue_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Wall { int process = 0, turn = 0, alpha = 0; float top = 0, height = 0, radius = 0, x = 0, z = 0; };
+    struct Scatter { int rgb[3] = {255, 255, 255}; Wall walls[4]; };
+    double born_ = 0.0;
+    long ticks_ = 0, life_ = 999;
+    bool blue_ = false;
+    std::vector<Scatter> scatters_;
+};
+
 // The teleport's rising rings (EF_TELEPORTATION2, roBrowserLegacy Rag/TeleportRings.js, PP_TELEPORTATION2 drawn by
 // Render3DCasting), 200 ticks where the unit was: four bands of magic_violet.tga, blue (100,100,255) and added, ever
 // wider (1.5 to 5 out), lower (100 to 15 high) and fainter (100 to 40), leaning 90 to 87 degrees, each turning 5, 4,

@@ -2647,6 +2647,7 @@ void GameScene::onExit(Application& app) {
     teleportRings_.clear();
     portalFx_.clear();
     bowlingFx_.clear();
+    spreadWalls_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
@@ -10216,6 +10217,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     teleportRings_.clear();
     portalFx_.clear();
     bowlingFx_.clear();
+    spreadWalls_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
@@ -13046,6 +13048,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 602:  // EF_QUAKEBODY4: ef_hit6.wav at tick 20, then red on even ticks to its end (60); (its quake: no rule)
             bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 50.0f / 255.0f, 50.0f / 255.0f}, 21, 60, false};
             timedSfx_.push_back({time_ + 20 * cfx::kTickSec, "effect/ef_hit6.wav", gid, at});
+            return true;
+        case 800: case 899:  // EF_REDLINE / EF_BLUELINE (SpreadWalls.js): little walls where the unit is
+            spreadWalls_.push_back({cfx::SpreadWalls(time_, seed, effectId == 899), at});
             return true;
         case 73: {  // EF_BOWLINGBASH (Ripple.js): cone bands the way the unit faces and a yellow ring, by id
             u8 dir = 0;  // (the band is round: its facing only turns the texture; our own: 0)
@@ -19201,6 +19206,15 @@ void GameScene::render(Application& app) {
                         for (; p.sounded < p.eff.ringsStarted(); ++p.sounded)
                             playWorldSfx(app, "effect/ef_readyportal.wav", p.pos);
                     p.eff.draw(cfxBatch_, blue, p.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // EF_REDLINE / EF_BLUELINE's little walls, where the unit was
+            if (!spreadWalls_.empty()) {
+                std::erase_if(spreadWalls_, [&](const SpreadWallsFx& w) { return w.eff.finished(time_); });
+                for (SpreadWallsFx& w : spreadWalls_) {
+                    w.eff.advance(time_);
+                    w.eff.draw(cfxBatch_, fxTexture(app, w.eff.blue() ? "ring_blue.tga" : "ring_red.tga"), w.pos);
                 }
                 cfxBatch_.flush(pass);
             }

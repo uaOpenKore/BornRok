@@ -1531,6 +1531,102 @@ void PortalRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
     }
 }
 
+// ---- Little round walls (SpreadWalls) -------------------------------------------------------------------------------
+
+SpreadWalls::SpreadWalls(double born, std::uint32_t seed, bool blue) : born_(born), life_(blue ? 999 : 75), blue_(blue) {
+    ClientRand rnd{seed};
+    static constexpr int kColors[3][3] = {{100, 100, 255}, {70, 70, 255}, {30, 30, 255}};  // WALL_COLORS 4, 40, 41
+    for (int s = 0; s < (blue ? 6 : 3); ++s) {
+        Scatter sc;
+        if (blue) {
+            const int* c = kColors[rnd.next() % 3];
+            sc.rgb[0] = c[0], sc.rgb[1] = c[1], sc.rgb[2] = c[2];
+        } else {
+            sc.rgb[0] = 255, sc.rgb[1] = 100, sc.rgb[2] = 100;  // WALL_COLORS 6
+        }
+        for (int i = 0; i < 4; ++i) {
+            Wall& w = sc.walls[i];
+            w.process = blue ? rnd.next() % 50 + 50 : rnd.next() % 40 + 60;
+            const float reach = blue ? static_cast<float>(rnd.next() % 17) : 5.0f;
+            const int angle = rnd.range(360);
+            w.x = reach * cosDeg(static_cast<float>(angle)), w.z = reach * sinDeg(static_cast<float>(angle));
+            w.radius = (rnd.next() % 11) * 0.015f + 0.15f;
+            w.turn = i * 90;
+            w.alpha = blue ? 130 : 150;
+            w.top = blue ? i * 30.0f + 30.0f : 120.0f;
+        }
+        scatters_.push_back(sc);
+    }
+}
+
+void SpreadWalls::advance(double now) {
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life_) {
+        for (Scatter& sc : scatters_)
+            for (Wall& w : sc.walls) {
+                ++w.process;
+                if (++w.turn >= 360) w.turn -= 360;
+                if (w.process >= 125) {
+                    w.alpha = std::max(0, w.alpha - 15);
+                    w.top = std::max(0.0f, w.top - 5.0f);
+                }
+                if (w.process < 100) w.height = 0.0f;
+                else if (w.process <= 115) w.height = std::max(0.0f, sinDeg(static_cast<float>(6 * w.process - 600)) * w.top);
+                else w.height = w.top;
+            }
+        ++ticks_;
+    }
+}
+
+void SpreadWalls::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex || ticks_ < 1) return;
+    for (const Scatter& sc : scatters_)
+        for (const Wall& w : sc.walls) {
+            if (w.alpha <= 0 || w.height <= 0.0f) continue;
+            // a wall's foot and top at an angle (client units; y down), the outer one half as far out again
+            const auto edge = [&](int angle, bool outer, Vec3& foot, Vec3& top) {
+                const float a = static_cast<float>(angle), k = outer ? w.radius * 1.5f : w.radius;
+                const float bx = cosDeg(a) * k, bz = sinDeg(a) * k;
+                const Vec3 f = toWorld(Vec3{bx + w.x, 0.0f, bz + w.z});
+                const Vec3 t = toWorld(Vec3{bx + w.x, -w.height, bz + w.z});
+                foot = Vec3{base.x + f.x, base.y + f.y, base.z + f.z};
+                top = Vec3{base.x + t.x, base.y + t.y, base.z + t.z};
+            };
+            Vec3 lf, lt, nf, nt;
+            // the inner wall, faint red
+            edge(w.turn, false, lf, lt);
+            for (int q4 = 1; q4 <= 4; ++q4) {
+                edge((w.turn + q4 * 90) % 360, false, nf, nt);
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(255, 10, 10, w.alpha / 5);
+                q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+                q.p[0] = lf, q.u[0] = 0, q.v[0] = 1;
+                q.p[1] = nf, q.u[1] = 1, q.v[1] = 1;
+                q.p[2] = lt, q.u[2] = 0, q.v[2] = 0;
+                q.p[3] = nt, q.u[3] = 1, q.v[3] = 0;
+                out.add(q);
+                lf = nf, lt = nt;
+            }
+            // the outer one, 45 degrees on, a 21st of the picture to each quarter (its last a sliver, as the client)
+            edge((w.turn + 45) % 360, true, lf, lt);
+            for (int q4 = 1; q4 <= 4; ++q4) {
+                edge(q4 == 4 ? w.turn : (w.turn + 45 + q4 * 90) % 360, true, nf, nt);
+                const float left = (q4 - 1) / 21.0f, right = q4 / 21.0f;
+                Quad q;
+                q.tex = tex;
+                q.abgr = packColor(sc.rgb[0], sc.rgb[1], sc.rgb[2], w.alpha);
+                q.src = kSrcAlpha, q.dst = kOne;
+                q.p[0] = lf, q.u[0] = left, q.v[0] = 1;
+                q.p[1] = nf, q.u[1] = right, q.v[1] = 1;
+                q.p[2] = lt, q.u[2] = left, q.v[2] = 0;
+                q.p[3] = nt, q.u[3] = right, q.v[3] = 0;
+                out.add(q);
+                lf = nf, lt = nt;
+            }
+        }
+}
+
 // ---- Bowling Bash's burst -------------------------------------------------------------------------------------------
 
 void BowlingBash::advance(double now) {

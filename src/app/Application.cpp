@@ -501,6 +501,9 @@ int Application::run(const AppConfig& cfg) {
     font_.shutdown();
     uiSkin_.destroy();
     render_.shutdown();
+    // Audio before SDL_Quit: SDL_Quit frees every audio stream, and ~Audio (after run() returns) then destroyed
+    // the BGM / ambient streams again -> null deref in SDL_DestroyAudioQueue on exit (S.'s Alt+F4 dump 17.12).
+    audio_.shutdown();
     platform_.shutdown();
     net::Socket::globalShutdown();
     return 0;

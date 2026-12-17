@@ -24,7 +24,8 @@ void mipDown(const u8* src, u32 pw, u32 ph, u8* dst, u32 nw, u32 nh);
 
 bool cpuHasAvx2() {
 #if defined(UARO_X86)
-    unsigned a = 0, b = 0, c = 0, d = 0;
+    [[maybe_unused]] unsigned a = 0, d = 0;  // only the GCC/Clang cpuid fills them (MSVC C4189)
+    unsigned b = 0, c = 0;
 #if defined(_MSC_VER)
     int r[4];
     __cpuid(r, 0);

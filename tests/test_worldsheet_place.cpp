@@ -71,3 +71,15 @@ TEST_CASE(worldsheet_pay_gld_south_neighbours_kept) {
     CHECK(t[3].keep);
     CHECK(t[4].keep);
 }
+
+// S. 17.12 «проверь порталы с ве_филд05 на 03»: ve_fild03's portal is 42 cells off its south edge, ve_fild05's 69 off
+// its north edge. From 03 the pair placed 05 by the warp; from 05 it was not taken (69 > kExitReach) and 03 stood by the
+// sheet 18 cells aside. A pair of warps places the two maps the same from either side.
+TEST_CASE(worldsheet_ve_fild05_03_same_from_both_sides) {
+    const auto from03 = placeRound("ve_fild03", {"ve_fild05"});
+    const auto from05 = placeRound("ve_fild05", {"ve_fild03"});
+    CHECK_EQ(from03[0].via, 2);
+    CHECK_EQ(from05[0].via, 2);
+    CHECK(std::fabs(from03[0].dx + from05[0].dx) < 1e-3f);  // one offset, mirrored
+    CHECK(std::fabs(from03[0].dz + from05[0].dz) < 1e-3f);
+}

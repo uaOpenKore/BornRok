@@ -74,8 +74,14 @@ void place(const Map& ours, std::vector<Map>& theirs, const std::vector<Link>& l
                 q = indexOf(k.from), ax = k.tx, ay = k.ty, bx = k.x, by = k.y;
             if (q < 0 || placed[size_t(q)]) continue;
             Map& m = theirs[size_t(q)];
-            const Side s = exitOf(ax, ay, at.w, at.h, kExitReach);
-            if (s == Side::None || fromFacing(s, bx, by, m.w, m.h) > kLandReach) continue;
+            // one end near its edge, the other no further than kLandReach from the facing one - either way round, so
+            // the pair places the two maps the same from both (S. 17.12: ve_fild05 69 cells in, ve_fild03 42)
+            const Side s = exitOf(ax, ay, at.w, at.h, kLandReach);
+            if (s == Side::None) continue;
+            const int near = fromFacing(s == Side::South ? Side::North : s == Side::North ? Side::South
+                                        : s == Side::West ? Side::East : Side::West, ax, ay, at.w, at.h);
+            const int their = fromFacing(s, bx, by, m.w, m.h);
+            if (!((near <= kExitReach && their <= kLandReach) || (their <= kExitReach && near <= kLandReach))) continue;
             float dx = 0, dz = 0;
             if (s == Side::South || s == Side::North) {
                 dx = px + (float(ax) - float(at.w) * 0.5f) - (float(bx) - float(m.w) * 0.5f);

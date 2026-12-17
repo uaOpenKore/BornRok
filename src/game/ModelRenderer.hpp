@@ -146,6 +146,7 @@ private:
     bgfx::ProgramHandle programInst_ = BGFX_INVALID_HANDLE;
     mutable std::vector<std::vector<Mat4>> instScratch_;  // per model: this frame's opaque placements
     mutable std::vector<u32> instUsed_;                   // the models with any (to clear them after)
+    void flushInstanced(bgfx::ViewId view, u64 state, bool relief) const;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;  // u_fade.x: per-draw alpha (camera-occlude fade)
     bgfx::TextureHandle white_ = BGFX_INVALID_HANDLE;

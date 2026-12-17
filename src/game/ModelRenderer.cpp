@@ -940,8 +940,12 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             }
         }
     }
-    if (!instOn) return;
-    // The opaque placements, one draw per model and texture: a model met once draws as before (no instance buffer).
+    if (instOn) flushInstanced(0, opaqueState, true);
+}
+
+// The placements collected in instScratch_, one draw per model and texture (vs_model_inst); a model met once draws
+// with its own transform. `relief` false: the flat normal (the water mirror keeps it cheap).
+void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief) const {
     const f32 opaque[4] = {1.0f, 0.0f, 0.0f, 0.0f};
     for (u32 mi : instUsed_) {
         std::vector<Mat4>& mats = instScratch_[mi];
@@ -954,8 +958,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             std::memcpy(idb.data, mats.data(), static_cast<usize>(n) * sizeof(Mat4));
         }
         for (const Batch& b : M.batches) {
-            const bool hasNrm = bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
-            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, 0.0f, 0.0f};
+            const bool hasNrm = relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, relief ? g_normalsFactor : 0.0f, 0.0f, 0.0f};
             for (u32 k = 0; k < (inst ? 1u : n); ++k) {
                 if (inst) bgfx::setInstanceDataBuffer(&idb);
                 else bgfx::setTransform(mats[k].m);
@@ -968,8 +972,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 bgfx::setUniform(lightColor_, lightColorV_);
                 bgfx::setUniform(ambient_, ambientV_);
                 bgfx::setUniform(fade_, opaque);
-                bgfx::setState(opaqueState);
-                bgfx::submit(0, inst ? programInst_ : program_);
+                bgfx::setState(state);
+                bgfx::submit(view, inst ? programInst_ : program_);
             }
         }
         mats.clear();
@@ -1005,6 +1009,8 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
     }
     if (maxDraws >= 0)
         std::sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const bool instOn = bgfx::isValid(programInst_);
+    if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
     for (const auto& op : order) {
         const Placed& P = *op.second;
         const Model& M = models_[P.mi];
@@ -1013,6 +1019,10 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
         for (const AnimNode& an : M.animNodes) need += static_cast<int>(an.batches.size());
         if (maxDraws >= 0 && draws + need > maxDraws) break;
         draws += need;
+        if (instOn) {  // drawn instanced after the loop (S. 17.12: ~2700 mirror draws with the neighbours)
+            if (instScratch_[P.mi].empty()) instUsed_.push_back(static_cast<u32>(P.mi));
+            instScratch_[P.mi].push_back(place);
+        } else
         for (const Batch& b : M.batches) {
             bgfx::setTransform(place.m);
             bgfx::setVertexBuffer(0, M.vbh);
@@ -1044,7 +1054,9 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
                 bgfx::submit(view, program_);
             }
         }
-    }    return draws;
+    }
+    if (instOn) flushInstanced(view, state, false);
+    return draws;
 }
 
 } // namespace uaro

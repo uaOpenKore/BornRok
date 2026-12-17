@@ -177,6 +177,8 @@ int Application::run(const AppConfig& cfg) {
     loadExeClassTables(vfs_);  // body sprites + clothes-dye palettes named exactly like uaRO.exe
     audio_.init();  // open the audio device (#103); silent no-op if built without audio
     loadConfig();   // apply saved sound volumes (settings/game.cfg) before any scene plays BGM (#104)
+    // Per-view GPU / CPU timings for the perf line (gpu by view, calls by view); off when the perf log is off.
+    if (perfLogSec_ > 0) bgfx::setDebug(BGFX_DEBUG_PROFILER);
 #if defined(__ANDROID__) || defined(CLIENT_NX)
     // Post-processing (HDR/FSR/grade/god-rays/volumetric light) is FORCED OFF on Android AND Nintendo
     // Switch: budget mobile GLES drivers (Mali/Adreno) are fragile on the offscreen RGBA16F/D24S8 render

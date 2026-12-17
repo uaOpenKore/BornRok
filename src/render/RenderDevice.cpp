@@ -840,6 +840,36 @@ std::string RenderDevice::statsLine() const {
                       st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1048576.0 : -1.0);
         line += buf;
     }
+    // GPU time per view (S. 17.12: 16-25 ms a frame, which pass?): the four costliest, with BGFX_DEBUG_PROFILER on
+    // (Application turns it on with the perf log). 0 scene, 4 water mirror, 5.. post-process / shadows, 250 UI.
+    {
+        double gms[256] = {};
+#if BGFX_API_VERSION >= 176
+        const u16 nViews = st->numViewStats;
+#else
+        const u16 nViews = st->numViews;
+#endif
+        for (u16 i = 0; i < nViews; ++i) {
+            const bgfx::ViewStats& vs = st->viewStats[i];
+            if (vs.gpuTimeEnd > vs.gpuTimeBegin) gms[vs.view & 0xff] += ms(vs.gpuTimeEnd - vs.gpuTimeBegin, st->gpuTimerFreq);
+        }
+        int top[4] = {-1, -1, -1, -1};
+        for (int v = 0; v < 256; ++v) {
+            if (gms[v] < 0.05) continue;
+            for (int k = 0; k < 4; ++k)
+                if (top[k] < 0 || gms[v] > gms[top[k]]) {
+                    for (int m = 3; m > k; --m) top[m] = top[m - 1];
+                    top[k] = v;
+                    break;
+                }
+        }
+        if (top[0] >= 0) line += ", gpu by view";
+        for (int k = 0; k < 4; ++k)
+            if (top[k] >= 0) {
+                std::snprintf(buf, sizeof(buf), " %d:%.1f", top[k], gms[top[k]]);
+                line += buf;
+            }
+    }
 #if BGFX_API_VERSION >= 176
     // calls per view (bgfx 1.176 ViewStats::numCalls; one entry per view and kind of work): the three busiest
     {

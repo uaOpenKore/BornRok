@@ -14732,6 +14732,38 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
             playerAttackUntil_ = time_ + kSkillAnimSecs;
         }
     }
+    // "Heal whoever has the least HP" (uaRO-HD 3.0.27, off by default): Heal / Potion Pitcher from a key go at
+    // once to the party member (or us) with the lowest HP share within the skill's range, unless one of us is
+    // picked (G) or Ctrl is held (aim by hand). Nobody hurt: as before.
+    if ((id == 28 || id == 231) && (inf & INF_TARGET) && app.healLowest() && !app.input().ctrl && !friendTarget_ &&
+        !friendTargetIsUs_) {
+        int rangeCells = 9;
+        for (const net::SkillInfo& sk : skills_)
+            if (sk.id == id && sk.range > 0) rangeCells = sk.range;
+        const u32 self = app.session().accountId;
+        u32 best = 0;
+        float bestFrac = 1.0f;
+        if (playerMaxHp_ > 0) {
+            const float f = static_cast<float>(playerHp_) / static_cast<float>(playerMaxHp_);
+            if (f < bestFrac) { bestFrac = f; best = self; }
+        }
+        for (const net::PartyMember& m : party_) {
+            if (m.accountId == self || !m.online || m.maxHp <= 0 || m.hp <= 0) continue;
+            const auto it = actors_.find(m.accountId);
+            if (it == actors_.end() || it->second.dyingUntil > 0) continue;  // not on our screen
+            const float dx = it->second.pos.x - playerPos_.x, dz = it->second.pos.z - playerPos_.z;
+            if (dx * dx + dz * dz > static_cast<float>(rangeCells * rangeCells) * 0.25f) continue;  // a cell = 0.5
+            const float f = static_cast<float>(m.hp) / static_cast<float>(m.maxHp);
+            if (f < bestFrac) { bestFrac = f; best = m.accountId; }
+        }
+        if (best) {
+            skillTargetId_ = id;
+            skillTargetLevel_ = level;
+            skillTargetInf_ = inf;
+            queueSkill(best, false, 0, 0);
+            return;
+        }
+    }
     if ((inf & INF_TARGET) && app.session().walkMode && !app.input().ctrl && !(inf & INF_SELF)) {
         // Walk mode (uaRO-HD 3.0.24 '3D combat', stage 3): the skill picks its own target, no aiming; Ctrl with
         // the key still aims by hand. Attack skill -> the pinned target, else whoever hits me, else the nearest

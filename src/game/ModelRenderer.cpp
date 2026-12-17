@@ -732,6 +732,8 @@ void ModelRenderer::freeNormals() {
 }
 
 void ModelRenderer::pumpUploads(u64& budgetBytes) {
+    using PClk = std::chrono::steady_clock;
+    const auto tp0 = PClk::now();
     // the full-size textures of a map made current (startUpgrade): each half one replaced as the placeholders are
     if (upgradeFut_.valid() && upgradeFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         std::shared_ptr<ModelTexPrep> up = upgradeFut_.get();
@@ -777,19 +779,26 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         if (!p.data.empty()) pendingTex_.push_back(std::move(p));  // else the clear placeholder stays
         it = asyncTex_.erase(it);
     }
+    const auto tp1 = PClk::now();
     while (!pendingTex_.empty() && budgetBytes > 0) {
+        // where one upload's time goes (S. 17.12 log, 0.0.619: one Prontera model texture a frame, 30-140 ms each)
+        using Clk = std::chrono::steady_clock;
+        const auto t0 = Clk::now();
         PendingTex p = std::move(pendingTex_.back());
         pendingTex_.pop_back();
         const u64 flags = p.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                     BGFX_SAMPLER_MAG_ANISOTROPIC)
                                  : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
-        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, p.mips, 1, texFormatOf(p.fmt), flags,
-                                                               bgfx::copy(p.data.data(), static_cast<u32>(p.data.size())));
+        const bgfx::Memory* mem = bgfx::copy(p.data.data(), static_cast<u32>(p.data.size()));
+        const auto t1 = Clk::now();
+        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, p.mips, 1, texFormatOf(p.fmt), flags, mem);
+        const auto t2 = Clk::now();
         budgetBytes = budgetBytes > p.data.size() ? budgetBytes - p.data.size() : 0;
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays
         // shared with the other maps from now on (another map may have uploaded it meanwhile: that one is used)
         const bgfx::TextureHandle shared =
             shared_tex::publish(shared_tex::key(p.half ? 'M' : 'm', p.name), real, p.data.size());
+        const auto t3 = Clk::now();
         auto swap = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
                 if (b.tex.idx == p.placeholder.idx) b.tex = shared;
@@ -798,13 +807,29 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
             swap(m.batches);
             for (AnimNode& an : m.animNodes) swap(an.batches);
         }
+        const auto t4 = Clk::now();
         dropTexture(p.placeholder);  // the 1x1 placeholder, or the half-size copy it replaces
         sharedRefs_.push_back(shared);
         if (p.half) halfTex_[p.name] = shared;
         else if (auto hi = halfTex_.find(p.name); hi != halfTex_.end() && hi->second.idx == p.placeholder.idx)
             halfTex_.erase(hi);
+        const auto t5 = Clk::now();
+        auto ms = [](Clk::time_point a, Clk::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+        if (ms(t0, t5) >= 20.0)
+            log::info("ModelRenderer: upload of '{}' {}x{} ({} KB, fmt {}, mips {}) took {} ms: copy {}, create {}, "
+                      "share {}, swap {}, drop {} ({} models, {} shared refs, {} own textures)",
+                      p.name, p.w, p.h, p.data.size() / 1024, static_cast<int>(p.fmt), p.mips ? 1 : 0,
+                      static_cast<int>(ms(t0, t5)), static_cast<int>(ms(t0, t1)), static_cast<int>(ms(t1, t2)),
+                      static_cast<int>(ms(t2, t3)), static_cast<int>(ms(t3, t4)), static_cast<int>(ms(t4, t5)),
+                      models_.size(), sharedRefs_.size(), textures_.size());
     }
+    const auto tp2 = PClk::now();
     pumpNormals(budgetBytes);  // the relief maps once the diffuse textures are in
+    const auto tp3 = PClk::now();
+    auto pms = [](PClk::time_point a, PClk::time_point c) { return std::chrono::duration<double, std::milli>(c - a).count(); };
+    if (pms(tp0, tp1) >= 20.0 || pms(tp2, tp3) >= 20.0)
+        log::info("ModelRenderer: uploads step: collect {} ms, uploads {} ms, relief {} ms", static_cast<int>(pms(tp0, tp1)),
+                  static_cast<int>(pms(tp1, tp2)), static_cast<int>(pms(tp2, tp3)));
 }
 
 bool ModelRenderer::busy() const {

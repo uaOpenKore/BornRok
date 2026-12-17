@@ -394,6 +394,8 @@ private:
     std::string memCostKey_;          // its warm-cache footprint key (name|f or name|h)
     i64 memCostRam0_ = 0;             // private bytes before that free
     double memCostVram0_ = 0.0;       // held video memory before that free
+    u64 memEvents_ = 0;               // maps prepared / added / swapped (a footprint measured across one is noise)
+    u64 memCostEvents0_ = 0;
     double memRamLimit_ = 0.0, memVramLimit_ = 0.0;  // the limits, bytes (last check)
     i64 memPriv_ = 0;                 // private bytes (last check)
     double memVramHeld_ = 0.0;        // held video memory, without the free map textures (last check)

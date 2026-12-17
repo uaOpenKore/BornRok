@@ -10247,6 +10247,7 @@ void GameScene::pumpStream(Application& app) {
 }
 
 void GameScene::changeMap(Application& app, const net::MapChange& mc) {
+    ++memEvents_;  // a footprint being measured now is not one map's alone
     const std::string base = renderMapName(app.vfs(), stripExt(mc.mapName));
     // A random-teleport / Fly Wing warp lands on the SAME map (server still sends 0x91 with the current
     // map name). Reloading the renderer there would tear down and rebuild the whole map + its ground
@@ -10316,6 +10317,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
         for (StandbyMap& sm : standby_) sm.gap = -1.0f, sm.receding = false;  // measured afresh from the new map
         if (!left.empty()) {
+            ++memEvents_;  // a footprint being measured now is not one map's alone
             standby_.push_back({left, std::move(readyMap), time_, asciiLower(stripExt(app.session().mapName))});
         } else {
             readyMap->destroy();
@@ -10330,6 +10332,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
             if (!mapBase_.empty() && renderer_.ready()) {  // keep the map left behind (freed below if not next door)
                 auto keep = std::make_unique<MapRenderer>();
                 std::swap(renderer_, *keep);
+                ++memEvents_;  // a footprint being measured now is not one map's alone
                 standby_.push_back({mapBase_, std::move(keep), time_, asciiLower(stripExt(app.session().mapName))});
             }
             trimStandby(app, srvTo, &touchingNew);  // free what is not next to the new map before it loads
@@ -10670,6 +10673,7 @@ void GameScene::updatePrefetch(Application& app) {
                 log::info("[seamless] '{}' ready in standby: background {:.0f} ms (files {:.0f}, cpu {:.0f}), then {:.0f} ms "
                           "on the game thread",
                           name, bgMs, filesMs, cpuMs, gpuMs);
+                ++memEvents_;  // a footprint being measured now is not one map's alone
                 standby_.push_back({name, std::move(r), time_, prefetchSrv_});
                 logStandbyMem(name, "ready");  // after the push: it is one of standby_ (0.0.282 logged none)
                 trimStandby(app, asciiLower(stripExt(app.session().mapName)));
@@ -10959,6 +10963,7 @@ void GameScene::updatePrefetch(Application& app) {
         prefetchStartT_ = time_;
         prefetchRss0_ = readProcessPrivateBytes();
         Vfs* vfs = &app.vfs();
+        ++memEvents_;  // a footprint being measured now is not one map's alone
         prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_]() {
             prof::g_background = true;
             configureCurrentThread(ThreadRole::Background, "map prefetch");
@@ -10979,6 +10984,7 @@ void GameScene::updatePrefetch(Application& app) {
     prefetchStartT_ = time_;
     prefetchRss0_ = readProcessPrivateBytes();
     Vfs* vfs = &app.vfs();
+    ++memEvents_;  // a footprint being measured now is not one map's alone
     prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads, half = memHalf_]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
         configureCurrentThread(ThreadRole::Background, "map prefetch");
@@ -11713,14 +11719,24 @@ void GameScene::checkMemLimits(Application& app) {
     if (!memCostOf_.empty() && retired_.empty() && time_ >= memFreeSettleT_) {
         if (auto it = memFreed_.find(memCostOf_); it != memFreed_.end())
             it->second = std::clamp(memCostShare0_ - share, 0.02, 1.0);
-        // its footprint for the warm cache (maps.bin): judged before loading it again, later sessions too
-        const i64 ramBack = memCostRam0_ - priv;
-        const double vramBack = memCostVram0_ - vramUsed;
-        if (app.vfs().warmCache() && (ramBack > 0 || vramBack > 0)) {
-            app.warmCache().putMap(memCostKey_, static_cast<u64>(std::max<i64>(0, ramBack)),
-                                   static_cast<u64>(std::max(0.0, vramBack)));
-            log::info("[warm] footprint of '{}': {} MB RAM, {} MB video memory", memCostKey_,
-                      std::max<i64>(0, ramBack) / 1048576, static_cast<i64>(std::max(0.0, vramBack) / 1048576.0));
+        // its footprint for the warm cache (maps.bin): judged before loading it again, later sessions too. Only when
+        // nothing else came or went meanwhile (S. 17.12 log: «izlude 838 MB video memory» measured across a map change)
+        // and it is plausible (under half a limit); averaged with the one known.
+        const i64 ramBack = std::max<i64>(0, memCostRam0_ - priv);
+        const double vramBack = std::max(0.0, memCostVram0_ - vramUsed);
+        const bool quiet = memEvents_ == memCostEvents0_ && !prefetchFut_.valid();
+        const bool plausible = (ramLimit <= 0.0 || static_cast<double>(ramBack) < 0.5 * ramLimit) &&
+                               (vramLimit <= 0.0 || vramBack < 0.5 * vramLimit) && (ramBack > 0 || vramBack > 0.0);
+        if (app.vfs().warmCache() && quiet && plausible) {
+            u64 ram = static_cast<u64>(ramBack), vram = static_cast<u64>(vramBack);
+            if (const auto old = app.warmCache().findMap(memCostKey_)) ram = (ram + old->ram) / 2, vram = (vram + old->vram) / 2;
+            app.warmCache().putMap(memCostKey_, ram, vram);
+            log::info("[warm] footprint of '{}': {} MB RAM, {} MB video memory (measured {} / {} MB)", memCostKey_,
+                      ram / 1048576, vram / 1048576, ramBack / 1048576, static_cast<i64>(vramBack / 1048576.0));
+        } else if (app.vfs().warmCache()) {
+            log::info("[warm] footprint of '{}' not taken: {} ({} MB RAM / {} MB video memory back)", memCostKey_,
+                      quiet ? "implausible" : "other maps came or went meanwhile", ramBack / 1048576,
+                      static_cast<i64>(vramBack / 1048576.0));
         }
         memCostOf_.clear();
     }
@@ -11896,6 +11912,7 @@ void GameScene::noteMemFreed(Application& app, const std::string& name) {
     memCostShare0_ = memShare_;
     memCostRam0_ = memPriv_;
     memCostVram0_ = memVramHeld_;
+    memCostEvents0_ = memEvents_;
 }
 
 bool GameScene::memHalfOf(const std::string& name) const {

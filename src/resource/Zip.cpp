@@ -126,6 +126,7 @@ bool ZipArchive::openImpl(const std::string& path) {
         return false;
     }
     path_ = path;
+    pf_.open(path);
     if (!parseCentralDirectory()) {
         close();
         return false;
@@ -135,6 +136,7 @@ bool ZipArchive::openImpl(const std::string& path) {
 
 void ZipArchive::close() {
     if (stream_.is_open()) stream_.close();
+    pf_.close();
     entries_.clear();
     path_.clear();
 }
@@ -293,7 +295,19 @@ std::optional<std::vector<u8>> ZipArchive::read(const std::string& vpath) {
     // The local header + the data: one seek/read sequence under the archive's I/O lock (more than one thread
     // reads, see ioMu_); the inflate below runs outside it.
     std::vector<u8> comp(static_cast<usize>(ent->compressed));
-    {
+    if (pf_.isOpen()) {  // by offset, no lock: another thread's big read does not hold this one up
+        u8 lh[30];
+        if (pf_.readAt(ent->localHeaderOffset, lh, 30) != 30 || rd32(lh) != kSigLocal) {
+            log::error("ZIP: bad local header for {}", ent->name);
+            return std::nullopt;
+        }
+        const u64 dataStart = ent->localHeaderOffset + 30 + rd16(lh + 26) + rd16(lh + 28);
+        if (ent->compressed > 0 &&
+            static_cast<u64>(pf_.readAt(dataStart, comp.data(), static_cast<usize>(ent->compressed))) != ent->compressed) {
+            log::error("ZIP: short data read for {}", ent->name);
+            return std::nullopt;
+        }
+    } else {
         std::unique_lock<std::mutex> l(ioMu_, std::defer_lock);
         {
             prof::Scope wait(prof::IoWait);  // the hitch log: time lost to another thread's read

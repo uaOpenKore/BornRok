@@ -78,6 +78,7 @@ endif()
 if(ZLIB_FOUND)
   add_library(client_resource STATIC
     resource/Grf.cpp
+    resource/PosFile.cpp
     resource/GrfDecrypt.cpp
     resource/Zip.cpp
     resource/Cp949.cpp

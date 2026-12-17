@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/Types.hpp"
+#include "resource/PosFile.hpp"
 
 namespace uaro {
 
@@ -72,6 +73,9 @@ private:
     // One stream, one position: a seek + read pair runs under this lock, so files can be read from more than
     // one thread (the background map load, seamless warps). The inflate stays outside it.
     std::mutex ioMu_;
+    // The entry reads, by offset with no lock (S. 17.12: the game thread waited 105 ms behind a background read);
+    // not open (consoles) -> stream_ + ioMu_ as before
+    PosFile pf_;
     std::string path_;
     u32 version_ = 0;
     std::map<std::string, GrfEntry> entries_;

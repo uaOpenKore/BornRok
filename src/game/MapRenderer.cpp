@@ -688,6 +688,21 @@ void MapRenderer::startTextureUpgrade(Vfs& vfs) {
 
 bool MapRenderer::pumpUploads(u64 budgetBytes) {
     const u64 budget0 = budgetBytes;
+    // where a slow call goes (S. 17.12 log: one "standby upload" step took 325 ms, nothing in the log said why)
+    using Clk = std::chrono::steady_clock;
+    const auto tStart = Clk::now();
+    auto tLast = tStart;
+    std::string parts;
+    auto lap = [&](const char* what) {
+        const auto now = Clk::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - tLast).count();
+        tLast = now;
+        if (ms >= 5.0) {
+            char b[64];
+            std::snprintf(b, sizeof b, " %s %.0f", what, ms);
+            parts += b;
+        }
+    };
     auto collect = [](std::vector<std::future<PendingGround>>& from, std::vector<PendingGround>& to) {
         std::erase_if(from, [&](std::future<PendingGround>& f) {
             if (f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
@@ -715,6 +730,7 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
             }
         }
     }
+    lap("collect");
     constexpr u64 kTexFlags = kGroundTexFlags;
     while (!pendingRelief_.empty() && budgetBytes > 0) {  // the ground's relief maps finish() left for later
         PendingGround p = std::move(pendingRelief_.back());
@@ -730,7 +746,9 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         normalTextures_[p.ti] = h;
         if (p.ti < nrmShared_.size()) nrmShared_[p.ti] = 1;
     }
+    lap("relief");
     water_.pumpFrames(budgetBytes);
+    lap("water");
     while (!pendingGround_.empty() && budgetBytes > 0) {
         PendingGround p = std::move(pendingGround_.back());
         pendingGround_.pop_back();
@@ -747,7 +765,11 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         if (p.ti < texShared_.size()) texShared_[p.ti] = 1;
         if (p.ti < texHalf_.size()) texHalf_[p.ti] = p.half ? 1 : 0;
     }
+    lap("ground");
     models_.pumpUploads(budgetBytes);
+    lap("models");
+    if (const double all = std::chrono::duration<double, std::milli>(Clk::now() - tStart).count(); all >= 30.0)
+        log::info("MapRenderer: '{}' uploads took {:.0f} ms (ms:{})", map_.name, all, parts);
     return budgetBytes < budget0;
 }
 

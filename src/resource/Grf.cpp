@@ -58,6 +58,7 @@ std::string GrfArchive::normalize(std::string p) {
 bool GrfArchive::open(const std::string& path) {
     close();
     stream_.open(path, std::ios::binary);
+    if (stream_) pf_.open(path);
     if (!stream_) {
         log::error("GRF: cannot open {}", path);
         return false;
@@ -130,6 +131,7 @@ bool GrfArchive::open(const std::string& path) {
 void GrfArchive::close() {
     if (stream_.is_open()) stream_.close();
     stream_.clear();
+    pf_.close();
     entries_.clear();
     version_ = 0;
     path_.clear();
@@ -299,7 +301,9 @@ std::optional<std::vector<u8>> GrfArchive::read(const std::string& vpath) {
     if (e->v1CycleDigits == -2) {
         std::vector<u8> raw(e->uncompressed);
         std::streamsize got = 0;
-        {
+        if (pf_.isOpen()) {
+            got = static_cast<std::streamsize>(pf_.readAt(kHeaderSize + e->offset, raw.data(), e->uncompressed));
+        } else {
             std::unique_lock<std::mutex> l(ioMu_, std::defer_lock);
             {
                 prof::Scope wait(prof::IoWait);  // the hitch log: time lost to another thread's read
@@ -319,7 +323,9 @@ std::optional<std::vector<u8>> GrfArchive::read(const std::string& vpath) {
 
     std::vector<u8> comp(e->compressedAligned);
     std::streamsize got = 0;
-    {
+    if (pf_.isOpen()) {
+        got = static_cast<std::streamsize>(pf_.readAt(kHeaderSize + e->offset, comp.data(), e->compressedAligned));
+    } else {
         std::unique_lock<std::mutex> l(ioMu_, std::defer_lock);
         {
             prof::Scope wait(prof::IoWait);  // the hitch log: time lost to another thread's read

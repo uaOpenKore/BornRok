@@ -127,6 +127,10 @@ constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12
 constexpr double kDeepRoom = 0.85;
 constexpr double kDeepLoad = 0.80;   // a neighbour's neighbour is loaded below this (and with its footprint under kDeepRoom)
 constexpr usize kMaxStandbyDeep = 18;
+// with half the memory free (S. 17.12 «при наличии 50% свободных ресурсов озу и врам»): three steps by the graph,
+// in a soft mode (one thread, one map in 5 s), up to 26 maps -- the texture count (kDeepTexLoad) still has the last word
+constexpr double kDeep3Room = 0.50;
+constexpr usize kMaxStandbyDeep3 = 26;
 // bgfx holds 4096 textures for everything (S. 17.12 log: 3514 with 18 maps held): no neighbour's neighbour loaded past
 // kDeepTexLoad, and past kDeepTexKeep the maps out of the way go again as with less memory
 constexpr usize kDeepTexLoad = 3000;
@@ -10936,6 +10940,7 @@ void GameScene::updatePrefetch(Application& app) {
     }
     std::string diagSrv;
     bool deepPick = false;  // diagSrv is a neighbour's neighbour (plenty of room)
+    int deepDepth = 0;      // ...this many steps away by the graph
     // The world-map neighbours with the portal ones, the nearest side first, a diagonal only with room (S. 17.12 «приоритезировать соседа по растоянию,
     // чем меньше тем выше вероятность его использования»): the nearest of them all goes first
     std::string sheetName;
@@ -10988,20 +10993,27 @@ void GameScene::updatePrefetch(Application& app) {
             diagSrv = std::move(diagOnly);
             sheetName = std::move(diagName);
             sheetCells = std::sqrt(bestDiagD);
-        } else if (diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < kMaxStandbyDeep &&
-                   bgfxTextures() < kDeepTexLoad) {
+        } else if (diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < standbyCap() &&
+                   bgfxTextures() < kDeepTexLoad && time_ >= deepNextT_) {
             // every neighbour in and plenty of room (S. 17.12 «пусть будут отображаться соседи соседей по графу
-            // глубже, до 85%»): a neighbour's neighbour on the world map, the nearest first, its footprint permitting
-            std::set<std::string> direct{srv};
-            for (const std::string& n : sheet_touching_neighbors(srv)) direct.insert(n);
-            for (const std::string& n : warp_neighbors(srv)) direct.insert(n);
+            // глубже, до 85%»): a neighbour's neighbour on the world map, the nearest first, its footprint permitting;
+            // with half the memory free one step further (S. 17.12 «при наличии 50% свободных ресурсов»), a nearer
+            // step always first
+            const int maxDepth = memShare_ < kDeep3Room ? 3 : 2;
+            std::set<std::string> seen{srv};
+            std::vector<std::string> ring{srv};
             float bestDeepD = std::numeric_limits<float>::max();
-            for (const std::string& n1 : direct) {
-                if (n1 == srv) continue;
-                std::vector<std::string> ring2 = sheet_touching_neighbors(n1);
-                for (const std::string& n : warp_neighbors(n1)) ring2.push_back(n);
-                for (const std::string& n : ring2) {
-                    if (direct.count(n)) continue;
+            for (int depth = 1; depth <= maxDepth && diagSrv.empty() && !ring.empty(); ++depth) {
+                std::vector<std::string> next;
+                for (const std::string& m : ring) {
+                    std::vector<std::string> ns = sheet_touching_neighbors(m);
+                    for (const std::string& n : warp_neighbors(m)) ns.push_back(n);
+                    for (const std::string& n : ns)
+                        if (seen.insert(n).second) next.push_back(n);
+                }
+                ring = std::move(next);
+                if (depth < 2) continue;  // the direct ones are the cases above
+                for (const std::string& n : ring) {
                     const ref::WorldTile* t = nullptr;
                     for (std::size_t i = 0; i < nTiles && !t; ++i)
                         if (n == tiles[i].map) t = &tiles[i];
@@ -11013,10 +11025,11 @@ void GameScene::updatePrefetch(Application& app) {
                     std::string target = renderMapName(app.vfs(), n);
                     if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target) || noRoom(target)) continue;
                     const double cost = mapFootShare(app, target, memHalf_);
-                    if (cost >= 0.0 && memShare_ + cost >= kDeepRoom) continue;
+                    if (cost >= 0.0 && memShare_ + cost >= (depth >= 3 ? kDeep3Room : kDeepRoom)) continue;
                     bestDeepD = d;
                     diagSrv = n;
                     sheetName = std::move(target);
+                    deepDepth = depth;
                 }
             }
             if (!diagSrv.empty()) sheetCells = std::sqrt(bestDeepD), deepPick = true;
@@ -11038,7 +11051,10 @@ void GameScene::updatePrefetch(Application& app) {
     if (!best) {
         log::info("[seamless] player {},{} on '{}': {} '{}' on the world map{}; preparing '{}' in the "
                   "background ({} cells away; {} in standby){}",
-                  px, py, srv, deepPick ? "a neighbour's neighbour" : "neighbour", diagSrv,
+                  px, py, srv,
+                  deepPick ? (deepDepth >= 3 ? "3 steps away (soft: 1 thread, one in 5 s)" : "a neighbour's neighbour")
+                           : "neighbour",
+                  diagSrv,
                   deepPick ? " (memory " + std::to_string(static_cast<int>(memShare_ * 100.0)) + "%)" : " (no portal to it)",
                   bestName, static_cast<int>(sheetCells), standby_.size(), memHalf_ ? "; half-size textures" : "");
         prefetchName_ = bestName;
@@ -11047,10 +11063,14 @@ void GameScene::updatePrefetch(Application& app) {
         prefetchRss0_ = readProcessPrivateBytes();
         Vfs* vfs = &app.vfs();
         ++memEvents_;  // a footprint being measured now is not one map's alone
-        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_]() {
+        // the third step in a soft mode (S. 17.12 «в какомнить мягком режиме, что бы меньше влияло на фпс»): one
+        // thread, and the next such map no sooner than 5 s after this one was asked
+        const unsigned thr = deepDepth >= 3 ? 1u : 2u;
+        if (deepDepth >= 3) deepNextT_ = time_ + 5.0;
+        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_, thr]() {
             prof::g_background = true;
             configureCurrentThread(ThreadRole::Background, "map prefetch");
-            return MapRenderer::prepare(*vfs, name, 2, /*healFiller=*/true, half);  // 2 threads (S. 17.12: «долго»)
+            return MapRenderer::prepare(*vfs, name, thr, /*healFiller=*/true, half);  // 2 threads (S. 17.12: «долго»)
         });
         return;
     }
@@ -11683,7 +11703,9 @@ int GameScene::graphDepth(const std::string& srv, const std::string& to) const {
     return 9;
 }
 
-usize GameScene::standbyCap() const { return memShare_ < kDeepRoom ? kMaxStandbyDeep : kMaxStandby; }
+usize GameScene::standbyCap() const {
+    return memShare_ < kDeep3Room ? kMaxStandbyDeep3 : memShare_ < kDeepRoom ? kMaxStandbyDeep : kMaxStandby;
+}
 
 void GameScene::trimStandby(Application& app, const std::string& srv, const std::set<std::string>* touching) {
     if (touching) drawnTouching_ = *touching;  // lying against the current map as drawn (S. 16.12)
@@ -11985,7 +12007,7 @@ void GameScene::pumpStandbyFree(Application& app) {
     if (standby_.empty() || time_ < standbyFreeT_) return;
     standbyFreeT_ = time_ + kStandbyFreeGap;
     // plenty of room (S. 17.12 «если занятость ресурсов меньше 85% то устаревшие локации не выгружать»): they stay
-    if (memShare_ < kDeepRoom && standby_.size() <= kMaxStandbyDeep && bgfxTextures() < kDeepTexKeep) return;
+    if (memShare_ < kDeepRoom && standby_.size() <= standbyCap() && bgfxTextures() < kDeepTexKeep) return;
     freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > standbyCap());
 }
 

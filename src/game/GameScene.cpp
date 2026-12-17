@@ -21190,6 +21190,38 @@ void GameScene::render(Application& app) {
                 }
             }
         }
+        // uaRO-HD "Касты над монстрами": over a casting monster its skill's icon, name and the seconds left
+        // (Storm Gust · 2.4 s), in place of the little bar
+        if (have && app.mobCastNames() && it->first != app.session().accountId) {
+            float hx = 0.0f, hy = 0.0f;
+            const auto ai = actors_.find(it->first);
+            if (ai != actors_.end() && isMobActor(it->first) && actorScreenPos(it->first, hx, hy)) {
+                static const std::unordered_map<u16, std::string> kNames = [] {
+                    std::unordered_map<u16, std::string> m;
+                    for (const auto& kv : skillConstList()) m.emplace(kv.first, kv.second);
+                    return m;
+                }();
+                const auto nm = kNames.find(it->second.skillId);
+                char secs[32];
+                std::snprintf(secs, sizeof(secs), " \xC2\xB7 %.1f s", std::max(0.0, it->second.end - time_));
+                const std::string label = (nm != kNames.end() ? nm->second : "Skill " + std::to_string(it->second.skillId)) + secs;
+                const float sc = 1.0f, tw = font.width(label, sc), icon = 22.0f;
+                const ui::UiImage* ic = nullptr;
+                if (const std::string& in = app.grfData().skillInternal(it->second.skillId); !in.empty())
+                    ic = skillIcon(app, in);
+                const float total = tw + (ic ? icon + 4.0f : 0.0f);
+                float tx = hx - total * 0.5f;
+                const float ty = hy - 50.0f;  // above the name / skill shout
+                ui::panel(sb, tx - 4.0f, ty - 3.0f, total + 8.0f, icon + 6.0f, ui::rgba(0, 0, 0, 150));
+                if (ic) {
+                    sb.draw(tx, ty, icon, icon, 0.0f, 0.0f, 1.0f, 1.0f, ui::rgba(255, 255, 255, 255), ic->tex);
+                    tx += icon + 4.0f;
+                }
+                font.draw(sb, tx, ty + (icon - font.lineHeight(sc)) * 0.5f, sc, ui::rgba(255, 205, 80, 255), label);
+                ++it;
+                continue;
+            }
+        }
         if (have) {
             const double dur = it->second.end - it->second.start;
             const float frac =

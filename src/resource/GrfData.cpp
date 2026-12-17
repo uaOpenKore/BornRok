@@ -88,7 +88,21 @@ bool GrfData::load(const Reader& read) {
         {"JT_SORCERER", 4067}, {"JT_MINSTREL", 4068}, {"JT_WANDERER", 4069}, {"JT_SURA", 4070},
         {"JT_GENETIC", 4071}, {"JT_SHADOW_CHASER", 4072}, {"JT_KAGEROU", 4211}, {"JT_OBORO", 4212},
     });
-    runLub("skillinfoz/skillid.lub", "skillid");  // builds SKID (skill-id enum) the tree indexes
+    if (runLub("skillinfoz/skillid.lub", "skillid")) {  // builds SKID (skill-id enum) the tree indexes
+        lua_State* L = lt.L();
+        lua_getglobal(L, "SKID");
+        if (lua_istable(L, -1)) {
+            lua_pushnil(L);
+            while (lua_next(L, -2) != 0) {
+                if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TNUMBER) {
+                    const lua_Number id = lua_tonumber(L, -1);
+                    if (id > 0 && id < 0x10000) skillInternal_.emplace(static_cast<u16>(id), lua_tostring(L, -2));
+                }
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
     if (runLub("skillinfoz/skilltreeview.lub", "skilltreeview")) {
         std::vector<std::pair<i64, std::vector<i64>>> rows;
         if (lt.intSubValues("SKILL_TREEVIEW_FOR_JOB", rows)) {
@@ -146,6 +160,11 @@ bool GrfData::load(const Reader& read) {
 
     loaded_ = !jobSprite_.empty() || !npcSprite_.empty() || !statusDesc_.empty() || !skillTree_.empty();
     return loaded_;
+}
+
+const std::string& GrfData::skillInternal(u16 skillId) const {
+    auto it = skillInternal_.find(skillId);
+    return it != skillInternal_.end() ? it->second : empty_;
 }
 
 const std::vector<u16>* GrfData::skillTree(u16 jobId) const {

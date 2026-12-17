@@ -41,6 +41,7 @@ public:
     void destroy();
     u64 cpuBytes() const;  // RAM it holds (textures waiting for upload), for the [mem] log
     bool ready() const { return ready_; }
+    bool busy() const;  // a worker still running for it (destroy would wait for it)
 
     // camPos/playerPos are world-space; placements between the two (near the
     // camera->player line) fade to semi-transparent so they don't hide the player.

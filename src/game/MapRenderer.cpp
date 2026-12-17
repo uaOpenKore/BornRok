@@ -642,6 +642,16 @@ void MapRenderer::releaseTile(usize ti) {
     textures_[ti] = white_;
 }
 
+bool MapRenderer::busy() const {
+    auto running = [](const auto& f) { return f.valid() && f.wait_for(std::chrono::seconds(0)) != std::future_status::ready; };
+    if (running(groundUpgrade_)) return true;
+    for (const auto& f : asyncGround_)
+        if (running(f)) return true;
+    for (const auto& f : asyncRelief_)
+        if (running(f)) return true;
+    return models_.busy();
+}
+
 void MapRenderer::startTextureUpgrade(Vfs& vfs) {
     if (!ready_ || !half_ || groundUpgrade_.valid()) return;
     half_ = false;

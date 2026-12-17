@@ -10600,6 +10600,7 @@ void GameScene::updatePrefetch(Application& app) {
             if (all >= 50.0) log::info("[seamless] slow frame step: {:.0f} ms ({} ms)", all, parts);
         }
     } steps;
+    pumpRetired();
     if (!app.warpPrefetch()) {
         if (!standby_.empty()) {
             log::info("[seamless] turned off: freeing {} standby map(s)", standby_.size());
@@ -10755,7 +10756,7 @@ void GameScene::updatePrefetch(Application& app) {
         standbyFreeT_ = time_ + kStandbyFreeGap;
         log::info("[seamless] freeing '{}' (rank {}): the player is by a portal to a map not loaded (over the memory limit)",
                   low->name, lowRank);
-        low->r->destroy();
+        retireMap(std::move(low->r));
         standby_.erase(low);
     }
     // Near the RAM/VRAM limit (95 %+) maps still load (S. 17.12: «будто движок боится память заполнить», «диагональные
@@ -10785,8 +10786,8 @@ void GameScene::updatePrefetch(Application& app) {
             standbyFreeT_ = time_ + kStandbyFreeGap;
             log::info("[seamless] freeing '{}' (rank {}) for a side neighbour of '{}' still missing (near the memory limit)",
                       low->name, lowRank, srv);
-            memFreed_.insert(low->name);
-            low->r->destroy();
+            noteMemFreed(low->name);
+            retireMap(std::move(low->r));
             standby_.erase(low);
         }
     }
@@ -10816,7 +10817,15 @@ void GameScene::updatePrefetch(Application& app) {
     std::string innerName;
     // The maps freed for memory come back only with room to spare or on another map (S. 17.12 log: at 95 % / 100 % they
     // went and came back every few seconds -- izlude and mjolnir_09 in turn, prt_in a dozen times)
-    if (memShare_ < 0.8 || memFreedOn_ != srv) memFreed_.clear(), memFreedOn_ = srv;
+    auto noRoom = [this](const std::string& t) {  // freed for memory, and still no room for what it held
+        const auto it = memFreed_.find(t);
+        if (it == memFreed_.end()) return false;
+        if (memShare_ + it->second < 0.9) {
+            memFreed_.erase(it);
+            return false;
+        }
+        return true;
+    };
     for (const WarpLink* l : warp_links_from(srv)) {
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
         const bool drawn = weOnSheet && onSheet(l->to);
@@ -10824,7 +10833,7 @@ void GameScene::updatePrefetch(Application& app) {
         if (d >= (drawn || !weOnSheet ? bestD : innerD)) continue;
         std::string target = renderMapName(app.vfs(), l->to);
         if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;
-        if (memFreed_.count(target) && d > kUrgentCells) continue;  // freed for memory a moment ago
+        if (d > kUrgentCells && noRoom(target)) continue;  // freed for memory: waits for room
         if (drawn || !weOnSheet) {
             best = l;
             bestD = d;
@@ -10861,7 +10870,7 @@ void GameScene::updatePrefetch(Application& app) {
             for (std::size_t i = 0; i < nTiles && !t; ++i)
                 if (n == tiles[i].map) t = &tiles[i];
             if (!t) continue;
-            if (memFreed_.count(target)) continue;  // freed for memory: waits for room
+            if (noRoom(target)) continue;  // freed for memory: waits for room
             const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
             const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
             // a diagonal one is farther by itself (its corner): no extra penalty now that distance decides
@@ -11459,7 +11468,7 @@ void GameScene::trimStandby(Application& app, const std::string& srv, const std:
 // How much a standby map matters (S. 17.12: «для диагональных локаций и локаций в графе дальше 1 снизить приоритет,
 // что бы они могли первыми выгрузится при нехватке памяти»): 0 a side / portal neighbour of the current map, 1 a
 // diagonal one, 2 drawn beside but further on in the graph (a neighbour's neighbour), 3 not drawn beside.
-int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm) const {
+int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool withRecede) const {
     // behind a portal the player is right by (an interior's door too): wanted most
     u16 px = 0, py = 0;
     if (worldToCell(playerPos_, px, py))
@@ -11477,7 +11486,7 @@ int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm) const {
     }
     // walked away from (S. 17.12 «снижать приоритет соседей, если от них отдаляешься»): one rank lower; a side
     // neighbour only once he is 100+ cells from it (by its rim it must stay)
-    if (sm.receding && (rank > 0 || sm.gap > 50.0f)) rank = std::min(3, rank + 1);
+    if (withRecede && sm.receding && (rank > 0 || sm.gap > 50.0f)) rank = std::min(3, rank + 1);
     return rank;
 }
 
@@ -11524,6 +11533,11 @@ void GameScene::checkMemLimits(Application& app) {
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
     const double share = std::max(ramShare, vramShare);
     memShare_ = share;
+    if (!memCostOf_.empty()) {  // what the map freed at the last check held (bgfx frees its textures a frame later)
+        if (auto it = memFreed_.find(memCostOf_); it != memFreed_.end())
+            it->second = std::clamp(memCostShare0_ - share, 0.02, 1.0);
+        memCostOf_.clear();
+    }
     const bool was = memPressure_;
     memNear_ = share > 0.95;  // S. 17.12: «не 85% а 95% от лимита»
     // small video memory (a limit under 4 GB: S. 17.12 «что будет на видеокартах с маленькой памятью») or 3/4 of it
@@ -11548,13 +11562,15 @@ void GameScene::checkMemLimits(Application& app) {
             if (far == standby_.end() || standbyFreeScore(*it) > standbyFreeScore(*far)) far = it, farRank = rk;
         }
         if (far != standby_.end()) {
-            static const char* const kWhy[] = {"", "diagonal", "a neighbour's neighbour", "not drawn beside"};
-            log::info("[seamless] freeing '{}' ({}{}; over the memory limit; {} in standby)", far->name, kWhy[farRank],
-                      far->receding ? ", walked away from" : "", standby_.size() - 1);
-            memFreed_.insert(far->name);  // not loaded again while the memory stays near the limit
+            (void)farRank;
+            static const char* const kWhy[] = {"side", "diagonal", "a neighbour's neighbour", "not drawn beside"};
+            log::info("[seamless] freeing '{}' ({}{}, {:.0f} cells away; over the memory limit; {} in standby)", far->name,
+                      kWhy[standbyRank(srv, *far, false)], far->receding ? ", walked away from" : "",
+                      standbyGap(*far) * 2.0f, standby_.size() - 1);
+            noteMemFreed(far->name);  // not loaded again until there is room for it
             const std::string gone = far->name;
             const i64 rss0 = readProcessPrivateBytes();
-            far->r->destroy();
+            retireMap(std::move(far->r));
             standby_.erase(far);
             log::info("[mem] freed '{}': private {} MB", gone, (readProcessPrivateBytes() - rss0) / 1048576);
         }
@@ -11608,7 +11624,7 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
                   standby_.size() - 1);
     const std::string gone = pick->name;
     const i64 rss0 = readProcessPrivateBytes();
-    pick->r->destroy();
+    retireMap(std::move(pick->r));
     standby_.erase(pick);
     log::info("[mem] freed '{}': private {} MB", gone, (readProcessPrivateBytes() - rss0) / 1048576);
     logStandbyMem("", "after the free");
@@ -11648,6 +11664,32 @@ void GameScene::noteDrawnTouching() {
             drawnTouching_.insert(sm.name);
 }
 
+void GameScene::noteMemFreed(const std::string& name) {
+    memFreed_[name] = 1.0;  // no room for it until its share is measured (next check)
+    memCostOf_ = name;
+    memCostShare0_ = memShare_;
+}
+
+void GameScene::retireMap(std::unique_ptr<MapRenderer> r) {
+    if (!r) return;
+    if (r->busy()) {
+        retired_.push_back(std::move(r));
+        return;
+    }
+    r->destroy();
+}
+
+void GameScene::pumpRetired(bool all) {
+    for (auto it = retired_.begin(); it != retired_.end();) {
+        if (all || !(*it)->busy()) {
+            (*it)->destroy();
+            it = retired_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void GameScene::clearStandby() {
     if (prefetchFut_.valid()) {  // let a running prepare end before the VFS / scene go away; drop its result
         std::unique_ptr<MapPrep> drop = prefetchFut_.get();
@@ -11655,6 +11697,7 @@ void GameScene::clearStandby() {
     }
     for (auto& sm : standby_) sm.r->destroy();
     standby_.clear();
+    pumpRetired(true);  // waits for their workers: the scene is going away
     drawnTouching_.clear();
     prefetchFailed_.clear();
 }

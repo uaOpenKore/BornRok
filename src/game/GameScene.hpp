@@ -378,9 +378,19 @@ private:
     void pumpStandbyFree(Application& app);
     bool freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap);
     double memShare_ = 0.0;           // the last memory check's share of the limit (RAM or VRAM, the higher)
-    std::string memFreedOn_;          // the current map memFreed_ was made on
-    std::set<std::string> memFreed_;  // standby maps freed for memory: not prepared again while it stays near the limit
-    int standbyRank(const std::string& srv, const StandbyMap& sm) const;
+    // Standby maps freed for memory -> the share of the limit they held (measured at the next check; 1 until then):
+    // prepared again only with that much room under 90 % (S. 17.12 log: izlude, prt_fild07 freed and loaded again
+    // every few seconds)
+    std::map<std::string, double> memFreed_;
+    std::string memCostOf_;           // freed a moment ago, its cost measured at the next check
+    double memCostShare0_ = 0.0;      // the share before that free
+    void noteMemFreed(const std::string& name);
+    // Maps let go while a worker of theirs still ran (S. 17.12 log: a 2.3 s freeze waiting for izlude's relief maps):
+    // destroyed when it is done
+    std::vector<std::unique_ptr<MapRenderer>> retired_;
+    void retireMap(std::unique_ptr<MapRenderer> r);
+    void pumpRetired(bool all = false);
+    int standbyRank(const std::string& srv, const StandbyMap& sm, bool withRecede = true) const;
     float standbyGap(const StandbyMap& sm) const;  // player -> its ground, world units (1e9 not beside)
     // the order maps are freed in (S. 17.12 «приоритезировать соседа по расстоянию»): the farther, the sooner
     float standbyFreeScore(const StandbyMap& sm) const { return standbyGap(sm) + (sm.receding ? 25.0f : 0.0f); }  // 0 side .. 3 not beside (S. 17.12)

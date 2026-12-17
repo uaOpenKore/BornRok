@@ -807,6 +807,14 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
     pumpNormals(budgetBytes);  // the relief maps once the diffuse textures are in
 }
 
+bool ModelRenderer::busy() const {
+    auto running = [](const auto& f) { return f.valid() && f.wait_for(std::chrono::seconds(0)) != std::future_status::ready; };
+    if (running(upgradeFut_) || running(nrmFuture_)) return true;
+    for (const auto& a : asyncTex_)
+        if (running(a.fut)) return true;
+    return false;
+}
+
 void ModelRenderer::dropTexture(bgfx::TextureHandle h) {
     if (!bgfx::isValid(h)) return;
     if (auto it = std::find_if(sharedRefs_.begin(), sharedRefs_.end(), [&](bgfx::TextureHandle t) { return t.idx == h.idx; });

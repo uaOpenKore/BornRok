@@ -157,6 +157,23 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
     }
     return out;
 }
+// Only a corner of `n`'s world-map tile meets ours (a diagonal neighbour, no side shared, no portal).
+bool sheet_corner_only(const std::string& srv, const std::string& n) {
+    std::size_t nTiles = 0;
+    int sheetW = 0, sheetH = 0;
+    const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
+    const ref::WorldTile *o = nullptr, *t = nullptr;
+    for (std::size_t i = 0; i < nTiles; ++i) {
+        if (tiles[i].w <= 0 || tiles[i].h <= 0) continue;
+        if (srv == tiles[i].map) o = &tiles[i];
+        if (n == tiles[i].map) t = &tiles[i];
+    }
+    if (!o || !t) return false;
+    const int tol = std::max(1, std::min<int>(o->w, o->h) / 10);
+    const int ox = std::min(o->l + o->w, t->l + t->w) - std::max(o->l, t->l);
+    const int oy = std::min(o->t + o->h, t->t + t->h) - std::max(o->t, t->t);
+    return ox <= tol && oy <= tol;
+}
 // Two maps' ground rectangles (world x/z, origin + size) touch: within kTouchGap of each other (the docks move maps
 // in by up to ~30 cells, so a little slack).
 bool rects_touch(float ax, float az, float aw, float ah, float bx, float bz, float bw, float bh) {
@@ -10633,7 +10650,27 @@ void GameScene::updatePrefetch(Application& app) {
         }
     }
     steps.mark("prepared map in");
-    if (!standby_.empty() && ++standbyUploadTick_ >= kStandbyUploadEvery) {
+    // A map the player is right by (S. 17.12: «если я подхожу к какой-то соседней локации близко, то её нужно
+    // приоритезировать максимально»): within kNearCells of its ground -> its uploads every frame, two at a time.
+    constexpr float kNearCells = 20.0f;
+    StandbyMap* nearMap = nullptr;
+    {
+        float nearD = kNearCells * 0.5f;  // world units
+        for (StandbyMap& sm : standby_) {
+            if (!sm.beside) continue;
+            const float x0 = sm.offset.m[12], z0 = sm.offset.m[14];
+            const float x1 = x0 + static_cast<float>(sm.r->data().gnd.width());
+            const float z1 = z0 + static_cast<float>(sm.r->data().gnd.height());
+            const float ex = std::max({x0 - playerPos_.x, 0.0f, playerPos_.x - x1});
+            const float ez = std::max({z0 - playerPos_.z, 0.0f, playerPos_.z - z1});
+            const float d = std::sqrt(ex * ex + ez * ez);
+            if (d <= nearD) nearD = d, nearMap = &sm;
+        }
+    }
+    if (nearMap && nearMap->r->pumpUploads(1)) {
+        nearMap->r->pumpUploads(1);
+        standbyUploadTick_ = 0;
+    } else if (!standby_.empty() && ++standbyUploadTick_ >= kStandbyUploadEvery) {
         standbyUploadTick_ = 0;
         // The map the player heads for first (S. 16.12: «в первую очередь грузить ту карту, к которой идёт игрок»):
         // by the distance from a point 20 cells ahead of him (the way he walks) to each map drawn beside, the
@@ -10676,7 +10713,35 @@ void GameScene::updatePrefetch(Application& app) {
     steps.mark("sprite preload");
 
     checkMemLimits(app);
-    if (memNear_) return;  // at the RAM/VRAM limit (85 %+): no new maps beside us, so none is loaded only to go again
+    if (memNear_) {  // at the RAM/VRAM limit (85 %+): no new maps beside us, so none is loaded only to go again --
+        // but a side / portal neighbour still missing takes the place of a diagonal or further one (S. 17.12)
+        if (time_ < standbyFreeT_ || prefetchFut_.valid() || !renderer_.ready()) return;
+        const std::string srv = asciiLower(stripExt(app.session().mapName));
+        bool sideMissing = false;
+        for (const std::string& n : warp_neighbors(srv)) {
+            const std::string t = renderMapName(app.vfs(), n);
+            if (t != mapBase_ && !prefetchFailed_.count(t) && !inStandby(t)) sideMissing = true;
+        }
+        for (const std::string& n : sheet_touching_neighbors(srv)) {
+            const std::string t = renderMapName(app.vfs(), n);
+            if (!sheet_corner_only(srv, n) && t != mapBase_ && !prefetchFailed_.count(t) && !inStandby(t))
+                sideMissing = true;
+        }
+        if (!sideMissing) return;
+        auto low = standby_.end();
+        int lowRank = 0;
+        for (auto it = standby_.begin(); it != standby_.end(); ++it) {
+            const int rk = standbyRank(srv, *it);
+            if (rk > 0 && (rk > lowRank || (rk == lowRank && it->usedAt < low->usedAt))) low = it, lowRank = rk;
+        }
+        if (low == standby_.end()) return;
+        standbyFreeT_ = time_ + kStandbyFreeGap;
+        log::info("[seamless] freeing '{}' (rank {}) for a side neighbour of '{}' still missing (near the memory limit)",
+                  low->name, lowRank, srv);
+        low->r->destroy();
+        standby_.erase(low);
+        return;
+    }
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
     u16 px = 0, py = 0;
@@ -10728,7 +10793,8 @@ void GameScene::updatePrefetch(Application& app) {
             if (!t) continue;
             const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
             const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
-            const float d = ex * ex + ey * ey;
+            // the side ones before any diagonal one (S. 17.12: diagonals at a lower priority)
+            const float d = ex * ex + ey * ey + (sheet_corner_only(srv, n) ? 1e12f : 0.0f);
             if (d >= bestSheetD) continue;
             bestSheetD = d;
             diagSrv = n;
@@ -11309,6 +11375,18 @@ void GameScene::trimStandby(Application& app, const std::string& srv, const std:
     while (standby_.size() > kHardCap) freeFarthestStandby(app, srv, /*anyOverCap=*/true);
 }
 
+// How much a standby map matters (S. 17.12: «для диагональных локаций и локаций в графе дальше 1 снизить приоритет,
+// что бы они могли первыми выгрузится при нехватке памяти»): 0 a side / portal neighbour of the current map, 1 a
+// diagonal one, 2 drawn beside but further on in the graph (a neighbour's neighbour), 3 not drawn beside.
+int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm) const {
+    if (!sm.beside) return 3;
+    const std::vector<std::string> direct = warp_neighbors(srv);
+    if (std::find(direct.begin(), direct.end(), sm.srv) != direct.end()) return 0;
+    const std::vector<std::string> sheet = sheet_touching_neighbors(srv);
+    if (std::find(sheet.begin(), sheet.end(), sm.srv) == sheet.end()) return 2;
+    return sheet_corner_only(srv, sm.srv) ? 1 : 0;
+}
+
 void GameScene::checkMemLimits(Application& app) {
     if (time_ < memCheckT_) return;
     memCheckT_ = time_ + 2.0;
@@ -11333,15 +11411,22 @@ void GameScene::checkMemLimits(Application& app) {
         log::info("[mem] limit {}: ram {} / {} MB ({}%), vram {} / {} MB ({}%)", memPressure_ ? "REACHED" : "eased",
                   priv / 1048576, static_cast<i64>(ramLimit / 1048576.0), app.maxRamPct(),
                   static_cast<i64>(vramUsed / 1048576.0), static_cast<i64>(vramLimit / 1048576.0), app.maxVramPct());
-    // Only the maps not drawn beside us (S. 17.12: the neighbours vanishing and loading again while walking in
-    // Prontera was ugly): the ones in sight stay, the limit just holds new ones back.
+    // The least wanted first (S. 17.12): not drawn beside, then a neighbour's neighbour, then a diagonal one, the
+    // oldest of a rank first; the side / portal neighbours stay (their vanishing and loading again was ugly).
     if (memPressure_ && !standby_.empty()) {
+        const std::string srv = asciiLower(stripExt(app.session().mapName));
         auto far = standby_.end();
-        for (auto it = standby_.begin(); it != standby_.end(); ++it)
-            if (!it->beside && (far == standby_.end() || it->usedAt < far->usedAt)) far = it;
+        int farRank = 0;
+        for (auto it = standby_.begin(); it != standby_.end(); ++it) {
+            const int rk = standbyRank(srv, *it);
+            if (rk == 0) continue;
+            if (far == standby_.end() || rk > farRank || (rk == farRank && it->usedAt < far->usedAt))
+                far = it, farRank = rk;
+        }
         if (far != standby_.end()) {
-            log::info("[seamless] freeing '{}' (not drawn beside the current map; over the memory limit; {} in standby)",
-                      far->name, standby_.size() - 1);
+            static const char* const kWhy[] = {"", "diagonal", "a neighbour's neighbour", "not drawn beside"};
+            log::info("[seamless] freeing '{}' ({}; over the memory limit; {} in standby)", far->name, kWhy[farRank],
+                      standby_.size() - 1);
             const std::string gone = far->name;
             const i64 rss0 = readProcessPrivateBytes();
             far->r->destroy();

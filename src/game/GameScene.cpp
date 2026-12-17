@@ -21847,10 +21847,12 @@ void GameScene::render(Application& app) {
             sb.draw(sx - barW * 0.5f, y, barW * frac, barH, fill);                              // fill
             y += barH + 2.0f;
         };
-        bar(playerHp_, playerMaxHp_,
-            (playerMaxHp_ > 0 && playerHp_ * 100 < playerMaxHp_ * 40) ? ui::rgba(220, 70, 70, 255)
-                                                                      : ui::rgba(90, 200, 90, 255));  // green->red <40%
-        bar(playerSp_, playerMaxSp_, ui::rgba(70, 120, 230, 255));  // SP (blue)
+        if (!(app.overheadBars() & 1)) {  // uaRO-HD 'yours over the head' moves them up there (below)
+            bar(playerHp_, playerMaxHp_,
+                (playerMaxHp_ > 0 && playerHp_ * 100 < playerMaxHp_ * 40) ? ui::rgba(220, 70, 70, 255)
+                                                                          : ui::rgba(90, 200, 90, 255));  // green->red <40%
+            bar(playerSp_, playerMaxSp_, ui::rgba(70, 120, 230, 255));  // SP (blue)
+        }
         const std::string& nm = app.session().charName;
         if (!nm.empty()) {
             // Black outline like the NPC / other-player name plates (S.: "чёрная обводка как на НПЦ").
@@ -21861,6 +21863,69 @@ void GameScene::render(Application& app) {
             font.draw(sb, nx, ny - 1.0f, 1.5f, o, nm);
             font.draw(sb, nx, ny + 1.0f, 1.5f, o, nm);
             font.draw(sb, nx, ny, 1.5f, ui::color::kText, nm);
+        }
+    }
+
+    // uaRO-HD bars over the heads (game.cfg overbars bits, off by default): 1 ours (HP + SP) over our head instead
+    // of under the feet, 2 the party members' HP over theirs (the server sends it to the party anyway), 4 the
+    // numbers on them (3412 / 5120), 8 a tick every 10 %, 16 hidden while HP is full.
+    if (haveVp && (app.overheadBars() & 3)) {
+        const u8 ob = app.overheadBars();
+        auto headAt = [&](const Vec3& base, float hiY, float& hx, float& hy) {
+            const Vec3 wh = base + camUp_ * hiY;
+            const Vec4 ch = vp * Vec4{wh.x, wh.y, wh.z, 1.0f};
+            if (ch.w <= 0.0f) return false;
+            hx = (ch.x / ch.w * 0.5f + 0.5f) * uiW;
+            hy = (1.0f - (ch.y / ch.w * 0.5f + 0.5f)) * uiH;
+            return true;
+        };
+        const float bw = 64.0f * hpBarScale(), bh = std::max(4.0f, 6.0f * hpBarScale());
+        // one bar; y goes up (the bars stack upwards from the head)
+        auto hbar = [&](float cx, float& y, i32 cur, i32 max, u32 fill) {
+            if (max <= 0) return;
+            const float frac = std::clamp(static_cast<float>(cur) / static_cast<float>(max), 0.0f, 1.0f);
+            y -= bh;
+            const float x = cx - bw * 0.5f;
+            sb.draw(x - 1, y - 1, bw + 2, bh + 2, ui::rgba(0, 0, 0, 190));
+            sb.draw(x, y, bw, bh, ui::rgba(38, 38, 44, 210));
+            sb.draw(x, y, bw * frac, bh, fill);
+            if (ob & 8)
+                for (int k = 1; k < 10; ++k) sb.draw(x + bw * k / 10.0f, y, 1.0f, bh, ui::rgba(0, 0, 0, 120));
+            if (ob & 4) {
+                const std::string t = std::to_string(cur) + " / " + std::to_string(max);
+                const float sc = 0.9f, tw = font.width(t, sc), th = font.lineHeight(sc);
+                const float tx = cx - tw * 0.5f, ty = y - th;
+                const u32 o = ui::rgba(0, 0, 0, 210);
+                font.draw(sb, tx - 1.0f, ty, sc, o, t);
+                font.draw(sb, tx + 1.0f, ty, sc, o, t);
+                font.draw(sb, tx, ty - 1.0f, sc, o, t);
+                font.draw(sb, tx, ty + 1.0f, sc, o, t);
+                font.draw(sb, tx, ty, sc, ui::rgba(255, 255, 255, 255), t);
+                y -= th;
+            }
+            y -= 2.0f;
+        };
+        auto hpCol = [](i32 cur, i32 max) {
+            return (max > 0 && cur * 100 < max * 40) ? ui::rgba(220, 70, 70, 255) : ui::rgba(90, 200, 90, 255);
+        };
+        float hx = 0.0f, hy = 0.0f;
+        if ((ob & 1) && player_.ready() && headAt(playerPos_, player_.pickHiY(), hx, hy) &&
+            !((ob & 16) && playerHp_ >= playerMaxHp_)) {
+            float y = hy - 6.0f;
+            hbar(hx, y, playerSp_, playerMaxSp_, ui::rgba(70, 120, 230, 255));  // SP below, HP above it
+            hbar(hx, y, playerHp_, playerMaxHp_, hpCol(playerHp_, playerMaxHp_));
+        }
+        if (ob & 2) {
+            const u32 self = app.session().accountId;
+            for (const net::PartyMember& m : party_) {
+                if (m.accountId == self || m.maxHp <= 0) continue;
+                if ((ob & 16) && m.hp >= m.maxHp) continue;
+                const auto it = actors_.find(m.accountId);
+                if (it == actors_.end() || !it->second.sprite.ready() || !it->second.beyond.empty()) continue;
+                if (!headAt(it->second.pos, it->second.sprite.pickHiY(), hx, hy)) continue;
+                float y = hy - 6.0f;
+                hbar(hx, y, m.hp, m.maxHp, hpCol(m.hp, m.maxHp));
+            }
         }
     }
 

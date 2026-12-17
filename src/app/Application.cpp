@@ -846,6 +846,7 @@ void Application::loadConfig() {
             else if (key == "tabskippassive") tabSkipPassive_ = (v != 0.0f);
             else if (key == "heallowest") healLowest_ = (v != 0.0f);
             else if (key == "allnames") allNames_ = static_cast<u8>(std::clamp(static_cast<int>(v + 0.5f), 0, 15));
+            else if (key == "overbars") overBars_ = static_cast<u8>(std::clamp(static_cast<int>(v + 0.5f), 0, 31));
             else if (key == "texcompress") texCompress_ = (v != 0.0f);
             else if (key == "maxram") maxRamPct_ = v <= 27.0f ? 20 : v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
             else if (key == "maxvram") maxVramPct_ = v <= 27.0f ? 20 : v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
@@ -1092,6 +1093,7 @@ void Application::saveConfig() const {
         << "tabskippassive " << (tabSkipPassive_ ? 1 : 0) << "\n"
         << "heallowest " << (healLowest_ ? 1 : 0) << "\n"
         << "allnames " << static_cast<int>(allNames_) << "\n"
+        << "overbars " << static_cast<int>(overBars_) << "\n"
         << "texcompress " << (texCompress_ ? 1 : 0) << "\n"
         << "maxram " << maxRamPct_ << "\n"
         << "maxvram " << maxVramPct_ << "\n"

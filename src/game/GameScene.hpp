@@ -1334,6 +1334,14 @@ private:
     // Last-drawn minimap rect, captured by drawMinimap so update() can do click-to-walk with the
     // full set of UI block rects in hand (a window over the minimap must swallow the click).
     float mmX_ = 0.0f, mmY_ = 0.0f, mmSize_ = 0.0f;
+    // uaRO-HD "Где вас видит сервер" (see tickServerRing)
+    std::vector<std::pair<u16, u16>> srvPath_;
+    double srvPathAt_ = 0.0, srvOffSince_ = -1.0;
+    u16 srvCellX_ = 0, srvCellY_ = 0, srvRingX_ = 0, srvRingY_ = 0;
+    bool srvKnown_ = false, srvRingShow_ = false, srvRingOn_ = false, srvOffLogged_ = false;
+    void noteServerWalk(u16 fx, u16 fy, u16 tx, u16 ty);
+    void noteServerCell(u16 x, u16 y);
+    void tickServerRing(Application& app);
     float clockH_ = 0.0f;        // the clock plaque's height under the minimap (0: off)
     bool clockServer_ = false;   // the clock shows the server's (Kyiv) time
     void drawClock(Application& app);

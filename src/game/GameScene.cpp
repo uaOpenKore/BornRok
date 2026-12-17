@@ -4931,6 +4931,7 @@ void GameScene::pumpStream(Application& app) {
                     srvConfirmX_ = mv.toX;
                     srvConfirmY_ = mv.toY;
                     haveSrvConfirm_ = true;
+                    noteServerWalk(mv.fromX, mv.fromY, mv.toX, mv.toY);
                     const bool progressed = mv.toX != lastDstX_ || mv.toY != lastDstY_;
                     sitting_ = false;  // moving stands us up (the server does the same)
                     // Leashed prediction (S.): if our in-flight predicted glide already heads to the
@@ -4991,6 +4992,7 @@ void GameScene::pumpStream(Application& app) {
                         const int jump = jdx > jdy ? jdx : jdy;
                         auth_.x = sx;
                         auth_.y = sy;
+                        noteServerCell(sx, sy);
                         // The fixpos cell is authoritative -> use it for the prediction desync guard.
                         srvConfirmX_ = sx;
                         srvConfirmY_ = sy;
@@ -5040,6 +5042,7 @@ void GameScene::pumpStream(Application& app) {
                         // We got blown back: snap to the cell, drop the glide + pending walk + prediction
                         // so the next click routes from here (same desync guard as a big 0x88 fixpos).
                         playerPos_ = cellToWorld(sx, sy);
+                        noteServerCell(sx, sy);
                         auth_.x = sx;
                         auth_.y = sy;
                         srvConfirmX_ = sx;
@@ -10139,6 +10142,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     vendingNames_.clear();
     chatRooms_.clear();
     castBars_.clear();     // drop any in-progress cast bars across the warp
+    srvKnown_ = false, srvPath_.clear(), srvRingShow_ = false, srvOffSince_ = -1.0;
     castRings_.clear();
     asuraCasts_.clear();
     levelAuras_.clear();
@@ -17548,6 +17552,59 @@ void GameScene::update(Application& app, double dt) {
     }
 }
 
+// uaRO-HD "Где вас видит сервер": the server's idea of our cell -- the walk it accepted (0x87), stepped at our
+// speed from when it arrived (diagonals 1.4 as long, as eAthena), or the cell it put us on (0x88 / 0x1ff).
+void GameScene::noteServerWalk(u16 fx, u16 fy, u16 tx, u16 ty) {
+    srvKnown_ = true;
+    srvCellX_ = fx, srvCellY_ = fy;
+    srvPath_.clear();
+    const MapData& md = renderer_.data();
+    if (md.gat) srvPath_ = findPath(*md.gat, fx, fy, tx, ty);
+    if (srvPath_.empty() && (fx != tx || fy != ty)) srvPath_.push_back({tx, ty});
+    srvPathAt_ = time_;
+}
+
+void GameScene::noteServerCell(u16 x, u16 y) {
+    srvKnown_ = true;
+    srvCellX_ = x, srvCellY_ = y;
+    srvPath_.clear();
+}
+
+void GameScene::tickServerRing(Application& app) {
+    srvRingOn_ = app.serverPosRing();
+    srvRingShow_ = false;
+    if (!srvKnown_) { srvOffSince_ = -1.0; return; }
+    // where the server has us now
+    u16 sx = srvCellX_, sy = srvCellY_;
+    double left = time_ - srvPathAt_;
+    const double step = std::max(20, playerSpeed_) / 1000.0;
+    for (const auto& c : srvPath_) {
+        const bool diag = c.first != sx && c.second != sy;
+        const double cost = step * (diag ? 1.4 : 1.0);
+        if (left < cost) break;
+        left -= cost;
+        sx = c.first, sy = c.second;
+    }
+    u16 vx = 0, vy = 0;
+    if (!worldToCell(playerPos_, vx, vy)) return;
+    const int off = std::max(std::abs(int(vx) - int(sx)), std::abs(int(vy) - int(sy)));
+    if (off >= 1) {
+        if (srvOffSince_ < 0.0) srvOffSince_ = time_, srvOffLogged_ = false;
+        // a cell or more for a moment (not the ordinary in-flight latency of a step)
+        srvRingShow_ = time_ - srvOffSince_ >= 0.3;
+        srvRingX_ = sx, srvRingY_ = sy;
+        if (!srvOffLogged_ && time_ - srvOffSince_ >= 3.0) {  // a long gap goes to the log
+            srvOffLogged_ = true;
+            log::warn("server position: {} cell(s) off for 3 s (seen at {},{}, server {},{}), ping {} ms", off, vx, vy,
+                      sx, sy, net::g_netPingMs.load());
+        }
+    } else {
+        if (srvOffLogged_)
+            log::info("server position: back in step after {:.1f} s", time_ - srvOffSince_);
+        srvOffSince_ = -1.0, srvOffLogged_ = false;
+    }
+}
+
 void GameScene::drawGroundOverlays(const InputState& in) {
     if (!bgfx::isValid(overlayProg_) || !renderer_.ready()) return;
     const MapData& md = renderer_.data();
@@ -17610,6 +17667,20 @@ void GameScene::drawGroundOverlays(const InputState& in) {
             cellTile(hx, hy, 0.46f, 0x66ffffffu);  // white (hidden with the cursor in pad non-mouse mode)
         else if (redCellOn_ && md.gat && hx < md.gat->width() && hy < md.gat->height())
             cellTile(hx, hy, 0.46f, 0x553030ffu);  // soft red: wall, house, deep water, cliff (uaRO-HD option)
+    }
+    // Where the server sees us (uaRO-HD option): a pale blue dashed ring on that cell, 16 dashes
+    if (srvRingOn_ && srvRingShow_) {
+        const float cw = static_cast<float>(md.gnd.width()) - (srvRingX_ + 0.5f) * sx;  // mirrored centre
+        const float cz = (srvRingY_ + 0.5f) * sz;
+        const float r0 = 0.40f * sx, r1 = 0.50f * sx;
+        for (int i = 0; i < 16; ++i) {
+            const float a0 = i * (6.2831853f / 16.0f), a1 = a0 + 6.2831853f / 32.0f;  // dash = half a slot
+            const auto at = [&](float r, float a) {
+                const float x = cw + std::cos(a) * r, z = cz + std::sin(a) * r;
+                return Vec3{x, groundY(x, z), z};
+            };
+            quad(at(r0, a0), at(r1, a0), at(r1, a1), at(r0, a1), 0xb0ffd8a0u);  // ABGR: pale blue
+        }
     }
 
     if (vs.empty()) return;
@@ -17952,6 +18023,7 @@ void GameScene::render(Application& app) {
         // terrain. Drawn before the billboards so characters stand on top of them.
         overlayOnTop_ = camLock;  // x-ray: cursor/path visible through faded walls
         redCellOn_ = app.redCell();
+        tickServerRing(app);
         drawGroundOverlays(app.input());
 
         // Actors as depth-tested billboards in the 3D view so the map occludes

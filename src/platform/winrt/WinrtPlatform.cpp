@@ -436,6 +436,15 @@ void Platform::shutdown() {
 
 bool Platform::createWindow(const WindowConfig& cfg) { return window_.open(cfg); }
 
+void Platform::keepAlive() {
+    if (g.window) {
+        try {
+            g.window.Dispatcher().ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);  // handlers fill g
+        } catch (...) {
+        }
+    }
+}
+
 bool Platform::pump(InputState& state) {
     // Clear the per-frame edges/text on the OUT state (mirrors SdlPlatform.cpp's top-of-pump reset),
     // then drain the dispatcher so the handlers refill g's per-frame block synchronously on this thread.

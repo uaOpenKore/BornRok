@@ -22,6 +22,10 @@ public:
     // Pump OS events into `state`. Returns false when the app should quit.
     bool pump(InputState& state);
 
+    // Let the OS see the window alive during a long load (no "not responding"); the events stay queued for the
+    // next pump() (S. 17.12: the loading screen must not freeze the window)
+    void keepAlive();
+
     // Show/hide the OS mouse cursor (the in-game scene hides it to draw the RO cursor
     // sprite, and restores it on exit).
     void setCursorVisible(bool visible);

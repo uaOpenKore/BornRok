@@ -297,7 +297,9 @@ private:
     // blocks the whole frame, so a render()-driven overlay can never appear during it; this presents a
     // standalone frame BEFORE the blocking load so the player sees a loading screen on map entry + warps
     // (S. 2026-07-29: "во время загрузки карты ... нужно вешать экран: Загрузка, пожалуйста ожидайте").
-    void drawLoadingOverlay(Application& app);
+    void drawLoadingOverlay(Application& app, double since = -1.0);
+    // renderer_ loaded with the map's prepare on a worker while the loading screen stays drawn and the window alive
+    bool loadMapResponsive(Application& app, const std::string& name);
 
     MapRenderer renderer_;
     // Seamless warps (S. 2026-12-15, PC only, Application::warpPrefetch): maps held ready beside the current one

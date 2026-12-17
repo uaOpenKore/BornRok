@@ -2596,7 +2596,7 @@ void GameScene::onEnter(Application& app) {
     if (app.gameMode() == 2 || app.touchMode()) chatCollapsed_ = true;  // GamePad/Touch: chat collapsed by default (S.)
 
     drawLoadingOverlay(app);        // show "Loading, please wait" before the blocking map load
-    renderer_.load(app, mapBase_);  // visuals are best-effort; the link can work regardless
+    loadMapResponsive(app, mapBase_);  // visuals are best-effort; the link can work regardless
     applySkyColor(app);             // background from the map's RSW light (light outdoors, dark in dungeons)
     spawnMapEffects(app);           // torch flames etc. from the map's RSW effects
     playerLookPending_.clear();
@@ -10365,8 +10365,11 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         if (!readyMap && prefetchFut_.valid() && prefetchName_ == base) {
             // Through the portal before its background prepare was done: wait for it (the rest of a load).
             const auto tw = std::chrono::steady_clock::now();
-            if (prefetchFut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready && !app.seamlessWarp())
-                drawLoadingOverlay(app);
+            while (prefetchFut_.wait_for(std::chrono::milliseconds(15)) != std::future_status::ready) {
+                app.platform().keepAlive();  // the window alive and the loading screen moving meanwhile
+                if (!app.seamlessWarp())
+                    drawLoadingOverlay(app, std::chrono::duration<double>(std::chrono::steady_clock::now() - tw).count());
+            }
             std::unique_ptr<MapPrep> prep = prefetchFut_.get();
             prefetchName_.clear();
             if (prefetchDeepDepth_ > 0) deepNextT_ = time_ + (prefetchDeepDepth_ >= 3 ? kDeepGap3 : kDeepGap2);
@@ -10430,7 +10433,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
             drawLoadingOverlay(app);
             drawLoadingOverlay(app);
         }
-        renderer_.load(app, base);
+        loadMapResponsive(app, base);
     }
     if (!mapBase_.empty()) autoMobOffMaps_[mapBase_] = autoMobOff_;  // stash the old map's filter (#76)
     mapBase_ = base;
@@ -16147,7 +16150,33 @@ void GameScene::drawHotbar(Application& app) {
     }
 }
 
-void GameScene::drawLoadingOverlay(Application& app) {
+bool GameScene::loadMapResponsive(Application& app, const std::string& name) {
+    prof::Scope ps(prof::Map);
+    Vfs* vfs = &app.vfs();
+    const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+    const bool heal = app.warpPrefetch();  // seamless warps: neighbours meet this map's edge
+    auto fut = std::async(std::launch::async, [vfs, name, threads, heal]() {
+        return MapRenderer::prepare(*vfs, name, threads, heal);
+    });
+    // the files and the conversions on the workers; here the loading screen keeps moving and the OS sees the window
+    // alive (S. 17.12: up to 3 s of a frozen window behind the loading screen)
+    const auto t0 = std::chrono::steady_clock::now();
+    int frames = 0;
+    while (fut.wait_for(std::chrono::milliseconds(15)) != std::future_status::ready) {
+        app.platform().keepAlive();
+        if (!app.seamlessWarp())
+            drawLoadingOverlay(app, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        ++frames;
+    }
+    std::unique_ptr<MapPrep> prep = fut.get();
+    const bool ok = prep && renderer_.finish(app, std::move(prep));
+    log::info("MapRenderer: '{}' loaded behind a live loading screen ({} ms, {} frame(s) drawn meanwhile)", name,
+              static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()),
+              frames);
+    return ok;
+}
+
+void GameScene::drawLoadingOverlay(Application& app, double since) {
     // Map loading (renderer_.load) is synchronous and blocks the whole frame from update()/onEnter, so a
     // render()-driven overlay could never show during it. Present ONE standalone frame here, right before
     // the blocking load, so the player sees a loading screen on first map entry + every warp. (S.
@@ -16180,6 +16209,15 @@ void GameScene::drawLoadingOverlay(Application& app) {
     font.draw(sb, x, y - 1.0f, scale, black, line);
     font.draw(sb, x, y + 1.0f, scale, black, line);
     font.draw(sb, x, y, scale, 0xffffffffu, line);       // white
+    if (since >= 0.0) {  // the load runs on: a short bar sweeping under the text
+        const float bw = std::max(tw, 160.0f), bx = (W - bw) * 0.5f, by = y + lh + 10.0f;
+        sb.draw(bx, by, bw, 3.0f, 0x60ffffffu);
+        const float seg = bw * 0.25f;
+        const float ph = static_cast<float>(std::fmod(since * 0.8, 1.0));
+        const float sx = bx + (bw + seg) * ph - seg;
+        const float s0 = std::max(sx, bx), s1 = std::min(sx + seg, bx + bw);
+        if (s1 > s0) sb.draw(s0, by, s1 - s0, 3.0f, 0xffffffffu);
+    }
     sb.end();
     rd.endFrame();  // present the standalone overlay frame, THEN block on the load below
 }

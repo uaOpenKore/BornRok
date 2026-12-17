@@ -52,6 +52,7 @@ public:
     int run(const AppConfig& cfg);
 
     RenderDevice& render() { return render_; }
+    Platform& platform() { return platform_; }
     SpriteBatch& sprites() { return sprites_; }
     Font& font() { return font_; }
     ui::UiSkin& uiSkin() { return uiSkin_; }

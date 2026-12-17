@@ -258,6 +258,10 @@ float padAxis(Sint16 raw) {
 }
 }  // namespace
 
+void Platform::keepAlive() {
+    SDL_PumpEvents();  // the OS message loop runs; SDL keeps the events for pump()
+}
+
 bool Platform::pump(InputState& state) {
     // Clear the per-frame fields; mouse position and button-held state persist.
     state.escape = state.resized = false;

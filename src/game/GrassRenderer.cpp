@@ -12,6 +12,7 @@
 #include "app/Application.hpp"
 #include "core/Log.hpp"
 #include "render/SamplerFilter.hpp"  // g_grassEnabled / g_grassHeightFrac
+#include "render/BgfxCompat.hpp"
 #include "render/Shader.hpp"
 #include "world/MapData.hpp"
 
@@ -22,6 +23,13 @@ struct GVertex {
     f32 x, y, z, u, v;
     u32 abgr;
 };
+// One tuft for vs_grass_inst (i_data0 = x, ground y, z, height; i_data1 = atlas u0, base rgb, top rgb, turn; the
+// colours are 24-bit integers, exact in a float)
+struct GInstance {
+    f32 x, y, z, height;
+    f32 u0, col, top, turn;
+};
+static_assert(sizeof(GInstance) == 32, "two vec4 of instance data");
 // Tuft height and (half-)width are independent fractions of the Normals level (x1 = 0.20, x1.5 = 0.30,
 // x2 = 0.40). Height was reduced 1.5x from the earlier 2.0 base (S.: "высоту уменьшить в 1.5 раза");
 // width kept where it was. Decoupled so height/width tune separately.
@@ -366,7 +374,13 @@ std::shared_ptr<GrassRenderer::Prepared> GrassRenderer::prepare(const MapData& m
 }
 
 bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Prepared* pre) {
-    program_ = load_program(app.assetDir(), "vs_grass", "fs_sprite3d");
+    // Instanced tufts (32 bytes each) where the GPU can; else the CPU-built crossed quads with vs_grass
+    instanced_ = false;
+    if (bgfxc::hasInstancing(bgfx::getCaps())) {
+        program_ = load_program(app.assetDir(), "vs_grass_inst", "fs_sprite3d");
+        instanced_ = bgfx::isValid(program_);
+    }
+    if (!instanced_) program_ = load_program(app.assetDir(), "vs_grass", "fs_sprite3d");
     if (!bgfx::isValid(program_)) {
         log::warn("GrassRenderer: sprite shader unavailable; no grass");
         return false;
@@ -387,6 +401,22 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
     bias_ = bgfx::createUniform("u_spriteBias", bgfx::UniformType::Vec4);
     wind_ = bgfx::createUniform("u_wind", bgfx::UniformType::Vec4);
     gfade_ = bgfx::createUniform("u_grassFade", bgfx::UniformType::Vec4);
+    if (instanced_) {
+        inst_ = bgfx::createUniform("u_grassInst", bgfx::UniformType::Vec4);
+        // The unit tuft: two crossed quads; position = (side -1/+1, up 0/1, quad 0 across X / 1 across Z),
+        // texcoord = (u within the atlas cell, v 1 at the root)
+        static const float kUnit[8][5] = {
+            {-1, 0, 0, 0, 1}, {1, 0, 0, 1, 1}, {1, 1, 0, 1, 0}, {-1, 1, 0, 0, 0},
+            {-1, 0, 1, 0, 1}, {1, 0, 1, 1, 1}, {1, 1, 1, 1, 0}, {-1, 1, 1, 0, 0}};
+        static const u16 kUnitIdx[12] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+        bgfx::VertexLayout ul;
+        ul.begin()
+            .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+            .end();
+        unitVb_ = bgfx::createVertexBuffer(bgfx::makeRef(kUnit, sizeof(kUnit)), ul);
+        unitIb_ = bgfx::createIndexBuffer(bgfx::makeRef(kUnitIdx, sizeof(kUnitIdx)));
+    }
     ready_ = true;
     if (prepared) {  // the mesh made on the worker: upload only
         uploadMesh(std::move(pre->vb), std::move(pre->idx), std::move(pre->chunks), pre->frac, pre->flowers);
@@ -410,20 +440,21 @@ void GrassRenderer::buildMesh(float heightFrac) {
 
 void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, bool flowers, std::vector<u8>& vbOut,
                            std::vector<u32>& idx, std::vector<Chunk>& chunks_) {
+    // One 32-byte instance per tuft (S. 17.12: 8 vertices + 12 indices were ~240 bytes a tuft, ~60 MB a grassy map);
+    // the shader (vs_grass_inst) builds the two crossed quads. Chunks count instances.
     const float frac = std::clamp(heightFrac, 0.05f, 1.0f);
     const float h = kHeightBase * frac;    // tuft height
     const float hw = kWidthBase * frac;    // tuft half-width (independent of height now)
-    std::vector<GVertex> verts;
+    std::vector<GInstance> inst;
     idx.clear();
-    verts.reserve(clumps_.size() * 8);
-    idx.reserve(clumps_.size() * 12);
+    inst.reserve(clumps_.size());
     chunks_.clear();
     const float tuftReach = hw + h + 0.5f;  // pad the chunk circle by a tuft's size so edge tufts aren't culled
     int curChunk = INT_MIN;
-    u32 chunkIdxStart = 0;
+    u32 chunkStart = 0;
     float cMinX = 0, cMaxX = 0, cMinZ = 0, cMaxZ = 0, cMinY = 0, cMaxY = 0;
-    auto closeChunk = [&](u32 idxEnd) {
-        if (curChunk == INT_MIN || idxEnd == chunkIdxStart) return;
+    auto closeChunk = [&](u32 end) {
+        if (curChunk == INT_MIN || end == chunkStart) return;
         Chunk ch;
         ch.cx = (cMinX + cMaxX) * 0.5f;
         ch.cz = (cMinZ + cMaxZ) * 0.5f;
@@ -431,8 +462,8 @@ void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, 
         ch.radius = std::sqrt(ex * ex + ez * ez) + tuftReach;
         ch.cy = (cMinY + cMaxY) * 0.5f;
         ch.halfY = (cMaxY - cMinY) * 0.5f + tuftReach;
-        ch.idxStart = chunkIdxStart;
-        ch.idxCount = idxEnd - chunkIdxStart;
+        ch.idxStart = chunkStart;
+        ch.idxCount = end - chunkStart;
         chunks_.push_back(ch);
     };
 
@@ -441,45 +472,29 @@ void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, 
         if (c.gone) continue;
         const int cid = grassChunkId(c.x, c.z);
         if (cid != curChunk) {
-            closeChunk(static_cast<u32>(idx.size()));
+            closeChunk(static_cast<u32>(inst.size()));
             curChunk = cid;
-            chunkIdxStart = static_cast<u32>(idx.size());
+            chunkStart = static_cast<u32>(inst.size());
             cMinX = cMaxX = c.x; cMinZ = cMaxZ = c.z; cMinY = cMaxY = c.groundY;
         }
-        cMinY = std::min(cMinY, c.groundY); cMaxY = std::max(cMaxY, c.groundY);
         cMinX = std::min(cMinX, c.x); cMaxX = std::max(cMaxX, c.x);
         cMinZ = std::min(cMinZ, c.z); cMaxZ = std::max(cMaxZ, c.z);
-        const float by = c.groundY, ty = c.groundY + h * (c.scale / 255.0f);
+        const float height = h * (c.scale / 255.0f);
+        cMinY = std::min(cMinY, c.groundY); cMaxY = std::max(cMaxY, c.groundY + height);
         // Flower head (#grassflowers): a scattered subset gets a bright head colour on the TOP verts only.
         const u32 cellX = static_cast<u32>(c.x * 2.0f), cellZ = static_cast<u32>(c.z * 2.0f);
-        // The alpha byte is the tuft's random turn to appear at the LOD edge (vs_grass u_grassFade); the shader
-        // draws the blades opaque, so the tint's own alpha was unused. 1..255: a tuft at 0 would never go.
-        const u32 turn = (1u + static_cast<u32>(hash01(cellX, cellZ, 0x7du) * 254.0f)) << 24;
-        const u32 col = (c.abgr & 0x00FFFFFFu) | turn;  // base (rooted) colour = the cell tile's mean grass green
+        // The tuft's random turn to appear at the LOD edge (vs_grass u_grassFade). 1..255: a tuft at 0 never goes.
+        const u32 turn = 1u + static_cast<u32>(hash01(cellX, cellZ, 0x7du) * 254.0f);
+        const u32 col = c.abgr & 0x00FFFFFFu;  // base (rooted) colour = the cell tile's mean grass green
         u32 topCol = col;
         if (flowers && hash01(cellX, cellZ, 0x51u) < 0.16f)
-            topCol = (flowerColour(static_cast<int>(hash01(cellX, cellZ, 0x9cu) * kNumFlowers) % kNumFlowers) & 0x00FFFFFFu) | turn;
-        const float u0 = static_cast<float>(c.model) * uStep, u1 = u0 + uStep;  // this clump's atlas cell
-        // Quad A: spans X at the clump's Z (faces +/-Z).
-        u32 base = static_cast<u32>(verts.size());
-        verts.push_back({c.x - hw, by, c.z, u0, 1.0f, col});
-        verts.push_back({c.x + hw, by, c.z, u1, 1.0f, col});
-        verts.push_back({c.x + hw, ty, c.z, u1, 0.0f, topCol});
-        verts.push_back({c.x - hw, ty, c.z, u0, 0.0f, topCol});
-        idx.push_back(base + 0); idx.push_back(base + 1); idx.push_back(base + 2);
-        idx.push_back(base + 0); idx.push_back(base + 2); idx.push_back(base + 3);
-        // Quad B: spans Z at the clump's X (faces +/-X) — the perpendicular half of the cross.
-        base = static_cast<u32>(verts.size());
-        verts.push_back({c.x, by, c.z - hw, u0, 1.0f, col});
-        verts.push_back({c.x, by, c.z + hw, u1, 1.0f, col});
-        verts.push_back({c.x, ty, c.z + hw, u1, 0.0f, topCol});
-        verts.push_back({c.x, ty, c.z - hw, u0, 0.0f, topCol});
-        idx.push_back(base + 0); idx.push_back(base + 1); idx.push_back(base + 2);
-        idx.push_back(base + 0); idx.push_back(base + 2); idx.push_back(base + 3);
+            topCol = flowerColour(static_cast<int>(hash01(cellX, cellZ, 0x9cu) * kNumFlowers) % kNumFlowers) & 0x00FFFFFFu;
+        inst.push_back({c.x, c.groundY, c.z, height, static_cast<float>(c.model) * uStep, static_cast<float>(col),
+                        static_cast<float>(topCol), static_cast<float>(turn)});
     }
-    closeChunk(static_cast<u32>(idx.size()));  // finalise the last chunk
-    vbOut.resize(verts.size() * sizeof(GVertex));
-    if (!verts.empty()) std::memcpy(vbOut.data(), verts.data(), vbOut.size());
+    closeChunk(static_cast<u32>(inst.size()));  // finalise the last chunk
+    vbOut.resize(inst.size() * sizeof(GInstance));
+    if (!inst.empty()) std::memcpy(vbOut.data(), inst.data(), vbOut.size());
 }
 
 namespace {
@@ -497,26 +512,60 @@ void GrassRenderer::uploadMesh(std::vector<u8>&& vb, std::vector<u32>&& idx, std
                                float heightFrac, bool flowers) {
     if (bgfx::isValid(vbh_)) { bgfx::destroy(vbh_); vbh_ = BGFX_INVALID_HANDLE; }
     if (bgfx::isValid(ibh_)) { bgfx::destroy(ibh_); ibh_ = BGFX_INVALID_HANDLE; }
-    if (vb.empty() || idx.empty()) {  // every tuft on a dropped cell
+    idx.clear();
+    const u32 n = static_cast<u32>(vb.size() / sizeof(GInstance));
+    builtHeight_ = heightFrac;
+    builtFlowers_ = flowers;
+    builtHw_ = kWidthBase * std::clamp(heightFrac, 0.05f, 1.0f);
+    if (n == 0) {  // every tuft on a dropped cell
         chunks_.clear();
         quadCount_ = 0;
-        builtHeight_ = heightFrac;
-        builtFlowers_ = flowers;
         return;
     }
+    quadCount_ = n;  // tufts (instances)
+    chunks_ = std::move(chunks);
+    if (instanced_) {
+        bgfx::VertexLayout layout;  // 32 bytes a tuft: read as i_data0 / i_data1
+        layout.begin()
+            .add(bgfx::Attrib::TexCoord7, 4, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::TexCoord6, 4, bgfx::AttribType::Float)
+            .end();
+        vbh_ = bgfx::createVertexBuffer(ownedMemory(std::move(vb)), layout);
+        return;
+    }
+    // No instancing on this GPU: the two crossed quads on the CPU, as before (8 vertices, 12 indices a tuft)
+    const GInstance* in = reinterpret_cast<const GInstance*>(vb.data());
+    const float hw = builtHw_, uStep = 1.0f / static_cast<float>(kNumModels);
+    std::vector<GVertex> verts;
+    std::vector<u32> ix;
+    verts.reserve(static_cast<usize>(n) * 8);
+    ix.reserve(static_cast<usize>(n) * 12);
+    for (u32 i = 0; i < n; ++i) {
+        const GInstance& t = in[i];
+        const u32 turn = static_cast<u32>(t.turn) << 24;
+        const u32 col = static_cast<u32>(t.col) | turn, top = static_cast<u32>(t.top) | turn;
+        const float by = t.y, ty = t.y + t.height, u0 = t.u0, u1 = t.u0 + uStep;
+        for (int axis = 0; axis < 2; ++axis) {
+            const float ax = axis == 0 ? hw : 0.0f, az = axis == 0 ? 0.0f : hw;
+            const u32 base = static_cast<u32>(verts.size());
+            verts.push_back({t.x - ax, by, t.z - az, u0, 1.0f, col});
+            verts.push_back({t.x + ax, by, t.z + az, u1, 1.0f, col});
+            verts.push_back({t.x + ax, ty, t.z + az, u1, 0.0f, top});
+            verts.push_back({t.x - ax, ty, t.z - az, u0, 0.0f, top});
+            for (u32 k : {0u, 1u, 2u, 0u, 2u, 3u}) ix.push_back(base + k);
+        }
+    }
+    vb.clear();
+    std::vector<u8> bytes(verts.size() * sizeof(GVertex));
+    std::memcpy(bytes.data(), verts.data(), bytes.size());
     bgfx::VertexLayout layout;
     layout.begin()
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
         .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
         .end();
-    quadCount_ = static_cast<u32>(idx.size() / 6);  // tufts on a dropped cell are not in the mesh
-    vbh_ = bgfx::createVertexBuffer(ownedMemory(std::move(vb)), layout);
-    ibh_ = bgfx::createIndexBuffer(ownedMemory(std::move(idx)), BGFX_BUFFER_INDEX32);
-    vb.clear(), idx.clear();
-    chunks_ = std::move(chunks);
-    builtHeight_ = heightFrac;
-    builtFlowers_ = flowers;
+    vbh_ = bgfx::createVertexBuffer(ownedMemory(std::move(bytes)), layout);
+    ibh_ = bgfx::createIndexBuffer(ownedMemory(std::move(ix)), BGFX_BUFFER_INDEX32);
 }
 
 void GrassRenderer::destroy() {
@@ -529,6 +578,10 @@ void GrassRenderer::destroy() {
     if (bgfx::isValid(wind_)) bgfx::destroy(wind_);
     if (bgfx::isValid(gfade_)) bgfx::destroy(gfade_);
     if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(inst_)) bgfx::destroy(inst_);
+    if (bgfx::isValid(unitVb_)) bgfx::destroy(unitVb_);
+    if (bgfx::isValid(unitIb_)) bgfx::destroy(unitIb_);
+    inst_ = BGFX_INVALID_HANDLE; unitVb_ = BGFX_INVALID_HANDLE; unitIb_ = BGFX_INVALID_HANDLE;
     vbh_ = BGFX_INVALID_HANDLE; ibh_ = BGFX_INVALID_HANDLE; grassTex_ = BGFX_INVALID_HANDLE;
     sampler_ = BGFX_INVALID_HANDLE; fade_ = BGFX_INVALID_HANDLE; bias_ = BGFX_INVALID_HANDLE;
     wind_ = BGFX_INVALID_HANDLE;
@@ -611,10 +664,18 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
     // the outer fifth of the radius (at least 4 cells) is where tufts thin out one by one (vs_grass)
     const float gfade[4] = {playerX, playerZ, lodR, lodR > 0.5f ? std::max(4.0f, lodR * 0.2f) : 0.0f};
 
-    auto submitRange = [&](u32 start, u32 count) {
+    const float instU[4] = {builtHw_, 1.0f / static_cast<float>(kNumModels), 0.0f, 0.0f};
+    auto submitRange = [&](u32 start, u32 count) {  // in tufts
         if (offset) bgfx::setTransform(offset);
-        bgfx::setVertexBuffer(0, vbh_);
-        bgfx::setIndexBuffer(ibh_, start, count);
+        if (instanced_) {
+            bgfx::setVertexBuffer(0, unitVb_);
+            bgfx::setIndexBuffer(unitIb_);
+            bgfx::setInstanceDataBuffer(vbh_, start, count);
+            bgfx::setUniform(inst_, instU);
+        } else {
+            bgfx::setVertexBuffer(0, vbh_);
+            bgfx::setIndexBuffer(ibh_, start * 12u, count * 12u);
+        }
         bgfx::setTexture(0, sampler_, grassTex_);
         bgfx::setUniform(fade_, fade);
         bgfx::setUniform(bias_, bias);
@@ -625,7 +686,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
     };
 
     if ((lodR <= 0.5f && !fr) || chunks_.empty()) {
-        submitRange(0, quadCount_ * 6u);  // LOD off: draw the whole grass mesh in one call (2 quads*6 idx per tuft)
+        submitRange(0, quadCount_);  // LOD off: draw the whole grass in one call
         return;
     }
     // Only the chunks within the LOD radius of the player (LOD on) and inside the camera (S. 15.12).

@@ -52,7 +52,7 @@ public:
     struct Chunk {
         float cx, cz, radius;   // bounding circle (world XZ)
         float cy = 0.0f, halfY = 1e6f;  // vertical middle and half-extent (tips included), for the frustum
-        u32 idxStart, idxCount; // range into the shared index buffer
+        u32 idxStart, idxCount; // range of tufts (instances)
     };
     // The CPU half of load() -- the tufts and their mesh -- made on a worker (seamless warps' background prepare,
     // S. 15.12: 107-270 ms of grass on the game thread when a neighbour came in); load() then only uploads.
@@ -89,11 +89,16 @@ private:
     bgfx::UniformHandle wind_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle gfade_ = BGFX_INVALID_HANDLE;     // u_grassFade (xy player, z LOD radius, w band)      // u_wind (xy dir, z time, w amplitude)
     bgfx::TextureHandle grassTex_ = BGFX_INVALID_HANDLE;  // procedural grass-blade sprite
-    bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
+    bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;    // the tufts' instance data (or CPU quads, no instancing)
+    bgfx::VertexBufferHandle unitVb_ = BGFX_INVALID_HANDLE; // the unit tuft (instanced)
+    bgfx::IndexBufferHandle unitIb_ = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle inst_ = BGFX_INVALID_HANDLE;        // u_grassInst (x half-width, y atlas cell width)
+    bool instanced_ = false;
+    float builtHw_ = 0.0f;
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;
     std::vector<Clump> clumps_;  // generated at load (chunk-sorted); mesh rebuilt from these on a height change
     std::vector<Chunk> chunks_;  // index ranges for per-frame LOD-radius culling
-    u32 quadCount_ = 0;          // tuft crosses uploaded (2 quads each)
+    u32 quadCount_ = 0;          // tufts uploaded
     float builtHeight_ = -1.0f;  // height fraction the current VB was built at
     bool builtFlowers_ = false;  // whether the current VB was built with flower heads (#grassflowers)
     bool ready_ = false;

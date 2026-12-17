@@ -8,3 +8,5 @@ vec2 a_texcoord0 : TEXCOORD0;
 vec4 a_color0    : COLOR0;
 vec3 a_normal    : NORMAL;
 vec3 a_tangent   : TANGENT;
+vec4 i_data0     : TEXCOORD7;
+vec4 i_data1     : TEXCOORD6;

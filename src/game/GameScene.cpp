@@ -10397,7 +10397,6 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
             readyMap->destroy();
         }
         log::info("[seamless] '{}' -> '{}' without a loading screen ('{}' kept in standby)", left, base, left);
-        spawnMapEffects(app);  // torch flames etc. for the new map
         touchingNew.insert(left);
         trimStandby(app, srvTo, &touchingNew);
     } else if (!sameMap) {
@@ -10432,10 +10431,12 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
             drawLoadingOverlay(app);
         }
         renderer_.load(app, base);
-        spawnMapEffects(app);  // torch flames etc. for the new map
     }
     if (!mapBase_.empty()) autoMobOffMaps_[mapBase_] = autoMobOff_;  // stash the old map's filter (#76)
     mapBase_ = base;
+    // torch flames etc. for the new map -- after mapBase_ is the new one: its clouds/outdoor life go by the name
+    // (S. 17.12: the airship's clouds stayed on Izlude after stepping off)
+    if (!sameMap) spawnMapEffects(app);
     autoMobOff_ = autoMobOffMaps_.count(mapBase_) ? autoMobOffMaps_[mapBase_] : std::set<u16>{};  // load new map's
     updateMapBgm(app);     // switch BGM to the new map's track (no-op if it's the same theme)
     applySkyColor(app);    // per-map sky on warp too (light outdoors, dark in dungeons)

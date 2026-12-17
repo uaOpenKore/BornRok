@@ -1033,6 +1033,10 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
         const f32 d2 = ox * ox + oz * oz;
         if (lodOn && d2 > lodR2) continue;
         if (d2 > kNoReliefFar * kNoReliefFar) continue;  // not mirrored past 200 cells (S. 17.12)
+        // 100-200 cells: only the bigger ones mirrored (S. 17.12: «от 100 клеток до 200 можно удешевить»)
+        if (d2 > kNeighborSmallFar * kNeighborSmallFar &&
+            models_[P.mi].radiusXZ * 0.1f * P.sxz * 2.0f < kNeighborSmallW)
+            continue;
         if (P.cull && !frustum.sphereVisible(P.center, P.radius)) continue;
         order.push_back({d2, &P});
     }

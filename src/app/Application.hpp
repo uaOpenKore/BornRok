@@ -253,6 +253,16 @@ public:
     void setSkillOnCursor(bool on) { skillOnCursor_ = on; saveConfig(); }
     void setPartyBuffs(bool on) { partyBuffs_ = on; saveConfig(); }
     void setDmgStyle(int s) { dmgStyle_ = std::clamp(s, 0, 2); saveConfig(); }
+    // uaRO-HD "Цифры урона": 12K for 10000+, hide MISS (the game's /miss), opacity 30-100 %, motion
+    // (0 as in game, 1 straight up, 2 sideways, 3 scattered round the target)
+    bool dmgShort() const { return dmgShort_; }
+    void setDmgShort(bool on) { dmgShort_ = on; saveConfig(); }
+    bool dmgNoMiss() const { return dmgNoMiss_; }
+    void setDmgNoMiss(bool on) { dmgNoMiss_ = on; saveConfig(); }
+    int dmgAlpha() const { return dmgAlpha_; }
+    void setDmgAlpha(int a) { dmgAlpha_ = std::clamp(a, 30, 100); saveConfig(); }
+    int dmgMotion() const { return dmgMotion_; }
+    void setDmgMotion(int m) { dmgMotion_ = std::clamp(m, 0, 3); saveConfig(); }
     bool mouseInvertY() const { return mouseInvertY_; }
     bool mouseLockY()   const { return mouseLockY_; }
     void setMouseLook(bool ix, bool iy, bool lockY);
@@ -438,6 +448,8 @@ private:
     bool mouseInvertX_ = false, mouseInvertY_ = false, mouseLockY_ = false;
     bool redCell_ = false;     // off by default, like uaRO-HD (S. 2026-12-10)
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
+    bool dmgShort_ = false, dmgNoMiss_ = false;
+    int dmgAlpha_ = 100, dmgMotion_ = 0;
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD
     bool seamlessWarp_ = false;   // off by default, like uaRO-HD

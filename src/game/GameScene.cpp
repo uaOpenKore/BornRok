@@ -21356,17 +21356,32 @@ void GameScene::render(Application& app) {
             sb.draw(bx - img.w * s * 0.5f, by - img.h * s * 0.5f, img.w * s, img.h * s, 0.0f, 0.0f,
                     1.0f, 1.0f, col, img.tex);
         };
+        const int motion = app.dmgMotion();
+        const float opacity = static_cast<float>(app.dmgAlpha()) / 100.0f;
         for (const auto& d : dmgTexts_) {
             if (time_ < d.born) continue;  // a delayed number (dual-wield left hand) is not up yet
+            if (d.kind == DmgKind::Miss && app.dmgNoMiss()) continue;  // uaRO-HD "Без MISS" (the game's /miss)
             const Vec4 dc = vp * Vec4{d.pos.x, d.pos.y, d.pos.z, 1.0f};
             if (dc.w <= 0.0f) continue;
             const bool crit = (d.kind == DmgKind::Crit);
             const float t =
                 std::clamp(static_cast<float>(time_ - d.born) / (crit ? 1.3f : 1.1f), 0.0f, 1.0f);
-            const float lift = 52.0f * (1.0f - (1.0f - t) * (1.0f - t));  // ease-out rise
-            const float cx = (dc.x / dc.w * 0.5f + 0.5f) * uiW + d.drift * t;
+            const float ease = 1.0f - (1.0f - t) * (1.0f - t);
+            float lift = 52.0f * ease;  // ease-out rise
+            float dx = d.drift * t;
+            if (!crit && motion == 1) dx = 0.0f;                  // straight up, slowing
+            else if (!crit && motion == 2) {                      // sideways, no rise
+                dx = (d.drift >= 0.0f ? 1.0f : -1.0f) * (30.0f + std::fabs(d.drift)) * ease;
+                lift = 8.0f * ease;
+            } else if (!crit && motion == 3) {                    // each its own way round the target
+                const u32 h = static_cast<u32>(d.born * 1000.0) * 2654435761u + static_cast<u32>(d.drift * 7.0f);
+                const float ang = static_cast<float>(h % 360u) * (kPi / 180.0f);
+                dx = std::cos(ang) * 60.0f * ease;
+                lift = std::sin(ang) * 45.0f * ease;
+            }
+            const float cx = (dc.x / dc.w * 0.5f + 0.5f) * uiW + dx;
             const float cy = (1.0f - (dc.y / dc.w * 0.5f + 0.5f)) * uiH - lift;
-            const u8 a = static_cast<u8>(255.0f * (t < 0.6f ? 1.0f : 1.0f - (t - 0.6f) / 0.4f));
+            const u8 a = static_cast<u8>(255.0f * opacity * (t < 0.6f ? 1.0f : 1.0f - (t - 0.6f) / 0.4f));
 
             if (d.kind == DmgKind::Miss) {  // OUR own miss is red (S.), a mob's miss stays white
                 blit(dmgMiss_, cx, cy, 0.85f,
@@ -21385,10 +21400,19 @@ void GameScene::render(Application& app) {
                      ui::rgba(255, 255, 255, static_cast<u8>(a * 0.85f)));
             }
             const int style = app.dmgStyle();  // 0 game, 1 outline, 2 gold (uaRO-HD "Вид цифр урона")
+            // uaRO-HD "Большие числа коротко": from 10000 whole thousands and K (12K, 1234K)
+            std::string text = d.text;
+            if (app.dmgShort() && text.size() >= 5 &&
+                std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; }))
+                text = text.substr(0, text.size() - 3) + "K";
+            const float digitH = dmgDigit_[0].valid() ? dmgDigit_[0].h * sc : 16.0f;
+            const float kScale = digitH / std::max(1.0f, font.lineHeight(1.0f));
             float total = 0.0f;
-            for (char ch : d.text)
+            for (char ch : text)
                 if (ch >= '0' && ch <= '9' && dmgDigit_[ch - '0'].valid())
                     total += dmgDigit_[ch - '0'].w * sc + 1.0f;
+                else if (ch == 'K')
+                    total += font.width("K", kScale) + 1.0f;
             const u32 tint = d.kind == DmgKind::Heal ? ui::rgba(110, 255, 110, a)  // heal = green (S.)
                              : d.kind == DmgKind::SpHeal ? ui::rgba(110, 170, 255, a)  // SP recover = blue
                              : d.toSelf ? ui::rgba(255, 90, 90, a)
@@ -21397,7 +21421,16 @@ void GameScene::render(Application& app) {
                                         : ui::rgba(255, 255, 255, a);  // crit + normal-dealt = white
             const u32 outline = ui::rgba(0, 0, 0, a);
             float x = cx - total * 0.5f;
-            for (char ch : d.text) {
+            for (char ch : text) {
+                if (ch == 'K') {  // (the game's digits have no K: the UI font, as tall as a digit, outlined)
+                    const float ky = cy - digitH * 0.5f;
+                    for (int ox = -1; ox <= 1; ++ox)
+                        for (int oy = -1; oy <= 1; ++oy)
+                            if (ox || oy) font.draw(sb, x + ox * 2.0f, ky + oy * 2.0f, kScale, outline, "K");
+                    font.draw(sb, x, ky, kScale, tint, "K");
+                    x += font.width("K", kScale) + 1.0f;
+                    continue;
+                }
                 if (ch < '0' || ch > '9') continue;
                 ui::UiImage& g = dmgDigit_[ch - '0'];
                 if (!g.valid()) continue;

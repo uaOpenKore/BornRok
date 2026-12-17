@@ -826,6 +826,10 @@ void Application::loadConfig() {
             else if (key == "footprints") footprints_ = (v != 0.0f);  // footprints on sand
             else if (key == "seamlesswarp") seamlessWarp_ = (v != 0.0f);  // map change w/o loading screen
             else if (key == "warpprefetch") warpPrefetch_ = (v != 0.0f);  // prepare the map behind a near portal
+            else if (key == "dmgshort") dmgShort_ = (v != 0.0f);
+            else if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);
+            else if (key == "dmgalpha") dmgAlpha_ = std::clamp(static_cast<int>(v + 0.5f), 30, 100);
+            else if (key == "dmgmotion") dmgMotion_ = std::clamp(static_cast<int>(v + 0.5f), 0, 3);
             else if (key == "dmgstyle") dmgStyle_ = std::clamp(static_cast<int>(v + 0.5f), 0, 2);  // damage numbers
             else if (key == "mouseinvy") mouseInvertY_ = (v != 0.0f);
             else if (key == "mouselocky") mouseLockY_ = (v != 0.0f);
@@ -1041,6 +1045,10 @@ void Application::saveConfig() const {
         << "mousesmooth " << (mouseSmooth_ ? 1 : 0) << "\n"
         << "redcell " << (redCell_ ? 1 : 0) << "\n"
         << "dmgstyle " << dmgStyle_ << "\n"
+        << "dmgshort " << (dmgShort_ ? 1 : 0) << "\n"
+        << "dmgnomiss " << (dmgNoMiss_ ? 1 : 0) << "\n"
+        << "dmgalpha " << dmgAlpha_ << "\n"
+        << "dmgmotion " << dmgMotion_ << "\n"
         << "partybuffs " << (partyBuffs_ ? 1 : 0) << "\n"
         << "skillcursor " << (skillOnCursor_ ? 1 : 0) << "\n"
         << "seamlesswarp " << (seamlessWarp_ ? 1 : 0) << "\n"

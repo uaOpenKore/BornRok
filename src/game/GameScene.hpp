@@ -365,7 +365,7 @@ private:
     void checkMemLimits(Application& app);
     double memCheckT_ = 0.0;
     bool memPressure_ = false;
-    bool memNear_ = false;  // at 85 % of a limit or over: no new prefetch
+    bool memNear_ = false;  // at 95 % of a limit or over: no new prefetch
     i64 prefetchRss0_ = 0;  // process RSS when the running prepare began ([mem] log)
     void logStandbyMem(const std::string& name, const char* when);  // next time pumpStandbyFree may free a map
     void pumpStandbyFree(Application& app);

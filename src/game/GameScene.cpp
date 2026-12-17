@@ -10752,7 +10752,7 @@ void GameScene::updatePrefetch(Application& app) {
         low->r->destroy();
         standby_.erase(low);
     }
-    // Near the RAM/VRAM limit (85 %+) maps still load (S. 17.12: «будто движок боится память заполнить», «диагональные
+    // Near the RAM/VRAM limit (95 %+) maps still load (S. 17.12: «будто движок боится память заполнить», «диагональные
     // карты что-то совсем не хотят грузиться»): a missing side / portal neighbour first, a diagonal or further one making
     // room for it; over the limit the least wanted go (checkMemLimits) and are not loaded again while it stays near.
     const bool sidesOnly = memNear_ && !urgent;
@@ -11463,7 +11463,7 @@ void GameScene::checkMemLimits(Application& app) {
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
     const double share = std::max(ramShare, vramShare);
     const bool was = memPressure_;
-    memNear_ = share > 0.85;
+    memNear_ = share > 0.95;  // S. 17.12: «не 85% а 95% от лимита»
     if (share > 1.0) memPressure_ = true;
     else if (share < 0.9) memPressure_ = false;
     g_spriteTexBudgetMB = memPressure_ ? std::max(128, kBaseSpriteMB / 2) : kBaseSpriteMB;

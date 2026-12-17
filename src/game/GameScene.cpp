@@ -122,6 +122,11 @@ constexpr int kPrefetchCells = 64;
 constexpr int kUrgentCells = 40;  // a portal this near to a map not loaded: it is loaded whatever the memory limit
 constexpr double kDiagonalRoom = 0.75;  // a diagonal neighbour is loaded below this share of the memory limit only
 constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12: 3 -> 6; + the diagonal ones -> 10)
+// S. 17.12 («для компов у которых много ресурсов»): below this share of the limits no standby map goes, neighbours'
+// neighbours on the world map are loaded and drawn too (more of them held), and from it the farthest by the graph go
+constexpr double kDeepRoom = 0.85;
+constexpr double kDeepLoad = 0.80;   // a neighbour's neighbour is loaded below this (and with its footprint under kDeepRoom)
+constexpr usize kMaxStandbyDeep = 18;
 constexpr double kStandbyFreeGap = 3.0;  // seconds between two maps freed (S. 16.12: выгружать поочерёдно, дальних первыми)
 
 // The maps touching this one on the world map with no portal between (the diagonal ones, S. 15.12: «нужно подгружать
@@ -10888,6 +10893,7 @@ void GameScene::updatePrefetch(Application& app) {
         }
     }
     std::string diagSrv;
+    bool deepPick = false;  // diagSrv is a neighbour's neighbour (plenty of room)
     // The world-map neighbours with the portal ones, the nearest side first, a diagonal only with room (S. 17.12 «приоритезировать соседа по растоянию,
     // чем меньше тем выше вероятность его использования»): the nearest of them all goes first
     std::string sheetName;
@@ -10940,6 +10946,37 @@ void GameScene::updatePrefetch(Application& app) {
             diagSrv = std::move(diagOnly);
             sheetName = std::move(diagName);
             sheetCells = std::sqrt(bestDiagD);
+        } else if (diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < kMaxStandbyDeep) {
+            // every neighbour in and plenty of room (S. 17.12 «пусть будут отображаться соседи соседей по графу
+            // глубже, до 85%»): a neighbour's neighbour on the world map, the nearest first, its footprint permitting
+            std::set<std::string> direct{srv};
+            for (const std::string& n : sheet_touching_neighbors(srv)) direct.insert(n);
+            for (const std::string& n : warp_neighbors(srv)) direct.insert(n);
+            float bestDeepD = std::numeric_limits<float>::max();
+            for (const std::string& n1 : direct) {
+                if (n1 == srv) continue;
+                std::vector<std::string> ring2 = sheet_touching_neighbors(n1);
+                for (const std::string& n : warp_neighbors(n1)) ring2.push_back(n);
+                for (const std::string& n : ring2) {
+                    if (direct.count(n)) continue;
+                    const ref::WorldTile* t = nullptr;
+                    for (std::size_t i = 0; i < nTiles && !t; ++i)
+                        if (n == tiles[i].map) t = &tiles[i];
+                    if (!t || t->w <= 0 || t->h <= 0) continue;  // drawn only on the world map
+                    const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)}) * W / std::max<float>(1.0f, o->w);
+                    const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)}) * Hh / std::max<float>(1.0f, o->h);
+                    const float d = ex * ex + ey * ey;
+                    if (d >= bestDeepD) continue;
+                    std::string target = renderMapName(app.vfs(), n);
+                    if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target) || noRoom(target)) continue;
+                    const double cost = mapFootShare(app, target, memHalf_);
+                    if (cost >= 0.0 && memShare_ + cost >= kDeepRoom) continue;
+                    bestDeepD = d;
+                    diagSrv = n;
+                    sheetName = std::move(target);
+                }
+            }
+            if (!diagSrv.empty()) sheetCells = std::sqrt(bestDeepD), deepPick = true;
         }
     }
     // the ones a portal leads to first (by distance among them), then a side one with no portal -- a neighbour's
@@ -10956,9 +10993,11 @@ void GameScene::updatePrefetch(Application& app) {
     }
     if (!best && diagSrv.empty()) return;
     if (!best) {
-        log::info("[seamless] player {},{} on '{}': neighbour '{}' on the world map (no portal to it); preparing '{}' in the "
+        log::info("[seamless] player {},{} on '{}': {} '{}' on the world map{}; preparing '{}' in the "
                   "background ({} cells away; {} in standby){}",
-                  px, py, srv, diagSrv, bestName, static_cast<int>(sheetCells), standby_.size(), memHalf_ ? "; half-size textures" : "");
+                  px, py, srv, deepPick ? "a neighbour's neighbour" : "neighbour", diagSrv,
+                  deepPick ? " (memory " + std::to_string(static_cast<int>(memShare_ * 100.0)) + "%)" : " (no portal to it)",
+                  bestName, static_cast<int>(sheetCells), standby_.size(), memHalf_ ? "; half-size textures" : "");
         prefetchName_ = bestName;
         prefetchSrv_ = diagSrv;
         prefetchStartT_ = time_;
@@ -11569,9 +11608,31 @@ std::unique_ptr<MapRenderer> GameScene::takeStandby(Application&, const std::str
 
 // Nothing is freed at once (S. 16.12: «соседей не сразу сбрасывать, а выгружать поочерёдно дальних соседей»): here only
 // a hard cap; pumpStandbyFree frees the maps not next to the current one, one every kStandbyFreeGap, farthest first.
+// Steps from `srv` to `to` by portals and world-map edges (S. 17.12: the farthest by the graph go first); 9 = further.
+int GameScene::graphDepth(const std::string& srv, const std::string& to) const {
+    if (srv == to) return 0;
+    std::set<std::string> seen{srv};
+    std::vector<std::string> ring{srv};
+    for (int d = 1; d <= 4 && !ring.empty(); ++d) {
+        std::vector<std::string> next;
+        for (const std::string& m : ring) {
+            std::vector<std::string> ns = warp_neighbors(m);
+            for (const std::string& n : sheet_touching_neighbors(m)) ns.push_back(n);
+            for (const std::string& n : ns) {
+                if (n == to) return d;
+                if (seen.insert(n).second) next.push_back(n);
+            }
+        }
+        ring = std::move(next);
+    }
+    return 9;
+}
+
+usize GameScene::standbyCap() const { return memShare_ < kDeepRoom ? kMaxStandbyDeep : kMaxStandby; }
+
 void GameScene::trimStandby(Application& app, const std::string& srv, const std::set<std::string>* touching) {
     if (touching) drawnTouching_ = *touching;  // lying against the current map as drawn (S. 16.12)
-    constexpr usize kHardCap = kMaxStandby + 4;
+    const usize kHardCap = standbyCap() + 4;
     while (standby_.size() > kHardCap) freeFarthestStandby(app, srv, /*anyOverCap=*/true);
 }
 
@@ -11868,7 +11929,9 @@ double GameScene::mapFootShare(Application& app, const std::string& name, bool h
 void GameScene::pumpStandbyFree(Application& app) {
     if (standby_.empty() || time_ < standbyFreeT_) return;
     standbyFreeT_ = time_ + kStandbyFreeGap;
-    freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > kMaxStandby);
+    // plenty of room (S. 17.12 «если занятость ресурсов меньше 85% то устаревшие локации не выгружать»): they stay
+    if (memShare_ < kDeepRoom && standby_.size() <= kMaxStandbyDeep) return;
+    freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > standbyCap());
 }
 
 bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap) {
@@ -11887,16 +11950,23 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
         return std::sqrt(gx * gx + gz * gz);
     };
     auto keep = [&](const StandbyMap& sm) { return near.count(sm.name) || drawnTouching_.count(sm.name); };
+    // the farthest by the graph first (S. 17.12 «выгружаться только самые дальние»), then by the gap
+    std::unordered_map<std::string, int> depth;
+    for (const StandbyMap& sm : standby_) depth[sm.name] = graphDepth(srv, sm.srv);
     auto pick = standby_.end();
     float pickFar = -1.0f;
+    int pickDepth = -1;
     for (int pass = 0; pass < 2 && pick == standby_.end(); ++pass) {  // the unwanted first; over the cap, any
         if (pass == 1 && !anyOverCap) break;
         for (auto it = standby_.begin(); it != standby_.end(); ++it) {
             if (pass == 0 && keep(*it)) continue;
             if (pass == 1 && near.count(it->name)) continue;  // the real neighbours stay longest
             const float f = farness(*it);
-            if (f > pickFar || (f == pickFar && pick != standby_.end() && it->usedAt < pick->usedAt)) {
+            const int dp = depth[it->name];
+            if (dp > pickDepth || (dp == pickDepth && (f > pickFar || (f == pickFar && pick != standby_.end() &&
+                                                                      it->usedAt < pick->usedAt)))) {
                 pickFar = f;
+                pickDepth = dp;
                 pick = it;
             }
         }
@@ -11905,11 +11975,15 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
         pick = std::min_element(standby_.begin(), standby_.end(),
                                 [](const StandbyMap& a, const StandbyMap& b) { return a.usedAt < b.usedAt; });
     if (pick == standby_.end()) return false;
+    const int pd = depth[pick->name];
+    const std::string steps = pd >= 9 ? "5+" : std::to_string(pd);
+    const int sharePct = static_cast<int>(memShare_ * 100.0);
     if (pickFar >= 1e8f)
-        log::info("[seamless] freeing '{}' (not drawn beside '{}'; {} in standby)", pick->name, srv, standby_.size() - 1);
+        log::info("[seamless] freeing '{}' (not drawn beside '{}', {} step(s) by the graph; {} in standby; memory {}%)",
+                  pick->name, srv, steps, standby_.size() - 1, sharePct);
     else
-        log::info("[seamless] freeing '{}' ({:.0f} cells off '{}'; {} in standby)", pick->name, pickFar * 2.0f, srv,
-                  standby_.size() - 1);
+        log::info("[seamless] freeing '{}' ({} cells off '{}', {} step(s) by the graph; {} in standby; memory {}%)",
+                  pick->name, static_cast<int>(pickFar * 2.0f), srv, steps, standby_.size() - 1, sharePct);
     const std::string gone = pick->name;
     const i64 rss0 = readProcessPrivateBytes();
     retireMap(std::move(pick->r));

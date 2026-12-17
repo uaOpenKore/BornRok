@@ -150,11 +150,23 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
         if (std::find(direct.begin(), direct.end(), n) != direct.end() || std::find(out.begin(), out.end(), n) != out.end())
             continue;
         if (!touch(o->l, o->l + o->w, t.l, t.l + t.w, tol) || !touch(o->t, o->t + o->h, t.t, t.t + t.h, tol)) continue;
-        // a small tile lying INSIDE ours on the sheet (prt_gld over Prontera's north part) is never drawn ("would
-        // lie over another map"), only cost a 6 s prepare: not a neighbour
-        const int ox = std::min(o->l + o->w, t.l + t.w) - std::max(o->l, t.l);
-        const int oy = std::min(o->t + o->h, t.t + t.h) - std::max(o->t, t.t);
-        if (ox > tol && oy > tol) continue;
+        // a small tile lying INSIDE another on the sheet (prt_gld over prt_fild01 / Prontera) is never drawn ("would
+        // lie over another map"), only cost a 6 s prepare: not a neighbour. Inside = over half of the smaller one under
+        // the other; a rim overlap is a neighbour (S. 17.12 «пай_глд плохо соседей определяет по карте мира»: the sheet
+        // lays pay_fild01 and moc_fild03 9-15 units over pay_gld's south edge, and they were thrown out)
+        const auto overHalf = [](const ref::WorldTile& a, const ref::WorldTile& b) {
+            const int ox = std::min(a.l + a.w, b.l + b.w) - std::max(a.l, b.l);
+            const int oy = std::min(a.t + a.h, b.t + b.h) - std::max(a.t, b.t);
+            return ox > 0 && oy > 0 && 2 * ox * oy > std::min(a.w * a.h, b.w * b.h);
+        };
+        if (overHalf(*o, t)) continue;
+        bool covered = false;  // more than half of it under a bigger tile (prt_gld under prt_fild01)
+        for (std::size_t k = 0; k < nTiles && !covered; ++k) {
+            const ref::WorldTile& u = tiles[k];
+            if (k == i || u.w <= 0 || u.h <= 0 || u.w * u.h <= t.w * t.h) continue;
+            covered = overHalf(t, u);
+        }
+        if (covered) continue;
         out.push_back(n);
     }
     return out;

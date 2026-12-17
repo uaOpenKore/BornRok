@@ -63,3 +63,11 @@ TEST_CASE(worldsheet_payon_draws_pay_gld_west) {
     CHECK_EQ(t[0].via, 2);
     CHECK(std::fabs(t[0].dx + 350.0f) < 1e-3f);  // (300 + 400) / 2: its east edge on our west edge
 }
+
+// From pay_gld: its south neighbours (pay_fild01, moc_fild03, laid over its rim on the sheet) are placed too.
+TEST_CASE(worldsheet_pay_gld_south_neighbours_kept) {
+    const std::vector<std::string> around = {"moc_fild02", "payon", "pay_fild04", "pay_fild01", "moc_fild03"};
+    const auto t = placeRound("pay_gld", around);
+    CHECK(t[3].keep);
+    CHECK(t[4].keep);
+}

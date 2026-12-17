@@ -14,6 +14,7 @@
 
 #include <limits>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -11020,41 +11021,83 @@ void GameScene::placeNeighbors(Application& app) {
     };
     const std::string srv = asciiLower(stripExt(app.session().mapName));
     const ref::WorldTile* ot = tileOf(srv);
-    if (!ot || ot->w <= 0 || ot->h <= 0) {
-        log::info("[seamless] '{}' is not on the world map: no neighbours drawn", srv);
-        return;
-    }
     const MapData& od = renderer_.data();
-    worldplace::Map ours;
-    ours.map = srv;
-    ours.w = static_cast<int>(od.gat->width());
-    ours.h = static_cast<int>(od.gat->height());
-    ours.l = ot->l, ours.t = ot->t, ours.sw = ot->w, ours.sh = ot->h;
     std::vector<worldplace::Map> places;
     std::vector<std::size_t> which;
-    std::set<std::string> names{srv};
-    for (std::size_t i = 0; i < standby_.size(); ++i) {
-        const StandbyMap& sm = standby_[i];
-        const ref::WorldTile* t = tileOf(sm.srv);
-        if (!t || !sm.r->ready() || !sm.r->data().gat || t->w <= 0 || t->h <= 0) continue;
-        worldplace::Map m;
-        m.map = sm.srv;
-        m.w = static_cast<int>(sm.r->data().gat->width());
-        m.h = static_cast<int>(sm.r->data().gat->height());
-        m.l = t->l, m.t = t->t, m.sw = t->w, m.sh = t->h;
-        // The sheet's guess (middle from ours, cells; the sheet's y down = south): the fallback and the check.
-        m.dx = ((t->l + t->w * 0.5f) - (ot->l + ot->w * 0.5f)) * (static_cast<float>(ours.w) / ot->w);
-        m.dz = -((t->t + t->h * 0.5f) - (ot->t + ot->h * 0.5f)) * (static_cast<float>(ours.h) / ot->h);
-        places.push_back(m);
-        which.push_back(i);
-        names.insert(sm.srv);
+    if (!ot || ot->w <= 0 || ot->h <= 0) {
+        // Not on the world map (a dungeon level, S. 17.12 «пайдан00 и пайдан01 соседние локации»): a map whose warp
+        // leaves by our edge and lands by its facing edge is drawn there, edge to edge, the warp's cell beside its
+        // landing (worldplace's rule for a warp, without the sheet); a door in the middle (an interior) is not drawn.
+        const int ow = static_cast<int>(od.gat->width()), oh = static_cast<int>(od.gat->height());
+        std::vector<std::array<float, 4>> taken{{-ow * 0.5f, -oh * 0.5f, ow * 0.5f, oh * 0.5f}};  // x0 z0 x1 z1
+        for (std::size_t i = 0; i < standby_.size(); ++i) {
+            const StandbyMap& sm = standby_[i];
+            if (!sm.r->ready() || !sm.r->data().gat) continue;
+            const int nw = static_cast<int>(sm.r->data().gat->width()), nh = static_cast<int>(sm.r->data().gat->height());
+            for (const WarpLink* l : warp_links_from(srv)) {
+                if (sm.srv != l->to) continue;
+                // our edge the warp is by: 0 west, 1 east, 2 south, 3 north
+                const int d[4] = {l->x, ow - 1 - l->x, l->y, oh - 1 - l->y};
+                const int e = static_cast<int>(std::min_element(d, d + 4) - d);
+                if (d[e] > worldplace::kExitReach) continue;
+                // its landing by the facing edge of theirs
+                const int land = e == 0 ? nw - 1 - l->tx : e == 1 ? l->tx : e == 2 ? nh - 1 - l->ty : l->ty;
+                if (land > worldplace::kLandReach) continue;
+                worldplace::Map m;
+                m.map = sm.srv, m.w = nw, m.h = nh, m.via = 2;
+                if (e <= 1) {
+                    m.dx = (e == 1 ? 1.0f : -1.0f) * (ow + nw) * 0.5f;
+                    m.dz = (l->y - oh * 0.5f) - (l->ty - nh * 0.5f);
+                } else {
+                    m.dz = (e == 3 ? 1.0f : -1.0f) * (oh + nh) * 0.5f;
+                    m.dx = (l->x - ow * 0.5f) - (l->tx - nw * 0.5f);
+                }
+                const std::array<float, 4> r{m.dx - nw * 0.5f, m.dz - nh * 0.5f, m.dx + nw * 0.5f, m.dz + nh * 0.5f};
+                for (const auto& o : taken) {  // over ours or one placed (by more than worldplace's share): left out
+                    const float ox = std::min(r[2], o[2]) - std::max(r[0], o[0]);
+                    const float oz = std::min(r[3], o[3]) - std::max(r[1], o[1]);
+                    if (ox > 0 && oz > 0 && ox * oz > worldplace::kMostOver * nw * nh) m.keep = false;
+                }
+                if (m.keep) taken.push_back(r);
+                places.push_back(m);
+                which.push_back(i);
+                break;
+            }
+        }
+        if (places.empty()) {
+            log::info("[seamless] '{}' is not on the world map and no warp by its edge: no neighbours drawn", srv);
+            return;
+        }
+    } else {
+        worldplace::Map ours;
+        ours.map = srv;
+        ours.w = static_cast<int>(od.gat->width());
+        ours.h = static_cast<int>(od.gat->height());
+        ours.l = ot->l, ours.t = ot->t, ours.sw = ot->w, ours.sh = ot->h;
+        std::set<std::string> names{srv};
+        for (std::size_t i = 0; i < standby_.size(); ++i) {
+            const StandbyMap& sm = standby_[i];
+            const ref::WorldTile* t = tileOf(sm.srv);
+            if (!t || !sm.r->ready() || !sm.r->data().gat || t->w <= 0 || t->h <= 0) continue;
+            worldplace::Map m;
+            m.map = sm.srv;
+            m.w = static_cast<int>(sm.r->data().gat->width());
+            m.h = static_cast<int>(sm.r->data().gat->height());
+            m.l = t->l, m.t = t->t, m.sw = t->w, m.sh = t->h;
+            // The sheet's guess (middle from ours, cells; the sheet's y down = south): the fallback and the check.
+            m.dx = ((t->l + t->w * 0.5f) - (ot->l + ot->w * 0.5f)) * (static_cast<float>(ours.w) / ot->w);
+            m.dz = -((t->t + t->h * 0.5f) - (ot->t + ot->h * 0.5f)) * (static_cast<float>(ours.h) / ot->h);
+            places.push_back(m);
+            which.push_back(i);
+            names.insert(sm.srv);
+        }
+        if (places.empty()) return;
+        std::vector<worldplace::Link> links;
+        for (const std::string& n : names)
+            for (const WarpLink* l : warp_links_from(n))
+                if (names.count(l->to) && n != l->to) links.push_back({n, l->x, l->y, l->to, l->tx, l->ty});
+        worldplace::place(ours, places, links);
     }
-    if (places.empty()) return;
-    std::vector<worldplace::Link> links;
-    for (const std::string& n : names)
-        for (const WarpLink* l : warp_links_from(n))
-            if (names.count(l->to) && n != l->to) links.push_back({n, l->x, l->y, l->to, l->tx, l->ty});
-    worldplace::place(ours, places, links);
     // Cells -> world: X mirrored (east = -x), GAT cells gnd/gat world units each; middles matched.
     const float osx = static_cast<float>(od.gnd.width()) / od.gat->width();
     const float osz = static_cast<float>(od.gnd.height()) / od.gat->height();

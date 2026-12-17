@@ -172,7 +172,7 @@ public:
 
                             : panel_ == 5 ? 2 * 24.0f + 5 * 30.0f + 28.0f + 44.0f + 44.0f
                                                 + 24.0f + 6 * 30.0f + 6.0f                 // + Vibration header + 6 toggles
-                                          : 3.0f * rowH + 40.0f + 30.0f + generalQualityH + 24.0f + 27 * 30.0f + 44.0f;  // 3 sels + Scale UI + Control + Quality content (2 rows, hidden on bundled) + Camera header + rows (5 toggles + damage numbers (+ 12K, no MISS, opacity, motion) + party buffs + skill on cursor + seamless warp + neighbour maps + footprints)
+                                          : 3.0f * rowH + 40.0f + 30.0f + generalQualityH + 24.0f + 28 * 30.0f + 44.0f;  // 3 sels + Scale UI + Control + Quality content (2 rows, hidden on bundled) + Camera header + rows (5 toggles + damage numbers (+ 12K, no MISS, opacity, motion) + party buffs + skill on cursor + seamless warp + neighbour maps + footprints)
         // Scroll (S.): when the panel is taller than the screen, cap the window and wheel-scroll
         // the content. The wheel is consumed over the window so the camera doesn't zoom.
         const float whFull = 28.0f + bodyH + 14.0f;
@@ -946,6 +946,12 @@ public:
                     const bgfx::Stats* st = bgfx::getStats();
                     const double ramTotal = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) * 1024.0 : 0.0;
                     const double vramTotal = st && st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) : 0.0;
+                    // BC1/BC3 map textures (S. 17.12): from the next map load
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.tex_compress"));
+                    if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 170.0f, y, 170.0f, 24.0f,
+                                                   app.texCompress() ? tr("set.on") : tr("set.off"), 1.1f))
+                        app.setTexCompress(!app.texCompress());
+                    y += 30.0f;
                     rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.max_ram"));
                     if (selOpen_ < 0 &&
                         ui::button(sb, font, uin, cx + cw - 170.0f, y, 170.0f, 24.0f, pctText(app.maxRamPct(), ramTotal), 1.1f))
@@ -1123,7 +1129,7 @@ private:
         for (const char* k : {"set.language", "set.game_mode", "set.camera_lock", "set.scale_ui", "set.control",
                               "set.quality_content", "set.camera", "set.mouse_smooth", "set.smooth_camera", "set.red_cell",
                               "set.dmg_style", "set.dmg_short", "set.dmg_nomiss", "set.dmg_alpha", "set.dmg_motion",
-                              "set.tab_not_others", "set.tab_skip_plants", "set.tab_mvp_first", "set.tab_skip_passive", "set.next_after_kill", "set.max_ram", "set.max_vram", "set.party_marks", "set.server_ring", "set.mob_casts", "set.clock", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.neighbour_maps", "set.footprints"})
+                              "set.tab_not_others", "set.tab_skip_plants", "set.tab_mvp_first", "set.tab_skip_passive", "set.next_after_kill", "set.tex_compress", "set.max_ram", "set.max_vram", "set.party_marks", "set.server_ring", "set.mob_casts", "set.clock", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.neighbour_maps", "set.footprints"})
             e.push_back({3, tr(k)});
         if (app.gamepadMode())
             for (const char* k : {"set.left_stick", "set.right_stick", "set.swap_strafe_turn", "set.rotate_sens", "set.vibration"})

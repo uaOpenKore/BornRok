@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+
 #include "core/Types.hpp"
 
 namespace uaro {
@@ -80,5 +82,9 @@ inline int g_spriteTexBudget = 2048;
 // ...and by GPU bytes (S. 17.12: «влезать в 4 ГБ видео»): HD sprite tiers and xBR 4x frames make a frame
 // texture up to tens of times bigger than the original, so the count alone did not bound the memory.
 inline int g_spriteTexBudgetMB = 768;
+// Map ground + model textures compressed to BC1/BC3 on the fly at load (S. 17.12: 1/8 or 1/4 of RGBA8 in RAM
+// while they wait for the upload and in video memory after). The setting AND the GPU taking BC1+BC3; read
+// by the map prepare on its worker threads, so a change applies from the next map load.
+inline std::atomic<bool> g_texCompress{false};
 
 }  // namespace uaro

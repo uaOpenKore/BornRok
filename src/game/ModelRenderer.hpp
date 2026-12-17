@@ -70,6 +70,7 @@ private:
         std::string name;
         u16 w = 0, h = 0;
         bool mips = false;              // opaque: mip chain + anisotropic; cutout: point, no mips
+        u8 fmt = 0;                     // bc::Format of data (BC1/BC3 when compressed, S. 17.12)
         std::vector<u8> data;           // the mip chain or the plain RGBA
         bgfx::TextureHandle placeholder = BGFX_INVALID_HANDLE;  // 1x1 average colour (cutout: clear)
     };

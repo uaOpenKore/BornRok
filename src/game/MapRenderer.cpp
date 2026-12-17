@@ -18,6 +18,7 @@
 #include "formats/ImageIO.hpp"
 #include "render/SamplerFilter.hpp"
 #include "render/Shader.hpp"
+#include "render/TexCompress.hpp"
 #include "render/Xbr.hpp"
 #include "world/MapLoader.hpp"
 #include "resource/EmbeddedReference.hpp"
@@ -185,9 +186,12 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
         Image keyed = *img;
         keyAndDespillMagenta(keyed);
         xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
-        p->ground[i].chain = buildMipChain(keyed);
-        p->ground[i].w = static_cast<u16>(keyed.width);
-        p->ground[i].h = static_cast<u16>(keyed.height);
+        MapPrep::Tile& t = p->ground[i];
+        t.chain = buildMipChain(keyed);
+        t.w = static_cast<u16>(keyed.width);
+        t.h = static_cast<u16>(keyed.height);
+        std::copy_n(t.chain.end() - 4, 4, t.avg);
+        compressMipChain(t.chain, t.w, t.h, t.fmt);  // BC1/BC3 on the fly (S. 17.12)
     });
 
     // The per-tile relief maps exist only while Normals is on (see syncNormals).
@@ -311,17 +315,19 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
                 t.chain = buildMipChain(keyed);
                 t.w = static_cast<u16>(keyed.width);
                 t.h = static_cast<u16>(keyed.height);
+                std::copy_n(t.chain.end() - 4, 4, t.avg);
+                compressMipChain(t.chain, t.w, t.h, t.fmt);
             }
         }
         texShared_.push_back(0);
         if (t.chain.size() >= 4) {  // deferred: the 1x1 average now (the last mip), the real one from pumpUploads
             textures_.push_back(bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
-                                                      bgfx::copy(t.chain.data() + t.chain.size() - 4, 4)));
-            pendingGround_.push_back({ti, t.w, t.h, std::move(t.chain)});
+                                                      bgfx::copy(t.avg, 4)));
+            pendingGround_.push_back({ti, t.w, t.h, t.fmt, std::move(t.chain)});
         } else if (!t.chain.empty()) {
             textures_.push_back(shared_tex::publish(
                 tileKey(ti),
-                bgfx::createTexture2D(t.w, t.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
+                bgfx::createTexture2D(t.w, t.h, true, 1, texFormatOf(t.fmt), kTexFlags,
                                       bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size()))),
                 t.chain.size()));
             texShared_.back() = bgfx::isValid(textures_.back()) ? 1 : 0;
@@ -347,7 +353,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
             for (usize i = 0; i < prep->relief.size(); ++i) {
                 normalTextures_.push_back(flatNrm_);
                 if (!prep->relief[i].chain.empty())
-                    pendingRelief_.push_back({i, prep->relief[i].w, prep->relief[i].h, std::move(prep->relief[i].chain)});
+                    pendingRelief_.push_back({i, prep->relief[i].w, prep->relief[i].h, 0, std::move(prep->relief[i].chain)});
             }
             normalsBuilt_ = true;
         } else {
@@ -555,7 +561,7 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     while (!pendingGround_.empty() && budgetBytes > 0) {
         PendingGround p = std::move(pendingGround_.back());
         pendingGround_.pop_back();
-        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
+        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags,
                                                                bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size())));
         budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
         if (!bgfx::isValid(real) || p.ti >= textures_.size()) continue;

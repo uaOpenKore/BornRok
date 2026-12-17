@@ -27,6 +27,8 @@ struct MapPrep {
     struct Tile {
         u16 w = 0, h = 0;
         std::vector<u8> chain;  // empty = no valid image (white)
+        u8 fmt = 0;             // bc::Format of chain (RGBA8 / BC1 / BC3, render/TexCompress.hpp)
+        u8 avg[4] = {255, 255, 255, 255};  // the 1x1 mip (the placeholder until the upload)
         bool shared = false;    // resident for another map (shared_tex): not keyed nor mipped, finish takes that one
     };
     std::vector<Tile> ground;   // parallel to map.textures
@@ -152,6 +154,7 @@ private:
     struct PendingGround {
         usize ti = 0;
         u16 w = 0, h = 0;
+        u8 fmt = 0;  // bc::Format of chain
         std::vector<u8> chain;
     };
     std::vector<PendingGround> pendingGround_;

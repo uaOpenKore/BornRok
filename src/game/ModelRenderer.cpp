@@ -20,6 +20,7 @@
 #include "formats/ImageIO.hpp"
 #include "render/SamplerFilter.hpp"
 #include "render/Shader.hpp"
+#include "render/TexCompress.hpp"
 #include "world/ModelMesh.hpp"
 
 namespace uaro {
@@ -123,11 +124,13 @@ struct PreparedTex {
     Image img;
     usize keyed = 0;
     std::vector<u8> chain;  // mip chain for the opaque (mipmapped) ones, else empty
+    u8 fmt = 0;             // bc::Format of chain (BC1/BC3 on the fly, S. 17.12)
+    u8 avg[4] = {0, 0, 0, 0};  // its 1x1 mip: the placeholder until the upload
     std::string logLine;    // the modeltex diagnostic, logged by the game thread
     bool ok = false;
 };
 
-PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName) {
+PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool compress = true) {
     PreparedTex out;
     auto img = decodeImage(bytes);  // BMP/PNG/TGA/JPG by magic (model textures may ship as PNG)
     if (!img || !img->valid()) return out;
@@ -162,7 +165,12 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName) {
     // Alpha-cutout textures (foliage, flags) stay POINT-sampled with no mips: any blend bleeds
     // their thin geometry below the discard cutoff so it frays at distance ("only stumps"). Opaque
     // building textures take mips + anisotropic filtering so they stay crisp far away (S.).
-    if (out.keyed <= 8) out.chain = buildMipChain(img->rgba, img->width, img->height);
+    if (out.keyed <= 8) {
+        out.chain = buildMipChain(img->rgba, img->width, img->height);
+        std::copy_n(out.chain.end() - 4, 4, out.avg);
+        if (compress) compressMipChain(out.chain, img->width, img->height, out.fmt);  // not relief maps (RGBA8)
+        if (out.fmt != 0) img->rgba = std::vector<u8>();  // only the compressed chain is uploaded
+    }
     out.img = std::move(*img);
     out.ok = true;
     return out;
@@ -179,7 +187,7 @@ bgfx::TextureHandle uploadPrepared(const PreparedTex& t) {
     }
     const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                       BGFX_SAMPLER_MAG_ANISOTROPIC;
-    return bgfx::createTexture2D(w, h, true, 1, bgfx::TextureFormat::RGBA8, flags,
+    return bgfx::createTexture2D(w, h, true, 1, texFormatOf(t.fmt), flags,
                                  bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size())));
 }
 
@@ -311,8 +319,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             if (pt.ok) {
                 if (!pt.logLine.empty()) log::info("{}", pt.logLine);
                 u8 px[4] = {0, 0, 0, 0};
-                if (pt.chain.size() >= 4)  // the last mip level is the 1x1 average
-                    for (int c = 0; c < 4; ++c) px[c] = pt.chain[pt.chain.size() - 4 + c];
+                if (!pt.chain.empty())  // the 1x1 average (the last mip level)
+                    for (int c = 0; c < 4; ++c) px[c] = pt.avg[c];
                 h = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
                                           bgfx::copy(px, 4));
                 PendingTex p;
@@ -320,6 +328,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 p.w = static_cast<u16>(pt.img.width);
                 p.h = static_cast<u16>(pt.img.height);
                 p.mips = !pt.chain.empty();
+                p.fmt = pt.fmt;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
                 p.placeholder = h;
                 pendingTex_.push_back(std::move(p));
@@ -623,7 +632,7 @@ void ModelRenderer::buildNormals(Application& app) {
                 r.name = in[i].name;
                 if (in[i].bytes.empty()) continue;
                 if (in[i].authored) {  // a hand-made map: like a diffuse (key, size cap, mips)
-                    PreparedTex t = prepareTex(in[i].bytes, nullptr);
+                    PreparedTex t = prepareTex(in[i].bytes, nullptr, /*compress=*/false);
                     if (t.ok) {
                         r.w = static_cast<u16>(t.img.width);
                         r.h = static_cast<u16>(t.img.height);
@@ -705,7 +714,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         const u64 flags = p.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                     BGFX_SAMPLER_MAG_ANISOTROPIC)
                                  : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
-        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, p.mips, 1, bgfx::TextureFormat::RGBA8, flags,
+        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, p.mips, 1, texFormatOf(p.fmt), flags,
                                                                bgfx::copy(p.data.data(), static_cast<u32>(p.data.size())));
         budgetBytes = budgetBytes > p.data.size() ? budgetBytes - p.data.size() : 0;
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays

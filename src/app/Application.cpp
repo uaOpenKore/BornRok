@@ -14,6 +14,8 @@
 
 #include "core/Lang.hpp"
 #include "core/FrameProf.hpp"
+#include <bgfx/bgfx.h>
+
 #include "core/Log.hpp"
 #include "core/SysMem.hpp"
 #include "formats/Webp.hpp"
@@ -840,6 +842,7 @@ void Application::loadConfig() {
             else if (key == "tabnotothers") tabNotOthers_ = (v != 0.0f);
             else if (key == "tabskipplants") tabSkipPlants_ = (v != 0.0f);
             else if (key == "tabskippassive") tabSkipPassive_ = (v != 0.0f);
+            else if (key == "texcompress") texCompress_ = (v != 0.0f);
             else if (key == "maxram") maxRamPct_ = v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
             else if (key == "maxvram") maxVramPct_ = v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
             else if (key == "nextafterkill") nextAfterKill_ = (v != 0.0f);
@@ -989,7 +992,19 @@ void Application::setVideo(bool fullscreen, bool vsync, int fpsLimit, int worldF
     saveConfig();  // persist fullscreen/vsync/fps/filters (S.: "настройки фильтра не сохраняются")
 }
 
+void Application::applyTexCompress() {
+    const bgfx::Caps* caps = bgfx::getCaps();
+    auto has = [&](bgfx::TextureFormat::Enum f) {
+        return caps && (caps->formats[f] & BGFX_CAPS_FORMAT_TEXTURE_2D) != 0;
+    };
+    const bool gpu = has(bgfx::TextureFormat::BC1) && has(bgfx::TextureFormat::BC3);
+    g_texCompress = texCompress_ && gpu;
+    log::info("textures: BC compression {} (setting {}, GPU {})", g_texCompress ? "on" : "off",
+              texCompress_ ? "on" : "off", gpu ? "takes BC1/BC3" : "has no BC1/BC3");
+}
+
 void Application::applyVideo() {
+    applyTexCompress();
     platform_.window().setFullscreen(fullscreen_);
     render_.setVsync(vsyncOn_);
     render_.setMsaa(msaa_);
@@ -1071,6 +1086,7 @@ void Application::saveConfig() const {
         << "tabnotothers " << (tabNotOthers_ ? 1 : 0) << "\n"
         << "tabskipplants " << (tabSkipPlants_ ? 1 : 0) << "\n"
         << "tabskippassive " << (tabSkipPassive_ ? 1 : 0) << "\n"
+        << "texcompress " << (texCompress_ ? 1 : 0) << "\n"
         << "maxram " << maxRamPct_ << "\n"
         << "maxvram " << maxVramPct_ << "\n"
         << "nextafterkill " << (nextAfterKill_ ? 1 : 0) << "\n"

@@ -2760,6 +2760,7 @@ void GameScene::onExit(Application& app) {
     CharacterActor::clearSharedCache();  // shared parsed sprites + frame textures (all jobs/mobs/hair)
     app.audio().clearSfxCache();         // decoded SFX clips (BGM keeps streaming separately)
     app.vfs().clearPreloadCache();       // any warmed file bytes
+    if (app.vfs().warmCache()) app.warmCache().requestSave();  // cache/warm/ written now, in the background
     cursor_.destroy();
     app.setCursorVisible(true);  // restore the OS cursor for the other scenes
     clearStandby();

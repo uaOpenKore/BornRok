@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/Types.hpp"
+#include "resource/AssetRegistry.hpp"
 #include "resource/ContentRoute.hpp"
 #include "resource/Grf.hpp"
 #include "resource/Zip.hpp"
@@ -57,6 +58,7 @@ public:
     // can be rebuilt from scratch — e.g. after the patcher fetches a fresh GRF at runtime.
     // Not while a background read runs: the owner of such a reader (GameScene's map prefetch) stops it first.
     void clear() {
+        if (warm_) warm_->unbind();  // no path hints until the next mountIds() bind
         dirs_.clear(); zips_.clear(); grfs_.clear();
         clearPreloadCache();
         std::lock_guard<std::mutex> l(looseDirsMu_);
@@ -124,13 +126,24 @@ public:
     // for bulk warm/preload (e.g. cache every data/wav/ sound on map entry, S.).
     std::vector<std::string> list(const std::string& prefix) const;
 
+    // The warm cache's path records (S. 17.12): where each path was found or that it is nowhere. Set once; the
+    // owner binds it to mountIds() after every (re)mount. Without it (tools, tests) reads search as before.
+    void setWarmCache(AssetRegistry* reg) { warm_ = reg; }
+    AssetRegistry* warmCache() const { return warm_; }
+    // The mounted archives in slot order (zips, then GRFs), with their size and time on disk.
+    std::vector<ArchiveId> mountIds() const;
+
     usize grfCount() const { return grfs_.size(); }
     usize zipCount() const { return zips_.size(); }
     usize dirCount() const { return dirs_.size(); }
 
 private:
-    // One lookup pass over the archives restricted to a source tag.
-    std::optional<std::vector<u8>> readTagged(const std::string& norm, ContentSource tag) const;
+    // One lookup pass over the archives restricted to a source tag. `slot` (if given) gets the archive's
+    // mountIds() slot on a hit.
+    std::optional<std::vector<u8>> readTagged(const std::string& norm, ContentSource tag, u16* slot = nullptr) const;
+    // Read an entry from one archive slot (a warm-cache hint).
+    std::optional<std::vector<u8>> readSlot(u16 slot, const std::string& entry) const;
+    AssetRegistry* warm_ = nullptr;
 
     // Shared body of read()/readQuiet(): resolve `norm` across loose dirs + the archive chain. When
     // `recordMiss` and nothing resolves, log the path once to the missing-resource error log (S.).

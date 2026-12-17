@@ -59,6 +59,7 @@ public:
     GrfData& grfData() { return grfData_; }  // data-from-GRF lub tables (status text, sprite names)
     SceneStack& scenes() { return scenes_; }
     Vfs& vfs() { return vfs_; }
+    AssetRegistry& warmCache() { return warm_; }
     Audio& audio() { return audio_; }
     const InputState& input() const { return input_; }
     InputState& inputMutable() { return input_; }  // UI input-consumption (gate clicks on covered windows)
@@ -394,6 +395,7 @@ private:
     ItemDb itemDb_;
     GrfData grfData_;
     SceneStack scenes_;
+    AssetRegistry warm_;  // the warm cache (cache/warm/): the VFS path records
     Vfs vfs_;
     Audio audio_;
     InputState input_;

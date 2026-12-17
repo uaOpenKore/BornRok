@@ -155,7 +155,17 @@ int Application::run(const AppConfig& cfg) {
         }
     }
 #endif
+#if !defined(CLIENT_CONSOLE)
+    // The warm cache (S. 17.12): where each asset path was found last time, kept in cache/warm/ (beside the
+    // shader cache in cache/bgfx). Consoles: their save-data quota decides later.
+    warm_.setDir((std::filesystem::path(fs::data_dir()) / "cache" / "warm").string());
+    vfs_.setWarmCache(&warm_);
+#endif
     mountGameData();
+    if (vfs_.warmCache()) {
+        warm_.loadAsync();       // in the background: until it is read, paths are searched as before
+        warm_.startAutosave();   // every 5 min, so a crash loses at most that
+    }
 
     // Load the server list the original client uses (data\sclientinfo.xml; the
     // login screen connects to it).
@@ -502,6 +512,7 @@ int Application::run(const AppConfig& cfg) {
 #endif
     // Deterministic teardown: scenes (textures) -> sprites/font -> device -> platform.
     scenes_.clear(*this);
+    if (vfs_.warmCache()) warm_.stop();  // the last write of cache/warm/
     CharacterActor::clearSharedCache();  // free the shared sprite-frame textures while bgfx is alive
     sprites_.shutdown();
     font_.shutdown();
@@ -615,6 +626,7 @@ void Application::mountGameData() {
     }
     for (usize c = 0; c < kContentCategories; ++c)
         vfs_.setContentMode(static_cast<ContentCategory>(c), contentModes_[c]);
+    if (vfs_.warmCache()) warm_.bind(vfs_.mountIds());  // other packs than the hints were made with -> they go
     // Say plainly whether .webp overrides can be decoded at all -- a content maker's .webp only loads
     // when libwebp is compiled in; otherwise readPreferPng skips .webp and falls back to bmp/png (S.:
     // "почему webp не грузится из data?"). This one line in the runtime log answers it definitively.

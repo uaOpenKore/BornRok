@@ -193,14 +193,51 @@ bool Vfs::hasSource(ContentSource tag) const {
 
 // One archive pass restricted to a source tag: ZIPs first (they shadow GRFs), then GRFs in
 // mount order.
-std::optional<std::vector<u8>> Vfs::readTagged(const std::string& norm, ContentSource tag) const {
-    for (const auto& zip : zips_)
-        if (zip.tag == tag)
-            if (auto data = zip.arc->read(norm)) return data;
-    for (const auto& grf : grfs_)
-        if (grf.tag == tag)
-            if (auto data = grf.arc->read(norm)) return data;
+std::optional<std::vector<u8>> Vfs::readTagged(const std::string& norm, ContentSource tag, u16* slot) const {
+    for (usize i = 0; i < zips_.size(); ++i)
+        if (zips_[i].tag == tag)
+            if (auto data = zips_[i].arc->read(norm)) {
+                if (slot) *slot = static_cast<u16>(i);
+                return data;
+            }
+    for (usize i = 0; i < grfs_.size(); ++i)
+        if (grfs_[i].tag == tag)
+            if (auto data = grfs_[i].arc->read(norm)) {
+                if (slot) *slot = static_cast<u16>(zips_.size() + i);
+                return data;
+            }
     return std::nullopt;
+}
+
+std::optional<std::vector<u8>> Vfs::readSlot(u16 slot, const std::string& entry) const {
+    if (slot < zips_.size()) return zips_[slot].arc->read(entry);
+    if (slot - zips_.size() < grfs_.size()) return grfs_[slot - zips_.size()].arc->read(entry);
+    return std::nullopt;
+}
+
+std::vector<ArchiveId> Vfs::mountIds() const {
+    auto idOf = [](const std::string& path, ContentSource tag, bool zip) {
+        ArchiveId a;
+        a.path = path;
+        a.tag = static_cast<u8>(tag);
+        a.zip = zip;
+        try {
+            std::error_code ec;
+            const std::filesystem::path p(path);
+            const auto sz = std::filesystem::file_size(p, ec);
+            if (!ec) a.size = static_cast<u64>(sz);
+            const auto t = std::filesystem::last_write_time(p, ec);
+            if (!ec) a.mtime = static_cast<i64>(t.time_since_epoch().count());
+        } catch (...) {
+            // MSVC: a path the ANSI code page can't map -- the name alone still tells a change of packs
+        }
+        return a;
+    };
+    std::vector<ArchiveId> ids;
+    ids.reserve(zips_.size() + grfs_.size());
+    for (const auto& z : zips_) ids.push_back(idOf(z.arc->path(), z.tag, true));
+    for (const auto& g : grfs_) ids.push_back(idOf(g.arc->path(), g.tag, false));
+    return ids;
 }
 
 bool Vfs::existsFrom(ContentSource tag, const std::string& vpath) const {
@@ -342,19 +379,6 @@ std::optional<std::vector<u8>> Vfs::readImpl(const std::string& norm, bool recor
         chainLen = sourceChain(modes_[static_cast<usize>(categorizeVpath(norm))], chain);
     }
 
-    // Probe one candidate path: loose dirs (override everything) then the archive source chain.
-    auto probe = [&](const std::string& cand) -> std::optional<std::vector<u8>> {
-        {
-            prof::Scope lp(prof::Loose);  // disk probes: the hitch log tells them from archive reads
-            for (const auto& root : dirs_)
-                if (looseDirExists(root, cand))
-                    if (auto data = read_loose(root, cand)) return data;
-        }
-        for (usize i = 0; i < chainLen; ++i)
-            if (auto data = readTagged(cand, chain[i])) return data;
-        return std::nullopt;
-    };
-
     // Candidate paths, in priority order:
     //  1. English-aliased path  — lets the content team migrate GRF names to English gradually
     //     (aliasKoreanPath() is a no-op for pure-ASCII / unaliasable paths).
@@ -374,13 +398,78 @@ std::optional<std::vector<u8>> Vfs::readImpl(const std::string& norm, bool recor
         return p.rfind("data/", 0) == 0 ? p : "data/" + p;
     };
     std::array<std::string, 6> cands{eng, norm, addData(eng), addData(norm), stripData(eng), stripData(norm)};
-    for (usize k = 0; k < cands.size(); ++k) {
-        bool dup = false;
+    std::array<bool, 6> dupl{};
+    for (usize k = 0; k < cands.size(); ++k)
         for (usize j = 0; j < k; ++j)
-            if (cands[j] == cands[k]) { dup = true; break; }
-        if (dup) continue;  // skip identical candidates (pure-ASCII / no data/ prefix)
-        if (auto data = probe(cands[k])) return data;
+            if (cands[j] == cands[k]) { dupl[k] = true; break; }  // identical (pure-ASCII / no data/ prefix)
+
+    // Loose dirs override everything; found there -> `where` gets the file's full path.
+    auto probeLoose = [&](const std::string& cand, std::string* where) -> std::optional<std::vector<u8>> {
+        prof::Scope lp(prof::Loose);  // disk probes: the hitch log tells them from archive reads
+        for (const auto& root : dirs_)
+            if (looseDirExists(root, cand))
+                if (auto data = read_loose(root, cand)) {
+                    if (where) *where = root + cand;
+                    return data;
+                }
+        return std::nullopt;
+    };
+
+    // The warm cache (S. 17.12): where this path was found before, or that it is nowhere. The key carries the
+    // source chain, so a content-mode switch never reuses a hint of another chain.
+    AssetRegistry* const warm = warm_ && warm_->bound() ? warm_ : nullptr;
+    std::string key;
+    if (warm) {
+        key.reserve(norm.size() + 4);
+        if (allSources) key += '*';
+        else
+            for (usize i = 0; i < chainLen; ++i) key += static_cast<char>('0' + static_cast<int>(chain[i]));
+        key += '|';
+        key += norm;
+        if (auto h = warm->findPath(key)) {
+            for (usize k = 0; k < cands.size(); ++k) {  // a loose override still wins, as without the hint
+                if (dupl[k]) continue;
+                std::string where;
+                if (auto data = probeLoose(cands[k], &where)) {
+                    if (h->where != AssetRegistry::Where::Loose || h->path != where)
+                        warm->putPath(key, {AssetRegistry::Where::Loose, 0, static_cast<u32>(data->size()), where});
+                    warm->noteHit();
+                    return data;
+                }
+            }
+            if (h->where == AssetRegistry::Where::Miss) {
+                warm->noteKnownMiss();
+                if (recordMiss) reportMiss(norm);
+                return std::nullopt;
+            }
+            if (h->where == AssetRegistry::Where::Archive)
+                if (auto data = readSlot(h->slot, h->path); data && data->size() == h->bytes) {
+                    warm->noteHit();
+                    return data;
+                }
+            warm->noteStale();  // gone or changed: search as if there were no record
+        } else {
+            warm->noteSearch();
+        }
     }
+
+    for (usize k = 0; k < cands.size(); ++k) {
+        if (dupl[k]) continue;
+        std::string where;
+        if (auto data = probeLoose(cands[k], warm ? &where : nullptr)) {
+            if (warm) warm->putPath(key, {AssetRegistry::Where::Loose, 0, static_cast<u32>(data->size()), where});
+            return data;
+        }
+        for (usize i = 0; i < chainLen; ++i) {
+            u16 slot = 0;
+            if (auto data = readTagged(cands[k], chain[i], &slot)) {
+                if (warm)
+                    warm->putPath(key, {AssetRegistry::Where::Archive, slot, static_cast<u32>(data->size()), cands[k]});
+                return data;
+            }
+        }
+    }
+    if (warm) warm->putPath(key, {AssetRegistry::Where::Miss, 0, 0, {}});
     if (recordMiss) reportMiss(norm);  // genuinely not found anywhere -> log it once (S.)
     return std::nullopt;
 }

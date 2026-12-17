@@ -7925,6 +7925,7 @@ void GameScene::pumpStream(Application& app) {
                 u32 aid = 0;
                 std::string msg;
                 if (net::decodePartyChat(rx.data(), rx.size(), aid, msg) != 0 && !msg.empty()) {
+                    notePartyMark(msg);
                     chatLog_.push_back({msg, kChatParty});
                     if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
                 }
@@ -10143,6 +10144,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     chatRooms_.clear();
     castBars_.clear();     // drop any in-progress cast bars across the warp
     srvKnown_ = false, srvPath_.clear(), srvRingShow_ = false, srvOffSince_ = -1.0;
+    partyMarks_.clear();
     castRings_.clear();
     asuraCasts_.clear();
     levelAuras_.clear();
@@ -13840,6 +13842,15 @@ void GameScene::drawMinimap(Application& app) {
             const float pfy = static_cast<float>(mcy) / static_cast<float>(md.gat->height());
             pinkTriangle(x + pfx * kSize, y + (1.0f - pfy) * kSize);
         }
+        // Party marks (uaRO-HD option): a dot for 10 s, gold for a target, green for a place
+        for (const PartyMark& pm : partyMarks_) {
+            if (pm.until <= time_) continue;
+            const float mfx = static_cast<float>(pm.x) / static_cast<float>(md.gat->width());
+            const float mfy = static_cast<float>(pm.y) / static_cast<float>(md.gat->height());
+            const float mx2 = x + mfx * kSize, my2 = y + (1.0f - mfy) * kSize;
+            sb.draw(mx2 - 4.0f, my2 - 4.0f, 8.0f, 8.0f, ui::rgba(0, 0, 0, 220));
+            sb.draw(mx2 - 3.0f, my2 - 3.0f, 6.0f, 6.0f, pm.target ? ui::rgba(255, 200, 64, 255) : ui::rgba(112, 255, 96, 255));
+        }
         // NPC viewpoint markers (ZC_COMPASS 0x144): a small coloured cross at the target cell, so
         // quest NPCs can point you at a spot on the minimap (S. packet audit).
         for (const auto& [id, v] : viewpoints_) {
@@ -16478,6 +16489,7 @@ void GameScene::update(Application& app, double dt) {
     // Mouse-wheel zoom; right-drag orbits the camera. Holding shift while dragging
     // tilts the camera up/down (vertical), clamped to +/-30 deg, or +/-45 deg with
     // ctrl+shift.
+    if (worldInput && in.middlePressed && !pointerOverUi_ && app.partyMarks()) sendPartyMark(app, in);
     if (worldInput) {
         if (in.wheel != 0.0f && !pointerOverUi_) {  // only zoom when NOT over a window — a window
             camAnim_ = false;  // consumes the wheel to scroll its list (S.: "скрол не должен зумать")
@@ -17564,6 +17576,56 @@ void GameScene::update(Application& app, double dt) {
 
 // uaRO-HD "Где вас видит сервер": the server's idea of our cell -- the walk it accepted (0x87), stepped at our
 // speed from when it arrived (diagonals 1.4 as long, as eAthena), or the cell it put us on (0x88 / 0x1ff).
+// uaRO-HD "Метки группе средней кнопкой": the middle button on the ground or a monster tells the party
+// ">> Here: map x, y" or ">> Target: Poring - map x, y" (at most once in 1.5 s); a mark on our map shows as a ring on
+// the ground and a dot on the minimap for 10 s. Other clients just read the line.
+void GameScene::sendPartyMark(Application& app, const InputState& in) {
+    if (party_.empty() || time_ - lastMarkAt_ < 1.5) return;
+    std::string text;
+    const u32 mob = pickActor(in.mouseX, in.mouseY, kCursorMagnet);
+    u16 cx = 0, cy = 0;
+    if (mob && isMobActor(mob)) {
+        const auto it = actors_.find(mob);
+        if (it == actors_.end() || !worldToCell(it->second.pos, cx, cy)) return;
+        const auto nm = names_.find(mob);
+        text = ">> Target: " + (nm != names_.end() ? nm->second : std::string("?")) + " - ";
+    } else if (screenToCell(in.mouseX, in.mouseY, cx, cy)) {
+        text = ">> Here: ";
+    } else {
+        return;
+    }
+    text += mapBase_ + " " + std::to_string(cx) + ", " + std::to_string(cy);
+    conn_.send(net::buildPartyMessage(app.session().charName, text));
+    lastMarkAt_ = time_;
+}
+
+void GameScene::notePartyMark(const std::string& line) {
+    // "<name> : >> Here: <map> <x>, <y>" or "<name> : >> Target: <mob> - <map> <x>, <y>" (ASCII: old clients read it too)
+    static const std::string kHere = ">> Here: ", kTarget = ">> Target: ", kDot = " - ";
+    usize p = line.find(kHere);
+    bool target = false;
+    if (p == std::string::npos) {
+        p = line.find(kTarget);
+        if (p == std::string::npos) return;
+        target = true;
+    }
+    std::string rest = line.substr(p + (target ? kTarget.size() : kHere.size()));
+    std::string label;
+    if (target) {
+        const usize d = rest.rfind(kDot);
+        if (d == std::string::npos) return;
+        label = rest.substr(0, d);
+        rest = rest.substr(d + kDot.size());
+    }
+    char map[64] = {};
+    int x = -1, y = -1;
+    if (std::sscanf(rest.c_str(), "%63s %d, %d", map, &x, &y) != 3 || x < 0 || y < 0) return;
+    if (asciiLower(map) != asciiLower(mapBase_)) return;  // another map: the line in the chat is enough
+    std::erase_if(partyMarks_, [&](const PartyMark& m) { return m.until <= time_; });
+    partyMarks_.push_back({static_cast<u16>(x), static_cast<u16>(y), time_ + 10.0, target, label});
+    if (partyMarks_.size() > 16) partyMarks_.erase(partyMarks_.begin());
+}
+
 void GameScene::noteServerWalk(u16 fx, u16 fy, u16 tx, u16 ty) {
     srvKnown_ = true;
     srvCellX_ = fx, srvCellY_ = fy;
@@ -17677,6 +17739,22 @@ void GameScene::drawGroundOverlays(const InputState& in) {
             cellTile(hx, hy, 0.46f, 0x66ffffffu);  // white (hidden with the cursor in pad non-mouse mode)
         else if (redCellOn_ && md.gat && hx < md.gat->width() && hy < md.gat->height())
             cellTile(hx, hy, 0.46f, 0x553030ffu);  // soft red: wall, house, deep water, cliff (uaRO-HD option)
+    }
+    // Party marks (uaRO-HD option): a ring on the marked cell for 10 s, gold for a target, green for a place
+    for (const PartyMark& pm : partyMarks_) {
+        if (pm.until <= time_) continue;
+        const float cw = static_cast<float>(md.gnd.width()) - (pm.x + 0.5f) * sx, cz = (pm.y + 0.5f) * sz;
+        const float pulse = 0.85f + 0.15f * std::sin(static_cast<float>(time_) * 6.0f);
+        const float r0 = 0.9f * sx * pulse, r1 = 1.1f * sx * pulse;
+        const u32 col = pm.target ? 0xc040c8ffu : 0xc060ff70u;  // ABGR: gold / green
+        for (int i = 0; i < 24; ++i) {
+            const float a0 = i * (6.2831853f / 24.0f), a1 = (i + 1) * (6.2831853f / 24.0f);
+            const auto at = [&](float r, float a) {
+                const float x = cw + std::cos(a) * r, z = cz + std::sin(a) * r;
+                return Vec3{x, groundY(x, z), z};
+            };
+            quad(at(r0, a0), at(r1, a0), at(r1, a1), at(r0, a1), col);
+        }
     }
     // Where the server sees us (uaRO-HD option): a pale blue dashed ring on that cell, 16 dashes
     if (srvRingOn_ && srvRingShow_) {

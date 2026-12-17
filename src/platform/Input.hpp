@@ -89,6 +89,7 @@ struct InputState {
     bool mouseDoubleClick = false;  // left button double-click this frame (SDL clicks==2)
     bool mouseReleased = false;  // left button went up this frame
     bool rightDown = false;      // right button currently held (persists)
+    bool middlePressed = false;  // middle button went down this frame
     int mouseDX = 0, mouseDY = 0;  // relative mouse motion this frame (pixels)
     float wheel = 0.0f;          // mouse-wheel delta this frame (+ = up/away)
 

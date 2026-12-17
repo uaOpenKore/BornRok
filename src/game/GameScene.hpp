@@ -1342,6 +1342,11 @@ private:
     void noteServerWalk(u16 fx, u16 fy, u16 tx, u16 ty);
     void noteServerCell(u16 x, u16 y);
     void tickServerRing(Application& app);
+    struct PartyMark { u16 x = 0, y = 0; double until = 0.0; bool target = false; std::string label; };
+    std::vector<PartyMark> partyMarks_;  // uaRO-HD party marks on this map (ring + minimap dot, 10 s)
+    double lastMarkAt_ = -10.0;
+    void sendPartyMark(Application& app, const InputState& in);
+    void notePartyMark(const std::string& line);
     float clockH_ = 0.0f;        // the clock plaque's height under the minimap (0: off)
     bool clockServer_ = false;   // the clock shows the server's (Kyiv) time
     void drawClock(Application& app);

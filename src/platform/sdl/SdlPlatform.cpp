@@ -273,6 +273,7 @@ bool Platform::pump(InputState& state) {
     state.altDigit = -1;
     state.numDigit = -1;
     state.mousePressed = state.mouseReleased = state.mouseDoubleClick = false;
+    state.middlePressed = false;
     state.closeRequested = false;
     state.keyGrave = false;
     state.keySpace = false;
@@ -483,6 +484,8 @@ bool Platform::pump(InputState& state) {
                     if (e.button.clicks >= 2) state.mouseDoubleClick = true;  // SDL double-click
                 } else if (e.button.button == SDL_BUTTON_RIGHT) {
                     state.rightDown = true;
+                } else if (e.button.button == SDL_BUTTON_MIDDLE) {
+                    state.middlePressed = true;
                 }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_UP:

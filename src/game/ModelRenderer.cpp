@@ -786,6 +786,8 @@ void ModelRenderer::destroy() {
     programInst_ = BGFX_INVALID_HANDLE;
     instScratch_.clear();
     instUsed_.clear();
+    instFar_.clear();
+    instFarUsed_.clear();
     white_ = BGFX_INVALID_HANDLE;
     flatNrm_ = BGFX_INVALID_HANDLE;
     sampler_ = BGFX_INVALID_HANDLE;
@@ -799,6 +801,7 @@ constexpr f32 kNeighborSmallFar = 50.0f;  // world units (ground cells) = 100 ma
 constexpr f32 kNeighborSmallW = 1.5f;     // world units = 3 map cells across
 constexpr f32 kNeighborFar = 200.0f;      // world units = 400 map cells (S. 17.12: simplified past that)
 constexpr f32 kNeighborFarW = 4.0f;       // world units = 8 map cells across
+constexpr f32 kNoReliefFar = 100.0f;      // world units = 200 map cells: no normal map past it
 }  // namespace
 
 void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
@@ -861,6 +864,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
 
     const bool instOn = bgfx::isValid(programInst_);
     if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
+    if (instOn && instFar_.size() != models_.size()) instFar_.assign(models_.size(), {});
     for (usize pi = 0; pi < placed_.size(); ++pi) {
         const Placed& P = placed_[pi];
         if (hidden && pi < hidden->size() && (*hidden)[pi]) continue;  // a seam copy of the current map's model
@@ -909,10 +913,15 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         const f32 fade[4] = {fadeVal, 0.0f, 0.0f, 0.0f};
         const u64 state = (xray || occludes) ? fadeState : opaqueState;
 
+        // Past 200 cells of the player no relief (S. 17.12: «нормали дальше 200 клеток не нужны»)
+        const f32 rx = place0.m[12] - playerPos.x, rz = place0.m[14] - playerPos.z;
+        const bool noRelief = rx * rx + rz * rz > kNoReliefFar * kNoReliefFar;
         // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn below)
         if (instOn && !xray && !occludes) {
-            if (instScratch_[P.mi].empty()) instUsed_.push_back(static_cast<u32>(P.mi));
-            instScratch_[P.mi].push_back(place);
+            auto& sc = noRelief ? instFar_ : instScratch_;
+            auto& used = noRelief ? instFarUsed_ : instUsed_;
+            if (sc[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
+            sc[P.mi].push_back(place);
         } else
         for (const Batch& b : M.batches) {
             bgfx::setTransform(place.m);
@@ -921,7 +930,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
             // Normal mapping (#107): bind the map + enable lighting only when the batch has one;
             // otherwise a flat normal + hasMap=0 -> the classic unlit look is preserved exactly.
-            const bool hasNrm = bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+            const bool hasNrm = !noRelief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
             bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
             const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, 0.0f, 0.0f};
             bgfx::setUniform(nrmParams_, np);
@@ -955,15 +964,19 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             }
         }
     }
-    if (instOn) flushInstanced(0, opaqueState, true);
+    if (instOn) {
+        flushInstanced(0, opaqueState, true, instScratch_, instUsed_);
+        flushInstanced(0, opaqueState, false, instFar_, instFarUsed_);
+    }
 }
 
 // The placements collected in instScratch_, one draw per model and texture (vs_model_inst); a model met once draws
 // with its own transform. `relief` false: the flat normal (the water mirror keeps it cheap).
-void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief) const {
+void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
+                                   std::vector<std::vector<Mat4>>& scratch, std::vector<u32>& used) const {
     const f32 opaque[4] = {1.0f, 0.0f, 0.0f, 0.0f};
-    for (u32 mi : instUsed_) {
-        std::vector<Mat4>& mats = instScratch_[mi];
+    for (u32 mi : used) {
+        std::vector<Mat4>& mats = scratch[mi];
         const Model& M = models_[mi];
         const u32 n = static_cast<u32>(mats.size());
         bgfx::InstanceDataBuffer idb{};
@@ -993,7 +1006,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief) co
         }
         mats.clear();
     }
-    instUsed_.clear();
+    used.clear();
 }
 
 int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, const Mat4& proj,
@@ -1070,7 +1083,7 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
             }
         }
     }
-    if (instOn) flushInstanced(view, state, false);
+    if (instOn) flushInstanced(view, state, false, instScratch_, instUsed_);
     return draws;
 }
 

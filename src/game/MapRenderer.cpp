@@ -101,6 +101,7 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
 }
 
 namespace {
+constexpr float kNoReliefFar = 100.0f;  // world units = 200 map cells: no ground relief past it (S. 17.12)
 // Run work(i) for i in [0, n) on `threads` threads (this one included).
 template <class F>
 void parallelFor(usize n, unsigned threads, F&& work) {
@@ -863,7 +864,8 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const float plx = playerPos.x - offset.m[12], plz = playerPos.z - offset.m[14];
     for (const auto& b : map_.ground.batches) {
         if (!nfr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;  // a block outside the camera
-        const bool far = std::hypot(b.cx - plx, b.cz - plz) - b.radius > kFarDetail;
+        // no relief past 200 cells (S. 17.12: «нормали дальше 200 клеток не нужны»)
+        const bool far = std::hypot(b.cx - plx, b.cz - plz) - b.radius > kNoReliefFar;
         bgfx::TextureHandle tex = white_;
         if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
             bgfx::isValid(textures_[b.textureId]))
@@ -963,7 +965,8 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
         bool hasNrm = false;
         if (b.textureId >= 0 && static_cast<usize>(b.textureId) < normalTextures_.size() &&
             bgfx::isValid(normalTextures_[b.textureId]) &&
-            normalTextures_[b.textureId].idx != flatNrm_.idx) {
+            normalTextures_[b.textureId].idx != flatNrm_.idx &&
+            std::hypot(b.cx - playerPos.x, b.cz - playerPos.z) - b.radius <= kNoReliefFar) {  // none past 200 cells (S.)
             nrm = normalTextures_[b.textureId];
             hasNrm = true;
         }

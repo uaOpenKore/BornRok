@@ -133,13 +133,13 @@ constexpr double kDeep3Room = 0.50;
 constexpr usize kMaxStandbyDeep3 = 26;
 // bgfx holds a fixed number of textures for everything (4096 by default, 16384 in our port since 0.0.630; S. 17.12 log:
 // 3514 with 18 maps held): no neighbour's neighbour loaded past kDeepTexLoad of it, and past kDeepTexKeep the maps out
-// of the way go again as with less memory (3000 / 3400 of 4096)
+// of the way go again as with less memory (85% / 90% of it, S. 17.12)
 static usize bgfxMaxTextures() {
     const bgfx::Caps* caps = bgfx::getCaps();
     return caps && caps->limits.maxTextures ? caps->limits.maxTextures : 4096;
 }
-static usize kDeepTexLoad() { return bgfxMaxTextures() * 3000 / 4096; }
-static usize kDeepTexKeep() { return bgfxMaxTextures() * 3400 / 4096; }
+static usize kDeepTexLoad() { return bgfxMaxTextures() * 85 / 100; }
+static usize kDeepTexKeep() { return bgfxMaxTextures() * 90 / 100; }
 static usize bgfxTextures() {
     const bgfx::Stats* st = bgfx::getStats();
     return st ? st->numTextures : 0;

@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "app/Application.hpp"
+#include "core/simd/Kernels.hpp"
 #include "core/Log.hpp"
 #include "formats/ImageIO.hpp"
 #include "render/SamplerFilter.hpp"
@@ -74,17 +75,7 @@ std::vector<u8> buildMipChain(const Image& img) {
         const u32 nw = std::max<u32>(1, pw >> 1);
         const u32 nh = std::max<u32>(1, ph >> 1);
         std::vector<u8> cur(static_cast<usize>(nw) * nh * 4);
-        for (u32 y = 0; y < nh; ++y) {
-            const u32 y0 = std::min(ph - 1, y * 2), y1 = std::min(ph - 1, y * 2 + 1);
-            for (u32 x = 0; x < nw; ++x) {
-                const u32 x0 = std::min(pw - 1, x * 2), x1 = std::min(pw - 1, x * 2 + 1);
-                for (int c = 0; c < 4; ++c) {
-                    const u32 s = prev[(y0 * pw + x0) * 4 + c] + prev[(y0 * pw + x1) * 4 + c] +
-                                  prev[(y1 * pw + x0) * 4 + c] + prev[(y1 * pw + x1) * 4 + c];
-                    cur[(y * nw + x) * 4 + c] = static_cast<u8>(s / 4);
-                }
-            }
-        }
+        kern::kernels().mipDown(prev.data(), pw, ph, cur.data(), nw, nh);  // AVX2 when the CPU has it
         out.insert(out.end(), cur.begin(), cur.end());
         prev.swap(cur);
         pw = nw;

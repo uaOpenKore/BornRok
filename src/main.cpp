@@ -21,6 +21,7 @@
 #endif
 
 #include "app/Application.hpp"
+#include "core/simd/Kernels.hpp"
 #include "core/Log.hpp"
 #include "platform/FileSystem.hpp"
 
@@ -98,6 +99,8 @@ int main(int argc, char** argv) {
     // stale/incremental build silently kept old .obj -> fixes "не изменились"). __DATE__/__TIME__ are the
     // COMPILE time of this TU, which a real rebuild always bumps.
     uaro::log::info("build: BornRok {} ({} {})", UARO_VERSION_STR, __DATE__, __TIME__);
+    uaro::log::info("cpu: avx2 {} (kernels: {})", uaro::kern::cpuHasAvx2() ? "yes" : "no",
+                    uaro::kern::kernels().avx2 ? "avx2" : "baseline");  // one exe for every CPU (S. 17.12)
 #if defined(_WIN32) && !defined(CLIENT_UWP) && !defined(CLIENT_CONSOLE)
     SetUnhandledExceptionFilter(crashFilter);
 #endif

@@ -51,6 +51,7 @@ add_executable(client_core_tests ${_tests_all}
   test_thread.cpp
   test_perf.cpp
   test_bcencode.cpp
+  test_kernels.cpp
 )
 target_include_directories(client_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_core_tests PRIVATE uaro::core uaro::formats uaro::world uaro::net uaro::patcher)

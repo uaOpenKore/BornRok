@@ -182,8 +182,8 @@ cmake --preset linux-arm-gcc-release
 cmake --build build/linux-arm -j
 file build/linux-arm/src/uaro_client   # -> ELF 64-bit LSB, ARM aarch64
 ```
-Готовый бинарь: `Client/build/linux-arm/src/uaro_client`. На ARM **нет AVX2** —
-второй `uaro_client-avx2` под arm64 не собирается (только базовый).
+Готовый бинарь: `Client/build/linux-arm/src/uaro_client`. Второго
+avx2-бинаря нет ни на одной платформе: AVX2-варианты тяжёлых циклов внутри одного файла, выбор по cpuid.
 
 **Шейдеры не компилируются под arm** — пресет берёт готовый байткод из x64-сборки
 (`CLIENT_PREBUILT_SHADERS=build/linux-gcc-release/src/shaders`). Скомпилированные

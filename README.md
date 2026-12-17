@@ -88,7 +88,7 @@ cmake --build --preset win-msvc
 |---|---|---|
 | `win-msvc` | Windows x64 | SDL3 + D3D11/12 |
 | `win-arm64` | Windows on ARM (cross from x64) | SDL3 |
-| `linux-gcc-release` / `linux-clang-release` | Linux x64 (+ AVX2 sibling exe) | SDL3 + GL/Vulkan |
+| `linux-gcc-release` / `linux-clang-release` | Linux x64 (AVX2 kernels picked at run time) | SDL3 + GL/Vulkan |
 | `linux-arm-gcc-release` | Linux ARM64 (cross from x64) | SDL3 |
 | `mac-clang-release` / `mac-arm64-release` | macOS Intel / Apple Silicon | SDL3 + Metal |
 | `ios` | iOS / iPadOS | SDL3 + Metal |

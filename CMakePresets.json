@@ -170,7 +170,6 @@
         "VCPKG_TARGET_TRIPLET": "x64-uwp",
         "CLIENT_CONSOLE_BACKEND": "xbox",
         "CMAKE_CONFIGURATION_TYPES": "Release",
-        "CLIENT_BUILD_AVX2": "OFF",
         "CLIENT_HOST_SHADERC": "${sourceDir}/build/win-msvc/vcpkg_installed/x64-windows-static/tools/bgfx/shaderc.exe",
         "CMAKE_GENERATOR_INSTANCE": "C:/BT1710"
       }
@@ -185,7 +184,6 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CLIENT_CONSOLE_BACKEND": "nx",
-        "CLIENT_BUILD_AVX2": "OFF",
         "CLIENT_BUILD_TESTS": "OFF",
         "CLIENT_HOST_SHADERC": "$env{UARO_HOST_SHADERC}"
       }
@@ -200,7 +198,6 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CLIENT_CONSOLE_BACKEND": "prospero",
-        "CLIENT_BUILD_AVX2": "OFF",
         "CLIENT_BUILD_TESTS": "OFF",
         "CLIENT_HOST_SHADERC": "$env{UARO_HOST_SHADERC}"
       }
@@ -215,7 +212,6 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CLIENT_CONSOLE_BACKEND": "orbis",
-        "CLIENT_BUILD_AVX2": "OFF",
         "CLIENT_BUILD_TESTS": "OFF",
         "CLIENT_HOST_SHADERC": "$env{UARO_HOST_SHADERC}"
       }

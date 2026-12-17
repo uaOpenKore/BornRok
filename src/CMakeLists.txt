@@ -16,6 +16,8 @@ endif()
 # Always built; safe to compile with nothing but a C++20 compiler.
 # ---------------------------------------------------------------------------
 add_library(client_core STATIC
+  core/simd/Kernels.cpp
+  core/simd/KernelsBase.cpp
   core/Log.cpp
   core/compress/Lz4.cpp
   core/time/Clock.cpp
@@ -30,6 +32,27 @@ target_compile_features(client_core PUBLIC cxx_std_20)
 find_package(Threads REQUIRED)
 target_link_libraries(client_core PUBLIC Threads::Threads)
 add_library(uaro::core ALIAS client_core)
+# The AVX2 build of the CPU kernels, in the same exe (S. 17.12: one BornRok.exe for old and new CPUs; Kernels.cpp
+# picks it by cpuid). x86/x64 desktop only: no AVX2 on ARM, and macOS may build a universal arm64+x86_64 binary.
+set(CLIENT_TARGET_X86 OFF)
+if(CMAKE_GENERATOR_PLATFORM)  # multi-config VS: trust the -A platform (x64 / Win32 / ARM64)
+  if(CMAKE_GENERATOR_PLATFORM MATCHES "^(x64|Win32)$")
+    set(CLIENT_TARGET_X86 ON)
+  endif()
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "(x86_64|AMD64|amd64|i[3-6]86|x86)")
+  set(CLIENT_TARGET_X86 ON)
+endif()
+option(CLIENT_KERNELS_AVX2 "Build the AVX2 variant of the CPU kernels into the exe (picked at run time)" ON)
+if(CLIENT_KERNELS_AVX2 AND CLIENT_TARGET_X86 AND NOT APPLE AND NOT ANDROID AND NOT CLIENT_CONSOLE_BACKEND)
+  target_sources(client_core PRIVATE core/simd/KernelsAvx2.cpp)
+  if(MSVC)
+    # /fp:precise (the default) keeps a*b+c unfused under /arch:AVX2: the same results as the baseline kernels
+    set_source_files_properties(core/simd/KernelsAvx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+  else()
+    set_source_files_properties(core/simd/KernelsAvx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-ffp-contract=off")
+  endif()
+  set_source_files_properties(core/simd/Kernels.cpp PROPERTIES COMPILE_DEFINITIONS UARO_KERNELS_AVX2=1)
+endif()
 
 # ---------------------------------------------------------------------------
 # resource: GRF archive reader + virtual filesystem. Depends only on core + zlib
@@ -738,113 +761,8 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
 endif()
 
 # ---------------------------------------------------------------------------
-# Second, AVX2-optimised executable: BornRok-avx2.exe (S.: "при компиляции
-# создавалось 2 ехе, второй с avx2"). The baseline UaRO above stays scalar so it
-# keeps running on CPUs without AVX2 (S. earlier: no AVX in the default build);
-# this variant recompiles every first-party translation unit with /arch:AVX2.
-#
-# It is additive and self-contained: it does NOT reuse the static libs (those are
-# built at the baseline ISA), it compiles all first-party sources directly so the
-# whole binary gets AVX2, and it links only the shared third-party deps (SDL3 /
-# bgfx / zlib, which we can't re-arch from vcpkg anyway). Both exes land in the
-# same output dir, so the fonts/texts/shaders copied next to UaRO serve both.
-option(CLIENT_BUILD_AVX2 "Also build the AVX2-optimised BornRok-avx2 executable" ON)
-# AVX2 is an x86/x64-only ISA -- there is no AVX2 on ARM (Windows-on-ARM, arm64 linux).
-# Detect the TARGET arch and skip the whole second exe elsewhere; MSVC otherwise warns
-# "cl D9002: пропуск неизвестного параметра /arch:AVX2" for an ARM64 compile (S. 2026-07-08).
-set(CLIENT_TARGET_X86 OFF)
-if(CMAKE_GENERATOR_PLATFORM)  # multi-config VS: trust the -A platform (x64 / Win32 / ARM64)
-  if(CMAKE_GENERATOR_PLATFORM MATCHES "^(x64|Win32)$")
-    set(CLIENT_TARGET_X86 ON)
-  endif()
-elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "(x86_64|AMD64|amd64|i[3-6]86|x86)")
-  set(CLIENT_TARGET_X86 ON)
-endif()
-if(CLIENT_BUILD_AVX2 AND NOT ANDROID AND APPLE)
-  message(STATUS "AVX2 exe skipped on macOS (ship one binary; ideally a universal arm64+x86_64).")
-endif()
-if(CLIENT_BUILD_AVX2 AND NOT ANDROID AND NOT APPLE AND NOT CLIENT_TARGET_X86)
-  message(STATUS "AVX2 exe skipped: target arch is not x86/x64 (no AVX2 on ARM).")
-endif()
-# The 2nd AVX2 exe is a Windows/Linux distribution optimisation; skip it on Android (single .so),
-# on ARM (no AVX2), and on macOS (we ship one binary, ideally a universal arm64+x86_64).
-if(CLIENT_XBOX OR CLIENT_CONSOLE_NATIVE)
-  message(STATUS "AVX2 exe skipped on console (single package; vendor entry, not main.cpp).")
-endif()
-if(CLIENT_BUILD_AVX2 AND NOT ANDROID AND NOT APPLE AND CLIENT_TARGET_X86 AND NOT CLIENT_XBOX AND NOT CLIENT_CONSOLE_NATIVE)
-  # The AVX2 exe must recompile every source with /arch:AVX2 (it can't reuse the non-AVX2 static-lib
-  # objects), but it must NOT maintain a duplicate file list -- that drift is exactly what dropped a new
-  # scene from the avx2 build (S.: "зачем ведёшь другую кодовую базу?"). Pull each module's sources
-  # straight from its static library's SOURCES property, so a file added to any client_* lib (including
-  # conditional target_sources like MapLoader/Http/PatchRunner) is automatically in the AVX2 build too.
-  # Only the compile flags differ between the two targets, never the file list.
-  add_executable(UaRO_avx2
-    main.cpp
-    $<TARGET_PROPERTY:client_core,SOURCES>
-    $<TARGET_PROPERTY:client_resource,SOURCES>
-    $<TARGET_PROPERTY:client_formats,SOURCES>
-    $<TARGET_PROPERTY:client_world,SOURCES>
-    $<TARGET_PROPERTY:client_net,SOURCES>
-    $<TARGET_PROPERTY:client_patcher,SOURCES>
-    $<TARGET_PROPERTY:client_platform,SOURCES>
-    $<TARGET_PROPERTY:client_render,SOURCES>
-    $<TARGET_PROPERTY:client_audio,SOURCES>
-    $<TARGET_PROPERTY:client_ui,SOURCES>
-    $<TARGET_PROPERTY:client_app,SOURCES>
-  )
-  set_target_properties(UaRO_avx2 PROPERTIES OUTPUT_NAME "BornRok-avx2")
-  target_compile_features(UaRO_avx2 PRIVATE cxx_std_20)
-  target_include_directories(UaRO_avx2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(UaRO_avx2 PRIVATE
-    Threads::Threads ZLIB::ZLIB SDL3::SDL3 bgfx::bgfx bgfx::bx bgfx::bimg CURL::libcurl uaro::lua51)
-  if(WIN32)
-    target_link_libraries(UaRO_avx2 PRIVATE ws2_32)
-    # No console window (S.): GUI subsystem, keep int main() via mainCRTStartup. Same as the base exe.
-    set_target_properties(UaRO_avx2 PROPERTIES WIN32_EXECUTABLE TRUE)
-    if(MSVC)
-      target_link_options(UaRO_avx2 PRIVATE "/ENTRY:mainCRTStartup")
-    else()
-      target_link_options(UaRO_avx2 PRIVATE "-mwindows")
-    endif()
-  endif()
-  if(CLIENT_WITH_AUDIO)
-    target_compile_definitions(UaRO_avx2 PRIVATE CLIENT_WITH_AUDIO=1)
-  endif()
-  # The AVX2 exe compiles formats/Webp.cpp + resource/Vfs.cpp from its OWN source list (not via the
-  # client_formats/client_resource libs), so it needs the webp define + link too -- otherwise .webp
-  # overrides are IGNORED in the AVX2 build ONLY, while the scalar BornRok.exe honours them (S.: "почему
-  # АВХ2 без вебП? это твоя недоработка!"). Mirror the client_formats/client_resource wiring above.
-  if(UARO_WEBP_TARGET)
-    target_compile_definitions(UaRO_avx2 PRIVATE CLIENT_WITH_WEBP=1)
-    target_link_libraries(UaRO_avx2 PRIVATE ${UARO_WEBP_TARGET})
-    if(UARO_WEBP_MANUAL_INC)
-      target_include_directories(UaRO_avx2 PRIVATE ${UARO_WEBP_MANUAL_INC})
-    endif()
-  endif()
-  # HarfBuzz shaping for the AVX2 exe too (parity with client_ui). Optional.
-  if(TARGET harfbuzz::harfbuzz)
-    target_compile_definitions(UaRO_avx2 PRIVATE CLIENT_WITH_HARFBUZZ=1)
-    target_link_libraries(UaRO_avx2 PRIVATE harfbuzz::harfbuzz)
-  endif()
-  # The AVX2 switch itself.
-  if(MSVC)
-    # /bigobj like client_app: GameScene.cpp is compiled here from the avx2 exe's own source list and
-    # outgrows the default 2^16 COFF sections (C1128, S. 16.12).
-    target_compile_options(UaRO_avx2 PRIVATE /arch:AVX2 /bigobj)
-  else()
-    target_compile_options(UaRO_avx2 PRIVATE -mavx2 -mfma)
-  endif()
-  # Bake ALL shaders into the AVX2 exe too (reusing UaRO's compiled .bin), so it is equally a
-  # single self-contained file (S.: "в ехе зашей все шейдеры").
-  if(CLIENT_BUILD_SHADERS AND TARGET UaRO)
-    client_embed_sprite_shaders(UaRO_avx2 UaRO)
-    client_embed_shaders(UaRO_avx2
-      vs_ground fs_ground vs_model vs_model_inst fs_model vs_sprite3d fs_sprite3d vs_grass vs_grass_inst
-      fs_spritelit vs_overlay fs_overlay vs_glow fs_glow vs_water fs_water
-      vs_fullscreen fs_tonemap fs_fsr_easu fs_fsr_rcas fs_grade fs_godray fs_vollight
-    fs_bloom_bright fs_bloom_blur fs_bloom_combine fs_ao)
-  endif()
-endif()
+# No second BornRok-avx2 exe any more (S. 17.12: «совместить х64 и авх2 ехе ... это уберёт 2 разных ехе файла»):
+# the heavy CPU kernels are built twice inside the one exe and picked by cpuid at start (core/simd, see client_core).
 
 # ---------------------------------------------------------------------------
 # Windows desktop MSIX packaging (S.: "под виндовс тоже собирались msix пакеты").

@@ -12,7 +12,7 @@
 #   VCPKG_ROOT=/path/to/vcpkg ./scripts/build-linux.sh clang        # x64 with clang (+ arm64 gcc-cross)
 #   VCPKG_ROOT=/path/to/vcpkg ./scripts/build-linux.sh --no-arm     # x64 only
 # Results:
-#   build/<x64-preset>/src/BornRok  (+ BornRok-avx2)
+#   build/<x64-preset>/src/BornRok  (one binary: AVX2 kernels picked at run time)
 #   build/linux-arm/src/BornRok     (arm64)
 set -euo pipefail
 

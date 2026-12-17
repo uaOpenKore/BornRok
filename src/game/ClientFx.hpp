@@ -1508,6 +1508,29 @@ private:
     bool ringOn_ = false;
 };
 
+// Twelve blue spokes round a unit, 5 under its feet (EF_DQ9_CHARGE 895-898, roBrowserLegacy Rag/ChargeFan.js, CRagEffect
+// TexturedSpiral*): four spokes a tick for the first three ticks, at (tick * 4 + which) * 30 degrees, added at 255,
+// following the unit: 0 slices of alpha_center.tga (blue) out to 100, 10 degrees wide (the client draws them over
+// everything; here depth-tested); 1 wedges of shockwave_c.bmp (105,105,255) 50 long, 14 degrees wide; 2 rows of its
+// squares (15 to the corners) 15 apart running in 1 a tick, those out to 100 drawn; 3 curling rows (65,65,255) of 7
+// running in 0.66 a tick, brightening 2 a tick, 30 degrees about the spoke, and a darker row (35,35,255) 50 degrees
+// about it running in 1 a tick, the spoke bending 5 degrees past 20, 33, 46, 59, 71 and 84. 500 ticks (3: 5000).
+class ChargeFans {
+public:
+    ChargeFans(double born, int kind) : born_(born), kind_(kind) {}
+    void advance(double now);
+    bool finished(double now) const { return now >= born_ && ticks_ >= (kind_ == 3 ? 5000 : 500); }
+    int kind() const { return kind_; }
+    void draw(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+
+private:
+    struct Spokes { int angles[4] = {}; float distance = 0, outer = 0; int alpha = 255; };
+    double born_ = 0.0;
+    int kind_ = 0;
+    long ticks_ = 0;
+    std::vector<Spokes> spokes_;
+};
+
 // Little round walls scattered on a spot (EF_REDLINE 800 / EF_BLUELINE 899, roBrowserLegacy Rag/SpreadWalls.js +
 // TetraVortex.js Walls, CRagEffect TexturedSpreadFlat, PP_HEIGHT_RAMP drawn by RenderArcWalls), where the unit was:
 // scatters of four walls each (red: 3 of ring_red.tga, 5 out, 120 high, starting 60 to 99 ticks along; blue: 6 of

@@ -2648,6 +2648,7 @@ void GameScene::onExit(Application& app) {
     portalFx_.clear();
     bowlingFx_.clear();
     spreadWalls_.clear();
+    chargeFans_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
@@ -10218,6 +10219,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     portalFx_.clear();
     bowlingFx_.clear();
     spreadWalls_.clear();
+    chargeFans_.clear();
     screenFlashes_.clear();
     groundMarks_.clear();
     frostMotes_.clear();
@@ -13048,6 +13050,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 602:  // EF_QUAKEBODY4: ef_hit6.wav at tick 20, then red on even ticks to its end (60); (its quake: no rule)
             bodyFlickers_[gid] = {time_, Vec3{250.0f / 255.0f, 50.0f / 255.0f, 50.0f / 255.0f}, 21, 60, false};
             timedSfx_.push_back({time_ + 20 * cfx::kTickSec, "effect/ef_hit6.wav", gid, at});
+            return true;
+        case 895: case 896: case 897: case 898:  // EF_DQ9_CHARGE..4 (ChargeFan.js): spokes round the unit
+            chargeFans_.push_back({cfx::ChargeFans(time_, static_cast<int>(effectId) - 895), gid, at});
             return true;
         case 800: case 899:  // EF_REDLINE / EF_BLUELINE (SpreadWalls.js): little walls where the unit is
             spreadWalls_.push_back({cfx::SpreadWalls(time_, seed, effectId == 899), at});
@@ -19206,6 +19211,17 @@ void GameScene::render(Application& app) {
                         for (; p.sounded < p.eff.ringsStarted(); ++p.sounded)
                             playWorldSfx(app, "effect/ef_readyportal.wav", p.pos);
                     p.eff.draw(cfxBatch_, blue, p.pos);
+                }
+                cfxBatch_.flush(pass);
+            }
+            // EF_DQ9_CHARGE..4's spokes, following the unit
+            if (!chargeFans_.empty()) {
+                std::erase_if(chargeFans_, [&](const ChargeFansFx& c) { return c.eff.finished(time_); });
+                for (ChargeFansFx& c : chargeFans_) {
+                    if (c.gid == app.session().accountId) c.pos = playerPos_;
+                    else if (auto a = actors_.find(c.gid); a != actors_.end()) c.pos = a->second.pos;
+                    c.eff.advance(time_);
+                    c.eff.draw(cfxBatch_, fxTexture(app, c.eff.kind() == 0 ? "alpha_center.tga" : "shockwave_c.bmp"), c.pos);
                 }
                 cfxBatch_.flush(pass);
             }

@@ -1531,6 +1531,115 @@ void PortalRings::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
     }
 }
 
+// ---- DQ9 charge spokes (ChargeFan.js) -------------------------------------------------------------------------------
+
+void ChargeFans::advance(double now) {
+    const long life = kind_ == 3 ? 5000 : 500;
+    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    while (ticks_ < due && ticks_ < life) {
+        if (ticks_ <= 2) {
+            Spokes s;
+            for (int i = 0; i < 4; ++i) s.angles[i] = (static_cast<int>(ticks_) * 4 + i) * 30;
+            if (kind_ == 3) s.alpha = 0;
+            else if (kind_ == 2) s.distance = 100.0f;
+            spokes_.push_back(s);
+        }
+        for (Spokes& s : spokes_) {
+            if (kind_ == 2) {
+                s.distance -= 1.0f;
+                if (s.distance < 0) s.distance += 15.0f;
+            } else if (kind_ == 3) {
+                s.alpha = std::min(s.alpha + 2, 255);
+                s.distance -= 0.66f;
+                s.outer -= 1.0f;
+                if (s.distance < 0) s.distance += 15.0f;
+                if (s.outer < 0) s.outer += 15.0f;
+            }
+        }
+        ++ticks_;
+    }
+}
+
+void ChargeFans::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    const auto around = [](int d) { return ((d % 360) + 360) % 360; };
+    // a point so far out at an angle, 5 under the unit (client units), plus an offset
+    const auto pt = [&](float reach, int angle, float ox = 0, float oz = 0) {
+        const float a = static_cast<float>(angle);
+        return Vec3{reach * cosDeg(a) + ox, -5.0f, reach * sinDeg(a) + oz};
+    };
+    // teiRect: one (0,1), two (1,1), three (1,0), four (0,0), added
+    const auto quad = [&](const Vec3 (&c)[4], int alpha, const int (&rgb)[3]) {
+        const auto w = [&](const Vec3& p) {
+            const Vec3 v = toWorld(p);
+            return Vec3{base.x + v.x, base.y + v.y, base.z + v.z};
+        };
+        Quad q;
+        q.tex = tex;
+        q.abgr = packColor(rgb[0], rgb[1], rgb[2], alpha);
+        q.src = kSrcAlpha, q.dst = kOne;
+        q.p[0] = w(c[0]), q.u[0] = 0, q.v[0] = 1;
+        q.p[1] = w(c[1]), q.u[1] = 1, q.v[1] = 1;
+        q.p[2] = w(c[3]), q.u[2] = 0, q.v[2] = 0;
+        q.p[3] = w(c[2]), q.u[3] = 1, q.v[3] = 0;
+        out.add(q);
+    };
+    static constexpr int kBlue[3] = {0, 0, 255}, kPale[3] = {105, 105, 255}, kCurl[3] = {65, 65, 255},
+                         kDark[3] = {35, 35, 255};
+    static constexpr int kBends[6][2] = {{20, 20}, {33, 13}, {46, 13}, {59, 13}, {71, 12}, {84, 13}};
+    const auto curl = [&](int angle, float distance, int spread, int alpha, const int (&rgb)[3]) {
+        for (int step = 0; step < 7; ++step) {
+            const float reach = step * 15.0f + distance;
+            if (reach > 100.0f) break;
+            int passed = 0;
+            for (const auto& b : kBends) passed += reach > b[0] ? 1 : 0;
+            const int turned = around(angle + passed * 5);
+            float ox = 0, oz = 0, rest = reach;
+            int way = angle;
+            for (int i = 0; i < 6; ++i) {
+                if (reach <= kBends[i][0]) continue;
+                if (i > 0) way = around(way + 5);
+                rest = reach - kBends[i][0];
+                ox += cosDeg(static_cast<float>(way)) * kBends[i][1];
+                oz += sinDeg(static_cast<float>(way)) * kBends[i][1];
+            }
+            if (passed > 0) way = around(way + 5);
+            ox += rest * cosDeg(static_cast<float>(way)), oz += rest * sinDeg(static_cast<float>(way));
+            if (reach > 0) {
+                const Vec3 c[4] = {pt(15, around(turned + spread - 180), ox, oz), pt(15, around(turned - spread), ox, oz),
+                                   pt(15, around(turned + spread), ox, oz), pt(15, around(turned + 180 - spread), ox, oz)};
+                quad(c, alpha, rgb);
+            }
+        }
+    };
+    for (const Spokes& s : spokes_)
+        for (const int angle : s.angles) {
+            if (kind_ == 0) {
+                const Vec3 mid{0, -5.0f, 0};
+                const Vec3 c[4] = {pt(100, around(angle - 5)), pt(100, around(angle + 5)), mid, mid};
+                quad(c, s.alpha, kBlue);
+            } else if (kind_ == 1) {
+                const Vec3 c[4] = {pt(7, around(angle - 90)), pt(50, around(angle - 7)), pt(50, around(angle + 7)),
+                                   pt(7, around(angle + 90))};
+                quad(c, s.alpha, kPale);
+            } else if (kind_ == 2) {
+                for (int step = 0; step < 6; ++step) {
+                    const float reach = step * 15.0f + s.distance;
+                    if (reach > 100.0f) break;
+                    if (reach <= 0) continue;
+                    const float ox = reach * cosDeg(static_cast<float>(angle)), oz = reach * sinDeg(static_cast<float>(angle));
+                    // [backRight, left, right, backLeft] of the turns [-20, 20, -160, 160]
+                    const Vec3 c[4] = {pt(15, around(angle - 160), ox, oz), pt(15, around(angle - 20), ox, oz),
+                                       pt(15, around(angle + 20), ox, oz), pt(15, around(angle + 160), ox, oz)};
+                    quad(c, s.alpha, kPale);
+                }
+            } else {
+                curl(angle, s.distance, 15, s.alpha, kCurl);
+                curl(angle, s.outer, 25, s.alpha, kDark);
+            }
+        }
+}
+
 // ---- Little round walls (SpreadWalls) -------------------------------------------------------------------------------
 
 SpreadWalls::SpreadWalls(double born, std::uint32_t seed, bool blue) : born_(born), life_(blue ? 999 : 75), blue_(blue) {

@@ -232,7 +232,7 @@ std::vector<u8> AssetRegistry::encodeMaps(i64 t) const {
         recs.assign(maps_.begin(), maps_.end());
     }
     recs.erase(std::remove_if(recs.begin(), recs.end(),
-                              [&](const auto& kv) { return t - kv.second.lastUsed > 4 * kStaleSecs; }),
+                              [&](const auto& kv) { return t - kv.second.lastUsed > 2 * kStaleSecs; }),
                recs.end());
     std::vector<u8> v;
     putU32(v, kMapsMagic);
@@ -282,7 +282,7 @@ std::vector<u8> AssetRegistry::encode(i64 t) const {
     }
     for (auto& kv : recs)
         if (kv.second.lastSession == 0) kv.second.lastSession = session_;
-    // the stale ones go: not asked for in 30 days AND in 30 sessions
+    // the stale ones go: not asked for in 180 days AND in 200 sessions
     recs.erase(std::remove_if(recs.begin(), recs.end(),
                               [&](const auto& kv) {
                                   return t - kv.second.lastUsed > kStaleSecs &&

@@ -114,10 +114,10 @@ public:
     std::vector<u8> encode(i64 now) const;
     bool decode(const std::vector<u8>& bytes);
 
-    // Records not asked for in 30 days AND in 30 sessions go when saved (both: a long break from the game keeps
+    // Records not asked for in 180 days AND in 200 sessions (S. 17.12) go when saved (both: a long break from the game keeps
     // the cache); above kMaxRecords the oldest go.
-    static constexpr i64 kStaleSecs = 30ll * 24 * 3600;
-    static constexpr u32 kStaleSessions = 30;
+    static constexpr i64 kStaleSecs = 180ll * 24 * 3600;
+    static constexpr u32 kStaleSessions = 200;
     static constexpr usize kMaxRecords = 200000;
 
     // Tests: a fixed clock instead of time(nullptr).

@@ -95,16 +95,16 @@ TEST_CASE(warm_paths_load_before_bind) {
     CHECK(b.size() == 1);
 }
 
-// Unused for 30 days AND 30 sessions -> dropped when saved; only one of the two -> kept.
+// Unused for 180 days AND 200 sessions (S. 17.12) -> dropped when saved; only one of the two -> kept.
 TEST_CASE(warm_paths_stale_records_go) {
     const i64 day = 24 * 3600;
     AssetRegistry a;
     a.bind(twoIds());
     a.setClockForTest(1);
     a.putPath("0|old", hint(AssetRegistry::Where::Miss, 0, 0, ""));
-    // 40 sessions later, 40 days later
+    // 210 sessions later, 190 days later
     auto img = a.encode(1);
-    for (int s = 0; s < 40; ++s) {
+    for (int s = 0; s < 210; ++s) {
         AssetRegistry b;
         b.setClockForTest(1);
         b.bind(twoIds());
@@ -115,16 +115,22 @@ TEST_CASE(warm_paths_stale_records_go) {
         AssetRegistry b;
         b.bind(twoIds());
         CHECK(b.decode(img));
-        CHECK(b.size() == 1);  // 40 sessions, but the same day: kept
+        CHECK(b.size() == 1);  // 210 sessions, but the same day: kept
     }
     AssetRegistry c;
     c.bind(twoIds());
     CHECK(c.decode(img));
-    const auto img2 = c.encode(1 + 40 * day);
+    {
+        AssetRegistry k;
+        k.bind(twoIds());
+        CHECK(k.decode(c.encode(1 + 40 * day)));
+        CHECK(k.size() == 1);  // 210 sessions but 40 days: kept (it was 30 days before)
+    }
+    const auto img2 = c.encode(1 + 190 * day);
     AssetRegistry d;
     d.bind(twoIds());
     CHECK(d.decode(img2));
-    CHECK(d.size() == 0);  // 40 days and 40 sessions: gone
+    CHECK(d.size() == 0);  // 190 days and 210 sessions: gone
 }
 
 // Through the VFS: the second read goes by the hint, a known-absent path is not searched, a loose override still

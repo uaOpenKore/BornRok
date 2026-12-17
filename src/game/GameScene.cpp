@@ -4772,12 +4772,8 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
             log::warn("game: no sprite name for view class {}; mob/NPC sprite wrong/missing", e.class_);
         if (npcName) {
             a.spriteName = npcName;  // remember for the failed-load retry (retryActorSprites)
-            std::unique_lock<std::recursive_mutex> cacheLock(CharacterActor::cacheMutex(), std::try_to_lock);
-            if (spawnLoadMs_ < kSpawnLoadBudgetMs && cacheLock.owns_lock()) {  // else retryActorSprites loads it later
-                const auto t0 = std::chrono::steady_clock::now();
-                a.sprite.loadActor(app.vfs(), npcName, e.class_);  // class picks 몬스터 vs npc folder
-                spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-            }
+            // read on the background loader, taken in by ready() when done (S. 17.12): no file read here
+            a.sprite.loadActorAsync(app.vfs(), npcName, e.class_);  // class picks 몬스터 vs npc folder
         }
         else if (!hiddenView && e.pc && spawnLoadMs_ < kSpawnLoadBudgetMs) {  // over budget: loaded by the retry
             const auto t0 = std::chrono::steady_clock::now();
@@ -5044,7 +5040,7 @@ void GameScene::pumpStream(Application& app) {
                             if (isHiddenNpc(newClass)) {
                                 a.spriteTried = true;
                             } else if (const char* sn = actorSpriteName(newClass)) {
-                                a.sprite.loadActor(app.vfs(), sn, newClass);  // reload with the new mob sprite
+                                a.sprite.loadActorAsync(app.vfs(), sn, newClass);  // reload with the new mob sprite
                                 a.spriteTried = a.sprite.ready();
                             } else {
                                 log::warn("game: class-change to view {} has no sprite name", newClass);
@@ -8961,7 +8957,7 @@ void GameScene::pumpStream(Application& app) {
                     std::memcpy(&gid, rx.data() + 2, 4);
                     std::memcpy(&emo, rx.data() + 6, 4);
                     if (!emoteLoaded_) {
-                        emote_.loadActor(app.vfs(), "emotion");
+                        emote_.loadActorAsync(app.vfs(), "emotion");
                         emoteLoaded_ = true;
                     }
                     emotes_.push_back({gid, static_cast<u8>(emo), time_});
@@ -8974,7 +8970,7 @@ void GameScene::pumpStream(Application& app) {
                 u8 type = 0;
                 if (net::decodeEmotion(rx.data(), rx.size(), gid, type) != 0) {
                     if (!emoteLoaded_) {  // lazy-load the shared emoticon sheet on first use
-                        emote_.loadActor(app.vfs(), "emotion");
+                        emote_.loadActorAsync(app.vfs(), "emotion");
                         emoteLoaded_ = true;
                     }
                     emotes_.push_back({gid, type, time_});
@@ -9616,7 +9612,7 @@ void GameScene::pumpStream(Application& app) {
                     if (e.unitId == net::UNT_WARP_WAITING || e.unitId == net::UNT_WARP_ACTIVE) {
                         auto& w = warps_[e.gid];  // a warp portal -> draw the animated swirl
                         w.pos = cellToWorld(e.x, e.y);
-                        if (!w.sprite.ready()) w.sprite.loadActor(app.vfs(), "portal");
+                        if (!w.sprite.ready()) w.sprite.loadActorAsync(app.vfs(), "portal");
                     } else {
                         // Any other ground unit (Fire Wall, Sanctuary, Pneuma, Quagmire, traps, ...):
                         // loop the skill's ground .str at the cell until 0x120 removes it (S.: traps/
@@ -13929,9 +13925,9 @@ void GameScene::ensureBlessingFx(Application& app) {
         blessSprTried_ = true;
         // data/sprite/이펙트/축복.spr (blessing angel) + particle6.spr (twinkle). If either is missing
         // the effect still draws the cyan disc (safe) -- ready() gates the sprite passes below.
-        blessAngelSpr_.loadActor(app.vfs(), "\xc3\xe0\xba\xb9");  // 축복
-        blessTwinkleSpr_.loadActor(app.vfs(), "particle6");
-        if (!blessAngelSpr_.ready())
+        blessAngelSpr_.loadActorAsync(app.vfs(), "\xc3\xe0\xba\xb9");  // 축복
+        blessTwinkleSpr_.loadActorAsync(app.vfs(), "particle6");
+        if (!blessAngelSpr_.ready() && !blessAngelSpr_.loading())
             log::warn("game: Blessing angel sprite (축복) not found -- disc + twinkles only");
     }
 }
@@ -15681,7 +15677,7 @@ void GameScene::spawnMapEffects(Application& app) {
             continue;
         }
         WarpUnit fx;
-        if (!fx.sprite.loadActor(app.vfs(), sprite)) continue;
+        if (!fx.sprite.loadActorAsync(app.vfs(), sprite)) continue;
         // RSW pos -> world with the SAME mapping the brazier model uses (mirror + /10 +
         // half-extent for XZ, negated /10 for Y). roBrowser places the torch at the RSW
         // effect's own authored position (World.js: pos/5, never snapped to ground) — that
@@ -17242,7 +17238,7 @@ void GameScene::update(Application& app, double dt) {
         tickBeyond(app);
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
-            if (a.spriteTried || a.sprite.ready() || !a.lookPending.empty()) continue;
+            if (a.spriteTried || a.sprite.ready() || a.sprite.loading() || !a.lookPending.empty()) continue;
             if (!a.spriteRetry.due(time_)) continue;
             if (spawnLoadMs_ >= kSpawnLoadBudgetMs) break;  // the rest next frame
             const auto t0 = std::chrono::steady_clock::now();
@@ -17251,9 +17247,8 @@ void GameScene::update(Application& app, double dt) {
                 if (!a.lookPending.empty()) continue;  // on the worker
             } else if (!a.spriteName.empty()) {
                 // a background look load holds the caches: this one next frame, not a wait here
-                std::unique_lock<std::recursive_mutex> l(CharacterActor::cacheMutex(), std::try_to_lock);
-                if (!l.owns_lock()) break;
-                a.sprite.loadActor(app.vfs(), a.spriteName, a.info.class_);
+                a.sprite.loadActorAsync(app.vfs(), a.spriteName, a.info.class_);  // the background loader (S. 17.12)
+                if (a.sprite.loading()) continue;  // on its way: ready() takes it in
             }
             else
                 a.spriteTried = true;  // nothing to load (unknown view) -> don't spin on it
@@ -18992,7 +18987,7 @@ void GameScene::render(Application& app) {
                 if (any) {
                     if (!demoSprTried_) {
                         demoSprTried_ = true;
-                        demoSpr_.loadActor(app.vfs(), "\xb5\xa5\xb8\xf3\xbd\xba\xc6\xae\xb7\xb9\xc0\xcc\xbc\xc7");
+                        demoSpr_.loadActorAsync(app.vfs(), "\xb5\xa5\xb8\xf3\xbd\xba\xc6\xae\xb7\xb9\xc0\xcc\xbc\xc7");
                     }
                     if (demoSpr_.ready())
                         for (auto& kv : groundUnits_)
@@ -19007,7 +19002,7 @@ void GameScene::render(Application& app) {
                 std::erase_if(npcStops_, [&](const auto& kv) { return time_ - kv.second > 60.0; });
                 if (!stopSprTried_) {
                     stopSprTried_ = true;
-                    stopSpr_.loadActor(app.vfs(), "\xbd\xba\xc5\xe9");
+                    stopSpr_.loadActorAsync(app.vfs(), "\xbd\xba\xc5\xe9");
                 }
                 if (stopSpr_.ready())
                     for (const auto& [gid, born] : npcStops_) {
@@ -19025,7 +19020,7 @@ void GameScene::render(Application& app) {
                 if (any) {
                     if (!venomSprTried_) {
                         venomSprTried_ = true;
-                        venomSpr_.loadActor(app.vfs(), "particle3");
+                        venomSpr_.loadActorAsync(app.vfs(), "particle3");
                     }
                     for (auto& kv : groundUnits_) {
                         if (!kv.second.venom) continue;
@@ -19371,7 +19366,7 @@ void GameScene::render(Application& app) {
                 std::erase_if(splineDrains_, [&](const SplineDrainFx& d) { return d.eff.finished(time_); });
                 if (!soulSpriteTried_) {
                     soulSpriteTried_ = true;
-                    soulSprite_.loadActor(app.vfs(), "particle1");
+                    soulSprite_.loadActorAsync(app.vfs(), "particle1");
                 }
                 for (SplineDrainFx& d : splineDrains_) {
                     if (d.gid == app.session().accountId) d.pos = playerPos_;
@@ -19679,7 +19674,7 @@ void GameScene::render(Application& app) {
                 // Falcon on OTHER players too (#70): same shared sprite, same head-height offset as self.
                 if (a.info.pc && (a.info.option & 0x10u)) {  // OPTION_FALCON
                     if (!falconLoaded_) {
-                        falcon_.loadActor(app.vfs(), "\xb8\xc5" "2", 1000);  // 매2 companion (S.: sprite is 매2, flight motion 1 = actions 8-15)
+                        falcon_.loadActorAsync(app.vfs(), "\xb8\xc5" "2", 1000);  // 매2 companion (S.: sprite is 매2, flight motion 1 = actions 8-15)
                         falconLoaded_ = true;
                     }
                     if (falcon_.ready()) {
@@ -19817,7 +19812,7 @@ void GameScene::render(Application& app) {
                         // The hunter's falcon COMPANION is 매 ("mae", 8-direction animated bird) in the
                         // MONSTER folder -- ht_falcon was the tiny Falcon-Assault skill effect, which is
                         // why Sergio saw only "a skill icon" (S.). Load 매 from 몬스터 (classId 1000).
-                        falcon_.loadActor(app.vfs(), "\xb8\xc5" "2", 1000);  // 매2 (S.: correct falcon sprite; flight = motion 1)
+                        falcon_.loadActorAsync(app.vfs(), "\xb8\xc5" "2", 1000);  // 매2 (S.: correct falcon sprite; flight = motion 1)
                         falconLoaded_ = true;
                     }
                     if (falcon_.ready()) {
@@ -19883,7 +19878,7 @@ void GameScene::render(Application& app) {
                     std::unique_ptr<CharacterActor>& actor = spriteFxActors_[ar.sprite];
                     if (!actor) {
                         actor = std::make_unique<CharacterActor>();
-                        if (!actor->loadActor(app.vfs(), ar.sprite)) log::warn("bullet: '{}' NOT loadable", ar.sprite);
+                        if (!actor->loadActorAsync(app.vfs(), ar.sprite)) log::warn("bullet: '{}' NOT loadable", ar.sprite);
                     }
                     if (!actor->ready()) continue;
                     const float ft = std::clamp(static_cast<float>((time_ - ar.born) / ar.dur), 0.0f, 1.0f);
@@ -19894,7 +19889,7 @@ void GameScene::render(Application& app) {
                 }
                 if (std::any_of(arrows_.begin(), arrows_.end(), [](const Arrow& ar) { return !ar.sprite; })) {
                     if (!arrowLoaded_) {
-                        arrow_.loadActor(app.vfs(), "skel_archer_arrow");
+                        arrow_.loadActorAsync(app.vfs(), "skel_archer_arrow");
                         arrowLoaded_ = true;
                     }
                     if (arrow_.ready())
@@ -19937,7 +19932,7 @@ void GameScene::render(Application& app) {
                     std::unique_ptr<CharacterActor>& actor = spriteFxActors_[s.sprite];
                     if (!actor) {
                         actor = std::make_unique<CharacterActor>();
-                        if (!actor->loadActor(app.vfs(), s.sprite))
+                        if (!actor->loadActorAsync(app.vfs(), s.sprite))
                             log::warn("spriteFx: '{}' NOT loadable -> {}", s.sprite,
                                       CharacterActor::probeSpriteFiles(app.vfs(), s.sprite));
                     }
@@ -20040,7 +20035,7 @@ void GameScene::render(Application& app) {
                 std::erase_if(chimneyPuffs_, [&](const ChimneyFx& c) { return c.eff.finished(time_); });
                 if (!chimneySpriteTried_) {
                     chimneySpriteTried_ = true;
-                    chimneySprite_.loadActor(app.vfs(), "\xb1\xbc\xb6\xd2\xbf\xac\xb1\xe2");  // 굴뚝연기
+                    chimneySprite_.loadActorAsync(app.vfs(), "\xb1\xbc\xb6\xd2\xbf\xac\xb1\xe2");  // 굴뚝연기
                 }
                 for (ChimneyFx& c : chimneyPuffs_) {
                     if (c.gid == app.session().accountId) c.pos = playerPos_;
@@ -20141,8 +20136,8 @@ void GameScene::render(Application& app) {
                 std::erase_if(orbitFx_, [&](const OrbitFx& o) { return o.eff.finished(time_); });
                 if (!orbitSpritesTried_) {
                     orbitSpritesTried_ = true;
-                    orbitSprites_[0].loadActor(app.vfs(), "particle1");
-                    orbitSprites_[1].loadActor(app.vfs(), "particle2");
+                    orbitSprites_[0].loadActorAsync(app.vfs(), "particle1");
+                    orbitSprites_[1].loadActorAsync(app.vfs(), "particle2");
                 }
                 const Texture* down = fxTexture(app, "alpha_down.tga");
                 for (OrbitFx& o : orbitFx_) {
@@ -20195,7 +20190,7 @@ void GameScene::render(Application& app) {
                 std::unique_ptr<CharacterActor>& petal = spriteFxActors_["sakura01"];
                 if (!petal) {
                     petal = std::make_unique<CharacterActor>();
-                    if (!petal->loadActor(app.vfs(), "sakura01"))
+                    if (!petal->loadActorAsync(app.vfs(), "sakura01"))
                         log::warn("kouenka: 'sakura01' NOT loadable -> {}", CharacterActor::probeSpriteFiles(app.vfs(), "sakura01"));
                 }
                 if (petal->ready())
@@ -20221,7 +20216,7 @@ void GameScene::render(Application& app) {
                 for (const Fireball& fb : fireballs_) {
                     if (time_ < fb.born) continue;  // staggered: not launched yet
                     if (fireballSprite_ != fb.sprite) {  // (re)load the effect sprite for this bolt element
-                        fireball_.loadActor(app.vfs(), fb.sprite);  // data/sprite/이펙트/<sprite>.spr (exe)
+                        fireball_.loadActorAsync(app.vfs(), fb.sprite);  // data/sprite/이펙트/<sprite>.spr (exe)
                         fireballSprite_ = fb.sprite;
                         // DIAG (S. 2026-11-13: Fire Ball/Bolt/Soul Strike/Cold Bolt invisible on a stable
                         // connection): log whether the effect sprite actually loaded, so the next log
@@ -20231,7 +20226,7 @@ void GameScene::render(Application& app) {
                         // 0.0.49.0 showed ready=0 for all three: S.'s 2k WebP pack stores these truecolor
                         // sprites as .png.d/t<i> frames, which loadSprOrPngd now reads (0.0.50.0). If it
                         // still fails, say exactly what the packs hold for this sprite.
-                        if (!fireball_.ready())
+                        if (!fireball_.ready() && !fireball_.loading())
                             log::warn("fireballs: sprite '{}' NOT loadable -> {}", fb.sprite,
                                       CharacterActor::probeSpriteFiles(app.vfs(), fb.sprite));
                     }
@@ -20280,7 +20275,7 @@ void GameScene::render(Application& app) {
                                   boomerangs_.end());
                 if (!boomerangs_.empty()) {
                     if (!boomerangLoaded_) {
-                        boomerang_.loadActor(app.vfs(), "cr_shieldboomerang");
+                        boomerang_.loadActorAsync(app.vfs(), "cr_shieldboomerang");
                         boomerangLoaded_ = true;
                     }
                     if (boomerang_.ready())
@@ -20424,7 +20419,7 @@ void GameScene::render(Application& app) {
                                  meleeHits_.end());
                 if (!soulSpriteTried_) {
                     soulSpriteTried_ = true;
-                    soulSprite_.loadActor(app.vfs(), "particle1");
+                    soulSprite_.loadActorAsync(app.vfs(), "particle1");
                     log::info("melee hit: sprite particle1 ready={}", soulSprite_.ready());
                 }
                 const Texture* ring = fxTexture(app, "ring_blue.tga");
@@ -20780,7 +20775,7 @@ void GameScene::render(Application& app) {
                 cfxBatch_.flush(pass);
                 if (!soulSpriteTried_) {
                     soulSpriteTried_ = true;
-                    soulSprite_.loadActor(app.vfs(), "particle1");
+                    soulSprite_.loadActorAsync(app.vfs(), "particle1");
                 }
                 if (soulSprite_.ready())
                     for (const HasteUpFx& h : hasteUps_)
@@ -20797,8 +20792,8 @@ void GameScene::render(Application& app) {
                                     sightRashers_.end());
                 if (!sightSprTried_) {
                     sightSprTried_ = true;
-                    sightSpr_.loadActor(app.vfs(), "Sight");
-                    shadowSpr_.loadActor(app.vfs(), "Shadow");
+                    sightSpr_.loadActorAsync(app.vfs(), "Sight");
+                    shadowSpr_.loadActorAsync(app.vfs(), "Shadow");
                 }
                 for (SightRasherFx& r : sightRashers_) {
                     r.eff.advance(time_);
@@ -20822,7 +20817,7 @@ void GameScene::render(Application& app) {
                                    removeTraps_.end());
                 if (!soulSpriteTried_) {
                     soulSpriteTried_ = true;
-                    soulSprite_.loadActor(app.vfs(), "particle1");
+                    soulSprite_.loadActorAsync(app.vfs(), "particle1");
                 }
                 for (RemoveTrapFx& r : removeTraps_) {
                     r.eff.advance(time_);
@@ -21125,8 +21120,8 @@ void GameScene::render(Application& app) {
                                    poisonPuffs_.end());
                 if (!puffSpritesTried_) {
                     puffSpritesTried_ = true;
-                    puffSprite_[0].loadActor(app.vfs(), "particle3");
-                    puffSprite_[1].loadActor(app.vfs(), "particle2");
+                    puffSprite_[0].loadActorAsync(app.vfs(), "particle3");
+                    puffSprite_[1].loadActorAsync(app.vfs(), "particle2");
                     log::info("poison puffs: sprites particle3={} particle2={}", puffSprite_[0].ready(),
                               puffSprite_[1].ready());
                 }
@@ -21148,8 +21143,8 @@ void GameScene::render(Application& app) {
                                 scatters_.end());
                 if (!scatterSpritesTried_) {
                     scatterSpritesTried_ = true;
-                    scatterSprite_[0].loadActor(app.vfs(), "particle7");
-                    scatterSprite_[1].loadActor(app.vfs(), "\xb5\xbf\xc0\xfc");  // 동전
+                    scatterSprite_[0].loadActorAsync(app.vfs(), "particle7");
+                    scatterSprite_[1].loadActorAsync(app.vfs(), "\xb5\xbf\xc0\xfc");  // 동전
                     log::info("scatter: sprites particle7={} coin={}", scatterSprite_[0].ready(), scatterSprite_[1].ready());
                 }
                 for (ScatterFx& s : scatters_) {
@@ -21245,8 +21240,8 @@ void GameScene::render(Application& app) {
             if (!sightFx_.empty()) {
                 if (!sightSpriteTried_) {
                     sightSpriteTried_ = true;
-                    sightSprite_.loadActor(app.vfs(), "Sight");
-                    sightShadow_.loadActor(app.vfs(), "shadow");
+                    sightSprite_.loadActorAsync(app.vfs(), "Sight");
+                    sightShadow_.loadActorAsync(app.vfs(), "shadow");
                     log::info("sight: flame ready={} shadow ready={}", sightSprite_.ready(), sightShadow_.ready());
                 }
                 for (auto it = sightFx_.begin(); it != sightFx_.end();) {
@@ -21408,7 +21403,7 @@ void GameScene::render(Application& app) {
                               soulFx_.end());
                 if (!soulSpriteTried_) {
                     soulSpriteTried_ = true;
-                    soulSprite_.loadActor(app.vfs(), "particle1");
+                    soulSprite_.loadActorAsync(app.vfs(), "particle1");
                     log::info("soul strike: sprite particle1 ready={}", soulSprite_.ready());
                 }
                 if (soulSprite_.ready())
@@ -21444,7 +21439,7 @@ void GameScene::render(Application& app) {
                                   waterBalls_.end());
                 if (!waterSprTried_) {
                     waterSprTried_ = true;
-                    waterSpr_.loadActor(app.vfs(), "Waterball");
+                    waterSpr_.loadActorAsync(app.vfs(), "Waterball");
                 }
                 if (waterSpr_.ready())
                     for (SoulFx& s : waterBalls_) {
@@ -21486,7 +21481,7 @@ void GameScene::render(Application& app) {
                 // Fire Bolt's particle4 sparks off the newest bolt
                 if (!sparkSpriteTried_) {
                     sparkSpriteTried_ = true;
-                    sparkSprite_.loadActor(app.vfs(), "particle4");
+                    sparkSprite_.loadActorAsync(app.vfs(), "particle4");
                 }
                 if (sparkSprite_.ready())
                     for (const BoltFx& b : boltFx_)
@@ -25356,7 +25351,7 @@ void GameScene::render(Application& app) {
         // reels on win(egg)/lose. Focusable Spin/Close (click / Tab / gamepad-A via ui::button+nav).
         if (slotOpen_) {
             ScopedLayer layerPicker(*this, sb, uin, kLayerModal, true);  // [layers] a picker: over every window, owns the mouse
-            if (!slotSpriteTried_) { slotSpriteTried_ = true; slotSprite_.loadActor(app.vfs(), "slotmachine"); }
+            if (!slotSpriteTried_) { slotSpriteTried_ = true; slotSprite_.loadActorAsync(app.vfs(), "slotmachine"); }
             const float fH = static_cast<float>(uiH);
             const float ww = 200.0f, wh = 210.0f;
             const float wx = (fW - ww) * 0.5f, wy = (fH - wh) * 0.5f;

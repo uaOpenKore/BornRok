@@ -140,7 +140,17 @@ public:
     // Every player body (all jobs x both sexes) + hairstyle head .spr/.act vpath, for warming the
     // VFS byte cache on map entry so WoE crowds compose without a GRF-inflate hitch (S.).
     static std::vector<std::string> playerPartPaths();
-    bool ready() const { return spr_[0] && act_[0]; }
+    bool ready() const {
+        if (pending_) const_cast<CharacterActor*>(this)->pollAsync();  // a background load done: taken in here
+        return spr_[0] && act_[0];
+    }
+    // loadActor without a file read on the calling (game) thread (S. 17.12 «давай все загрузки вынесем из главного
+    // потока в дополнительные треды»): loaded at once when the sprite is in the shared cache, else read and parsed by
+    // a background loader and taken in by ready() when it is done (not ready meanwhile). false only when it is known
+    // not to load (an earlier attempt failed since the last cache clear); true = loaded, or on its way.
+    bool loadActorAsync(const Vfs& vfs, const std::string& name, int classId = -1, const std::string& actName = {});
+    bool loading() const { return pending_ != nullptr; }
+    struct AsyncReq;  // what loadActorAsync asked for (the background loader's job)
     // Effect sprites stepped by the caller (the client's EffectSprite: a frame every animSpeed ticks): the frames of
     // `action` (0 when not loaded), and the clock to pass renderWorld(Anim::Effect) for a non-player actor so it
     // draws `frame` of that action (renderWorld spreads a facing's frames over its motion's direction-0 period).
@@ -303,6 +313,8 @@ private:
     std::shared_ptr<Action> act_[kParts];
     std::shared_ptr<Imf> imf_;   // optional data/imf/<job>_<sex>.imf: per-frame body layer/attach adj
     std::string appearanceKey_;                   // identity string (all pixel-affecting load params) -> shared-cache prefix
+    std::shared_ptr<AsyncReq> pending_;  // a loadActorAsync on the background loader (see ready())
+    void pollAsync();
     // part*100000 + indexed idx -> the override's raw PNG/WebP bytes (#109). Decoded on the frame's first
     // draw, not at load: decoding every frame of a WebP pack up front cost ~80 ms per new look (hitch log).
     std::unordered_map<int, std::shared_ptr<const std::vector<u8>>> pngOverride_;

@@ -1,6 +1,7 @@
 #include "game/CharacterActor.hpp"
 
 #include "core/FrameProf.hpp"
+#include "core/thread/ThreadRole.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -1174,7 +1175,9 @@ bool CharacterActor::loadActor(const Vfs& vfs, const std::string& nameIn, int cl
         dirs = {npcD, monD, itemD, effD, rootD};   // npc / effect / cursor: npc first
     // The portal mutates its Sprite (ARGB R/B swap) so it can NOT be shared; everything else is a plain
     // parsed mob/NPC sprite -> share it across identical actors via the process-wide cache (RAM).
-    const bool shareable = (name != "portal");
+    // (the portal's swap is the same for every portal, so its swapped copy is shared too: the background loader
+    // fills the cache and the game thread takes it from there, S. 17.12)
+    const bool shareable = true;
     for (const std::string& dir : dirs) {
         const std::string sprKey = dir + name, actKey = dir + actName;
         // 이펙트/ effect sprites (fireball/waterball/particle/sight/soule/torch...) use MAGENTA as their
@@ -1229,6 +1232,7 @@ void CharacterActor::destroy() {
     // Frame textures live in the process-wide shared cache (s_frameTex/s_nrmTex), NOT per-actor, so an
     // actor's teardown must NOT free them -- other actors with the same appearanceKey_ still use them.
     // They're released once via clearSharedCache() at shutdown (see below).
+    pending_.reset();  // a background load on its way is not wanted any more
     pngOverride_.clear();
     contentBottomCache_.clear();  // peco content-bottom depends on part-0 pixels, which reload here
     ridingGroundCache_.clear();
@@ -1383,7 +1387,155 @@ std::deque<XbrTask> s_xbrReady;  // finished upscales waiting for their upload (
 constexpr int kXbrUploadsPerFrame = 6;
 }  // namespace
 
+struct CharacterActor::AsyncReq {
+    const Vfs* vfs = nullptr;
+    std::string name, act, key;
+    int cls = -1;
+};
+
+namespace {
+// The background loader of loadActorAsync: a sprite's files read and parsed into the shared cache on a worker; the
+// game thread then takes it from the cache with no file read (S. 17.12).
+class ActorLoadPool {
+public:
+    enum : int { None = 0, Busy = 1, Done = 2, Failed = 3 };
+    ~ActorLoadPool() { stopAll(); }
+    int status(const std::string& key) {
+        std::lock_guard<std::mutex> l(m_);
+        const auto it = state_.find(key);
+        return it == state_.end() ? None : it->second;
+    }
+    void enqueue(const CharacterActor::AsyncReq& r) {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            if (stop_) return;
+            int& st = state_[r.key];
+            if (st == Busy || st == Done) return;
+            st = Busy;
+            jobs_.push_back({r, gen_});
+            if (threads_.empty())  // started on first use
+                for (int i = 0; i < 2; ++i) threads_.emplace_back([this] { run(); });
+        }
+        cv_.notify_one();
+    }
+    // A cache clear: nothing is done or wanted any more (a job running now finishes but marks nothing).
+    void clear() {
+        std::lock_guard<std::mutex> l(m_);
+        jobs_.clear();
+        state_.clear();
+        ++gen_;
+    }
+    // Before the content / scene goes away: no job left, none running (the workers read the Vfs).
+    void drain() {
+        std::unique_lock<std::mutex> l(m_);
+        jobs_.clear();
+        state_.clear();
+        ++gen_;
+        idle_.wait(l, [this] { return running_ == 0; });
+    }
+
+private:
+    struct Job {
+        CharacterActor::AsyncReq req;
+        u64 gen = 0;
+    };
+    void stopAll() {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            stop_ = true;
+            jobs_.clear();
+        }
+        cv_.notify_all();
+        for (auto& t : threads_)
+            if (t.joinable()) t.join();
+    }
+    void run() {
+        prof::g_background = true;  // not a frame's work
+        configureCurrentThread(ThreadRole::Background, "sprite loader");
+        for (;;) {
+            Job j;
+            {
+                std::unique_lock<std::mutex> l(m_);
+                cv_.wait(l, [this] { return stop_ || !jobs_.empty(); });
+                if (stop_) return;
+                j = std::move(jobs_.front());
+                jobs_.pop_front();
+                ++running_;
+            }
+            bool ok = false;
+            {
+                CharacterActor tmp;  // fills the shared .spr/.act cache
+                ok = tmp.loadActor(*j.req.vfs, j.req.name, j.req.cls, j.req.act);
+            }
+            {
+                std::lock_guard<std::mutex> l(m_);
+                if (j.gen == gen_) state_[j.req.key] = ok ? Done : Failed;
+                if (!ok) log::warn("sprite loader: '{}' (class {}) failed to load", j.req.name, j.req.cls);
+                --running_;
+            }
+            idle_.notify_all();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_, idle_;
+    std::deque<Job> jobs_;
+    std::unordered_map<std::string, int> state_;
+    std::vector<std::thread> threads_;
+    int running_ = 0;
+    bool stop_ = false;
+    u64 gen_ = 0;
+};
+ActorLoadPool& actorLoadPool() {
+    static ActorLoadPool p;
+    return p;
+}
+}  // namespace
+
+bool CharacterActor::loadActorAsync(const Vfs& vfs, const std::string& name, int classId, const std::string& actName) {
+    AsyncReq r;
+    r.vfs = &vfs;
+    r.name = name;
+    r.cls = classId;
+    r.act = actName;
+    r.key = name + '\x1f' + std::to_string(classId) + '\x1f' + actName;
+    if (pending_ && pending_->key == r.key) return true;  // on its way already
+    ActorLoadPool& pool = actorLoadPool();
+    const int st = pool.status(r.key);
+    if (st == ActorLoadPool::Failed) {
+        destroy();
+        return false;
+    }
+    if (st == ActorLoadPool::Done) {  // in the cache: taken now, unless a background load holds the caches
+        std::unique_lock<std::recursive_mutex> l(cacheMutex(), std::try_to_lock);
+        if (l.owns_lock()) return loadActor(vfs, name, classId, actName);
+    }
+    destroy();  // the old sprite goes, as with loadActor
+    pending_ = std::make_shared<AsyncReq>(std::move(r));
+    if (st == ActorLoadPool::None) pool.enqueue(*pending_);
+    return true;
+}
+
+void CharacterActor::pollAsync() {
+    const std::shared_ptr<AsyncReq> r = pending_;
+    ActorLoadPool& pool = actorLoadPool();
+    const int st = pool.status(r->key);
+    if (st == ActorLoadPool::None) {  // dropped by a cache clear (map change): asked again
+        pool.enqueue(*r);
+        return;
+    }
+    if (st == ActorLoadPool::Busy) return;
+    if (st == ActorLoadPool::Failed) {
+        pending_.reset();  // stays not ready, as a failed loadActor
+        return;
+    }
+    std::unique_lock<std::recursive_mutex> l(cacheMutex(), std::try_to_lock);
+    if (!l.owns_lock()) return;  // a background load holds the caches: next time
+    pending_.reset();
+    loadActor(*r->vfs, r->name, r->cls, r->act);  // from the cache now: no file read
+}
+
 void CharacterActor::clearSharedCache() {
+    actorLoadPool().drain();  // before the lock: a running job takes it
     std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
     s_xbrPool.clear();
     s_xbrReady.clear();
@@ -1401,6 +1553,7 @@ void CharacterActor::clearSharedCache() {
 }
 
 void CharacterActor::clearActorCache() {
+    actorLoadPool().clear();  // what the loader marked done is not in the cache any more
     std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
     // Erase every mob/NPC entry (key prefix "M:"), keeping player looks ("P..."). loadActor keys its
     // appearanceKey as "M:<name>:<class>:<act>"; frameTex/nrmTex prefix skey with that appearanceKey, so

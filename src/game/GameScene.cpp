@@ -5292,6 +5292,7 @@ void GameScene::pumpStream(Application& app) {
                         // (GetMyEnemyA). (#148)
                         if (ad.dst != 0) actorTarget_[ad.src] = ad.dst;
                         if (ad.dst == app.session().accountId) hitMeAt_[ad.src] = time_;  // walk-mode targeting
+                        noteFight(app, ad.src, ad.dst);  // uaRO-HD "Tab: not others' monsters"
                         if (ad.src == app.session().accountId) {
                             huntHit(ad.dst, static_cast<i64>(ad.damage) + ad.damage2);
                             playerAttackStart_ = time_;
@@ -16069,9 +16070,31 @@ void GameScene::update(Application& app, double dt) {
             return it != actors_.end() && it->second.dyingUntil <= 0 && isMobActor(gid);
         };
         std::vector<std::pair<double, u32>> order;  // (sort key, gid): attackers first, then by distance
+        // uaRO-HD Tab rules (each its own switch): skip monsters another player (not of our party) fought in
+        // the last 10 s unless it is fighting us; skip plants and mushrooms; bosses (MVP) first
+        const bool skipOthers = app.tabNotOthers(), skipPlants = app.tabSkipPlants(), mvpFirst = app.tabMvpFirst();
+        auto excluded = [&](u32 gid) {
+            const auto a = actors_.find(gid);
+            if (a == actors_.end()) return true;
+            const u16 cls = a->second.info.class_;
+            if (skipPlants && cls >= 1078 && cls <= 1085) return true;  // RED_PLANT .. RED_MUSHROOM
+            if (skipOthers) {
+                const auto o = othersFightAt_.find(gid);
+                const auto m = myFightAt_.find(gid);
+                const bool mine = (m != myFightAt_.end() && time_ - m->second <= 10.0) ||
+                                  (hitMeAt_.count(gid) && time_ - hitMeAt_[gid] <= 10.0);
+                if (o != othersFightAt_.end() && time_ - o->second <= 10.0 && !mine) return true;
+            }
+            return false;
+        };
+        auto mvpBonus = [&](u32 gid) {
+            if (!mvpFirst) return 0.0;
+            const auto a = actors_.find(gid);
+            return a != actors_.end() && isMvpClass(a->second.info.class_) ? -1e9 : 0.0;
+        };
         for (auto it = hitMeAt_.begin(); it != hitMeAt_.end();) {
             if (time_ - it->second > 8.0 || !alive(it->first)) { it = hitMeAt_.erase(it); continue; }
-            order.push_back({-1e6 - it->second, it->first});  // the latest hit sorts first
+            if (!excluded(it->first)) order.push_back({mvpBonus(it->first) - 1e6 - it->second, it->first});  // latest first
             ++it;
         }
         for (const auto& [gid, a] : actors_) {
@@ -16079,7 +16102,8 @@ void GameScene::update(Application& app, double dt) {
             const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
             const float d2 = dx * dx + dz * dz;
             if (d2 > 15.0f * 15.0f * 0.25f) continue;  // ~15 cells around (a GAT cell = 0.5 world units)
-            order.push_back({static_cast<double>(d2), gid});
+            if (excluded(gid)) continue;
+            order.push_back({mvpBonus(gid) + static_cast<double>(d2), gid});
         }
         std::sort(order.begin(), order.end());
         if (in.keyTab && !order.empty()) {
@@ -17579,6 +17603,37 @@ void GameScene::update(Application& app, double dt) {
 // uaRO-HD "Метки группе средней кнопкой": the middle button on the ground or a monster tells the party
 // ">> Here: map x, y" or ">> Target: Poring - map x, y" (at most once in 1.5 s); a mark on our map shows as a ring on
 // the ground and a dot on the minimap for 10 s. Other clients just read the line.
+// Who fights which monster, for the Tab rules: another player's (not of our party) last swing at or from a
+// monster, and ours.
+void GameScene::noteFight(Application& app, u32 src, u32 dst) {
+    const u32 me = app.session().accountId;
+    if (src == me) { myFightAt_[dst] = time_; return; }
+    if (dst == me) return;  // hitMeAt_ has it
+    const auto isOther = [&](u32 gid) {
+        const auto a = actors_.find(gid);
+        if (a == actors_.end() || !a->second.info.pc) return false;
+        for (const net::PartyMember& m : party_)
+            if (m.accountId == gid) return false;
+        return true;
+    };
+    if (isOther(src) && isMobActor(dst)) othersFightAt_[dst] = time_;
+    else if (isOther(dst) && isMobActor(src)) othersFightAt_[src] = time_;
+    if (othersFightAt_.size() > 512) std::erase_if(othersFightAt_, [&](const auto& kv) { return time_ - kv.second > 10.0; });
+    if (myFightAt_.size() > 512) std::erase_if(myFightAt_, [&](const auto& kv) { return time_ - kv.second > 10.0; });
+}
+
+bool GameScene::isMvpClass(u16 cls) const {
+    static const std::unordered_set<u16> kMvp = [] {
+        std::unordered_set<u16> s;
+        std::size_t n = 0;
+        const ref::Mob* m = ref::mobs(n);
+        for (std::size_t i = 0; i < n; ++i)
+            if (m[i].mvp) s.insert(m[i].id);
+        return s;
+    }();
+    return kMvp.count(cls) != 0;
+}
+
 void GameScene::sendPartyMark(Application& app, const InputState& in) {
     if (party_.empty() || time_ - lastMarkAt_ < 1.5) return;
     std::string text;

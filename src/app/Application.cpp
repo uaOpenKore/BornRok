@@ -832,6 +832,9 @@ void Application::loadConfig() {
             else if (key == "srvring") srvRing_ = (v != 0.0f);
             else if (key == "smoothcam") smoothCam_ = (v != 0.0f);
             else if (key == "partymarks") partyMarks_ = (v != 0.0f);
+            else if (key == "tabnotothers") tabNotOthers_ = (v != 0.0f);
+            else if (key == "tabskipplants") tabSkipPlants_ = (v != 0.0f);
+            else if (key == "tabmvpfirst") tabMvpFirst_ = (v != 0.0f);
             else if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);
             else if (key == "dmgalpha") dmgAlpha_ = std::clamp(static_cast<int>(v + 0.5f), 30, 100);
             else if (key == "dmgmotion") dmgMotion_ = std::clamp(static_cast<int>(v + 0.5f), 0, 3);
@@ -1056,6 +1059,9 @@ void Application::saveConfig() const {
         << "srvring " << (srvRing_ ? 1 : 0) << "\n"
         << "smoothcam " << (smoothCam_ ? 1 : 0) << "\n"
         << "partymarks " << (partyMarks_ ? 1 : 0) << "\n"
+        << "tabnotothers " << (tabNotOthers_ ? 1 : 0) << "\n"
+        << "tabskipplants " << (tabSkipPlants_ ? 1 : 0) << "\n"
+        << "tabmvpfirst " << (tabMvpFirst_ ? 1 : 0) << "\n"
         << "dmgnomiss " << (dmgNoMiss_ ? 1 : 0) << "\n"
         << "dmgalpha " << dmgAlpha_ << "\n"
         << "dmgmotion " << dmgMotion_ << "\n"

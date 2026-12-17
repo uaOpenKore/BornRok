@@ -255,6 +255,13 @@ public:
     void setDmgStyle(int s) { dmgStyle_ = std::clamp(s, 0, 2); saveConfig(); }
     // uaRO-HD "Цифры урона": 12K for 10000+, hide MISS (the game's /miss), opacity 30-100 %, motion
     // (0 as in game, 1 straight up, 2 sideways, 3 scattered round the target)
+    // uaRO-HD Tab rules (walk-mode Tab / Space auto-target)
+    bool tabNotOthers() const { return tabNotOthers_; }
+    void setTabNotOthers(bool on) { tabNotOthers_ = on; saveConfig(); }
+    bool tabSkipPlants() const { return tabSkipPlants_; }
+    void setTabSkipPlants(bool on) { tabSkipPlants_ = on; saveConfig(); }
+    bool tabMvpFirst() const { return tabMvpFirst_; }
+    void setTabMvpFirst(bool on) { tabMvpFirst_ = on; saveConfig(); }
     bool partyMarks() const { return partyMarks_; }  // uaRO-HD: middle button marks for the party
     void setPartyMarks(bool on) { partyMarks_ = on; saveConfig(); }
     bool smoothCamera() const { return smoothCam_; }  // uaRO-HD: turn, tilt and zoom ease to where they're led
@@ -459,6 +466,7 @@ private:
     bool redCell_ = false;     // off by default, like uaRO-HD (S. 2026-12-10)
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
     bool dmgShort_ = false, dmgNoMiss_ = false, clock_ = false, mobCasts_ = false, srvRing_ = false, smoothCam_ = false, partyMarks_ = false;
+    bool tabNotOthers_ = false, tabSkipPlants_ = false, tabMvpFirst_ = false;
     int dmgAlpha_ = 100, dmgMotion_ = 0;
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD

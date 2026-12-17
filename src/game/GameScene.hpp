@@ -1772,6 +1772,9 @@ private:
     // Walk-mode combat (uaRO-HD 3.0.24 '3D combat'): when each unit last swung at me, so Space / Tab take the
     // ones hitting me first; the pinned target is padTarget_ (drawn with the pad's frame and nameplate).
     std::unordered_map<u32, double> hitMeAt_;
+    std::unordered_map<u32, double> othersFightAt_, myFightAt_;  // Tab rules: last swings at / from a monster
+    void noteFight(Application& app, u32 src, u32 dst);
+    bool isMvpClass(u16 cls) const;
     // New units' sprite loads share a budget per frame (S. 2026-11-30: a crowd of ~45 on map entry loaded in one
     // 250-350 ms frame): over it, a unit waits for retryActorSprites in the next frames, invisible meanwhile.
     double spawnLoadMs_ = 0.0;

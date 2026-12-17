@@ -138,14 +138,15 @@ public:
 
         // Help pages size themselves to the widest line (S.: "ширину окна по ширине текста"); every
         // other panel keeps the standard width.
-        float ww = 300.0f;
+        // 3x the old 300 (S. 17.12: «шире в 3 раза - надписи не влазят»), never wider than the screen
+        float ww = std::min(900.0f, static_cast<float>(W) - 24.0f);
         if (panel_ == 4 && helpTopic_ >= 0) {
             const smhelp::HLine* hl = smhelp::lines(helpTopic_);
             const int hn = smhelp::count(helpTopic_);
             float maxw = 0.0f;
             for (int i = 0; i < hn; ++i)
                 maxw = std::max(maxw, font.width(tr(hl[i].text), hl[i].kind == 2 ? 1.15f : 1.0f));
-            ww = std::clamp(maxw + 28.0f, 300.0f, static_cast<float>(W) - 24.0f);
+            ww = std::clamp(maxw + 28.0f, ww, std::max(ww, static_cast<float>(W) - 24.0f));
         }
         const float rowH = 36.0f;
         // +Sound/Video/General/Help, and +GamePad Setup while in gamepad mode.

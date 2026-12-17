@@ -107,6 +107,26 @@ float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const 
     return (dryMedian(theirs, theirWater, theirLevel) - dryMedian(ours, ourWater, ourLevel)) * 0.1f;
 }
 
+LiftStats neighbor_lift_stats(const Gnd& g, float level) {
+    LiftStats st;
+    usize under = 0, corners = 0;
+    for (const GndCube& c : g.cubes())
+        if (c.tileUp >= 0)
+            for (float hh : c.height) under += hh > level ? 1 : 0, ++corners;  // up is -h
+    st.underShare = corners ? static_cast<float>(under) / static_cast<float>(corners) : 0.0f;
+    st.medAll = dryMedian(g, false, level);
+    st.medDry = dryMedian(g, true, level);
+    st.valid = true;
+    return st;
+}
+
+float neighbor_lift_world(const LiftStats& ours, bool ourWater, float ourLevel, const LiftStats& theirs, bool theirWater,
+                          float theirLevel) {
+    if (ourWater && theirWater && theirs.underShare * 3.0f > 1.0f) return (theirLevel - ourLevel) * 0.1f;
+    const float t = theirWater ? theirs.medDry : theirs.medAll, o = ourWater ? ours.medDry : ours.medAll;
+    return (t - o) * 0.1f;
+}
+
 namespace {
 std::string lowerAscii(std::string s) {
     for (char& c : s)

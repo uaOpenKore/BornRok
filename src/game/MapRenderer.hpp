@@ -12,6 +12,7 @@
 #include "game/ModelRenderer.hpp"
 #include "game/WaterRenderer.hpp"
 #include "world/MapData.hpp"
+#include "world/NeighborGround.hpp"
 
 namespace uaro {
 
@@ -35,6 +36,7 @@ struct MapPrep {
     std::vector<Tile> ground;   // parallel to map.textures
     std::vector<Tile> relief;   // parallel to gnd.textures(), or empty when Normals was off
     bool reliefBuilt = false;
+    LiftStats lift;             // the ground's height numbers for levelling a neighbour (made here, on the worker)
     std::vector<u8> lightmap;   // mip chain, empty = neutral 1x1
     int lightmapW = 0, lightmapH = 0;
     std::vector<Vec3> cellLight;
@@ -104,6 +106,7 @@ public:
     // GameScene uses it to build the mirror camera for planar reflections (#water).
     float waterLevelY() const;
     bool hasWater() const { return water_.ready(); }
+    const LiftStats& liftStats() const { return liftStats_; }  // made by the prepare (seamless levelling)
 
     const MapData& data() const { return map_; }
     // Seamless warps: the ground rebuilt with its rim blended towards the neighbours (cubes + their mesh, made on a
@@ -185,6 +188,7 @@ private:
     // ground shader always has a valid slot-2 binding and renders relief-free. (#107)
     std::vector<u8> texShared_;  // parallel to textures_: 1 = held in shared_tex (released, not destroyed)
     std::vector<bgfx::TextureHandle> normalTextures_;
+    LiftStats liftStats_;
     std::vector<u8> nrmShared_;  // parallel to normalTextures_: 1 = held in shared_tex (released, not destroyed)
     bgfx::TextureHandle flatNrm_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle nrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm (slot 2)

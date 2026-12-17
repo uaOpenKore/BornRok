@@ -94,6 +94,20 @@ TEST_CASE(neighborground_lift_a_sea_to_our_water) {
     CHECK(std::fabs(neighbor_lift_world(ours, true, 5.0f, sea, true, 15.0f) - 1.0f) < 1e-4f);  // (15 - 5) * 0.1
 }
 
+TEST_CASE(neighborground_lift_from_stats_matches_the_ground) {
+    // the per-map stats (made once on the prepare's worker) give the same lift as the two grounds themselves
+    Gnd ours = makeGnd(2, 1, {"grass.bmp"}, {0, 0}, {-50.0f, -50.0f});
+    Gnd theirs = makeGnd(3, 1, {"grass.bmp", "black.bmp"}, {0, 0, 1}, {-30.0f, -30.0f, 200.0f});
+    Gnd sea = makeGnd(3, 1, {"sand.bmp"}, {0, 0, 0}, {40.0f, 40.0f, -60.0f});
+    const LiftStats so = neighbor_lift_stats(ours, 5.0f), st = neighbor_lift_stats(theirs, 0.0f),
+                    ss = neighbor_lift_stats(sea, 15.0f);
+    CHECK(so.valid && st.valid && ss.valid);
+    CHECK(std::fabs(neighbor_lift_world(so, false, 0.0f, st, false, 0.0f) - 2.0f) < 1e-4f);
+    CHECK(std::fabs(neighbor_lift_world(so, true, 5.0f, ss, true, 15.0f) - 1.0f) < 1e-4f);
+    CHECK(std::fabs(neighbor_lift_world(so, true, 5.0f, ss, true, 15.0f) -
+                    neighbor_lift_world(ours, true, 5.0f, sea, true, 15.0f)) < 1e-4f);
+}
+
 // Seam copies (uaRO Graphics 3.0.24-beta.71/.72/.85, «двойная стена»): a field keeps by its edge a painted copy of the
 // town's wall; with the town drawn beside it there stood two. A neighbour's model of a file of ours near our edge is
 // left out -- only between a town and a field, never trees/props; one that goes on from ours end to end (a bridge's

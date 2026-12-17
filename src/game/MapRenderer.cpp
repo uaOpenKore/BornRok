@@ -169,6 +169,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     if (g_texMaxDim > 0)
         for (auto& img : map.textures)
             if (img && img->valid()) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
+    p->lift = neighbor_lift_stats(map.gnd, map.rsw.water().level);  // for the placing beside another map
     // Key + xBR + mip chain of every tile (pure CPU work on independent images).
     p->ground.resize(map.textures.size());
     parallelFor(map.textures.size(), threads, [&](usize i) {
@@ -379,6 +380,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
         }
     }
     prep->relief.clear();
+    liftStats_ = prep->lift;
 
     lightmapSampler_ = bgfx::createUniform("s_lightmap", bgfx::UniformType::Sampler);
     mapDim_ = bgfx::createUniform("u_mapDim", bgfx::UniformType::Vec4);

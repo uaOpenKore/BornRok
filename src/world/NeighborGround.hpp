@@ -27,6 +27,17 @@ usize heal_gnd_filler(Gnd& g, int openEdge = 0);
 // under its water (a sea map): their water levels matched instead.
 float neighbor_lift_world(const Gnd& ours, bool ourWater, float ourLevel, const Gnd& theirs, bool theirWater,
                           float theirLevel);
+// The same from each map's own numbers, made once (the prepare's worker) so the placing on the game thread only
+// subtracts (S. 17.12 log: 10-40 ms a placing went into the medians). `level` = the map's RSW water level.
+struct LiftStats {
+    float medAll = 0.0f;      // median of the real tops' corners
+    float medDry = 0.0f;      // ... of those above the water (medAll when fewer than a tenth are)
+    float underShare = 0.0f;  // share of all top corners under the water
+    bool valid = false;
+};
+LiftStats neighbor_lift_stats(const Gnd& g, float level);
+float neighbor_lift_world(const LiftStats& ours, bool ourWater, float ourLevel, const LiftStats& theirs, bool theirWater,
+                          float theirLevel);
 
 // S. 15.12, option 2 («обрезать по периметру у обеих и сводить по шву»), then «обрезать до проходимых краёв для
 // состыковки с соседями, если соседа нету, то не обрезать край вообще»: a map's rim -- along each row and column, from

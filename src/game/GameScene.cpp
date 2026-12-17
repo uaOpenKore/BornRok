@@ -131,10 +131,15 @@ constexpr usize kMaxStandbyDeep = 18;
 // in a soft mode (one thread, one map in 5 s), up to 26 maps -- the texture count (kDeepTexLoad) still has the last word
 constexpr double kDeep3Room = 0.50;
 constexpr usize kMaxStandbyDeep3 = 26;
-// bgfx holds 4096 textures for everything (S. 17.12 log: 3514 with 18 maps held): no neighbour's neighbour loaded past
-// kDeepTexLoad, and past kDeepTexKeep the maps out of the way go again as with less memory
-constexpr usize kDeepTexLoad = 3000;
-constexpr usize kDeepTexKeep = 3400;
+// bgfx holds a fixed number of textures for everything (4096 by default, 16384 in our port since 0.0.630; S. 17.12 log:
+// 3514 with 18 maps held): no neighbour's neighbour loaded past kDeepTexLoad of it, and past kDeepTexKeep the maps out
+// of the way go again as with less memory (3000 / 3400 of 4096)
+static usize bgfxMaxTextures() {
+    const bgfx::Caps* caps = bgfx::getCaps();
+    return caps && caps->limits.maxTextures ? caps->limits.maxTextures : 4096;
+}
+static usize kDeepTexLoad() { return bgfxMaxTextures() * 3000 / 4096; }
+static usize kDeepTexKeep() { return bgfxMaxTextures() * 3400 / 4096; }
 static usize bgfxTextures() {
     const bgfx::Stats* st = bgfx::getStats();
     return st ? st->numTextures : 0;
@@ -10994,7 +10999,7 @@ void GameScene::updatePrefetch(Application& app) {
             sheetName = std::move(diagName);
             sheetCells = std::sqrt(bestDiagD);
         } else if (diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < standbyCap() &&
-                   bgfxTextures() < kDeepTexLoad && time_ >= deepNextT_) {
+                   bgfxTextures() < kDeepTexLoad() && time_ >= deepNextT_) {
             // every neighbour in and plenty of room (S. 17.12 «пусть будут отображаться соседи соседей по графу
             // глубже, до 85%»): a neighbour's neighbour on the world map, the nearest first, its footprint permitting;
             // with half the memory free one step further (S. 17.12 «при наличии 50% свободных ресурсов»), a nearer
@@ -11836,7 +11841,8 @@ void GameScene::checkMemLimits(Application& app) {
         if (top >= 0.97) texEvicting_ = true;
         const bgfx::Stats* bst = bgfx::getStats();
         const usize texCount = bst ? bst->numTextures : 0;
-        const usize overCount = texCount > 3800 ? texCount - 3600 : 0;  // bgfx's 4096 textures for everything
+        const usize texMax = bgfxMaxTextures();  // bgfx's textures for everything (4096 stock, 16384 ours)
+        const usize overCount = texCount > texMax * 3800 / 4096 ? texCount - texMax * 3600 / 4096 : 0;
         constexpr u64 kFreeCapNoLimit = 256ull << 20;
         const bool overCap = vramLimit <= 0.0 && ts.freeBytes > kFreeCapNoLimit;
         if (overCap) texEvicting_ = true;
@@ -12007,7 +12013,7 @@ void GameScene::pumpStandbyFree(Application& app) {
     if (standby_.empty() || time_ < standbyFreeT_) return;
     standbyFreeT_ = time_ + kStandbyFreeGap;
     // plenty of room (S. 17.12 «если занятость ресурсов меньше 85% то устаревшие локации не выгружать»): they stay
-    if (memShare_ < kDeepRoom && standby_.size() <= standbyCap() && bgfxTextures() < kDeepTexKeep) return;
+    if (memShare_ < kDeepRoom && standby_.size() <= standbyCap() && bgfxTextures() < kDeepTexKeep()) return;
     freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > standbyCap());
 }
 

@@ -53,6 +53,8 @@ vcpkg_cmake_configure(
     -DBGFX_BUILD_TOOLS_GEOMETRY=OFF
     -DBGFX_BUILD_TOOLS_TEXTURE=OFF
     -DBGFX_OPENGLES_VERSION=30
+    # 16384 textures, not 4096: maps held beside ours (seamless neighbours) reach 3500+ with 18 of them (S. 17.12)
+    -DBGFX_CONFIG_MAX_TEXTURES=16384
     "-DBGFX_ADDITIONAL_TOOL_PATHS=${CURRENT_INSTALLED_DIR}/../${HOST_TRIPLET}/tools/bgfx"
     "-DBGFX_CMAKE_USER_SCRIPT=${CMAKE_CURRENT_LIST_DIR}/vcpkg-bgfx-deps.cmake"
     ${FEATURE_OPTIONS}

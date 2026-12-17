@@ -21975,6 +21975,93 @@ void GameScene::render(Application& app) {
         if (attackTarget_) plate(attackTarget_);
         if (plateGid_ && plateGid_ != attackTarget_) plate(plateGid_);
     }
+    // uaRO-HD "names over everyone" (game.cfg allnames, a bit each: 1 monsters, 2 NPCs, 4 players, 8 pets /
+    // homunculi / mercenaries; off by default): the nearest 60 of the chosen kinds get a small outlined name under
+    // the feet -- a monster "Poring · Lv 3 · 85%" (HP when the server told it; MVPs gold) from the monster list,
+    // the rest by the name the server answers (asked for a few a frame). The hovered / attacked one keeps its plate.
+    if (haveVp && app.allNames() != 0) {
+        const u8 mask = app.allNames();
+        static const std::unordered_map<u16, const ref::Mob*> kMobs = [] {
+            std::unordered_map<u16, const ref::Mob*> m;
+            std::size_t n = 0;
+            const ref::Mob* r = ref::mobs(n);
+            for (std::size_t i = 0; i < n; ++i) m.emplace(r[i].id, &r[i]);
+            return m;
+        }();
+        struct Cand { u32 gid; float d2; u8 kind; };  // kind: 1 mob 2 npc 4 pc 8 companion
+        std::vector<Cand> cands;
+        const u32 self = app.session().accountId;
+        for (const auto& [gid, a] : actors_) {
+            if (gid == self || gid == attackTarget_ || gid == plateGid_ || !a.beyond.empty() || a.dyingUntil > 0 ||
+                !a.sprite.ready())
+                continue;
+            const u16 c = a.info.class_;
+            u8 kind = 0;
+            if (a.info.pc) kind = 4;
+            else if (isPetActor(gid) || (c >= 6001 && c < 6100)) kind = 8;  // pets, homunculi, mercenaries
+            else if (isMobActor(gid)) kind = 1;
+            else if (isNpcActor(gid) && !isWarpActor(gid) && !isHiddenNpc(c)) kind = 2;
+            if (!(kind & mask)) continue;
+            const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
+            cands.push_back({gid, dx * dx + dz * dz, kind});
+        }
+        constexpr usize kMaxNames = 60;
+        if (cands.size() > kMaxNames) {
+            std::nth_element(cands.begin(), cands.begin() + kMaxNames, cands.end(),
+                             [](const Cand& x, const Cand& y) { return x.d2 < y.d2; });
+            cands.resize(kMaxNames);
+        }
+        std::unordered_set<u32> partyIds;
+        for (const net::PartyMember& m : party_) partyIds.insert(m.accountId);
+        int asked = 0;
+        for (const Cand& cd : cands) {
+            const MapActor& a = actors_.at(cd.gid);
+            std::string label;
+            u32 col = ui::color::kWhite;
+            if (cd.kind == 1) {
+                const auto mit = kMobs.find(a.info.class_);
+                const auto nit = names_.find(cd.gid);
+                label = nit != names_.end() && !nit->second.empty() ? nit->second
+                        : mit != kMobs.end()                        ? std::string(mit->second->name)
+                                                                    : std::string();
+                if (label.empty()) continue;
+                const u32 lv = a.info.level > 0 ? a.info.level : (mit != kMobs.end() ? mit->second->lv : 0);
+                if (lv > 0) label += " \xC2\xB7 Lv " + std::to_string(lv);
+                if (const auto hit = mobHpPct_.find(cd.gid); hit != mobHpPct_.end())
+                    label += " \xC2\xB7 " + std::to_string(hit->second) + "%";
+                col = isMvpClass(a.info.class_) ? ui::rgba(255, 200, 60, 255) : ui::rgba(255, 235, 150, 255);
+                if (feetOccluded(cd.gid)) continue;  // behind a house: no name, as the plate
+            } else {
+                const auto nit = names_.find(cd.gid);
+                if (nit == names_.end() || nit->second.empty()) {
+                    const auto rq = nameReqAt_.find(cd.gid);
+                    if (asked < 4 && (rq == nameReqAt_.end() || time_ - rq->second > 3.0)) {
+                        conn_.send(net::buildNameRequest(cd.gid));
+                        nameReqAt_[cd.gid] = time_;
+                        ++asked;
+                    }
+                    continue;
+                }
+                label = nit->second;
+                col = cd.kind == 2   ? ui::color::kOk
+                      : cd.kind == 8 ? ui::rgba(170, 210, 255, 255)
+                      : partyIds.count(cd.gid) ? ui::rgba(120, 235, 120, 255)
+                                               : ui::color::kWhite;
+            }
+            const Vec4 c = vp * Vec4{a.pos.x, a.pos.y, a.pos.z, 1.0f};
+            if (c.w <= 0.0f) continue;
+            const float sx = (c.x / c.w * 0.5f + 0.5f) * uiW;
+            const float sy = (1.0f - (c.y / c.w * 0.5f + 0.5f)) * uiH;
+            if (sx < -100.0f || sx > uiW + 100.0f || sy < -20.0f || sy > uiH + 20.0f) continue;
+            const float sc = 1.2f, tw = font.width(label, sc), tx = sx - tw * 0.5f, ty = sy + 6.0f;
+            const u32 o = ui::rgba(0, 0, 0, 200);
+            font.draw(sb, tx - 1.0f, ty, sc, o, label);
+            font.draw(sb, tx + 1.0f, ty, sc, o, label);
+            font.draw(sb, tx, ty - 1.0f, sc, o, label);
+            font.draw(sb, tx, ty + 1.0f, sc, o, label);
+            font.draw(sb, tx, ty, sc, col, label);
+        }
+    }
 
     // (Flying arrows are drawn as the real skel_archer_arrow sprite in the 3D actor pass above,
     // not as a 2D streak here.)

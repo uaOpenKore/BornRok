@@ -10950,8 +10950,8 @@ void GameScene::updatePrefetch(Application& app) {
         best = inner, bestD = innerD, bestName = std::move(innerName);
         diagSrv.clear();
     }
-    if (!best && diagSrv.empty() && inner &&
-        (innerD <= kPrefetchCells || (memShare_ < kDiagonalRoom && standby_.size() < kMaxStandby)))
+    // (S. 17.12 log, 20 % limits: payon_in03 63 cells away was loaded over the limit, freed, loaded again at 39 ...)
+    if (!best && diagSrv.empty() && inner && memShare_ < kDiagonalRoom && standby_.size() < kMaxStandby)
         best = inner, bestD = innerD, bestName = std::move(innerName);
     if (!best && diagSrv.empty()) return;
     if (!best) {
@@ -11609,7 +11609,8 @@ void GameScene::checkMemLimits(Application& app) {
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
     const double share = std::max(ramShare, vramShare);
     memShare_ = share;
-    if (!memCostOf_.empty()) {  // what the map freed at the last check held (bgfx frees its textures a frame later)
+    // what the map freed held, once it is really gone (a busy one is destroyed later; bgfx frees a frame after)
+    if (!memCostOf_.empty() && retired_.empty() && time_ >= memFreeSettleT_) {
         if (auto it = memFreed_.find(memCostOf_); it != memFreed_.end())
             it->second = std::clamp(memCostShare0_ - share, 0.02, 1.0);
         memCostOf_.clear();
@@ -11628,7 +11629,10 @@ void GameScene::checkMemLimits(Application& app) {
                   static_cast<i64>(vramUsed / 1048576.0), static_cast<i64>(vramLimit / 1048576.0), app.maxVramPct());
     // The least wanted first (S. 17.12): not drawn beside, then a neighbour's neighbour, then a diagonal one, the
     // oldest of a rank first; the side / portal neighbours stay (their vanishing and loading again was ugly).
-    if (memPressure_ && !standby_.empty()) {
+    // One at a time, each measured gone before the next (S. 17.12 log, 20 % limits: a freed map's memory showed only
+    // seconds later, so every 2 s one more went -- the interiors, then pay_arche, pay_fild08, pay_fild07 and pay_gld --
+    // while the first ones were still on their way out)
+    if (memPressure_ && !standby_.empty() && retired_.empty() && time_ >= memFreeSettleT_) {
         const std::string srv = asciiLower(stripExt(app.session().mapName));
         auto far = standby_.end();
         int farRank = 0;
@@ -11651,6 +11655,7 @@ void GameScene::checkMemLimits(Application& app) {
             const i64 rss0 = readProcessPrivateBytes();
             retireMap(std::move(far->r));
             standby_.erase(far);
+            memFreeSettleT_ = time_ + 3.0;  // the next check after this one: its memory is gone by then
             log::info("[mem] freed '{}': private {} MB", gone, (readProcessPrivateBytes() - rss0) / 1048576);
         }
     }

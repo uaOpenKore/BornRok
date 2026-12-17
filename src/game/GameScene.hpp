@@ -382,6 +382,7 @@ private:
     void logStandbyMem(const std::string& name, const char* when);  // next time pumpStandbyFree may free a map
     void pumpStandbyFree(Application& app);
     bool freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap);
+    double memFreeSettleT_ = 0.0;     // no map freed for memory before this (the last one's memory still going)
     double memShare_ = 0.0;           // the last memory check's share of the limit (RAM or VRAM, the higher)
     // Standby maps freed for memory -> the share of the limit they held (measured at the next check; 1 until then):
     // prepared again only with that much room under 90 % (S. 17.12 log: izlude, prt_fild07 freed and loaded again

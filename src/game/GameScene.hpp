@@ -17,6 +17,7 @@
 #include "core/math/Math.hpp"
 #include "game/CharacterActor.hpp"
 #include "game/MapRenderer.hpp"
+#include "game/AsyncUiImages.hpp"
 #include "game/StrEffect.hpp"
 #include "game/PrimitiveEffect.hpp"
 #include "game/ClientFx.hpp"
@@ -2065,10 +2066,10 @@ private:
     std::vector<net::SkillInfo> skills_;  // learned skills (ZC_SKILLINFO_LIST 0x10f)
     // nameid -> decoded inventory-icon texture, lazily loaded for the shop rows and
     // cached (an invalid entry caches a "no icon" result so we don't re-probe the GRF).
-    std::unordered_map<u32, ui::UiImage> itemIcons_;
-    std::unordered_map<u32, ui::UiImage> itemCollections_;  // nameid -> large collection art (desc popup), cached
-    std::unordered_map<std::string, ui::UiImage> skillIcons_;  // skill name -> icon (lazy, cached)
-    std::unordered_map<u16, ui::UiImage> statusIcons_;  // SI_ index -> decoded .tga icon (lazy, cached)
+    AsyncUiImages<u32> itemIcons_;
+    AsyncUiImages<u32> itemCollections_;  // nameid -> large collection art (desc popup), cached
+    AsyncUiImages<std::string> skillIcons_;  // skill name -> icon (lazy, cached)
+    AsyncUiImages<u16> statusIcons_;  // SI_ index -> decoded .tga icon (lazy, cached)
     std::set<u16> activeStatus_;  // SI_ indices currently active on the player (from 0x196), for the row
     std::unordered_map<u32, ui::UiImage> guildEmblems_;  // guildId -> emblem bitmap (magenta-keyed)
     std::unordered_map<u32, u32> guildEmblemVer_;        // guildId -> emblem version requested/cached

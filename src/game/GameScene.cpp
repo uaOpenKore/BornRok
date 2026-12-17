@@ -2599,14 +2599,13 @@ void GameScene::onExit(Application& app) {
     dynBlocked_.clear();
     mapEffects_.clear();
     mapStrFx_.clear();
-    for (auto& [nameid, img] : itemIcons_) img.tex.destroy();  // free cached shop icons
-    itemIcons_.clear();
-    for (auto& [nameid, img] : itemCollections_) img.tex.destroy();  // free cached collection art
-    itemCollections_.clear();
+    itemIcons_.clear();        // free cached shop icons
+    itemCollections_.clear();  // free cached collection art
     for (auto& [guildId, img] : guildEmblems_) img.tex.destroy();  // free cached guild emblems
     guildEmblems_.clear();
-    for (auto& [si, img] : statusIcons_) img.tex.destroy();  // free cached status-effect icons
-    statusIcons_.clear();
+    statusIcons_.clear();  // free cached status-effect icons
+    skillIcons_.clear();
+    uiimg::cancelAll();  // none loading for this scene any more
     activeStatus_.clear();
     cutinTex_.tex.destroy();  // free the NPC cutin illust
     cutinImage_.clear();
@@ -11967,94 +11966,56 @@ void GameScene::loadDmgDigits(Application& app) {
 }
 
 const ui::UiImage* GameScene::itemIcon(Application& app, u32 nameid) {
-    if (auto it = itemIcons_.find(nameid); it != itemIcons_.end())
-        return it->second.valid() ? &it->second : nullptr;  // cached (incl. a negative result)
-    ui::UiImage img;  // invalid by default
-    const std::string path = app.itemDb().iconPath(nameid);
-    if (!path.empty())
-        if (auto bytes = app.vfs().readPreferPng(path))  // HD .webp/.png over the .bmp (S.: item icons too)
-            if (auto dec = decodeImage(*bytes); dec && dec->valid()) {  // PNG/WebP/BMP/TGA by magic
-                applyMagentaKey(*dec);
-                img.w = static_cast<int>(dec->width);
-                img.h = static_cast<int>(dec->height);
-                img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                               dec->rgba.data(), /*smooth=*/true);  // bilinear icons, not pixelated
-            }
-    ui::UiImage& slot = itemIcons_.emplace(nameid, std::move(img)).first->second;
-    return slot.valid() ? &slot : nullptr;
+    // read + decoded on a background thread (S. 17.12): null until it is in; HD .webp/.png over the .bmp
+    return itemIcons_.get(app.vfs(), nameid, [&] {
+        std::vector<std::string> ps;
+        if (std::string path = app.itemDb().iconPath(nameid); !path.empty()) ps.push_back(std::move(path));
+        return ps;
+    }, /*magenta=*/true);
 }
 
 // The large COLLECTION illustration shown in the item-description popup (S.: "нету изображения итема").
 // data/texture/<유저인터페이스>/collection/<resname>.bmp, magenta-keyed; cards have their own too.
 // Cached (incl. negative result) so a missing collection art doesn't re-decode every frame.
 const ui::UiImage* GameScene::itemCollection(Application& app, u32 nameid) {
-    if (auto it = itemCollections_.find(nameid); it != itemCollections_.end())
-        return it->second.valid() ? &it->second : nullptr;
-    ui::UiImage img;  // invalid by default (negative-cached)
-    // Try the item COLLECTION illustration first, then the CARD illustration (cardbmp/) -- a card is an
-    // item, and roBrowser draws its image from cardbmp/, not collection/ (S.: "карты в инфо должны
-    // показывать карту").
-    for (const std::string& path : {app.itemDb().collectionPath(nameid),    // classic <유저인터페이스>/collection/
-                                    app.itemDb().collectionPathHd(nameid),  // HD-pack flat data/texture/collection/
-                                    app.itemDb().cardIllustPath(nameid),    // real cardbmp/ill_<mob>_card
-                                    app.itemDb().cardImagePath(nameid)}) {
-        if (path.empty()) continue;
-        if (auto bytes = app.vfs().readPreferPng(path))
-            if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
-                applyMagentaKey(*dec);
-                img.w = static_cast<int>(dec->width);
-                img.h = static_cast<int>(dec->height);
-                img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                               dec->rgba.data(), /*smooth=*/true);
-                break;
-            }
-    }
-    ui::UiImage& slot = itemCollections_.emplace(nameid, std::move(img)).first->second;
-    return slot.valid() ? &slot : nullptr;
+    // read + decoded on a background thread (S. 17.12): null until it is in
+    return itemCollections_.get(app.vfs(), nameid, [&] {
+        // the item COLLECTION illustration first, then the CARD illustration (cardbmp/) -- a card is an item, and
+        // roBrowser draws its image from cardbmp/, not collection/ (S.: "карты в инфо должны показывать карту")
+        std::vector<std::string> ps;
+        for (std::string path : {app.itemDb().collectionPath(nameid),    // classic <유저인터페이스>/collection/
+                                 app.itemDb().collectionPathHd(nameid),  // HD-pack flat data/texture/collection/
+                                 app.itemDb().cardIllustPath(nameid),    // real cardbmp/ill_<mob>_card
+                                 app.itemDb().cardImagePath(nameid)})
+            if (!path.empty()) ps.push_back(std::move(path));
+        return ps;
+    }, /*magenta=*/true);
 }
 
 const ui::UiImage* GameScene::skillIcon(Application& app, const std::string& name) {
-    // RO skill icons live at <유저인터페이스>/item/<INTERNAL_NAME>.bmp (roBrowser SkillList.js).
-    if (auto it = skillIcons_.find(name); it != skillIcons_.end())
-        return it->second.valid() ? &it->second : nullptr;  // cached (incl. negative result)
-    ui::UiImage img;
+    // RO skill icons live at <유저인터페이스>/item/<INTERNAL_NAME>.bmp (roBrowser SkillList.js); read + decoded on a
+    // background thread (S. 17.12): null until it is in
     static const std::string kItemDir =
         "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/";
     // Server-added skills without an icon of their own borrow a look-alike (S. 2026-12-14: Return To Eclage,
     // the Fairy Wing skill 1020, shows the Teleport icon).
     static const std::unordered_map<std::string, std::string> kIconAlias = {{"ECLAGE_RECALL", "AL_TELEPORT"}};
-    auto bytes = app.vfs().readPreferPng(kItemDir + name + ".bmp");  // hi-res .png over .bmp (S.)
-    if (!bytes)
-        if (auto a = kIconAlias.find(name); a != kIconAlias.end()) bytes = app.vfs().readPreferPng(kItemDir + a->second + ".bmp");
-    if (bytes)
-        if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
-            applyMagentaKey(*dec);
-            img.w = static_cast<int>(dec->width);
-            img.h = static_cast<int>(dec->height);
-            img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                           dec->rgba.data(), /*smooth=*/true);
-        }
-    ui::UiImage& slot = skillIcons_.emplace(name, std::move(img)).first->second;
-    return slot.valid() ? &slot : nullptr;
+    return skillIcons_.get(app.vfs(), name, [&] {
+        std::vector<std::string> ps{kItemDir + name + ".bmp"};
+        if (auto a = kIconAlias.find(name); a != kIconAlias.end()) ps.push_back(kItemDir + a->second + ".bmp");
+        return ps;
+    }, /*magenta=*/true);
 }
 
 const ui::UiImage* GameScene::statusIcon(Application& app, u16 si) {
-    if (auto it = statusIcons_.find(si); it != statusIcons_.end())
-        return it->second.valid() ? &it->second : nullptr;  // cached (incl. a negative result)
-    ui::UiImage img;
-    if (const StatusDef* d = statusDef(si); d && d->tga[0]) {  // empty tga -> no asset, use the chip
-        // Status icons are .tga under data/texture/effect/ (roBrowser StatusIcons.js). The TGA
-        // decoder keys 24-bit magenta itself, so no separate magenta pass is needed here.
-        if (auto bytes = app.vfs().readPreferPng(std::string("data/texture/effect/") + d->tga))
-            if (auto dec = decodeImage(*bytes); dec && dec->valid()) {  // hi-res .png over .tga (S.)
-                img.w = static_cast<int>(dec->width);
-                img.h = static_cast<int>(dec->height);
-                img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                               dec->rgba.data(), /*smooth=*/true);
-            }
-    }
-    ui::UiImage& slot = statusIcons_.emplace(si, std::move(img)).first->second;
-    return slot.valid() ? &slot : nullptr;
+    // Status icons are .tga under data/texture/effect/ (roBrowser StatusIcons.js). The TGA decoder keys 24-bit
+    // magenta itself, so no separate magenta pass. Read + decoded on a background thread (S. 17.12).
+    return statusIcons_.get(app.vfs(), si, [&] {
+        std::vector<std::string> ps;
+        if (const StatusDef* d = statusDef(si); d && d->tga[0])  // empty tga -> no asset, use the chip
+            ps.push_back(std::string("data/texture/effect/") + d->tga);
+        return ps;
+    }, /*magenta=*/false);
 }
 
 // Spawn a particle burst for a coded skill that has no .str (roBrowser shows nothing for these, but

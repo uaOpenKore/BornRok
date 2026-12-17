@@ -274,6 +274,8 @@ public:
     bool healLowest() const { return healLowest_; }
     u8 allNames() const { return allNames_; }  // uaRO-HD names over everyone: 1 mobs 2 NPCs 4 players 8 companions
     u8 overheadBars() const { return overBars_; }  // uaRO-HD: 1 ours, 2 party, 4 numbers, 8 10 % ticks, 16 hide at full
+    u8 cardExtras() const { return cardExtras_; }  // uaRO-HD target card: 1 whom it hits, 2 boss frame
+    void setCardExtras(u8 m) { cardExtras_ = m; saveConfig(); }
     void setOverheadBars(u8 m) { overBars_ = m; saveConfig(); }
     void setAllNames(u8 m) { allNames_ = m; saveConfig(); }
     void setHealLowest(bool on) { healLowest_ = on; saveConfig(); }
@@ -489,7 +491,7 @@ private:
     bool tabNotOthers_ = false, tabSkipPlants_ = false, tabMvpFirst_ = false;
     bool tabSkipPassive_ = false, nextAfterKill_ = false;
     bool healLowest_ = false;
-    u8 allNames_ = 0, overBars_ = 0;  // uaRO-HD: Heal / Potion Pitcher keys go to the lowest-HP party member
+    u8 allNames_ = 0, overBars_ = 0, cardExtras_ = 0;  // uaRO-HD: Heal / Potion Pitcher keys go to the lowest-HP party member
     int maxRamPct_ = 95, maxVramPct_ = 95;
     bool texCompress_ = true;  // uaRO-HD: Tab skips passive monsters / next target on a kill
     int dmgAlpha_ = 100, dmgMotion_ = 0;

@@ -18,6 +18,7 @@ struct Mob {
     std::uint32_t drop0;  std::uint8_t dropN;   // kDrops[drop0 .. drop0 + dropN)
     std::uint32_t spawn0; std::uint16_t spawnN; // kSpawns[spawn0 .. spawn0 + spawnN)
     std::uint8_t aggressive;                    // mob_db Mode & 0x04: attacks first
+    std::uint8_t boss;                          // mob_db Mode & 0x20 and no MVP exp: a boss (not an MVP)
 };
 struct Item {
     std::uint32_t id;

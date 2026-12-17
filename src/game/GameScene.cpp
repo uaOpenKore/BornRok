@@ -5443,6 +5443,8 @@ void GameScene::pumpStream(Application& app) {
                         if (ad.dst != 0) actorTarget_[ad.src] = ad.dst;
                         if (ad.dst == app.session().accountId) hitMeAt_[ad.src] = time_;  // walk-mode targeting
                         noteFight(app, ad.src, ad.dst);  // uaRO-HD "Tab: not others' monsters"
+                        if (ad.dst != 0 && isMobActor(ad.src) && !isMobActor(ad.dst))
+                            mobLastHit_[ad.src] = {ad.dst, time_};  // uaRO-HD 'whom your target hits'
                         if (ad.src == app.session().accountId) {
                             huntHit(ad.dst, static_cast<i64>(ad.damage) + ad.damage2);
                             playerAttackStart_ = time_;
@@ -28575,16 +28577,32 @@ void GameScene::mvpAnnounce(const std::string& text) {
 // level, element (in its colour) with its level, race and size from the embedded Reference, the HP bar the server
 // sends (show_mob_info) and an MVP mark, with the monster's own sprite on the left. A click opens its Reference card.
 void GameScene::drawTargetCard(Application& app) {
-    if (!attackTarget_ || !isMobActor(attackTarget_)) return;
-    const auto ait = actors_.find(attackTarget_);
-    if (ait == actors_.end() || ait->second.dyingUntil > 0) return;
-    const u16 cls = ait->second.info.class_;
     static std::unordered_map<u32, const ref::Mob*> byId;
     if (byId.empty()) {
         std::size_t n = 0;
         const ref::Mob* m = ref::mobs(n);
         for (std::size_t i = 0; i < n; ++i) byId[m[i].id] = &m[i];
     }
+    const u8 extras = app.cardExtras();
+    u32 gid = 0;
+    bool autoBoss = false;  // no target of ours: a boss / MVP nearby shown on its own (uaRO-HD 'boss frame')
+    if (gid && isMobActor(gid)) {
+        gid = gid;
+    } else if (extras & 2) {
+        float bd = 15.0f * 15.0f * 0.25f;  // 15 cells (a cell = 0.5 world units)
+        for (const auto& [g, a] : actors_) {
+            if (a.dyingUntil > 0 || !isMobActor(g) || bossCardHidden_.count(g)) continue;
+            const auto mi = byId.find(a.info.class_);
+            if (mi == byId.end() || !(mi->second->mvp || mi->second->boss)) continue;
+            const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
+            if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; gid = g; }
+        }
+        autoBoss = gid != 0;
+    }
+    if (!gid) return;
+    const auto ait = actors_.find(gid);
+    if (ait == actors_.end() || ait->second.dyingUntil > 0) return;
+    const u16 cls = ait->second.info.class_;
     const auto mit = byId.find(cls);
     const ref::Mob* mob = mit != byId.end() ? mit->second : nullptr;
     static const char* const kRace[10] = {"Formless", "Undead", "Brute", "Plant", "Insect", "Fish", "Demon",
@@ -28603,17 +28621,26 @@ void GameScene::drawTargetCard(Application& app) {
     const float w = 330.0f, h = 56.0f, x0 = (uiW - w) * 0.5f, y = 6.0f;
     const bool hov = in.hit(x0, y, w, h);
     ui::panel(sb, x0, y, w, h, ui::rgba(0, 0, 0, hov ? 215 : 185));
-    ui::border(sb, x0, y, w, h, mob && mob->mvp ? ui::rgba(230, 180, 60, 255) : ui::rgba(90, 90, 100, 255));
+    // MVP gold, boss purple (the boss frame makes them stand out more: a second, inner line)
+    const u32 frame = mob && mob->mvp ? ui::rgba(230, 180, 60, 255) : mob && mob->boss ? ui::rgba(170, 100, 230, 255)
+                                                                                   : ui::rgba(90, 90, 100, 255);
+    ui::border(sb, x0, y, w, h, frame);
+    if ((extras & 2) && mob && (mob->mvp || mob->boss)) ui::border(sb, x0 + 2.0f, y + 2.0f, w - 4.0f, h - 4.0f, frame);
     // the picture: the sprite the map already loaded for this monster (idle, facing south), fitted into a square
     const float pic = h - 8.0f;
     sb.draw(x0 + 4.0f, y + 4.0f, pic, pic, ui::rgba(28, 28, 34, 200));
     ait->second.sprite.renderFit(sb, x0 + 5.0f, y + 5.0f, pic - 2.0f, pic - 2.0f, 1.0f);
     const float x = x0 + pic + 6.0f, tw = w - pic - 6.0f;  // the text column right of the picture
     std::string name;
-    if (const auto nit = names_.find(attackTarget_); nit != names_.end() && !nit->second.empty()) name = nit->second;
+    if (const auto nit = names_.find(gid); nit != names_.end() && !nit->second.empty()) name = nit->second;
     else if (mob) name = mob->name;
     const u32 lv = ait->second.info.level > 0 ? ait->second.info.level : (mob ? mob->lv : 0);
-    std::string head = (mob && mob->mvp ? "[MVP] " : "") + name + (lv ? "  Lv." + std::to_string(lv) : std::string());
+    std::string head = (mob && mob->mvp ? "[MVP] " : mob && mob->boss && (extras & 2) ? "[Boss] " : "") + name +
+                       (lv ? "  Lv." + std::to_string(lv) : std::string());
+    if ((extras & 2) && mob && (mob->mvp || mob->boss)) {  // how far, in cells
+        const float dx = ait->second.pos.x - playerPos_.x, dz = ait->second.pos.z - playerPos_.z;
+        head += "  \xC2\xB7 " + std::to_string(static_cast<int>(std::sqrt(dx * dx + dz * dz) * 2.0f + 0.5f)) + " cells";
+    }
     font.draw(sb, x + 4.0f, y + 4.0f, 1.3f, ui::rgba(255, 235, 150, 255), head);
     if (mob) {
         const int ele = mob->ele % 20, elv = std::max(1, mob->ele / 20);
@@ -28623,7 +28650,7 @@ void GameScene::drawTargetCard(Application& app) {
                                (mob->size < 3 ? kSize[mob->size] : "?");
         font.draw(sb, x + 4.0f + font.width(es, 1.0f) + 12.0f, y + 21.0f, 1.0f, ui::rgba(200, 200, 210, 255), rs);
     }
-    if (const auto hit = mobHpPct_.find(attackTarget_); hit != mobHpPct_.end()) {
+    if (const auto hit = mobHpPct_.find(gid); hit != mobHpPct_.end()) {
         const float bw = tw - 12.0f, bh = 8.0f, bx = x + 4.0f, by = y + h - 13.0f;
         const float frac = std::clamp(hit->second / 100.0f, 0.0f, 1.0f);
         sb.draw(bx, by, bw, bh, ui::rgba(38, 38, 44, 230));
@@ -28642,7 +28669,7 @@ void GameScene::drawTargetCard(Application& app) {
     }
     if (mob) {  // tameable: the chance of its taming item right now (my level + LUK, its HP)
         u32 lure = 0;
-        const auto hp = mobHpPct_.find(attackTarget_);
+        const auto hp = mobHpPct_.find(gid);
         const int tc = serverTameChance(mob->id, static_cast<int>(mob->lv), baseLevel_, cstat_.luk + cstat_.bonusLuk,
                                         hp != mobHpPct_.end() ? hp->second : 100, &lure);
         if (tc > 0) {
@@ -28652,6 +28679,38 @@ void GameScene::drawTargetCard(Application& app) {
             sb.draw(x0 + 2.0f, below - 1.0f, tw2 + 6.0f, 15.0f, ui::rgba(0, 0, 0, 140));
             font.draw(sb, x0 + 4.0f, below, 0.9f, ui::rgba(150, 230, 150, 255), b);
             below += 15.0f;
+        }
+    }
+    if (extras & 1) {  // uaRO-HD 'whom your target hits': its last victim in 5 s, from the hits the server sends
+        if (const auto lh = mobLastHit_.find(gid); lh != mobLastHit_.end() && time_ - lh->second.second <= 5.0) {
+            const u32 v = lh->second.first;
+            std::string who;
+            u32 col = ui::rgba(230, 230, 230, 255);
+            if (v == app.session().accountId) {
+                who = "you";
+                col = ui::rgba(255, 120, 110, 255);
+            } else {
+                for (const net::PartyMember& m : party_)
+                    if (m.accountId == v) { who = m.name + " (party)"; col = ui::rgba(120, 235, 120, 255); }
+                if (who.empty()) {
+                    const auto nit = names_.find(v);
+                    who = nit != names_.end() && !nit->second.empty() ? nit->second : std::string("another player");
+                }
+            }
+            const std::string hs = "Hits: " + who;
+            sb.draw(x0 + 2.0f, below - 1.0f, font.width(hs, 0.9f) + 6.0f, 15.0f, ui::rgba(0, 0, 0, 140));
+            font.draw(sb, x0 + 4.0f, below, 0.9f, col, hs);
+            below += 15.0f;
+        }
+    }
+    if (autoBoss) {  // shown on its own: an x hides it (this one, until it is gone)
+        const float bx = x0 + w - 16.0f, by = y + 2.0f;
+        const bool xh = in.hit(bx, by, 14.0f, 14.0f);
+        font.draw(sb, bx + 3.0f, by, 1.0f, xh ? ui::rgba(255, 120, 110, 255) : ui::rgba(200, 200, 200, 230), "x");
+        if (xh && in.mousePressed) {
+            bossCardHidden_.insert(gid);
+            uiBlockRects_.push_back({x0, y, w, h});
+            return;
         }
     }
     if (hov && mob) {

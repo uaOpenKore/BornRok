@@ -282,10 +282,11 @@ with open(OUT, "w", encoding="utf-8") as o:
     o.write('    {"", 0, 0}};\n\nstatic const Mob kMobs[] = {\n')
     for mid in mob_ids:
         m = mobs[mid]
-        o.write("    {%d, %s, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d},\n" % (
+        o.write("    {%d, %s, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d},\n" % (
             mid, cstr(m["name"]), m["lv"], m["hp"], m["exp"], m["jexp"], m["atk1"], m["atk2"], m["df"], m["mdf"],
             m["size"], m["race"], m["ele"], 1 if m["mexp"] > 0 else 0, dofs[mid], len(m["drops"]), sofs[mid],
-            len(spawns.get(mid, {})), 1 if m["mode"] & 0x04 else 0))
+            len(spawns.get(mid, {})), 1 if m["mode"] & 0x04 else 0,
+            1 if (m["mode"] & 0x20) and m["mexp"] == 0 else 0))  # boss: mob_db Mode 0x20, not an MVP
     o.write("};\n\nstatic const Item kItems[] = {\n")
     for iid in item_ids:
         it = items[iid]

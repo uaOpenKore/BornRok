@@ -200,6 +200,12 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
             bgfx::RendererType::Vulkan, bgfx::RendererType::OpenGL, bgfx::RendererType::Metal};
         init.type = kTypes[cfg.renderer];
     }
+#if defined(_WIN32)
+    // Windows "Auto" = Vulkan (S. 17.12: "Vulkan по умолчанию на Windows -- ДА"); a machine where it does not
+    // start falls back to bgfx's own pick (DX11) just below.
+    else if (cfg.renderer == 0 && rendererAvailable(3))
+        init.type = bgfx::RendererType::Vulkan;
+#endif
 #endif
     glNoMsaa_ = init.type == bgfx::RendererType::OpenGL;
     bgfxc::initWindow(init, nw.nwh, nw.ndt, static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());

@@ -10904,7 +10904,7 @@ void GameScene::updatePrefetch(Application& app) {
             const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)}) * W / std::max<float>(1.0f, o->w);
             const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)}) * Hh / std::max<float>(1.0f, o->h);
             const float d = ex * ex + ey * ey;
-            if (sheet_corner_only(srv, n)) {
+            if (sheet_corner_only(srv, n)) {  // diagonals: by distance among them
                 if (d >= bestDiagD) continue;
                 bestDiagD = d;
                 diagOnly = n;
@@ -10923,10 +10923,10 @@ void GameScene::updatePrefetch(Application& app) {
             sheetCells = std::sqrt(bestDiagD);
         }
     }
-    if (best && !diagSrv.empty()) {  // both (two sides): the nearer one
-        if (static_cast<float>(bestD) <= sheetCells) diagSrv.clear();
-        else best = nullptr;
-    }
+    // the ones a portal leads to first (by distance among them), then a side one with no portal -- a neighbour's
+    // neighbour by the portals, Prontera's north -- then the diagonals (S. 17.12 «в пронтере стою в центре... восток, юг
+    // и запад приоритезируются по растоянию, у северной приоритет ниже ... диагональные ещё ниже»)
+    if (best) diagSrv.clear();
     if (!diagSrv.empty()) bestName = std::move(sheetName);
     if (!best && diagSrv.empty() && inner) best = inner, bestD = innerD, bestName = std::move(innerName);
     if (!best && diagSrv.empty()) return;
@@ -11507,8 +11507,10 @@ void GameScene::trimStandby(Application& app, const std::string& srv, const std:
 }
 
 // How much a standby map matters (S. 17.12: «для диагональных локаций и локаций в графе дальше 1 снизить приоритет,
-// что бы они могли первыми выгрузится при нехватке памяти»): 0 a side / portal neighbour of the current map, 1 a
-// diagonal one, 2 drawn beside but further on in the graph (a neighbour's neighbour), 3 not drawn beside.
+// что бы они могли первыми выгрузится при нехватке памяти»): 0 a portal neighbour of the current map, 1 a side one
+// on the world map with no portal (a neighbour's neighbour by the portals: Prontera's north), 2 a diagonal one, 3 drawn
+// beside but further on in the graph, 4 not drawn beside. Loaded in this order, freed in the reverse one (S. 17.12
+// «выгружаются карты в обратном порядке»).
 int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool withRecede) const {
     // behind a portal the player is right by (an interior's door too): wanted most
     u16 px = 0, py = 0;
@@ -11517,17 +11519,17 @@ int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool wi
             if (l->to == sm.srv &&
                 std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py)) <= kUrgentCells)
                 return 0;
-    if (!sm.beside) return 3;
+    if (!sm.beside) return 4;
     int rank = 0;
     const std::vector<std::string> direct = warp_neighbors(srv);
     if (std::find(direct.begin(), direct.end(), sm.srv) == direct.end()) {
         const std::vector<std::string> sheet = sheet_touching_neighbors(srv);
-        if (std::find(sheet.begin(), sheet.end(), sm.srv) == sheet.end()) rank = 2;
-        else rank = sheet_corner_only(srv, sm.srv) ? 1 : 0;
+        if (std::find(sheet.begin(), sheet.end(), sm.srv) == sheet.end()) rank = 3;
+        else rank = sheet_corner_only(srv, sm.srv) ? 2 : 1;
     }
     // walked away from (S. 17.12 «снижать приоритет соседей, если от них отдаляешься»): one rank lower; a side
     // neighbour only once he is 100+ cells from it (by its rim it must stay)
-    if (withRecede && sm.receding && (rank > 0 || sm.gap > 50.0f)) rank = std::min(3, rank + 1);
+    if (withRecede && sm.receding && (rank > 1 || sm.gap > 50.0f)) rank = std::min(4, rank + 1);
     return rank;
 }
 
@@ -11536,8 +11538,8 @@ int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool wi
 // ресурсов», «у соседа соседа приоритет ниже, чем у прямого соседа») -- and walked away from before not within a kind.
 int GameScene::standbyFreeKey(const std::string& srv, const StandbyMap& sm) const {
     const int kind = standbyRank(srv, sm, false);
-    if (kind == 0 && standbyRank(srv, sm, true) == 0) return 0;  // by his side / by a portal he is at
-    return kind * 2 + (sm.receding ? 1 : 0);
+    if (kind <= 1 && standbyRank(srv, sm, true) == kind) return 0;  // a side one he is not walking away from: stays
+    return 1 + kind * 2 + (sm.receding ? 1 : 0);
 }
 
 float GameScene::standbyGap(const StandbyMap& sm) const {
@@ -11615,7 +11617,8 @@ void GameScene::checkMemLimits(Application& app) {
         }
         if (far != standby_.end()) {
             (void)farRank;
-            static const char* const kWhy[] = {"side", "diagonal", "a neighbour's neighbour", "not drawn beside"};
+            static const char* const kWhy[] = {"side", "side with no portal", "diagonal", "a neighbour's neighbour",
+                                               "not drawn beside"};
             log::info("[seamless] freeing '{}' ({}{}, {:.0f} cells away; over the memory limit; {} in standby)", far->name,
                       kWhy[standbyRank(srv, *far, false)], far->receding ? ", walked away from" : "",
                       standbyGap(*far) * 2.0f, standby_.size() - 1);

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/BcEncode.hpp"
+#include "core/PrepStats.hpp"
 #include "render/SamplerFilter.hpp"
 
 namespace uaro {
@@ -13,6 +14,7 @@ namespace uaro {
 // Compress `chain` (a full RGBA8 mip chain of a w x h texture) in place; `fmt` gets the bc::Format it is in now.
 // Left as RGBA8 when compression is off or the size is no multiple of 4 (D3D wants whole blocks at level 0).
 inline void compressMipChain(std::vector<u8>& chain, u32 w, u32 h, u8& fmt) {
+    prepstat::Timer pt(prepstat::Bc);
     fmt = static_cast<u8>(bc::Format::RGBA8);
     if (!g_texCompress || w < 4 || h < 4 || (w & 3) != 0 || (h & 3) != 0) return;
     if (chain.size() < static_cast<usize>(w) * h * 4) return;

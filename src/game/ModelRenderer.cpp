@@ -1,4 +1,5 @@
 #include "game/ModelRenderer.hpp"
+#include "core/PrepStats.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -96,6 +97,7 @@ Mat4 animRotAt(const std::vector<RsmRotKey>& keys, i32 animLen, double timeSec) 
 // Tightly-packed RGBA mip chain (2x2 box filter), so opaque building textures can use
 // mipmaps + anisotropic filtering instead of shimmering at distance (S.: trilinear on the map).
 std::vector<u8> buildMipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
+    prepstat::Timer pt(prepstat::Mips);
     std::vector<u8> out(rgba0), prev(rgba0);
     u32 pw = w, ph = h;
     while (pw > 1 || ph > 1) {
@@ -136,6 +138,7 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     // and report the worst one's RGB — that pins the exact colour of the leftover pink so the key/despill
     // thresholds can be matched to it instead of guessed.
     if (dbgName) {
+        prepstat::Timer ptd(prepstat::Diag);  // the leftover-pink scan (a diagnostic)
         usize resid = 0;
         int wr = 0, wg = 0, wb = 0, worst = 0;
         const usize np = static_cast<usize>(img->width) * img->height;
@@ -231,7 +234,9 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
     };
     const unsigned nThreads = std::max(1u, threads);
     std::vector<std::thread> pool;
-    for (unsigned t = 1; t < nThreads && t < names.size(); ++t) pool.emplace_back(work);
+    prepstat::Stats* const ps = prepstat::t_cur;
+    for (unsigned t = 1; t < nThreads && t < names.size(); ++t)
+        pool.emplace_back([&work, ps] { prepstat::onHelper(ps, work); });
     work();
     for (auto& t : pool) t.join();
     for (usize i = 0; i < names.size(); ++i) prepared[names[i]] = std::move(results[i]);

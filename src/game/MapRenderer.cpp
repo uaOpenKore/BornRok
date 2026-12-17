@@ -1,4 +1,5 @@
 #include "game/MapRenderer.hpp"
+#include "core/PrepStats.hpp"
 #include "core/math/Frustum.hpp"
 
 #include "core/FrameProf.hpp"
@@ -40,6 +41,7 @@ constexpr u64 kGroundTexFlags = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_
 // upscaled tile needs no logical bookkeeping -- just denser pixels. No-op when the toggle is off.
 void xbrUpscaleImage(Image& img) {
     if (!g_xbrUpscale || !img.valid()) return;
+    prepstat::Timer pt(prepstat::KeyXbr);
     const int w = static_cast<int>(img.width), h = static_cast<int>(img.height);
     // A tile that is already hi-res (texture_x4 pack: 1024 px instead of RO's 256) gains nothing from a
     // pixel-art upscale -- it only became a 4096x4096 texture (64 MB + mips each) and most of a 25 s map
@@ -68,6 +70,7 @@ void xbrUpscaleImage(Image& img) {
 // Build a tightly-packed RGBA mip chain (2x2 box filter) so ground textures can
 // use mipmaps + anisotropic filtering — removes the shimmer/moire at distance.
 std::vector<u8> buildMipChain(const Image& img) {
+    prepstat::Timer pt(prepstat::Mips);
     std::vector<u8> out(img.rgba);  // level 0
     std::vector<u8> prev = img.rgba;
     u32 pw = img.width, ph = img.height;
@@ -107,6 +110,7 @@ MapPrep::Tile groundTile(Image keyed) {
 }
 // Half size per side (low video memory, MapPrep::half), never under 16.
 void halveImage(Image& img) {
+    prepstat::Timer pt(prepstat::Resize);
     if (!img.valid()) return;
     const u32 m = std::max(img.width, img.height);
     if (m > 32) downscaleToMaxDim(img, m / 2);
@@ -120,7 +124,8 @@ void parallelFor(usize n, unsigned threads, F&& work) {
         for (usize i; (i = next.fetch_add(1)) < n;) work(i);
     };
     std::vector<std::thread> pool;
-    for (unsigned t = 1; t < threads && t < n; ++t) pool.emplace_back(run);
+    prepstat::Stats* const ps = prepstat::t_cur;  // the helpers work for the same prepare (S. 17.12 measuring)
+    for (unsigned t = 1; t < threads && t < n; ++t) pool.emplace_back([&run, ps] { prepstat::onHelper(ps, run); });
     run();
     for (auto& t : pool) t.join();
 }
@@ -144,6 +149,8 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     using LoadClock = std::chrono::steady_clock;
     const auto t0 = LoadClock::now();
     threads = std::max(1u, threads);
+    prepstat::Stats pst;
+    prepstat::Bind pbind(&pst);
     // The filler is healed only on a map of the world sheet (one that can have neighbours beside it): a dungeon's
     // maze walls are topped with that same BLACK / BACKSIDE picture (in_sphinx1, moc_pryd01: S. 17.12 «нету стен у
     // лабиринта»), and healing them laid the maze flat.
@@ -268,6 +275,23 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     p->water = WaterRenderer::decodeFrames(vfs, p->map);
     p->grass = GrassRenderer::prepare(p->map, !p->water.empty());  // the tufts + their mesh (CPU), off the game thread
     p->msCpu = std::chrono::duration<double, std::milli>(LoadClock::now() - t1).count();
+    {  // S. 17.12 («делай замер»): what a disk cache of converted textures would save -- thread time by kind
+        const auto ms = [&](prepstat::Kind k) { return static_cast<double>(pst.ns[k].load()) / 1e6; };
+        const double all = p->msRead + p->msCpu + static_cast<double>(pst.poolNs.load()) / 1e6;
+        double kinds = 0.0;
+        for (int k = 0; k < prepstat::kKinds; ++k) kinds += ms(static_cast<prepstat::Kind>(k));
+        const double conv = ms(prepstat::Decode) + ms(prepstat::KeyXbr) + ms(prepstat::Resize) + ms(prepstat::Mips) +
+                            ms(prepstat::Bc);
+        log::info("MapRenderer: '{}' prepare thread time {} ms ({} threads): decode {}, key/xBR {}, resize {}, mips {}, "
+                  "BC {}, relief {}, pink scan {}, the rest {} (reads, meshes, lightmap, water, grass); a disk cache "
+                  "would save about {} ms = {}%",
+                  mapName, static_cast<int>(all), threads, static_cast<int>(ms(prepstat::Decode)),
+                  static_cast<int>(ms(prepstat::KeyXbr)), static_cast<int>(ms(prepstat::Resize)),
+                  static_cast<int>(ms(prepstat::Mips)), static_cast<int>(ms(prepstat::Bc)),
+                  static_cast<int>(ms(prepstat::Relief)), static_cast<int>(ms(prepstat::Diag)),
+                  static_cast<int>(std::max(0.0, all - kinds)), static_cast<int>(conv + ms(prepstat::Relief)),
+                  all > 0.0 ? static_cast<int>((conv + ms(prepstat::Relief)) * 100.0 / all) : 0);
+    }
     return p;
 }
 

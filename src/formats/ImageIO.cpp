@@ -1,4 +1,5 @@
 #include "formats/ImageIO.hpp"
+#include "core/PrepStats.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,7 @@ bool hasTransparentPixels(const std::vector<u8>& rgba) {
 bool hasTransparentPixels(const Image& img) { return hasTransparentPixels(img.rgba); }
 
 usize keyAndDespillMagenta(Image& img) {
+    prepstat::Timer pt(prepstat::KeyXbr);
     const int w = static_cast<int>(img.width), h = static_cast<int>(img.height);
     if (w <= 0 || h <= 0 || img.rgba.size() < static_cast<usize>(w) * h * 4) return 0;
     // Content moving to .webp-with-alpha: if the texture already has a real alpha channel, it is a
@@ -150,6 +152,7 @@ bool imageSize(const std::vector<u8>& bytes, u32& w, u32& h) {
 }
 
 std::optional<Image> decodeImage(const std::vector<u8>& bytes) {
+    prepstat::Timer pt(prepstat::Decode);
     if (bytes.size() >= 8 && bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' &&
         bytes[3] == 'G')
         return Png::decode(bytes);  // PNG
@@ -165,6 +168,7 @@ std::optional<Image> decodeImage(const std::vector<u8>& bytes) {
 }
 
 Image normalFromLuminance(const Image& diffuse, float strength) {
+    prepstat::Timer pt(prepstat::Relief);
     // Classic "bump from diffuse" (S.): pixel luminance = height field; the Sobel gradient
     // of that field becomes the tangent-space normal (RGB = n*0.5+0.5, Z up), so the #107
     // shaders consume it unchanged. A hand-authored _n.png wins over this at the call sites.
@@ -212,6 +216,7 @@ std::string normalMapPath(const std::string& diffusePath) {
 }
 
 void downscaleToMaxDim(Image& img, u32 maxDim) {
+    prepstat::Timer pt(prepstat::Resize);
     if (maxDim == 0 || !img.valid()) return;
     while (img.width > maxDim || img.height > maxDim) {
         const u32 w = img.width, h = img.height;

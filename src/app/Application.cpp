@@ -726,6 +726,24 @@ void Application::applyDyeGuide(bool detect) {
     CharacterActor::setDyeGuide(guide);
 }
 
+void Application::applyLowSpecPrefetchDefault() {
+    if (lowSpecChecked_) return;
+    lowSpecChecked_ = true;
+    if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
+    const MemInfo mi = readMemInfo();
+    const bgfx::Stats* st = bgfx::getStats();
+    const double ramMb = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) / 1024.0 : 0.0;
+    const double vramMb = st && st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1048576.0 : 0.0;
+    const bool weak = (ramMb > 0.0 && ramMb < 4096.0) || (vramMb > 0.0 && vramMb < 1536.0);
+    // only ever turned off here: a player who switched it off before Settings marked his choice keeps it off
+    const bool was = warpPrefetch_;
+    if (weak) warpPrefetch_ = false;
+    log::info("settings: neighbour maps' loading {}{} (RAM {} MB, video memory {} MB{}; off by default under 4096 / 1536)",
+              warpPrefetch_ ? "on" : "off", weak ? " -- a weak PC" : "", static_cast<int>(ramMb),
+              static_cast<int>(vramMb), vramMb > 0.0 ? "" : " -- not reported");
+    if (was != warpPrefetch_) saveConfig();
+}
+
 void Application::loadConfig() {
     bool langInCfg = false;      // did the file pin a language? if not, auto-detect from the OS locale
     bool gamemodeInCfg = false;  // did the file pin a control mode? if not, auto-pick (touch on Android)
@@ -861,6 +879,7 @@ void Application::loadConfig() {
             else if (key == "footprints") footprints_ = (v != 0.0f);  // footprints on sand
             else if (key == "seamlesswarp") seamlessWarp_ = (v != 0.0f);  // map change w/o loading screen
             else if (key == "warpprefetch") warpPrefetch_ = (v != 0.0f);  // prepare the map behind a near portal
+            else if (key == "warpprefetchuser") warpPrefetchUser_ = (v != 0.0f);
             else if (key == "dmgshort") dmgShort_ = (v != 0.0f);
             else if (key == "clock") clock_ = (v != 0.0f);
             else if (key == "mobcasts") mobCasts_ = (v != 0.0f);
@@ -1138,6 +1157,7 @@ void Application::saveConfig() const {
         << "skillcursor " << (skillOnCursor_ ? 1 : 0) << "\n"
         << "seamlesswarp " << (seamlessWarp_ ? 1 : 0) << "\n"
         << "warpprefetch " << (warpPrefetch_ ? 1 : 0) << "\n"
+        << "warpprefetchuser " << (warpPrefetchUser_ ? 1 : 0) << "\n"
         << "footprints " << (footprints_ ? 1 : 0) << "\n"
         << "mouseinvy " << (mouseInvertY_ ? 1 : 0) << "\n"
         << "mouselocky " << (mouseLockY_ ? 1 : 0) << "\n"

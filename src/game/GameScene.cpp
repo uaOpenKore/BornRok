@@ -2529,6 +2529,7 @@ void GameScene::applySkyColor(Application& app) {
 }
 
 void GameScene::onEnter(Application& app) {
+    app.applyLowSpecPrefetchDefault();  // the login screens ran frames: the driver has told its memory
     auto& s = app.session();
     mapBase_ = renderMapName(app.vfs(), stripExt(s.mapName));  // y_airport/airplane_01 render as their clone map
     phase_ = Phase::Connecting;

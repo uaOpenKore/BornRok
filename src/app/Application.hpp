@@ -248,7 +248,10 @@ public:
     // The neighbour maps' loading can be turned off in Settings (S. 16.12: for weak PCs); only where it runs at all.
     bool warpPrefetchAvailable() const { return kWarpPrefetchPlatform; }
     bool warpPrefetchOn() const { return warpPrefetch_; }
-    void setWarpPrefetch(bool on) { warpPrefetch_ = on; saveConfig(); }
+    void setWarpPrefetch(bool on) { warpPrefetch_ = on, warpPrefetchUser_ = true; saveConfig(); }
+    // Until the player sets it himself: off on a PC under 1.5 GB of video memory or 4 GB of RAM (S. 17.12). Once the
+    // driver has reported its memory (a few frames in); no-op after the first call.
+    void applyLowSpecPrefetchDefault();
     // Footprints on sand behind walking units (uaRO-HD 3.0.25).
     bool footprints() const { return footprints_; }
     void setFootprints(bool on) { footprints_ = on; saveConfig(); }
@@ -507,6 +510,8 @@ private:
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD
     bool seamlessWarp_ = false;   // off by default, like uaRO-HD
     bool warpPrefetch_ = true;    // see warpPrefetch()
+    bool warpPrefetchUser_ = false;  // set in Settings (game.cfg "warpprefetchuser 1"): no low-spec default over it
+    bool lowSpecChecked_ = false;
     bool footprints_ = true;
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)

@@ -797,6 +797,8 @@ void ModelRenderer::destroy() {
 namespace {
 constexpr f32 kNeighborSmallFar = 50.0f;  // world units (ground cells) = 100 map cells
 constexpr f32 kNeighborSmallW = 1.5f;     // world units = 3 map cells across
+constexpr f32 kNeighborFar = 200.0f;      // world units = 400 map cells (S. 17.12: simplified past that)
+constexpr f32 kNeighborFarW = 4.0f;       // world units = 8 map cells across
 }  // namespace
 
 void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
@@ -876,9 +878,9 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         // player only what is wider than kNeighborSmallW is drawn there (houses, trees, walls); our own map whole.
         if (offset) {
             const f32 ox = place0.m[12] - playerPos.x, oz = place0.m[14] - playerPos.z;
-            if (ox * ox + oz * oz > kNeighborSmallFar * kNeighborSmallFar &&
-                M.radiusXZ * 0.1f * P.sxz * 2.0f < kNeighborSmallW)
-                continue;
+            const f32 d2 = ox * ox + oz * oz, w = M.radiusXZ * 0.1f * P.sxz * 2.0f;
+            if (d2 > kNeighborSmallFar * kNeighborSmallFar && w < kNeighborSmallW) continue;
+            if (d2 > kNeighborFar * kNeighborFar && w < kNeighborFarW) continue;  // past 400 cells: the biggest only
         }
         // Frustum cull (see above).
         if (P.cull && !frustum.sphereVisible(P.center, P.radius)) continue;

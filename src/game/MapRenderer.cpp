@@ -857,8 +857,13 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
     const Frustum nfr = Frustum::fromViewProj(proj * view * offset);  // in the neighbour's own (mesh) space
+    // Past 400 cells of the player it is simplified (S. 17.12: «упрощать можно всё что дальше 400 клеток»): its
+    // ground without relief, only the biggest models (ModelRenderer), no grass.
+    constexpr float kFarDetail = 200.0f;  // world units = 400 map cells
+    const float plx = playerPos.x - offset.m[12], plz = playerPos.z - offset.m[14];
     for (const auto& b : map_.ground.batches) {
         if (!nfr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;  // a block outside the camera
+        const bool far = std::hypot(b.cx - plx, b.cz - plz) - b.radius > kFarDetail;
         bgfx::TextureHandle tex = white_;
         if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
             bgfx::isValid(textures_[b.textureId]))
@@ -874,6 +879,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
         if (b.textureId >= 0 && static_cast<usize>(b.textureId) < normalTextures_.size() &&
             bgfx::isValid(normalTextures_[b.textureId]) && normalTextures_[b.textureId].idx != flatNrm_.idx)
             nrm = normalTextures_[b.textureId];
+        if (far) nrm = flatNrm_;
         const float nrmParams[4] = {(nrm.idx != flatNrm_.idx && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
                                     g_normalsFactor, 0.0f, 0.0f};
         bgfx::setTexture(2, nrmSampler_, nrm, wFlags);
@@ -892,7 +898,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const Vec3 camLocal{camPos.x - t.x, camPos.y - t.y, camPos.z - t.z};
     const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
     models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
-    grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr);  // its grass too (S. 15.12), LOD-faded as ours
+    grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail);  // its grass too (S. 15.12), LOD-faded as ours
     // and its water (S. 15.12), no mirror pass (that is the current map's); one sea: at the current map's water height
     // when both have water (S. 15.12: izlude's sea stood above prt_fild08's -- the levels differ, the maps are levelled
     // by the portal's ground)

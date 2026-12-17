@@ -37,7 +37,7 @@ public:
     // map's own coordinates (the LOD fade compares them with the local vertex positions).
     // fr: the camera frustum in this grass's own space -- chunks outside it are skipped (S. 15.12).
     void render(double time, float playerX, float playerZ, const float* offset = nullptr,
-                const Frustum* fr = nullptr);
+                const Frustum* fr = nullptr, float maxDist = 0.0f);  // maxDist > 0: chunks past it left out
     // The ground's heights changed (seamless warps' rim rebuilt): each tuft set on it again, the mesh rebuilt.
     void reground(const Gnd& gnd);
 

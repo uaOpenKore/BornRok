@@ -641,7 +641,8 @@ void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd) {
     }
 }
 
-void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset, const Frustum* fr) {
+void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset, const Frustum* fr,
+                           float maxDist) {
     if (!ready_ || !g_grassEnabled) return;
     if (g_grassHeightFrac != builtHeight_ || g_grassFlowers != builtFlowers_) buildMesh(g_grassHeightFrac);
     if (quadCount_ == 0 || !bgfx::isValid(vbh_)) return;
@@ -685,7 +686,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
         bgfx::submit(0, program_);
     };
 
-    if ((lodR <= 0.5f && !fr) || chunks_.empty()) {
+    if ((lodR <= 0.5f && !fr && maxDist <= 0.0f) || chunks_.empty()) {
         submitRange(0, quadCount_);  // LOD off: draw the whole grass in one call
         return;
     }
@@ -693,6 +694,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
     for (const Chunk& ch : chunks_) {
         const float dx = ch.cx - playerX, dz = ch.cz - playerZ;
         if (lodR > 0.5f && std::sqrt(dx * dx + dz * dz) - ch.radius > lodR) continue;
+        if (maxDist > 0.0f && std::sqrt(dx * dx + dz * dz) - ch.radius > maxDist) continue;  // a neighbour's far part
         if (fr && !fr->sphereVisible(Vec3{ch.cx, ch.cy, ch.cz}, std::sqrt(ch.radius * ch.radius + ch.halfY * ch.halfY)))
             continue;
         submitRange(ch.idxStart, ch.idxCount);

@@ -20098,7 +20098,7 @@ void GameScene::render(Application& app) {
                     {volLightPos, 0.12f, 0.10f, 0.05f, R * 0.40f},  // halo: dim warm spill
                 };
                 glow_.render(0, pass.right, pass.up, volLightOn ? sun : nullptr,
-                             volLightOn ? 2u : 0u);
+                             volLightOn ? 2u : 0u, &eye);
             }
             // RSW .str effects (#32): loop each in place by wrapping the elapsed time to its duration.
             for (const MapStrFx& fx : mapStrFx_) {

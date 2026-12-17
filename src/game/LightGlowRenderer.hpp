@@ -35,8 +35,10 @@ public:
     // in world space (view matrix rows), same as the actor billboards. `extras` (optional, count =
     // extraCount) draws that many MORE glows on top of the map's lights — used for the outdoor sun,
     // built from 2 layers (a small bright yellow core + a wide dim halo) so it reads as a disc.
+    // eye given: depth-tested, each halo brought kGlowPull of its size nearer the eye -- a hill or wall between
+    // hides it, the ledge it stands by does not (S. 17.12: «источники света просвечиваются через горы»)
     void render(bgfx::ViewId view, const Vec3& right, const Vec3& up, const Glow* extras = nullptr,
-                u32 extraCount = 0) const;
+                u32 extraCount = 0, const Vec3* eye = nullptr) const;
 
 private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_glow + fs_glow

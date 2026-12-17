@@ -1,6 +1,7 @@
 #include "game/LightGlowRenderer.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "app/Application.hpp"
@@ -12,6 +13,7 @@ namespace uaro {
 namespace {
 // Master glow intensity (baked into vertex alpha) — additive, so keep modest to avoid blow-out
 // when several lights overlap. Tunable to taste.
+constexpr float kGlowPull = 2.0f;  // a halo drawn this many of its half-sizes nearer the eye (depth test)
 constexpr float kGlowIntensity = 1.8f;  // ×2 per S. — punchier warm halos; still additive/clamped
 struct GlowVert {
     f32 x, y, z, u, v;
@@ -52,7 +54,7 @@ void LightGlowRenderer::destroy() {
 }
 
 void LightGlowRenderer::render(bgfx::ViewId view, const Vec3& right, const Vec3& up,
-                              const Glow* extras, u32 extraCount) const {
+                              const Glow* extras, u32 extraCount, const Vec3* eye) const {
     if (!ready_ || !bgfx::isValid(program_)) return;
     const u32 nl = static_cast<u32>(lights_.size());
     const u32 n = nl + extraCount;  // + the optional extra glows (sun disc layers)
@@ -71,12 +73,18 @@ void LightGlowRenderer::render(bgfx::ViewId view, const Vec3& right, const Vec3&
         const Glow& L = (i >= nl) ? extras[i - nl] : lights_[i];
         const float s = L.halfSize;
         const Vec3 R = right * s, U = up * s;
+        Vec3 at = L.pos;
+        if (eye) {  // nearer the eye by a few of its sizes (never past half the way)
+            const Vec3 d = *eye - L.pos;
+            const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (len > 1e-3f) at = L.pos + d * (std::min(kGlowPull * s, len * 0.5f) / len);
+        }
         // abgr = 0xAA'BB'GG'RR (RGBA in memory); alpha carries the master intensity.
         const u32 col = (cb(kGlowIntensity) << 24) | (cb(L.b) << 16) | (cb(L.g) << 8) | cb(L.r);
-        const Vec3 c0 = L.pos + R * -1.0f + U * -1.0f;
-        const Vec3 c1 = L.pos + R * 1.0f + U * -1.0f;
-        const Vec3 c2 = L.pos + R * 1.0f + U * 1.0f;
-        const Vec3 c3 = L.pos + R * -1.0f + U * 1.0f;
+        const Vec3 c0 = at + R * -1.0f + U * -1.0f;
+        const Vec3 c1 = at + R * 1.0f + U * -1.0f;
+        const Vec3 c2 = at + R * 1.0f + U * 1.0f;
+        const Vec3 c3 = at + R * -1.0f + U * 1.0f;
         GlowVert* q = &vd[i * 4];
         q[0] = {c0.x, c0.y, c0.z, 0.0f, 0.0f, col};
         q[1] = {c1.x, c1.y, c1.z, 1.0f, 0.0f, col};
@@ -95,7 +103,8 @@ void LightGlowRenderer::render(bgfx::ViewId view, const Vec3& right, const Vec3&
     // platform/wall edge occluded from the low camera — which was most of them, so toggling Glow
     // did nothing on screen. A soft light haze reading slightly through a near wall is the RO look
     // anyway; correctness beats a per-quad-centre occlusion that erased the whole effect.
-    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD);
+    // With the eye: depth-tested after the pull above, so the ground/mountains in front hide them.
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD | (eye ? BGFX_STATE_DEPTH_TEST_LEQUAL : 0));
     bgfx::submit(view, program_);
 }
 

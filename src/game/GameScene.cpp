@@ -11456,7 +11456,10 @@ void GameScene::checkMemLimits(Application& app) {
     const double ramLimit = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) * 1024.0 * app.maxRamPct() / 100.0 : 0.0;
     double vramUsed = 0.0, vramLimit = 0.0;
     if (const bgfx::Stats* st = bgfx::getStats()) {
-        vramUsed = static_cast<double>(std::max<i64>(st->gpuMemoryUsed, st->textureMemoryUsed + st->rtMemoryUsed));
+        // what we hold (textures + render targets), not the driver's figure: on Vulkan that one never comes down when
+        // maps are freed (S. 17.12 log: 4.1-4.8 GB through every free) -> the limit was reached for good and every
+        // diagonal map went again and again
+        vramUsed = static_cast<double>(st->textureMemoryUsed + st->rtMemoryUsed);
         if (st->gpuMemoryMax > 0) vramLimit = static_cast<double>(st->gpuMemoryMax) * app.maxVramPct() / 100.0;
     }
     const double ramShare = ramLimit > 0.0 && priv > 0 ? static_cast<double>(priv) / ramLimit : 0.0;

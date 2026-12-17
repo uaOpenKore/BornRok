@@ -84,6 +84,7 @@ if(ZLIB_FOUND)
     resource/Cp949.cpp
     resource/Vfs.cpp
     resource/AssetRegistry.cpp
+    resource/TexDiskCache.cpp
     resource/ContentRoute.cpp
     resource/ItemDb.cpp
     resource/EmbeddedQuestTitles.cpp

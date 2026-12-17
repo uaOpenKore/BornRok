@@ -1,4 +1,8 @@
 #include "app/Application.hpp"
+#include "resource/TexDiskCache.hpp"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -161,6 +165,14 @@ int Application::run(const AppConfig& cfg) {
     // shader cache in cache/bgfx). Consoles: their save-data quota decides later.
     warm_.setDir((std::filesystem::path(fs::data_dir()) / "cache" / "warm").string());
     vfs_.setWarmCache(&warm_);
+    // converted map / model textures (S. 17.12 «предел бы я дал в 10 гигов»): read back instead of converted again
+    // (a phone / tablet: 2 GB of its storage)
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+    constexpr u64 kTexCacheLimit = 2ull << 30;
+#else
+    constexpr u64 kTexCacheLimit = 10ull << 30;
+#endif
+    texcache::global().open((std::filesystem::path(fs::data_dir()) / "cache" / "warm" / "tex").string(), kTexCacheLimit);
 #endif
     mountGameData();
     if (vfs_.warmCache()) {

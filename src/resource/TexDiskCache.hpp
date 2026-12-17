@@ -1,0 +1,78 @@
+#pragma once
+// Converted textures kept on disk (S. 17.12: «кешировать отконвертированные картинки на диск», limit 10 GB): a map
+// tile's or a model's texture as the GPU takes it -- keyed, xBR'd, mipped and BC-compressed -- so the next time it
+// is a file read instead of minutes of CPU over a walk (his 0.0.627 log: 80% of the prepare thread time).
+// Keyed by the source pixels / bytes themselves plus the settings that shape the result, so a changed content pack
+// or setting is simply another key; the least recently used files go past the limit. Thread-safe.
+#include <atomic>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#include "core/Types.hpp"
+
+namespace uaro::texcache {
+
+// Bump when the conversion itself changes (key/despill, xBR, mips, BC encoder): every old file is then a miss.
+constexpr u32 kFormatVersion = 1;
+
+struct Entry {
+    u16 w = 0, h = 0;
+    u8 fmt = 0;          // bc::Format of chain
+    u8 avg[4] = {0, 0, 0, 0};
+    u32 keyed = 0;       // colour-key texels punched out (model textures: cut-out or not)
+    std::vector<u8> chain;  // the mip chain as uploaded
+    std::vector<u8> rgba;   // level 0 kept as RGBA8 (a cut-out model texture: no chain)
+};
+
+// The key of `n` bytes of source (file bytes or decoded pixels) as converted by `kind` with `variant` (the settings).
+u64 keyOf(char kind, const u8* data, usize n, u64 variant);
+
+class Store {
+public:
+    Store() = default;
+    ~Store();
+    Store(const Store&) = delete;
+    Store& operator=(const Store&) = delete;
+
+    // Files under `dir` (made if missing), at most `limitBytes` of them; the ones already there are counted in the
+    // background (scanAsync) or before this returns.
+    void open(const std::string& dir, u64 limitBytes, bool scanAsync = true);
+    bool isOpen() const { return !dir_.empty(); }
+
+    std::optional<Entry> get(u64 key);
+    void put(u64 key, const Entry& e);
+
+    u64 bytes() const;
+    usize files() const;
+    std::string pathOf(u64 key) const;
+
+    std::atomic<u64> hits{0}, misses{0}, puts{0}, evicted{0};
+
+private:
+    struct Rec {
+        u64 size = 0;
+        i64 used = 0;  // file-clock ticks of the last use
+    };
+    void scan();
+    void note(u64 key, u64 size, i64 used);
+    void forget(u64 key);
+    void evictLocked();
+
+    std::string dir_;
+    u64 limit_ = 0;
+    mutable std::mutex mu_;
+    std::unordered_map<u64, Rec> recs_;
+    u64 total_ = 0;
+    std::atomic<bool> scanned_{false};
+    std::thread scanThread_;
+    std::atomic<u32> tmpSeq_{0};
+};
+
+// The game's store (cache/warm/tex); closed (every get a miss, puts ignored) until Application opens it.
+Store& global();
+
+}  // namespace uaro::texcache

@@ -5,6 +5,7 @@
 #include "core/FrameProf.hpp"
 #include "core/thread/ThreadRole.hpp"
 #include "render/SharedTextures.hpp"
+#include "resource/TexDiskCache.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -97,7 +98,37 @@ bool MapRenderer::load(Application& app, const std::string& mapName) {
 
 namespace {
 // One ground tile as the GPU takes it: colour key + despill, xBR, the mip chain, its 1x1 average, BC on the fly.
+// Below this many texels a tile is converted faster than its file is read back (no disk cache).
+constexpr usize kCacheMinTexels = 64 * 64;
+MapPrep::Tile fromCache(texcache::Entry&& e) {
+    MapPrep::Tile t;
+    t.w = e.w;
+    t.h = e.h;
+    t.fmt = e.fmt;
+    std::copy_n(e.avg, 4, t.avg);
+    t.chain = std::move(e.chain);
+    return t;
+}
+void toCache(u64 key, const MapPrep::Tile& t) {
+    texcache::Entry e;
+    e.w = t.w;
+    e.h = t.h;
+    e.fmt = t.fmt;
+    std::copy_n(t.avg, 4, e.avg);
+    e.chain = t.chain;
+    texcache::global().put(key, e);
+}
 MapPrep::Tile groundTile(Image keyed) {
+    // converted before (S. 17.12 disk cache): keyed by the decoded pixels + the settings that shape the result
+    u64 ckey = 0;
+    const bool cache = texcache::global().isOpen() && keyed.valid() &&
+                       static_cast<usize>(keyed.width) * keyed.height >= kCacheMinTexels;
+    if (cache) {
+        ckey = texcache::keyOf('g', keyed.rgba.data(), keyed.rgba.size(),
+                               keyed.width | (u64(keyed.height) << 16) | (u64(g_xbrUpscale) << 32) |
+                                   (u64(g_texCompress.load()) << 33));
+        if (auto e = texcache::global().get(ckey); e && !e->chain.empty()) return fromCache(std::move(*e));
+    }
     MapPrep::Tile t;
     keyAndDespillMagenta(keyed);
     xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
@@ -106,6 +137,7 @@ MapPrep::Tile groundTile(Image keyed) {
     t.h = static_cast<u16>(keyed.height);
     std::copy_n(t.chain.end() - 4, 4, t.avg);
     compressMipChain(t.chain, t.w, t.h, t.fmt);  // BC1/BC3 on the fly (S. 17.12)
+    if (cache && !t.chain.empty()) toCache(ckey, t);
     return t;
 }
 // Half size per side (low video memory, MapPrep::half), never under 16.
@@ -151,6 +183,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     threads = std::max(1u, threads);
     prepstat::Stats pst;
     prepstat::Bind pbind(&pst);
+    const u64 cacheHits0 = texcache::global().hits, cacheMiss0 = texcache::global().misses;
     // The filler is healed only on a map of the world sheet (one that can have neighbours beside it): a dungeon's
     // maze walls are topped with that same BLACK / BACKSIDE picture (in_sphinx1, moc_pryd01: S. 17.12 «нету стен у
     // лабиринта»), and healing them laid the maze flat.
@@ -291,6 +324,11 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
                   static_cast<int>(ms(prepstat::Relief)), static_cast<int>(ms(prepstat::Diag)),
                   static_cast<int>(std::max(0.0, all - kinds)), static_cast<int>(conv + ms(prepstat::Relief)),
                   all > 0.0 ? static_cast<int>((conv + ms(prepstat::Relief)) * 100.0 / all) : 0);
+        const u64 hits = texcache::global().hits - cacheHits0, miss = texcache::global().misses - cacheMiss0;
+        if (hits + miss > 0)
+            log::info("MapRenderer: '{}' textures from the disk cache: {} of {} (the rest converted and kept; cache {} MB "
+                      "in {} files)",
+                      mapName, hits, hits + miss, texcache::global().bytes() >> 20, texcache::global().files());
     }
     return p;
 }
@@ -559,6 +597,22 @@ std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData
 // strength, the dark seams of stone/brick become grooves without over-embossing painted detail -- and
 // compressed like the ground tiles (S. 17.12: these were most of the RAM a standby map still held).
 MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Image* diffuse) {
+    // converted before (S. 17.12 disk cache): the authored bytes, or the diffuse pixels it is derived from
+    u64 ckey = 0;
+    bool cache = false;
+    if (texcache::global().isOpen()) {
+        if (authored && authored->size() >= 4096) {
+            cache = true;
+            ckey = texcache::keyOf('R', authored->data(), authored->size(), static_cast<u64>(std::max(0, g_texMaxDim)));
+        } else if (!authored && diffuse && diffuse->valid() &&
+                   static_cast<usize>(diffuse->width) * diffuse->height >= kCacheMinTexels) {
+            cache = true;
+            ckey = texcache::keyOf('r', diffuse->rgba.data(), diffuse->rgba.size(),
+                                   diffuse->width | (u64(diffuse->height) << 16) | (u64(g_texCompress.load()) << 33));
+        }
+        if (cache)
+            if (auto e = texcache::global().get(ckey); e && !e->chain.empty()) return fromCache(std::move(*e));
+    }
     MapPrep::Tile t;
     Image img;
     bool derived = false;
@@ -577,6 +631,7 @@ MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Ima
         t.h = static_cast<u16>(img.height);
         if (derived) compressMipChain(t.chain, t.w, t.h, t.fmt);
     }
+    if (cache && !t.chain.empty()) toCache(ckey, t);
     return t;
 }
 

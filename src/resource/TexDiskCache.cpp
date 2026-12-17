@@ -1,0 +1,248 @@
+#include "resource/TexDiskCache.hpp"
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+
+#include "core/Log.hpp"
+
+namespace uaro::texcache {
+namespace fsys = std::filesystem;
+
+namespace {
+constexpr u32 kMagic = 0x43585455;  // "UTXC"
+constexpr usize kHeader = 4 + 4 + 2 + 2 + 1 + 4 + 4 + 4 + 4 + 4;
+
+u64 mix(u64 x) {  // splitmix64 finaliser
+    x += 0x9e3779b97f4a7c15ull;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
+    return x ^ (x >> 31);
+}
+u32 crcOf(const u8* p, usize n) {
+    uLong c = crc32(0L, Z_NULL, 0);
+    while (n > 0) {  // crc32 takes a uInt length
+        const uInt k = static_cast<uInt>(std::min<usize>(n, 1u << 30));
+        c = crc32(c, p, k);
+        p += k;
+        n -= k;
+    }
+    return static_cast<u32>(c);
+}
+u32 adlerOf(const u8* p, usize n) {
+    uLong c = adler32(0L, Z_NULL, 0);
+    while (n > 0) {
+        const uInt k = static_cast<uInt>(std::min<usize>(n, 1u << 30));
+        c = adler32(c, p, k);
+        p += k;
+        n -= k;
+    }
+    return static_cast<u32>(c);
+}
+void put32(u8*& p, u32 x) {
+    for (int i = 0; i < 4; ++i) *p++ = static_cast<u8>(x >> (8 * i));
+}
+void put16(u8*& p, u16 x) {
+    *p++ = static_cast<u8>(x);
+    *p++ = static_cast<u8>(x >> 8);
+}
+u32 get32(const u8* p) { return u32(p[0]) | (u32(p[1]) << 8) | (u32(p[2]) << 16) | (u32(p[3]) << 24); }
+u16 get16(const u8* p) { return static_cast<u16>(p[0] | (p[1] << 8)); }
+i64 nowTicks() { return static_cast<i64>(fsys::file_time_type::clock::now().time_since_epoch().count()); }
+bool parseKey(const std::string& stem, u64& key) {
+    if (stem.size() != 16) return false;
+    key = 0;
+    for (char c : stem) {
+        int d = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1;
+        if (d < 0) return false;
+        key = (key << 4) | static_cast<u64>(d);
+    }
+    return true;
+}
+}  // namespace
+
+u64 keyOf(char kind, const u8* data, usize n, u64 variant) {
+    const u64 content = (static_cast<u64>(crcOf(data, n)) << 32) | adlerOf(data, n);
+    return mix(content ^ mix(static_cast<u64>(n) * 31 + static_cast<u8>(kind)) ^ mix(variant + kFormatVersion * 0x1000193ull));
+}
+
+Store::~Store() {
+    if (scanThread_.joinable()) scanThread_.join();
+}
+
+void Store::open(const std::string& dir, u64 limitBytes, bool scanAsync) {
+    dir_ = dir;
+    limit_ = limitBytes;
+    std::error_code ec;
+    fsys::create_directories(dir_, ec);
+    if (scanAsync) scanThread_ = std::thread([this] { scan(); });
+    else scan();
+}
+
+std::string Store::pathOf(u64 key) const {
+    char name[24];
+    std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(key));
+    return dir_ + "/" + std::string(name, 2) + "/" + name + ".bin";
+}
+
+void Store::scan() {
+    std::unordered_map<u64, Rec> found;
+    std::error_code ec;
+    for (fsys::recursive_directory_iterator it(dir_, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        const fsys::path p = it->path();
+        if (p.extension() == ".tmp") {  // a write cut short
+            fsys::remove(p, ec);
+            continue;
+        }
+        u64 key = 0;
+        if (p.extension() != ".bin" || !parseKey(p.stem().string(), key)) continue;
+        const u64 size = it->file_size(ec);
+        const auto t = it->last_write_time(ec);
+        found[key] = {size, static_cast<i64>(t.time_since_epoch().count())};
+    }
+    std::lock_guard lk(mu_);
+    for (auto& [k, r] : found)
+        if (!recs_.count(k)) {  // one put meanwhile is newer
+            recs_[k] = r;
+            total_ += r.size;
+        }
+    scanned_ = true;
+    evictLocked();
+}
+
+void Store::note(u64 key, u64 size, i64 used) {
+    std::lock_guard lk(mu_);
+    auto [it, fresh] = recs_.try_emplace(key);
+    if (!fresh) total_ -= it->second.size;
+    it->second = {size, used};
+    total_ += size;
+    evictLocked();
+}
+
+void Store::forget(u64 key) {
+    std::lock_guard lk(mu_);
+    if (auto it = recs_.find(key); it != recs_.end()) {
+        total_ -= it->second.size;
+        recs_.erase(it);
+    }
+}
+
+void Store::evictLocked() {
+    if (!scanned_ || total_ <= limit_) return;
+    std::vector<std::pair<i64, u64>> order;  // last use, key
+    order.reserve(recs_.size());
+    for (const auto& [k, r] : recs_) order.push_back({r.used, k});
+    std::sort(order.begin(), order.end());
+    const u64 target = limit_ - limit_ / 10;  // to 90%: not one file at a time
+    std::error_code ec;
+    for (const auto& [t, k] : order) {
+        if (total_ <= target) break;
+        fsys::remove(pathOf(k), ec);
+        total_ -= recs_[k].size;
+        recs_.erase(k);
+        ++evicted;
+    }
+}
+
+std::optional<Entry> Store::get(u64 key) {
+    if (dir_.empty()) return std::nullopt;
+    const std::string path = pathOf(key);
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) {
+        ++misses;
+        return std::nullopt;
+    }
+    const std::streamsize sz = in.tellg();
+    std::vector<u8> b(static_cast<usize>(std::max<std::streamsize>(sz, 0)));
+    in.seekg(0);
+    const bool readOk = sz > 0 && static_cast<bool>(in.read(reinterpret_cast<char*>(b.data()), sz));
+    in.close();
+    auto bad = [&] {
+        std::error_code ec;
+        fsys::remove(path, ec);
+        forget(key);
+        ++misses;
+        return std::nullopt;
+    };
+    if (!readOk || b.size() < kHeader || get32(&b[0]) != kMagic || get32(&b[4]) != kFormatVersion) return bad();
+    Entry e;
+    const u8* p = b.data() + 8;
+    e.w = get16(p);
+    e.h = get16(p + 2);
+    e.fmt = p[4];
+    std::memcpy(e.avg, p + 5, 4);
+    e.keyed = get32(p + 9);
+    const u32 nChain = get32(p + 13), nRgba = get32(p + 17), crc = get32(p + 21);
+    if (static_cast<u64>(kHeader) + nChain + nRgba != b.size()) return bad();
+    const u8* pay = b.data() + kHeader;
+    if (crcOf(pay, static_cast<usize>(nChain) + nRgba) != crc) return bad();
+    e.chain.assign(pay, pay + nChain);
+    e.rgba.assign(pay + nChain, pay + nChain + nRgba);
+    std::error_code ec;
+    const auto now = fsys::file_time_type::clock::now();
+    fsys::last_write_time(path, now, ec);  // used: the last to go
+    note(key, b.size(), static_cast<i64>(now.time_since_epoch().count()));
+    ++hits;
+    return e;
+}
+
+void Store::put(u64 key, const Entry& e) {
+    if (dir_.empty()) return;
+    u8 hdr[kHeader];
+    u8* h = hdr;
+    put32(h, kMagic);
+    put32(h, kFormatVersion);
+    put16(h, e.w);
+    put16(h, e.h);
+    *h++ = e.fmt;
+    std::memcpy(h, e.avg, 4);
+    h += 4;
+    put32(h, e.keyed);
+    put32(h, static_cast<u32>(e.chain.size()));
+    put32(h, static_cast<u32>(e.rgba.size()));
+    std::vector<u8> b(kHeader + e.chain.size() + e.rgba.size());
+    std::copy(e.chain.begin(), e.chain.end(), b.begin() + kHeader);
+    std::copy(e.rgba.begin(), e.rgba.end(), b.begin() + kHeader + static_cast<std::ptrdiff_t>(e.chain.size()));
+    put32(h, crcOf(b.data() + kHeader, b.size() - kHeader));
+    std::memcpy(b.data(), hdr, kHeader);
+    const std::string path = pathOf(key);
+    std::error_code ec;
+    fsys::create_directories(fsys::path(path).parent_path(), ec);
+    const std::string tmp = path + "." + std::to_string(++tmpSeq_) + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out || !out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()))) {
+            out.close();
+            fsys::remove(tmp, ec);
+            return;  // a full disk: the texture is just not kept
+        }
+    }
+    fsys::rename(tmp, path, ec);
+    if (ec) {
+        fsys::remove(tmp, ec);
+        return;
+    }
+    ++puts;
+    note(key, b.size(), nowTicks());
+}
+
+u64 Store::bytes() const {
+    std::lock_guard lk(mu_);
+    return total_;
+}
+usize Store::files() const {
+    std::lock_guard lk(mu_);
+    return recs_.size();
+}
+
+Store& global() {
+    static Store s;
+    return s;
+}
+
+}  // namespace uaro::texcache

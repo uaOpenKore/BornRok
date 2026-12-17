@@ -17,6 +17,7 @@
 #include "app/Application.hpp"
 #include "core/FrameProf.hpp"
 #include "render/SharedTextures.hpp"
+#include "resource/TexDiskCache.hpp"
 #include "core/simd/Kernels.hpp"
 #include "core/Log.hpp"
 #include "core/math/Frustum.hpp"
@@ -127,6 +128,25 @@ struct PreparedTex {
 
 PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool compress = true, bool half = false) {
     PreparedTex out;
+    // converted before (S. 17.12 disk cache): keyed by the file bytes + the settings that shape the result
+    u64 ckey = 0;
+    const bool cache = texcache::global().isOpen() && bytes.size() >= 4096;
+    if (cache) {
+        ckey = texcache::keyOf('m', bytes.data(), bytes.size(),
+                               static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(half) << 32) | (u64(compress) << 33) |
+                                   (u64(g_texCompress.load()) << 34));
+        if (auto e = texcache::global().get(ckey); e && e->w > 0 && e->h > 0 && (!e->chain.empty() || !e->rgba.empty())) {
+            out.keyed = e->keyed;
+            out.chain = std::move(e->chain);
+            out.fmt = e->fmt;
+            std::copy_n(e->avg, 4, out.avg);
+            out.img.width = e->w;
+            out.img.height = e->h;
+            out.img.rgba = std::move(e->rgba);
+            out.ok = true;
+            return out;
+        }
+    }
     auto img = decodeImage(bytes);  // BMP/PNG/TGA/JPG by magic (model textures may ship as PNG)
     if (!img || !img->valid()) return out;
     // RO magenta colour key + rim despill (shared with the ground path): punch out the magenta-
@@ -171,6 +191,17 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     }
     out.img = std::move(*img);
     out.ok = true;
+    if (cache && out.img.width <= 0xffff && out.img.height <= 0xffff) {
+        texcache::Entry e;
+        e.w = static_cast<u16>(out.img.width);
+        e.h = static_cast<u16>(out.img.height);
+        e.fmt = out.fmt;
+        e.keyed = static_cast<u32>(out.keyed);
+        std::copy_n(out.avg, 4, e.avg);
+        e.chain = out.chain;
+        e.rgba = out.img.rgba;
+        texcache::global().put(ckey, e);
+    }
     return out;
 }
 

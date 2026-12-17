@@ -187,7 +187,7 @@ bool rects_touch(float ax, float az, float aw, float ah, float bx, float bz, flo
 // turn (S. 16.12: «по одному ресурсу через 3-4 кадра -- детерминируем во времени, но сохраним фпс, дальний план не
 // критичен»). Was 2 MB a frame for each standby map.
 constexpr int kStandbyUploadEvery = 2;  // S. 16.12: 3 -> 2 frames
-constexpr double kPrefetchGap = 3.0;                 // seconds between two neighbours' prepares (S.: растянуть)
+constexpr double kPrefetchGap = 1.0;  // seconds between two neighbours' prepares (S.: растянуть; 17.12: 3 -> 1, «долго»)
 u32 clientTick(double t) { return static_cast<u32>(t * 1000.0); }
 // Which map's files to draw: a server map with no files of its own (airplane_01, y_airport, PvP/guild
 // rooms, bossnia_01-04 ...) uses a clone named in the content's data/resnametable.txt, as the classic
@@ -10752,9 +10752,12 @@ void GameScene::updatePrefetch(Application& app) {
         low->r->destroy();
         standby_.erase(low);
     }
-    if (memNear_ && !urgent) {  // at the RAM/VRAM limit (85 %+): no new maps beside us, so none is loaded only to go
-        // again -- but a side / portal neighbour still missing takes the place of a diagonal or further one (S. 17.12)
-        if (time_ < standbyFreeT_ || prefetchFut_.valid() || !renderer_.ready()) return;
+    // Near the RAM/VRAM limit (85 %+): no diagonal ones, but a side / portal neighbour still missing is loaded (S. 17.12:
+    // «долго происходит подгрузка соседей у соседей, будто движок боится память заполнить»), a diagonal or further
+    // one making room for it; over the limit the least wanted go (checkMemLimits).
+    const bool sidesOnly = memNear_ && !urgent;
+    if (sidesOnly) {
+        if (prefetchFut_.valid() || !renderer_.ready()) return;
         const std::string srv = asciiLower(stripExt(app.session().mapName));
         bool sideMissing = false;
         for (const std::string& n : warp_neighbors(srv)) {
@@ -10773,13 +10776,13 @@ void GameScene::updatePrefetch(Application& app) {
             const int rk = standbyRank(srv, *it);
             if (rk > 0 && (rk > lowRank || (rk == lowRank && it->usedAt < low->usedAt))) low = it, lowRank = rk;
         }
-        if (low == standby_.end()) return;
-        standbyFreeT_ = time_ + kStandbyFreeGap;
-        log::info("[seamless] freeing '{}' (rank {}) for a side neighbour of '{}' still missing (near the memory limit)",
-                  low->name, lowRank, srv);
-        low->r->destroy();
-        standby_.erase(low);
-        return;
+        if (low != standby_.end() && time_ >= standbyFreeT_) {
+            standbyFreeT_ = time_ + kStandbyFreeGap;
+            log::info("[seamless] freeing '{}' (rank {}) for a side neighbour of '{}' still missing (near the memory limit)",
+                      low->name, lowRank, srv);
+            low->r->destroy();
+            standby_.erase(low);
+        }
     }
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
@@ -10830,6 +10833,7 @@ void GameScene::updatePrefetch(Application& app) {
             for (std::size_t i = 0; i < nTiles && !t; ++i)
                 if (n == tiles[i].map) t = &tiles[i];
             if (!t) continue;
+            if (sidesOnly && sheet_corner_only(srv, n)) continue;  // near the memory limit: no diagonal ones
             const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
             const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
             // the side ones before any diagonal one (S. 17.12: diagonals at a lower priority)
@@ -10853,13 +10857,14 @@ void GameScene::updatePrefetch(Application& app) {
         prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName]() {
             prof::g_background = true;
             configureCurrentThread(ThreadRole::Background, "map prefetch");
-            return MapRenderer::prepare(*vfs, name, 1, /*healFiller=*/true);
+            return MapRenderer::prepare(*vfs, name, 2, /*healFiller=*/true);  // 2 threads (S. 17.12: «долго»)
         });
         return;
     }
     // One thread at the lowest priority (S. 15.12: «снизить приоритет»): the game keeps the cores.
     // ... two when he is right by its portal (S. 17.12: the map he walks into first, as fast as it goes)
-    const unsigned threads = bestD <= kUrgentCells ? 2u : 1u;
+    // (S. 17.12: «долго происходит подгрузка соседей у соседей»: 1 thread took 2-10 s a map -> 2, 3 by its portal)
+    const unsigned threads = bestD <= kUrgentCells ? 3u : 2u;
     log::info("[seamless] player {},{} on '{}': portal {},{} -> {} {},{} is {} cells away; preparing '{}' in the "
               "background ({} thread(s); {} in standby)",
               px, py, srv, best->x, best->y, best->to, best->tx, best->ty, bestD, bestName, threads, standby_.size());

@@ -16481,7 +16481,16 @@ void GameScene::update(Application& app, double dt) {
     if (worldInput) {
         if (in.wheel != 0.0f && !pointerOverUi_) {  // only zoom when NOT over a window — a window
             camAnim_ = false;  // consumes the wheel to scroll its list (S.: "скрол не должен зумать")
-            zoom_ = std::clamp(zoom_ - in.wheel * 0.15f, 0.125f, 4.0f);  // closest 2x nearer (0.25->0.125)
+            if (app.smoothCamera())  // uaRO-HD smooth camera: the zoom eases there (below)
+                zoomPend_ = std::clamp(zoom_ + zoomPend_ - in.wheel * 0.15f, 0.125f, 4.0f) - zoom_;
+            else
+                zoom_ = std::clamp(zoom_ - in.wheel * 0.15f, 0.125f, 4.0f);  // closest 2x nearer (0.25->0.125)
+        }
+        if (zoomPend_ != 0.0f) {  // the same share of the way each second at any frame rate (a tenth a 60 fps frame)
+            const float k = 1.0f - std::exp(-static_cast<float>(dt) / 0.16f);
+            const float dz = std::abs(zoomPend_) < 1e-4f ? zoomPend_ : zoomPend_ * k;
+            zoom_ = std::clamp(zoom_ + dz, 0.125f, 4.0f);
+            zoomPend_ -= dz;
         }
         if (in.rightDown) {
             if (in.mouseDX != 0 || in.mouseDY != 0) camAnim_ = false;  // manual orbit/tilt cancels it too
@@ -16495,7 +16504,7 @@ void GameScene::update(Application& app, double dt) {
             // Smooth turn (uaRO-HD 3.0.24-beta.127, ESC>General): mouse motion reaches the frames unevenly (2-4x
             // jumps, empty frames mid-turn), so the drag goes into a pending turn the camera follows with a ~9 ms
             // lag below -- a double step is shared with the next frame. Off: applied at once, as before.
-            const bool smooth = app.mouseSmooth();
+            const bool smooth = app.mouseSmooth() || app.smoothCamera();
             (smooth ? orbitPendAz_ : azimuth_) += in.mouseDX * 0.01f * sX;  // horizontal ALWAYS orbits
             orbitMaxPitch_ = radians(app.cameraLockActive() ? 43.0f : (in.ctrl ? 45.0f : 30.0f));
             if (!lockY || in.ctrl || in.shift) {  // Lock Y: vertical tilt only while Ctrl/Shift held
@@ -16504,7 +16513,8 @@ void GameScene::update(Application& app, double dt) {
             }
         }
         if (orbitPendAz_ != 0.0f || orbitPendPitch_ != 0.0f) {
-            const float k = 1.0f - std::exp(-static_cast<float>(dt) / 0.009f);
+            // ~9 ms for the smooth turn; the smooth camera (uaRO-HD) eases softer, frame-rate independent
+            const float k = 1.0f - std::exp(-static_cast<float>(dt) / (app.smoothCamera() ? 0.16f : 0.009f));
             const float da = std::abs(orbitPendAz_) < 1e-4f ? orbitPendAz_ : orbitPendAz_ * k;
             const float dp = std::abs(orbitPendPitch_) < 1e-4f ? orbitPendPitch_ : orbitPendPitch_ * k;
             azimuth_ += da;

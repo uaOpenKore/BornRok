@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+
 #include <bgfx/bgfx.h>
 
 #include "core/FrameProf.hpp"
@@ -10,6 +12,9 @@ namespace uaro {
 // Minimal 2D texture wrapper. v0 only needs to upload RGBA pixels (solid colours
 // and a generated checker for the test scene). Real image decoding (BMP/TGA/SPR
 // and large modern formats) lands with the asset layer in v2.
+// Bytes of every live Texture (RGBA8 uploads through this class: sprites, effects, UI) -- for the perf log
+inline std::atomic<u64> g_textureClassBytes{0};
+
 class Texture {
 public:
     Texture() = default;
@@ -43,6 +48,8 @@ public:
         handle_ = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA8, flags, mem);
         if (!bgfx::isValid(handle_))  // GPU refused it (out of memory / unsupported) -> degrade, don't die
             log::warn("Texture::create: bgfx rejected a {}x{} texture (GPU out of memory?)", w, h);
+        else
+            bytes_ = static_cast<u32>(w) * h * 4, g_textureClassBytes += bytes_;
     }
 
     // Create an EMPTY, updatable RGBA8 texture (no initial data). This matters on D3D11: a texture
@@ -64,6 +71,8 @@ public:
         handle_ = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA8, flags, nullptr);
         if (!bgfx::isValid(handle_))
             log::warn("Texture::createDynamic: bgfx rejected a {}x{} texture", w, h);
+        else
+            bytes_ = static_cast<u32>(w) * h * 4, g_textureClassBytes += bytes_;
     }
 
     // Upload an RGBA8 sub-rect into an existing texture WITHOUT recreating the handle -- safe to call
@@ -86,14 +95,18 @@ public:
         if (bgfx::isValid(handle_)) {
             bgfx::destroy(handle_);
             handle_ = BGFX_INVALID_HANDLE;
+            g_textureClassBytes -= bytes_;
         }
+        bytes_ = 0;
     }
+    u32 bytes() const { return bytes_; }  // GPU bytes of this upload (RGBA8), 0 when invalid
 
     bgfx::TextureHandle handle() const { return handle_; }
     bool valid() const { return bgfx::isValid(handle_); }
 
 private:
     bgfx::TextureHandle handle_ = BGFX_INVALID_HANDLE;
+    u32 bytes_ = 0;
 };
 
 } // namespace uaro

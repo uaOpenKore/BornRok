@@ -1297,6 +1297,7 @@ struct CachedTex {
 };
 std::unordered_map<std::string, CachedTex> s_frameTex;
 std::unordered_map<std::string, CachedTex> s_nrmTex;
+u64 s_cacheBytes = 0;  // GPU bytes of both (summed in beginFrame)
 // Frame clock of the cache (bumped by beginFrame), and the uploads the GPU refused with the frame of
 // their next attempt: the refused frame used to be decoded, keyed and edge-bled again every frame.
 u64 s_texFrame = 0;
@@ -1432,6 +1433,8 @@ void CharacterActor::clearActorCache() {
     }
 }
 
+u64 CharacterActor::cacheBytes() { return s_cacheBytes; }
+
 void CharacterActor::beginFrame() {
     ++s_texFrame;
     // Swap in the xBR upscales the workers finished (a few per frame, so a crowd's batch spreads out).
@@ -1449,7 +1452,15 @@ void CharacterActor::beginFrame() {
     }
     const usize budget = static_cast<usize>(std::max(256, g_spriteTexBudget));
     const usize total = s_frameTex.size() + s_nrmTex.size();
-    if (total <= budget) return;
+    const u64 budgetBytes = static_cast<u64>(std::max(128, g_spriteTexBudgetMB)) * 1048576ull;
+    u64 bytes = 0;
+    if ((s_texFrame & 15) == 0 || total > budget) {  // the byte sum every 16 frames (a few thousand entries)
+        for (const auto& [k, e] : s_frameTex) bytes += e.tex.bytes();
+        for (const auto& [k, e] : s_nrmTex) bytes += e.tex.bytes();
+        s_cacheBytes = bytes;
+    }
+    if (total <= budget && s_cacheBytes <= budgetBytes) return;
+    if (total <= budget && (s_texFrame & 15) != 0) return;
     // Over budget: release frames idle for kTexMinIdleFrames, least recently drawn first, down to ~85% of
     // the budget, so one sweep frees a batch instead of running every frame at the limit. Frames drawn
     // recently are never touched (more than the budget on screen at once just stays over it).
@@ -1465,18 +1476,27 @@ void CharacterActor::beginFrame() {
         if (e.lastUse + kTexMinIdleFrames < s_texFrame) victims.push_back({e.lastUse, true, k});
     const usize target = budget * 85 / 100;
     const usize need = total - std::min(total, target);
-    if (victims.empty() || need == 0) return;
+    const u64 targetBytes = budgetBytes * 85 / 100;
+    const u64 needBytes = s_cacheBytes > targetBytes ? s_cacheBytes - targetBytes : 0;
+    if (victims.empty() || (need == 0 && needBytes == 0)) return;
     std::sort(victims.begin(), victims.end(), [](const Victim& a, const Victim& b) { return a.lastUse < b.lastUse; });
-    if (victims.size() > need) victims.resize(need);
+    usize freedN = 0;
+    u64 freedBytes = 0;
     for (const Victim& v : victims) {
+        if (freedN >= need && freedBytes >= needBytes) break;
         auto& cache = v.nrm ? s_nrmTex : s_frameTex;
         if (auto it = cache.find(v.key); it != cache.end()) {
+            freedBytes += it->second.tex.bytes();
+            ++freedN;
             it->second.tex.destroy();  // bgfx frees it after the frames already submitted have rendered
             cache.erase(it);
         }
     }
-    log::info("CharacterActor: sprite texture cache {} -> {} (budget {})", total, s_frameTex.size() + s_nrmTex.size(),
-              budget);
+    const u64 before = s_cacheBytes;
+    s_cacheBytes -= std::min(s_cacheBytes, freedBytes);
+    log::info("CharacterActor: sprite texture cache {} -> {} ({} -> {} MB; budget {} / {} MB)", total,
+              s_frameTex.size() + s_nrmTex.size(), before / 1048576, s_cacheBytes / 1048576, budget,
+              budgetBytes / 1048576);
 }
 
 // xBR 4x upscale of a just-decoded RGBA8 frame (#xbr), in place: converts to the 0xAARRGGBB the scaler

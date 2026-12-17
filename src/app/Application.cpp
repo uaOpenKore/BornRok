@@ -462,10 +462,12 @@ int Application::run(const AppConfig& cfg) {
                 const i64 rss = readProcessRssBytes();
                 auto gb = [](double bytes) { return bytes < 0 ? -1.0 : bytes / 1073741824.0; };
                 const i64 priv = readProcessPrivateBytes();
-                log::info("perf: {:.1f} fps, frame work {:.1f} ms avg / {:.1f} max | {} | rss {:.2f} GB, private {:.2f} GB, "
+                log::info("perf: {:.1f} fps, frame work {:.1f} ms avg / {:.1f} max | {} | sprite cache {} MB, "
+                          "ui/fx/sprite textures {} MB | rss {:.2f} GB, private {:.2f} GB, "
                           "mem avail {:.2f} GB, swap used {:.2f} GB",
                           perfFrames / perfSec, perfWorkMs / std::max(1, perfFrames), perfMaxMs,
-                          render_.statsLine(), gb(static_cast<double>(rss)), gb(static_cast<double>(priv)),
+                          render_.statsLine(), CharacterActor::cacheBytes() / 1048576,
+                          g_textureClassBytes.load() / 1048576, gb(static_cast<double>(rss)), gb(static_cast<double>(priv)),
                           gb(mem.availKb < 0 ? -1.0 : static_cast<double>(mem.availKb) * 1024.0),
                           gb(mem.swapUsedKb < 0 ? -1.0 : static_cast<double>(mem.swapUsedKb) * 1024.0));
                 perfT0 = workEnd;

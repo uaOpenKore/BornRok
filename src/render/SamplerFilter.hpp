@@ -77,5 +77,8 @@ inline int g_texMaxDim = 0;
 // this, frames not drawn for a while are released, oldest first, and re-uploaded if they come back.
 // bgfx itself stops at 4096 textures for EVERYTHING (map, models, UI, fonts, sprites).
 inline int g_spriteTexBudget = 2048;
+// ...and by GPU bytes (S. 17.12: «влезать в 4 ГБ видео»): HD sprite tiers and xBR 4x frames make a frame
+// texture up to tens of times bigger than the original, so the count alone did not bound the memory.
+inline int g_spriteTexBudgetMB = 768;
 
 }  // namespace uaro

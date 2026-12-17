@@ -136,6 +136,7 @@ public:
     // re-uploaded. Before this, player looks were never released and a long town session could run the
     // whole client into bgfx's 4096-texture limit.
     static void beginFrame();
+    static u64 cacheBytes();  // GPU bytes of the shared frame + relief texture cache (perf log)
     // Every player body (all jobs x both sexes) + hairstyle head .spr/.act vpath, for warming the
     // VFS byte cache on map entry so WoE crowds compose without a GRF-inflate hitch (S.).
     static std::vector<std::string> playerPartPaths();

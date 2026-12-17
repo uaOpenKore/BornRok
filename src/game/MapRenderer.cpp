@@ -1017,6 +1017,8 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
         const Frustum rfr = Frustum::fromViewProj(refl.proj * refl.mirror);
         for (const auto& b : map_.ground.batches) {
             if (!rfr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;
+            // nothing mirrored past 200 cells of the player (S. 17.12: «отражения воды дальше 200 клеток не нужны»)
+            if (std::hypot(b.cx - playerPos.x, b.cz - playerPos.z) - b.radius > kNoReliefFar) continue;
             bgfx::TextureHandle tex = white_;
             if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
                 bgfx::isValid(textures_[b.textureId]))

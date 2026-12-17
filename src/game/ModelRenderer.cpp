@@ -1032,6 +1032,7 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
         const f32 ox = P.place.m[12] - playerPos.x, oz = P.place.m[14] - playerPos.z;
         const f32 d2 = ox * ox + oz * oz;
         if (lodOn && d2 > lodR2) continue;
+        if (d2 > kNoReliefFar * kNoReliefFar) continue;  // not mirrored past 200 cells (S. 17.12)
         if (P.cull && !frustum.sphereVisible(P.center, P.radius)) continue;
         order.push_back({d2, &P});
     }

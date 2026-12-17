@@ -10855,7 +10855,9 @@ void GameScene::updatePrefetch(Application& app) {
         const bool drawn = weOnSheet && onSheet(l->to);
         // interiors and dungeons at any distance too, loaded but not drawn (S. 17.12 «локации типа ИН и данжы, должны
         // также подгружать ассеты, но не отображаться»): a far one waits in the `inner` line (room permitting)
-        const bool main = drawn || (!weOnSheet && d <= kPrefetchCells);
+        // in a dungeon / interior every map behind its portals is a neighbour, at any distance (S. 17.12 «в данже можно
+        // подгружать соседний данж»): they are few
+        const bool main = drawn || !weOnSheet;
         if (d >= (main ? bestD : innerD)) continue;
         std::string target = renderMapName(app.vfs(), l->to);
         if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;

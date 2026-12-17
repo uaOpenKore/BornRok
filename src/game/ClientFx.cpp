@@ -3252,10 +3252,10 @@ void SoulWaves::draw(QuadBatch& out, const Texture* tex, const Vec3& base) const
         if (!w.there || w.alpha <= 0) continue;
         Vec3 c[4];
         int angle = (w.turn + 45) % 360;
-        for (int k = 0; k < 4; ++k) {
+        for (int v = 0; v < 4; ++v) {
             const Vec3 p = toWorld(Vec3{20.0f * cosDeg(static_cast<float>(angle)) + w.at.x, w.at.y,
                                         20.0f * sinDeg(static_cast<float>(angle)) + w.at.z});
-            c[k] = {base.x + p.x, base.y + p.y, base.z + p.z};
+            c[v] = {base.x + p.x, base.y + p.y, base.z + p.z};
             angle = (angle + 90) % 360;
         }
         // RenderTeiRect(one, two, three, four): one (0,1), two (1,1), three (1,0), four (0,0)

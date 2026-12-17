@@ -10821,7 +10821,7 @@ void GameScene::updatePrefetch(Application& app) {
     if (!worldToCell(playerPos_, px, py)) return;
     const std::string srv = asciiLower(stripExt(app.session().mapName));
     // S. 15.12: the maps drawn beside this one (on the world map: fields, towns) are prepared right away, nearest
-    // portal first, wherever the player stands; the others (interiors, dungeons) only within kPrefetchCells.
+    // portal first, wherever the player stands; the others (interiors, dungeons) after them, loaded but not drawn.
     std::size_t nTiles = 0;
     int sheetW = 0, sheetH = 0;
     const ref::WorldTile* tiles = ref::worldSheet(nTiles, sheetW, sheetH);
@@ -10853,12 +10853,14 @@ void GameScene::updatePrefetch(Application& app) {
     for (const WarpLink* l : warp_links_from(srv)) {
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
         const bool drawn = weOnSheet && onSheet(l->to);
-        if (d > kPrefetchCells && !drawn) continue;  // far, and not drawn beside us
-        if (d >= (drawn || !weOnSheet ? bestD : innerD)) continue;
+        // interiors and dungeons at any distance too, loaded but not drawn (S. 17.12 «локации типа ИН и данжы, должны
+        // также подгружать ассеты, но не отображаться»): a far one waits in the `inner` line (room permitting)
+        const bool main = drawn || (!weOnSheet && d <= kPrefetchCells);
+        if (d >= (main ? bestD : innerD)) continue;
         std::string target = renderMapName(app.vfs(), l->to);
         if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;
         if (d > kUrgentCells && noRoom(target)) continue;  // freed for memory: waits for room
-        if (drawn || !weOnSheet) {
+        if (main) {
             best = l;
             bestD = d;
             bestName = std::move(target);
@@ -10928,7 +10930,15 @@ void GameScene::updatePrefetch(Application& app) {
     // и запад приоритезируются по растоянию, у северной приоритет ниже ... диагональные ещё ниже»)
     if (best) diagSrv.clear();
     if (!diagSrv.empty()) bestName = std::move(sheetName);
-    if (!best && diagSrv.empty() && inner) best = inner, bestD = innerD, bestName = std::move(innerName);
+    // an interior / dungeon door he is right by goes first (where he is heading); the others after every world-map
+    // one, a far one (past kPrefetchCells) only with room and a free standby place
+    if (inner && innerD <= kUrgentCells && (!best || innerD < bestD)) {
+        best = inner, bestD = innerD, bestName = std::move(innerName);
+        diagSrv.clear();
+    }
+    if (!best && diagSrv.empty() && inner &&
+        (innerD <= kPrefetchCells || (memShare_ < kDiagonalRoom && standby_.size() < kMaxStandby)))
+        best = inner, bestD = innerD, bestName = std::move(innerName);
     if (!best && diagSrv.empty()) return;
     if (!best) {
         log::info("[seamless] player {},{} on '{}': neighbour '{}' on the world map (no portal to it); preparing '{}' in the "

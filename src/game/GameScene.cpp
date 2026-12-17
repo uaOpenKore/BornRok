@@ -10717,6 +10717,11 @@ void GameScene::updatePrefetch(Application& app) {
                            if (renderMapName(app.vfs(), n) == name) return false;
                        for (const std::string& n : sheet_touching_neighbors(cur))
                            if (renderMapName(app.vfs(), n) == name) return false;
+                       // a neighbour's neighbour (or 3 steps away) asked for with room to spare: still that near
+                       // (S. 17.12 log: 77 of them dropped on arrival, moc_fild06 five times over)
+                       if (!prefetchSrv_.empty() &&
+                           graphDepth(cur, prefetchSrv_) <= (memShare_ < kDeep3Room ? 3 : memShare_ < kDeepRoom ? 2 : 1))
+                           return false;
                        return true;
                    }()) {
             log::info("[seamless] '{}' prepared ({:.0f} ms) but not next to '{}' any more: dropped", name, bgMs, cur);

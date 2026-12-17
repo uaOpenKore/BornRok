@@ -230,6 +230,12 @@ private:
     void mvpAnnounce(const std::string& text);  // "[MVP] <name> was defeated [by <player> ]on <map>. Back in H:MM:SS."
     void drawMvpTimers(Application& app);
     void drawTargetCard(Application& app);
+    void drawPartyFrames(Application& app);  // uaRO-HD detached party member frames
+    struct PartyFrame { u32 aid; float x, y; };
+    std::vector<PartyFrame> partyFrames_;
+    int pfDrag_ = -1;
+    float pfGrabX_ = 0.0f, pfGrabY_ = 0.0f;
+    bool rmbEdge_ = false, rmbPrev_ = false;
     double onlineMarkT_ = -10.0;
     // Hunt panel (uaRO-HD's "Hunt", S.): /hunt toggles it; damage per second (10 s / 1 min), base exp per hour as
     // % of the level and the time to the next one, zeny per hour (net), what I killed. Counts from opening / reset.

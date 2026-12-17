@@ -18237,6 +18237,8 @@ bool GameScene::occProbe(std::unordered_map<u32, bgfx::OcclusionQueryHandle>& qu
 }
 
 void GameScene::render(Application& app) {
+    rmbEdge_ = app.input().rightDown && !rmbPrev_;  // the right button went down this frame (render-side UI)
+    rmbPrev_ = app.input().rightDown;
     chatLinks_.clear();  // re-collected as the chat draws
     for (int k = 0; k < 5; ++k) {  // multi-select rows: this frame's drawn order becomes the one Shift+click uses
         multiOrder_[k].swap(multiOrderCur_[k]);
@@ -22270,6 +22272,7 @@ void GameScene::render(Application& app) {
     drawStatusIcons(app);  // active buff/debuff icons under the minimap (S.)
     drawMvpTimers(app);    // below the status icons (S. 2026-11-24: it sat under them, unreadable)
     if (!dead_ && !menuOpen_) drawTargetCard(app);
+    if (!menuOpen_) drawPartyFrames(app);
     if (huntOpen_) drawHuntPanel(app);
     collTick(app);
     if (collOpen_) drawCollection(app);
@@ -26645,6 +26648,14 @@ void GameScene::render(Application& app) {
                                     }
                                 }
                             }
+                        // uaRO-HD detached frames: RMB on a member pulls out its own frame (up to 8)
+                        if (app.partyFrames() && rmbEdge_ && uin.hit(cx, ry, fw - 12.0f, rowH) &&
+                            m.accountId != 0 && partyFrames_.size() < 8 &&
+                            std::none_of(partyFrames_.begin(), partyFrames_.end(),
+                                         [&](const PartyFrame& f) { return f.aid == m.accountId; })) {
+                            const float n = static_cast<float>(partyFrames_.size());
+                            partyFrames_.push_back({m.accountId, 20.0f + n * 12.0f, 200.0f + n * 52.0f});
+                        }
                         if (uin.mousePressed && uin.hit(cx, ry, fw - 12.0f, rowH)) {
                             friendSel_ = idx;
                             if (skillTargeting_ && m.accountId != 0) {  // cast the armed skill on this member
@@ -28718,6 +28729,106 @@ void GameScene::drawTargetCard(Application& app) {
         if (in.mousePressed) refOpenAt(0, mob->id);
     }
     uiBlockRects_.push_back({x0, y, w, h});  // a click on the card is not a walk under it
+}
+
+// uaRO-HD detached party frames (game.cfg partyframes, off by default): a member pulled out of the party list (RMB
+// on its row) gets its own frame -- name and class (or the skill it casts), HP bar with numbers, the buffs seen on it.
+// Drag it anywhere; a click acts as a click on its row (an armed skill goes to it); RMB or its x puts it back.
+// A member who leaves takes its frame along.
+void GameScene::drawPartyFrames(Application& app) {
+    const InputState& in = app.input();
+    std::erase_if(partyFrames_, [&](const PartyFrame& f) {
+        return !app.partyFrames() || std::none_of(party_.begin(), party_.end(),
+                                                  [&](const net::PartyMember& m) { return m.accountId == f.aid; });
+    });
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    const float uiW = static_cast<float>(lastViewW_) / app.uiScale(), uiH = static_cast<float>(lastViewH_) / app.uiScale();
+    const float w = 190.0f, h = 46.0f;
+    int remove = -1;
+    for (usize i = 0; i < partyFrames_.size(); ++i) {
+        PartyFrame& f = partyFrames_[i];
+        const net::PartyMember* m = nullptr;
+        for (const net::PartyMember& pm : party_)
+            if (pm.accountId == f.aid) m = &pm;
+        if (!m) continue;
+        if (pfDrag_ == static_cast<int>(i)) {
+            if (in.mouseDown) {
+                f.x = static_cast<float>(in.mouseX) - pfGrabX_;
+                f.y = static_cast<float>(in.mouseY) - pfGrabY_;
+            } else {
+                pfDrag_ = -1;
+            }
+        }
+        f.x = std::clamp(f.x, 0.0f, std::max(0.0f, uiW - w));
+        f.y = std::clamp(f.y, 0.0f, std::max(0.0f, uiH - h));
+        const float x = f.x, y = f.y;
+        const bool hov = in.hit(x, y, w, h);
+        ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, hov ? 210 : 180));
+        ui::border(sb, x, y, w, h, m->online ? ui::rgba(90, 160, 90, 255) : ui::rgba(110, 110, 110, 255));
+        // the line: the skill it casts now, else its class
+        std::string sub;
+        const auto ai = actors_.find(f.aid);
+        if (const auto cb = castBars_.find(f.aid); cb != castBars_.end() && time_ < cb->second.end) {
+            static const std::unordered_map<u16, std::string> kNames = [] {
+                std::unordered_map<u16, std::string> mm;
+                for (const auto& kv : skillConstList()) mm.emplace(kv.first, kv.second);
+                return mm;
+            }();
+            const auto nm = kNames.find(cb->second.skillId);
+            sub = nm != kNames.end() ? nm->second : "Skill " + std::to_string(cb->second.skillId);
+        } else if (ai != actors_.end()) {
+            sub = net::jobName(ai->second.info.class_);
+        }
+        const std::string title = m->name + (sub.empty() ? std::string() : "  \xC2\xB7 " + sub);
+        font.draw(sb, x + 6.0f, y + 4.0f, 1.0f, m->online ? ui::rgba(230, 230, 230, 255) : ui::rgba(150, 150, 150, 255),
+                  title);
+        // x (top right)
+        const float bx = x + w - 14.0f, by = y + 3.0f;
+        const bool xh = in.hit(bx, by, 12.0f, 12.0f);
+        font.draw(sb, bx + 2.0f, by - 1.0f, 1.0f, xh ? ui::rgba(255, 120, 110, 255) : ui::rgba(190, 190, 190, 230), "x");
+        // HP bar with numbers
+        const float hx = x + 6.0f, hy = y + 20.0f, hw = w - 12.0f, hh = 10.0f;
+        sb.draw(hx, hy, hw, hh, ui::rgba(38, 38, 44, 230));
+        if (m->maxHp > 0) {
+            const float frac = std::clamp(static_cast<float>(m->hp) / static_cast<float>(m->maxHp), 0.0f, 1.0f);
+            sb.draw(hx, hy, hw * frac, hh, frac > 0.3f ? ui::rgba(70, 200, 90, 255) : ui::rgba(220, 70, 70, 255));
+            const std::string t = std::to_string(m->hp) + " / " + std::to_string(m->maxHp);
+            font.draw(sb, hx + (hw - font.width(t, 0.8f)) * 0.5f, hy - 1.0f, 0.8f, ui::rgba(255, 255, 255, 255), t);
+        }
+        // the buffs seen on it (in view only; the server sends no times for others)
+        if (auto ps = partyStatus_.find(f.aid); ps != partyStatus_.end()) {
+            float ix = x + 6.0f;
+            const float isz = 12.0f;
+            for (u16 si : ps->second) {
+                if (ix + isz > x + w - 6.0f) break;
+                if (const ui::UiImage* ic = statusIcon(app, si)) {
+                    sb.draw(ix, y + h - isz - 2.0f, isz, isz, 0.0f, 0.0f, 1.0f, 1.0f, ui::rgba(255, 255, 255, 255), ic->tex);
+                    ix += isz + 1.0f;
+                }
+            }
+        }
+        if (hov) {
+            if (rmbEdge_ || (xh && in.mousePressed)) {
+                remove = static_cast<int>(i);
+            } else if (in.mousePressed) {
+                if (skillTargeting_) {  // an armed skill goes to this member, as a click on its row
+                    conn_.send(net::buildUseSkill(skillTargetLevel_, skillTargetId_, f.aid));
+                    startSkillCooldown(skillTargetId_);
+                    skillTargeting_ = false;
+                } else if (pfDrag_ < 0) {
+                    pfDrag_ = static_cast<int>(i);
+                    pfGrabX_ = static_cast<float>(in.mouseX) - x;
+                    pfGrabY_ = static_cast<float>(in.mouseY) - y;
+                }
+            }
+            uiBlockRects_.push_back({x, y, w, h});  // a click on a frame is not a walk under it
+        }
+    }
+    if (remove >= 0) {
+        partyFrames_.erase(partyFrames_.begin() + remove);
+        pfDrag_ = -1;
+    }
 }
 
 // ---- Collection (uaRO-HD 3.0.25, Ctrl+L) ------------------------------------------------------------------------

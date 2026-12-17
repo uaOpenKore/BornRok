@@ -3638,6 +3638,7 @@ void GameScene::tickBeyond(Application& app) {
     const u32 g = beyondGo_.gid;
     const auto it = actors_.find(g);
     if (it == actors_.end() || !it->second.beyond.empty()) return;  // not on our map yet
+    if (runInGlide_ || seamlessSync_) return;  // the run-in after the warp first (a dialog would cut it off the map)
     if (beyondGo_.talk && isNpcActor(g)) {
         conn_.send(net::buildNpcContact(g));
     } else if (isMobActor(g) || isEnemyPlayer(g)) {
@@ -17288,6 +17289,14 @@ void GameScene::update(Application& app, double dt) {
         // 154 views) used to be re-probed EVERY frame - .spr + up to 64 .webp/.png frame probes + .act,
         // each through every candidate path and archive, hundreds of file lookups per frame per unit.
         spawnLoadMs_ = 0.0;  // a new frame: the new-unit sprite load budget starts over (see upsertActor)
+        // The run-in after a seamless warp cut short (a dialog opening, a stop): he stood where the glide was, maybe
+        // off our map's walkable ground, and no walk found a path from there until a Fly Wing (S. 17.12: talked to
+        // an NPC beyond the portal, «после закрытия диалога я не могу ходить»). On the cell the server has him on.
+        if (runInGlide_ && !playerMove_.active) {
+            runInGlide_ = seamlessSync_ = false;
+            computePlayerPos();
+            log::info("[seamless] run-in cut short: back on the arrival cell {},{}", auth_.x, auth_.y);
+        }
         pumpPcLooks(app);
         tickBeyond(app);
         for (auto& kv : actors_) {

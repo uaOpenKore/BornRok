@@ -309,7 +309,8 @@ private:
         double usedAt = 0.0;                // time_ it was last current / made (oldest goes first)
         std::string srv;                    // server map name (warp table, world sheet)
         bool beside = false;                // drawn beside the current map (placeNeighbors)
-        Mat4 offset = Mat4::identity();     // its world -> the current map's world
+        Mat4 offset = Mat4::identity();     // its world -> the current map's world (a translation: its rect's corner)
+        bool rot = false;                   // turned 180° about its middle (standbyXf; S. 17.12 «поворот локаций»)
         std::vector<u8> hidden;             // its models left out: seam copies of the current map's (NeighborGround)
         // S. 17.12 «можно снижать приоритет соседей, если от них отдаляешься»: the gap to the player at the last memory
         // check (world units, -1 = not measured) and whether he walked away from it since
@@ -354,7 +355,11 @@ private:
     void pumpSeams();
     void placeNeighbors(Application& app);  // the standby maps next to the current one, placed by the warps
     std::vector<StandbyMap> standby_;
-    Vec3 standbyCellToWorld(const StandbyMap& sm, u16 cx, u16 cy) const;  // its cell -> our world (0x7b01)
+    Vec3 standbyCellToWorld(const StandbyMap& sm, u16 cx, u16 cy) const;
+    // Its own world -> ours, the turn included (offset alone for one not turned). For drawing and its models.
+    static Mat4 standbyXf(const StandbyMap& sm);
+    // A point of ours in its own world (the turn undone)
+    static Vec3 standbyLocal(const StandbyMap& sm, const Vec3& p);  // its cell -> our world (0x7b01)
     std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)
     std::string prefetchName_, prefetchSrv_;  // render / server name of the map being prepared
     double prefetchStartT_ = 0.0, prefetchCheckT_ = 0.0;

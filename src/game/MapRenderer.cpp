@@ -976,7 +976,15 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     // Past 400 cells of the player it is simplified (S. 17.12: «упрощать можно всё что дальше 400 клеток»): its
     // ground without relief, only the biggest models (ModelRenderer), no grass.
     constexpr float kFarDetail = 200.0f;  // world units = 400 map cells
-    const float plx = playerPos.x - offset.m[12], plz = playerPos.z - offset.m[14];
+    // a point of ours in this map's own world: the offset's rotation (a map turned 180°, S. 17.12) undone, then its move
+    const auto toLocal = [&offset](const Vec3& p) {
+        const float dx = p.x - offset.m[12], dy = p.y - offset.m[13], dz = p.z - offset.m[14];
+        return Vec3{offset.m[0] * dx + offset.m[1] * dy + offset.m[2] * dz,
+                    offset.m[4] * dx + offset.m[5] * dy + offset.m[6] * dz,
+                    offset.m[8] * dx + offset.m[9] * dy + offset.m[10] * dz};
+    };
+    const Vec3 playerLocal = toLocal(playerPos);
+    const float plx = playerLocal.x, plz = playerLocal.z;
     for (const auto& b : map_.ground.batches) {
         if (!nfr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;  // a block outside the camera
         // no relief past 200 cells (S. 17.12: «нормали дальше 200 клеток не нужны»)
@@ -1010,10 +1018,8 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
         bgfx::setState(state);
         bgfx::submit(0, program_);
     }
-    // The models: culled and faded in this map's own coordinates (the offset is a translation).
-    const Vec3 t{offset.m[12], offset.m[13], offset.m[14]};
-    const Vec3 camLocal{camPos.x - t.x, camPos.y - t.y, camPos.z - t.z};
-    const Vec3 playerLocal{playerPos.x - t.x, playerPos.y - t.y, playerPos.z - t.z};
+    // The models: culled and faded in this map's own coordinates.
+    const Vec3 camLocal = toLocal(camPos);
     models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
     grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail);  // its grass too (S. 15.12), LOD-faded as ours
     // and its water (S. 15.12), no mirror pass (that is the current map's); one sea: at the current map's water height

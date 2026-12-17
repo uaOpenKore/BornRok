@@ -3497,7 +3497,30 @@ Vec3 GameScene::cellToWorld(u16 cx, u16 cy) const { return cellToWorldOn(rendere
 
 Vec3 GameScene::standbyCellToWorld(const StandbyMap& sm, u16 cx, u16 cy) const {
     Vec3 w = cellToWorldOn(*sm.r, cx, cy);
-    return {w.x + sm.offset.m[12], w.y + sm.offset.m[13], w.z + sm.offset.m[14]};  // a translation (placeNeighbors)
+    if (sm.rot && sm.r->ready()) {  // turned 180° about its middle: its rect stays where it is
+        w.x = static_cast<float>(sm.r->data().gnd.width()) - w.x;
+        w.z = static_cast<float>(sm.r->data().gnd.height()) - w.z;
+    }
+    return {w.x + sm.offset.m[12], w.y + sm.offset.m[13], w.z + sm.offset.m[14]};  // placeNeighbors
+}
+
+Mat4 GameScene::standbyXf(const StandbyMap& sm) {
+    if (!sm.rot || !sm.r || !sm.r->ready()) return sm.offset;
+    Mat4 r = Mat4::identity();  // (x, z) -> (W - x, H - z): the same rect, turned
+    r.m[0] = -1.0f;
+    r.m[10] = -1.0f;
+    r.m[12] = static_cast<float>(sm.r->data().gnd.width());
+    r.m[14] = static_cast<float>(sm.r->data().gnd.height());
+    return sm.offset * r;
+}
+
+Vec3 GameScene::standbyLocal(const StandbyMap& sm, const Vec3& p) {
+    Vec3 l{p.x - sm.offset.m[12], p.y - sm.offset.m[13], p.z - sm.offset.m[14]};
+    if (sm.rot && sm.r && sm.r->ready()) {
+        l.x = static_cast<float>(sm.r->data().gnd.width()) - l.x;
+        l.z = static_cast<float>(sm.r->data().gnd.height()) - l.z;
+    }
+    return l;
 }
 
 // ---- Units beyond a portal (0x7b01, S. 2026-12-17) ----------------------------------------------------------------
@@ -3520,6 +3543,7 @@ void GameScene::onPeek(Application& app, const std::string& map, const std::vect
             const Vec3 prev = had ? it->second.pos : Vec3{0, 0, 0};
             net::ActorEntry e = u.e;
             e.walking = false;  // upsertActor places it on our map; it is placed on its own below
+            if (sm->rot) e.dir = static_cast<u8>((e.dir + 4) & 7);  // its map turned 180°
             upsertActor(app, e);
             MapActor& a = actors_[e.gid];
             a.beyond = map;
@@ -3568,6 +3592,7 @@ void GameScene::onPeekLive(Application& app, u8 type, u8 dir, u32 gid, u16 x, u1
         if (s.beside && s.r && s.srv == a.beyond) { sm = &s; break; }
     if (!sm) return;
     a.beyondSeen = time_;  // still there: keep it till the next snapshot
+    if (sm->rot) dir = static_cast<u8>((dir + 4) & 7);  // its map turned 180°
     Mover& m = a.move;
     m.straight = true;
     switch (type) {
@@ -3700,13 +3725,14 @@ bool GameScene::screenToBeyondCell(int mx, int my, std::string& srvMap, u16& cx,
         if (!sm.beside || !sm.r || sm.srv.empty()) continue;
         const MapData& md = sm.r->data();
         if (!md.gat || md.gat->width() == 0 || md.gat->height() == 0) continue;
-        const float ox = sm.offset.m[12], oy = sm.offset.m[13], oz = sm.offset.m[14];
+        const float oy = sm.offset.m[13];
         const float sx = static_cast<float>(md.gnd.width()) / md.gat->width();
         const float sz = static_cast<float>(md.gnd.height()) / md.gat->height();
         const int W = static_cast<int>(md.gat->width()), H = static_cast<int>(md.gat->height());
         // height above that map's ground at a world point (its own coordinates = ours minus the offset); off it = none
         auto above = [&](const Vec3& p, bool& on, int& gxOut, int& gyOut) {
-            const float gx = (static_cast<float>(md.gnd.width()) - (p.x - ox)) / sx, gy = (p.z - oz) / sz;
+            const Vec3 lp = standbyLocal(sm, p);  // its own world (a turned one turned back)
+            const float gx = (static_cast<float>(md.gnd.width()) - lp.x) / sx, gy = lp.z / sz;
             const int ix = static_cast<int>(std::floor(gx)), iy = static_cast<int>(std::floor(gy));
             on = ix >= 0 && iy >= 0 && ix < W && iy < H;
             gxOut = ix, gyOut = iy;
@@ -10277,13 +10303,14 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     // starts there, so neither he nor the camera jumps (S. 15.12: «скачок телепорта некрасивый блинк»).
     bool carryPos = false;
     Vec3 carried{};
+    bool carriedTurn = false;
     std::set<std::string> touchingNew;  // the old map's neighbours drawn against the new one: kept (S. 16.12)
     if (!sameMap && app.warpPrefetch())
         for (const auto& sm : standby_)
             if (sm.name == base && sm.beside) {
-                carried = Vec3{playerPos_.x - sm.offset.m[12], playerPos_.y - sm.offset.m[13],
-                               playerPos_.z - sm.offset.m[14]};
+                carried = standbyLocal(sm, playerPos_);
                 carryPos = true;
+                carriedTurn = sm.rot;  // the new map was drawn turned: the camera turns with it
                 const float nx = sm.offset.m[12], nz = sm.offset.m[14];
                 const float nw = static_cast<float>(sm.r->data().gnd.width());
                 const float nh = static_cast<float>(sm.r->data().gnd.height());
@@ -10559,6 +10586,13 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     // "при смене карты зум и угол остаются такие же, только выставляется направление"). A seamless swap keeps the
     // direction too (S. 15.12: «при изменении локации позицию камеры не нужно менять»).
     if (!swapped) azimuth_ = kPi;
+    // the new map was drawn beside turned 180° (S. 17.12 «поворот локаций»): its own world is turned back, so the
+    // camera turns with it -- the picture stays as it was
+    if (swapped && carryPos && carriedTurn) {
+        azimuth_ += kPi;
+        camLockAz_ += kPi;
+        log::info("[seamless] '{}' was drawn turned 180°: the camera turns with it", base);
+    }
 
     auto& s = app.session();
     s.mapName = mc.mapName;
@@ -11055,7 +11089,7 @@ void GameScene::placeNeighbors(Application& app) {
         }
     } seamsAfter{this};
     placeMsLift_ = placeMsCopies_ = placeMsModels_ = 0.0;
-    for (auto& sm : standby_) sm.beside = false, sm.hidden.clear();
+    for (auto& sm : standby_) sm.beside = false, sm.rot = false, sm.hidden.clear();
     renderer_.setOwnHidden({});
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
     std::vector<SeamModel> oursSeam;  // the current map's models for the seam test (built when first needed)
@@ -11095,16 +11129,25 @@ void GameScene::placeNeighbors(Application& app) {
                 const int e = static_cast<int>(std::min_element(d, d + 4) - d);
                 if (d[e] > worldplace::kExitReach) continue;
                 // its landing by the facing edge of theirs
-                const int land = e == 0 ? nw - 1 - l->tx : e == 1 ? l->tx : e == 2 ? nh - 1 - l->ty : l->ty;
-                if (land > worldplace::kLandReach) continue;
+                const auto landOf = [&](int tx, int ty) {
+                    return e == 0 ? nw - 1 - tx : e == 1 ? tx : e == 2 ? nh - 1 - ty : ty;
+                };
+                int ltx = l->tx, lty = l->ty;
+                bool rot = false;
+                if (landOf(ltx, lty) > worldplace::kLandReach) {
+                    // by the same edge as our exit (S. 17.12, moc_pryd01 -> 02: the stairs lead on in the same corner
+                    // of the next floor): drawn turned 180°, its landing then by the facing edge
+                    if (landOf(nw - 1 - ltx, nh - 1 - lty) > worldplace::kLandReach) continue;
+                    ltx = nw - 1 - ltx, lty = nh - 1 - lty, rot = true;
+                }
                 worldplace::Map m;
-                m.map = sm.srv, m.w = nw, m.h = nh, m.via = 2;
+                m.map = sm.srv, m.w = nw, m.h = nh, m.via = 2, m.rot = rot;
                 if (e <= 1) {
                     m.dx = (e == 1 ? 1.0f : -1.0f) * (ow + nw) * 0.5f;
-                    m.dz = (l->y - oh * 0.5f) - (l->ty - nh * 0.5f);
+                    m.dz = (l->y - oh * 0.5f) - (lty - nh * 0.5f);
                 } else {
                     m.dz = (e == 3 ? 1.0f : -1.0f) * (oh + nh) * 0.5f;
-                    m.dx = (l->x - ow * 0.5f) - (l->tx - nw * 0.5f);
+                    m.dx = (l->x - ow * 0.5f) - (ltx - nw * 0.5f);
                 }
                 const std::array<float, 4> r{m.dx - nw * 0.5f, m.dz - nh * 0.5f, m.dx + nw * 0.5f, m.dz + nh * 0.5f};
                 for (const auto& o : taken) {  // over ours or one placed (by more than worldplace's share): left out
@@ -11164,6 +11207,7 @@ void GameScene::placeNeighbors(Application& app) {
             continue;
         }
         const MapData& nd = sm.r->data();
+        sm.rot = p.rot;
         // Level (S. 15.12): our portal cell and its landing on theirs at one height (the .gat ground); no portal
         // between the two -- the dry land's medians, or one sea's level (uaRO Graphics' liftOf).
         float lift = 0.0f;
@@ -11200,7 +11244,7 @@ void GameScene::placeNeighbors(Application& app) {
         // toward us by both rims' depth on the facing sides, the rims then lie under the other map's ground.
         int dock = 0;
         u8 ourSide = 0, theirSide = 0;
-        {
+        if (!sm.rot) {  // a turned one lies edge to edge, whole (no seam is made with it)
             const int wo = static_cast<int>(od.gnd.width()), ho = static_cast<int>(od.gnd.height());
             const int wn = static_cast<int>(nd.gnd.width()), hn = static_cast<int>(nd.gnd.height());
             const float ddx = t.x + wn * 0.5f - wo * 0.5f, ddz = t.z + hn * 0.5f - ho * 0.5f;  // centres, world
@@ -11241,13 +11285,13 @@ void GameScene::placeNeighbors(Application& app) {
         // (below); the copy test only otherwise (S. 15.12, 0.0.255: Prontera's wall gone, seen from prt_fild08).
         // Same two maps at the same place -> the same copies: worked out once (S. 16.12 log: up to 78 ms a placing).
         const std::string ck = srv + "|" + sm.srv + "|" + std::to_string(static_cast<int>(t.x)) + "," +
-                               std::to_string(static_cast<int>(t.z));
+                               std::to_string(static_cast<int>(t.z)) + (sm.rot ? "|r" : "");
         if (auto cc = copiesCache_.find(ck); cc != copiesCache_.end()) {
             sm.hidden = cc->second;
         } else {
             if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
             sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
-                                             static_cast<float>(od.gnd.height()), sm.r->seamModels(sm.offset));
+                                             static_cast<float>(od.gnd.height()), sm.r->seamModels(standbyXf(sm)));
             if (copiesCache_.size() > 256) copiesCache_.clear();
             copiesCache_.emplace(ck, sm.hidden);
         }
@@ -11264,7 +11308,7 @@ void GameScene::placeNeighbors(Application& app) {
                 const auto& cs = d.cubesLoaded.empty() ? d.gnd.cubes() : d.cubesLoaded;
                 return (i >= d.rim.size() || d.rim[i] == 0) && i < cs.size() && cs[i].tileUp >= 0;
             };
-            const std::vector<SeamModel> tm = sm.r->seamModels(sm.offset);
+            const std::vector<SeamModel> tm = sm.r->seamModels(standbyXf(sm));
             for (usize k = 0; k < tm.size() && k < sm.hidden.size(); ++k)
                 if (real(od, wo, ho, static_cast<int>(std::floor(wo - tm[k].x)), static_cast<int>(std::floor(tm[k].z))))
                     sm.hidden[k] = 1;
@@ -11273,9 +11317,10 @@ void GameScene::placeNeighbors(Application& app) {
         }
         placeMsModels_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tm0).count();
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
-        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}), docked {} cells closer by the "
+        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}{}), docked {} cells closer by the "
                   "walkable edges, raised {:.2f} (level by {}), {} of {} models left out as copies of ours",
-                  sm.srv, srv, p.dx, p.dz, how, dock, lift, levelBy, hiddenN, sm.hidden.size());
+                  sm.srv, srv, p.dx, p.dz, how, sm.rot ? ", turned 180°" : "", dock, lift, levelBy, hiddenN,
+                  sm.hidden.size());
     }
 }
 
@@ -11326,7 +11371,7 @@ void GameScene::startSeams() {
     };
     std::vector<Rect> rects{rectOf(od, Mat4::identity())};
     for (const StandbyMap& sm : standby_)
-        if (sm.beside) rects.push_back(rectOf(sm.r->data(), sm.offset));
+        if (sm.beside && !sm.rot) rects.push_back(rectOf(sm.r->data(), sm.offset));  // a turned one: no seam
     const auto sidesOf = [&](const Rect& m) {
         u8 s = 0;
         for (const Rect& o : rects) {
@@ -11346,13 +11391,14 @@ void GameScene::startSeams() {
     for (const StandbyMap& sm : standby_) {
         const MapData& nd = sm.r->data();
         if (nd.rim.empty() || nd.cubesLoaded.empty()) continue;
-        if (!sm.beside && !sm.r->groundBlended()) continue;
-        Job j{sm.name, nd.gnd, sm.beside ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
+        const bool seamed = sm.beside && !sm.rot;  // a turned one (a dungeon floor) is drawn whole, no seam
+        if (!seamed && !sm.r->groundBlended()) continue;
+        Job j{sm.name, nd.gnd, seamed ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
         j.gnd.cubesMutable() = nd.cubesLoaded;
         j.loaded = nd.cubesLoaded;
         if (nd.surfacesLoaded) j.gnd.surfacesMutable().resize(nd.surfacesLoaded);
         j.grass = sm.r->grassSnapshot();
-        if (sm.beside) {
+        if (seamed) {
             // their cell x lies at our cell x + sx: both grids mirror X (world x = W - x)
             j.sx = static_cast<int>(od.gnd.width()) - static_cast<int>(nd.gnd.width()) -
                    static_cast<int>(std::lround(sm.offset.m[12]));
@@ -19109,7 +19155,7 @@ void GameScene::render(Application& app) {
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
         // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).
         for (const auto& sm : standby_)
-            if (sm.beside) sm.r->renderNeighbor(view, proj, sm.offset, time_, eye, fadeTarget, &sm.hidden);
+            if (sm.beside) sm.r->renderNeighbor(view, proj, standbyXf(sm), time_, eye, fadeTarget, &sm.hidden);
         bool waterDrawn = false;
         vp = proj * view;
         haveVp = true;

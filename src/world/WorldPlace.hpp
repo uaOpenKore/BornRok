@@ -28,6 +28,8 @@ struct Map {
     float dx = 0, dz = 0;                // its middle from ours, cells (+x east, +z north): the sheet's in, placed out
     int via = 0;                         // 0 the sheet's, 1 an edge touching a placed map's, 2 a warp's cells
     bool keep = true;                    // false: it lies over ours or one placed before it (left out)
+    bool rot = false;                    // turned 180° (S. 17.12: a dungeon floor whose landing is by the same edge
+                                         // as our exit, moc_pryd01 -> 02): dx/dz are of the turned map
 };
 
 constexpr int kExitReach = 48;     // a warp this near its map's edge leads across it

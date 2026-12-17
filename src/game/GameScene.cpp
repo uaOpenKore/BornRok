@@ -127,6 +127,14 @@ constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12
 constexpr double kDeepRoom = 0.85;
 constexpr double kDeepLoad = 0.80;   // a neighbour's neighbour is loaded below this (and with its footprint under kDeepRoom)
 constexpr usize kMaxStandbyDeep = 18;
+// bgfx holds 4096 textures for everything (S. 17.12 log: 3514 with 18 maps held): no neighbour's neighbour loaded past
+// kDeepTexLoad, and past kDeepTexKeep the maps out of the way go again as with less memory
+constexpr usize kDeepTexLoad = 3000;
+constexpr usize kDeepTexKeep = 3400;
+static usize bgfxTextures() {
+    const bgfx::Stats* st = bgfx::getStats();
+    return st ? st->numTextures : 0;
+}
 constexpr double kStandbyFreeGap = 3.0;  // seconds between two maps freed (S. 16.12: выгружать поочерёдно, дальних первыми)
 
 // The maps touching this one on the world map with no portal between (the diagonal ones, S. 15.12: «нужно подгружать
@@ -10980,7 +10988,8 @@ void GameScene::updatePrefetch(Application& app) {
             diagSrv = std::move(diagOnly);
             sheetName = std::move(diagName);
             sheetCells = std::sqrt(bestDiagD);
-        } else if (diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < kMaxStandbyDeep) {
+        } else if (diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < kMaxStandbyDeep &&
+                   bgfxTextures() < kDeepTexLoad) {
             // every neighbour in and plenty of room (S. 17.12 «пусть будут отображаться соседи соседей по графу
             // глубже, до 85%»): a neighbour's neighbour on the world map, the nearest first, its footprint permitting
             std::set<std::string> direct{srv};
@@ -11976,7 +11985,7 @@ void GameScene::pumpStandbyFree(Application& app) {
     if (standby_.empty() || time_ < standbyFreeT_) return;
     standbyFreeT_ = time_ + kStandbyFreeGap;
     // plenty of room (S. 17.12 «если занятость ресурсов меньше 85% то устаревшие локации не выгружать»): they stay
-    if (memShare_ < kDeepRoom && standby_.size() <= kMaxStandbyDeep) return;
+    if (memShare_ < kDeepRoom && standby_.size() <= kMaxStandbyDeep && bgfxTextures() < kDeepTexKeep) return;
     freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > standbyCap());
 }
 

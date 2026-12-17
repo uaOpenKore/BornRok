@@ -5856,6 +5856,11 @@ void GameScene::pumpStream(Application& app) {
                                 if (ad.damage > 0) {
                                     d.text = std::to_string(numHits > 1 ? ad.damage / numHits : ad.damage);
                                     d.kind = (ad.type == 10 || ad.type == 13) ? DmgKind::Crit : DmgKind::Number;
+                                    if (d.kind == DmgKind::Crit && h == 0 && critLogged_ < 3) {
+                                        ++critLogged_;
+                                        log::info("game: critical hit {} -> {}: {} (type {}, {} hit(s))", ad.src, ad.dst,
+                                                  ad.damage, static_cast<int>(ad.type), numHits);
+                                    }
                                     d.dbl = (ad.type == 8 || ad.type == 9);
                                 } else if (lucky) {
                                     d.kind = DmgKind::Lucky;
@@ -12436,6 +12441,12 @@ void GameScene::loadDmgDigits(Application& app) {
     loadFrame("msg.spr", 2, dmgCritTxt_);  // "Critical !!"
     loadFrame("msg.spr", 3, dmgBurst_);    // red star burst (crit cloud)
     loadFrame("msg.spr", 5, dmgLucky_);    // "LUCKY!!"
+    // which of them came (S. 17.12: «у крита исчезла красная подложка»)
+    int digits = 0;
+    for (const auto& d : dmgDigit_) digits += d.valid() ? 1 : 0;
+    log::info("game: damage sprites: digits {}/10, Miss {}, Critical {}, crit burst {} ({}x{}), Lucky {} (quality '{}')",
+              digits, dmgMiss_.valid() ? "ok" : "MISSING", dmgCritTxt_.valid() ? "ok" : "MISSING",
+              dmgBurst_.valid() ? "ok" : "MISSING", dmgBurst_.w, dmgBurst_.h, dmgLucky_.valid() ? "ok" : "MISSING", sq);
 }
 
 const ui::UiImage* GameScene::itemIcon(Application& app, u32 nameid) {

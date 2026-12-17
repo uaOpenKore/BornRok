@@ -1540,14 +1540,19 @@ private:
 //   slowing 0.01) and rising 0.15, for 300 ticks; from its 95th it comes back in; the effect lasts 251 ticks;
 // - the cone (EF_CONE): at once and at 130 a sparkle 30 below spiralling out 0.2 a tick (15 degrees, slowing 0.01),
 //   rising 0.1 a tick faster by 0.005; the effect lasts 200 ticks (a sparkle outliving it fades out with it).
+// - the warp (EF_WARP, 80 ticks): every 20 ticks a flat ring_yellow.tga ring (a piece every 22.5 degrees) 10 wide
+//   spreading from 2 by 1.25 a tick slowing, at 200, fading over its last half (gone with the effect); every other
+//   tick a sparkle (0.2) 1 or 1.7 out circling 3 or 6 degrees a tick, rising or falling up to 0.6 a tick slowing by
+//   half, over 40 ticks.
 class OrbitSparkles {
 public:
-    enum class Kind : std::uint8_t { Exit, HealSp, Sphere, Cone };
+    enum class Kind : std::uint8_t { Exit, HealSp, Sphere, Cone, Warp };
     OrbitSparkles(Kind kind, double born, std::uint32_t seed);
     void advance(double now);
     bool finished(double now) const;
     double born() const { return born_; }
     void drawPillars(QuadBatch& out, const Texture* tex, const Vec3& base) const;
+    void drawRings(QuadBatch& out, const Texture* tex, const Vec3& base) const;  // the warp's (ring_yellow.tga)
     // each sparkle: its sprite (0 particle1, 1 particle2), world place, size and alpha (0..1)
     template <class Fn>
     void eachSparkle(const Vec3& base, Fn&& fn) const {
@@ -1575,6 +1580,8 @@ private:
     int duration_ = 100;
     std::vector<Orbiter> orbiters_;
     std::vector<Band> pillars_;
+    struct FlatRing { int cnt = 0, fadeOutCnt = 40; float radius[3] = {2.0f, 1.25f, -(1.25f / 80.0f) * 0.5f}, alpha = 200, alphaSpeed = 0; };
+    std::vector<FlatRing> rings_;
 };
 
 // Resurrection's rings (EF_REVIVE, Cylinder.js), 250 ticks where the revived one was: every 25 ticks a yellow band

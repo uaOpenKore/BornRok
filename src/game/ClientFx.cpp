@@ -6634,7 +6634,7 @@ void bandTurn(float lat, float lon, float r[3][3]) {
 // ---- Sparkles circling a unit ----------------------------------------------------------------------------------------
 
 OrbitSparkles::OrbitSparkles(Kind kind, double born, std::uint32_t seed) : kind_(kind), born_(born), rnd_{seed} {
-    duration_ = kind == Kind::Cone ? 200 : kind == Kind::Sphere ? 500 : 100;
+    duration_ = kind == Kind::Cone ? 200 : kind == Kind::Sphere ? 500 : kind == Kind::Warp ? 80 : 100;
     if (kind == Kind::Exit || kind == Kind::HealSp) {
         static constexpr float kExit[1][3] = {{4.5f, 35, 90}};
         static constexpr float kSp[3][3] = {{2.5f, 15, 16}, {3.5f, 25, 32}, {4.5f, 35, 64}};
@@ -6698,6 +6698,20 @@ void OrbitSparkles::advance(double now) {
                         launch(o, -30.0f, 0.1f);
                     }
                     break;
+                case Kind::Warp:
+                    if (t % 20 == 0) rings_.push_back(FlatRing{});
+                    if ((t & 1) == 0) {
+                        const int band = rnd_.range(200) / 100;
+                        const float radius = band * 0.7f + 1.0f;
+                        Orbiter o;
+                        o.duration = 40, o.size = 0.2f, o.fadeOutCnt = 40 - 40 / 3;
+                        o.radius[0] = radius;
+                        o.heading[0] = static_cast<float>(rnd_.range(360)), o.heading[1] = band * 3.0f + 3.0f;
+                        const float rise = (60 - rnd_.range(240)) / 100.0f;
+                        o.rise[0] = rise, o.rise[1] = -(rise / 40.0f) * 0.5f;
+                        launch(o, 0.0f, radius);
+                    }
+                    break;
                 case Kind::Cone:
                     if (t % 130 == 0) {
                         Orbiter o;
@@ -6712,6 +6726,14 @@ void OrbitSparkles::advance(double now) {
         }
         const long left = duration_ - t;
         for (Band& b : pillars_) b.tick(left);
+        if (t >= duration_) rings_.clear();  // (they go with the effect)
+        for (FlatRing& r : rings_) {
+            r.radius[1] += r.radius[2];
+            r.radius[0] += r.radius[1];
+            if (r.cnt == r.fadeOutCnt) r.alphaSpeed = -r.alpha / 40.0f;
+            r.alpha = std::clamp(r.alpha + r.alphaSpeed, 0.0f, 254.0f);
+            ++r.cnt;
+        }
         for (Orbiter& o : orbiters_) {
             if (o.cnt > o.duration) continue;
             o.radius[1] += o.radius[2];
@@ -6731,6 +6753,33 @@ void OrbitSparkles::advance(double now) {
             ++o.cnt;
         }
         ++ticks_;
+    }
+}
+
+void OrbitSparkles::drawRings(QuadBatch& out, const Texture* tex, const Vec3& base) const {
+    if (!tex) return;
+    for (const FlatRing& r : rings_) {
+        if (r.cnt < 1 || r.alpha <= 0.0f) continue;
+        const float radius = r.radius[0], inner = radius - std::min(radius, 10.0f);
+        const auto point = [&](float size, float deg) {
+            const Vec3 w = toWorld(Vec3{size * cosDeg(deg), 0.0f, size * sinDeg(deg)});
+            return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
+        };
+        float u = 0.0f;
+        for (float a = 0.0f; a <= 360.0f - 22.5f; a += 22.5f) {
+            const float across = u + 0.25f;
+            const float a0 = static_cast<float>(static_cast<int>(a)), a1 = static_cast<float>(static_cast<int>(a + 22.5f));
+            Quad q;
+            q.tex = tex;
+            q.abgr = packColor(255, 255, 255, static_cast<int>(r.alpha));
+            q.src = kSrcAlpha, q.dst = kInvSrcAlpha;
+            q.p[0] = point(radius, a0), q.u[0] = u, q.v[0] = 0;
+            q.p[1] = point(radius, a1), q.u[1] = across, q.v[1] = 0;
+            q.p[2] = point(inner, a0), q.u[2] = u, q.v[2] = 1;
+            q.p[3] = point(inner, a1), q.u[3] = across, q.v[3] = 1;
+            out.add(q);
+            u = across >= 1.0f ? 0.0f : across;
+        }
     }
 }
 

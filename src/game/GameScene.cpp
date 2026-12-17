@@ -12605,9 +12605,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             spriteFxs_.push_back(s);
             return true;
         }
-        case 7: case 14: case 71: case 72: {  // EF_EXIT / EF_HEALSP / EF_CONE / EF_SPHERE (OrbitParticle.js)
+        case 7: case 8: case 14: case 71: case 72: {  // EF_EXIT/WARP/HEALSP/CONE/SPHERE (OrbitParticle.js)
             using K = cfx::OrbitSparkles::Kind;
-            const K kind = effectId == 7 ? K::Exit : effectId == 14 ? K::HealSp : effectId == 71 ? K::Cone : K::Sphere;
+            const K kind = effectId == 7 ? K::Exit : effectId == 8 ? K::Warp : effectId == 14 ? K::HealSp
+                         : effectId == 71 ? K::Cone : K::Sphere;
             // the cone stays where it began; the others follow the unit
             orbitFx_.push_back({cfx::OrbitSparkles(kind, time_, seed), kind == K::Cone ? 0u : gid, at});
             if (kind == K::Exit || kind == K::HealSp) playWorldSfx(app, "_heal_effect.wav", at);
@@ -19219,6 +19220,7 @@ void GameScene::render(Application& app) {
                     else if (auto a = actors_.find(o.gid); a != actors_.end()) o.pos = a->second.pos;
                     o.eff.advance(time_);
                     o.eff.drawPillars(cfxBatch_, down, o.pos);
+                    o.eff.drawRings(cfxBatch_, fxTexture(app, "ring_yellow.tga"), o.pos);
                 }
                 cfxBatch_.flush(pass);
                 for (OrbitFx& o : orbitFx_)

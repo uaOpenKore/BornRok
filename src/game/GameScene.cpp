@@ -3322,7 +3322,8 @@ static const char* rblWeaponHitSound(u16 type, u32 pick) {
 
 // Whether it is now 03:00-03:04 in Kyiv (EET, EEST from the last Sunday of March to the last Sunday of October,
 // 01:00 UTC): the server's nightly restart (uaRO HD 3.0.27-beta.7).
-static bool kyivNightlyRestart() {
+// Kyiv wall-clock seconds since 1970 (EET, EEST from the last Sunday of March to the last of October, 01:00 UTC)
+static long long kyivSecondsNow() {
     // days since 1970-01-01 of a civil date (H. Hinnant's days_from_civil), and its weekday (0 = Sunday)
     const auto daysFrom = [](long y, unsigned m, unsigned d) {
         y -= m <= 2;
@@ -3347,8 +3348,11 @@ static bool kyivNightlyRestart() {
         return last - weekday(last);
     };
     const long long summerFrom = lastSunday(3) * 86400LL + 3600, summerTo = lastSunday(10) * 86400LL + 3600;
-    const long long kyiv = nowSec + (nowSec >= summerFrom && nowSec < summerTo ? 3 : 2) * 3600LL;
-    const long long minute = (kyiv % 86400) / 60;
+    return nowSec + (nowSec >= summerFrom && nowSec < summerTo ? 3 : 2) * 3600LL;
+}
+
+static bool kyivNightlyRestart() {
+    const long long minute = (kyivSecondsNow() % 86400) / 60;
     return minute >= 180 && minute < 185;
 }
 
@@ -13508,14 +13512,42 @@ StrEffect* GameScene::skillEffect(Application& app, const char* name) {
     return fx.ready() ? &fx : nullptr;
 }
 
+// uaRO-HD "Часы под миникартой": a small plaque under the minimap's right edge with this computer's time; a click
+// shows the server's (Kyiv), another click this computer's again.
+void GameScene::drawClock(Application& app) {
+    clockH_ = 0.0f;
+    if (!app.clockUnderMinimap() || !mmDrawn_ || mmSize_ <= 0.0f) return;
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    int hh = 0, mm = 0;
+    if (clockServer_) {
+        const long long k = kyivSecondsNow() % 86400;
+        hh = static_cast<int>(k / 3600), mm = static_cast<int>(k % 3600 / 60);
+    } else {
+        const std::time_t now = std::time(nullptr);
+        if (const std::tm* lt = std::localtime(&now)) hh = lt->tm_hour, mm = lt->tm_min;
+    }
+    char b[48];
+    std::snprintf(b, sizeof(b), "%s%02d:%02d", clockServer_ ? (tr("hud.server_time") + " ").c_str() : "", hh, mm);
+    const std::string s = b;
+    const float sc = 0.9f, h = 18.0f, w = font.width(s, sc) + 14.0f;
+    const float x = mmX_ + mmSize_ - w, y = mmY_ + mmSize_ + 4.0f;
+    ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 170));
+    font.draw(sb, x + 7.0f, y + 2.0f, sc, clockServer_ ? ui::rgba(255, 225, 60, 255) : ui::color::kText, s);
+    uiBlockRects_.push_back({x, y, w, h});  // a click here doesn't walk us
+    const InputState& in = app.input();
+    if (in.mousePressed && in.hit(x, y, w, h)) clockServer_ = !clockServer_;
+    clockH_ = h + 4.0f;
+}
+
 void GameScene::drawStatusIcons(Application& app) {
-    statusBottom_ = mmY_ + mmSize_;  // nothing drawn: the MVP timers go right under the minimap
+    statusBottom_ = mmY_ + mmSize_ + clockH_;  // nothing drawn: the MVP timers go right under the minimap
     if (!mmDrawn_ || activeStatus_.empty()) return;
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
     constexpr float kIcon = 36.0f, kGap = 3.0f;  // 50% larger than the old 24px (S.)
     const float x0 = mmX_, maxRight = mmX_ + mmSize_;  // keep each row within the minimap's width
-    float x = x0, y = mmY_ + mmSize_ + 8.0f;           // just below the minimap frame, wrapping downward
+    float x = x0, y = mmY_ + mmSize_ + clockH_ + 8.0f;  // just below the minimap frame (and clock), wrapping down
     const int mx = app.input().mouseX, my = app.input().mouseY;
     int hoverSi = -1;
     float hoverX = 0.0f, hoverY = 0.0f;  // top-left of the hovered icon, to anchor the tooltip
@@ -21477,6 +21509,7 @@ void GameScene::render(Application& app) {
     drawHotbar(app);
     drawBindsPanel(app);   // 5x2 clickable chat-bind panel (toggled by the ALT button)
     drawBindsWindow(app);  // Alt+M Shortcut List editor (drawn on top)
+    drawClock(app);        // uaRO-HD clock under the minimap (off by default)
     drawStatusIcons(app);  // active buff/debuff icons under the minimap (S.)
     drawMvpTimers(app);    // below the status icons (S. 2026-11-24: it sat under them, unreadable)
     if (!dead_ && !menuOpen_) drawTargetCard(app);

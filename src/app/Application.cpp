@@ -827,6 +827,7 @@ void Application::loadConfig() {
             else if (key == "seamlesswarp") seamlessWarp_ = (v != 0.0f);  // map change w/o loading screen
             else if (key == "warpprefetch") warpPrefetch_ = (v != 0.0f);  // prepare the map behind a near portal
             else if (key == "dmgshort") dmgShort_ = (v != 0.0f);
+            else if (key == "clock") clock_ = (v != 0.0f);
             else if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);
             else if (key == "dmgalpha") dmgAlpha_ = std::clamp(static_cast<int>(v + 0.5f), 30, 100);
             else if (key == "dmgmotion") dmgMotion_ = std::clamp(static_cast<int>(v + 0.5f), 0, 3);
@@ -1046,6 +1047,7 @@ void Application::saveConfig() const {
         << "redcell " << (redCell_ ? 1 : 0) << "\n"
         << "dmgstyle " << dmgStyle_ << "\n"
         << "dmgshort " << (dmgShort_ ? 1 : 0) << "\n"
+        << "clock " << (clock_ ? 1 : 0) << "\n"
         << "dmgnomiss " << (dmgNoMiss_ ? 1 : 0) << "\n"
         << "dmgalpha " << dmgAlpha_ << "\n"
         << "dmgmotion " << dmgMotion_ << "\n"

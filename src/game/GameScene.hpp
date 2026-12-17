@@ -381,7 +381,9 @@ private:
     std::string memFreedOn_;          // the current map memFreed_ was made on
     std::set<std::string> memFreed_;  // standby maps freed for memory: not prepared again while it stays near the limit
     int standbyRank(const std::string& srv, const StandbyMap& sm) const;
-    float standbyGap(const StandbyMap& sm) const;  // player -> its ground, world units (1e9 not beside)  // 0 side .. 3 not beside (S. 17.12)
+    float standbyGap(const StandbyMap& sm) const;  // player -> its ground, world units (1e9 not beside)
+    // the order maps are freed in (S. 17.12 «приоритезировать соседа по расстоянию»): the farther, the sooner
+    float standbyFreeScore(const StandbyMap& sm) const { return standbyGap(sm) + (sm.receding ? 25.0f : 0.0f); }  // 0 side .. 3 not beside (S. 17.12)
     void clearStandby();
     CharacterActor player_;
     bool charDyeSeen_ = true;  // the Character Dye setting (g_charDye) the PC sprites were composed with

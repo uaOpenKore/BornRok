@@ -10742,11 +10742,15 @@ void GameScene::updatePrefetch(Application& app) {
             const float ez = std::max({z0 - playerPos_.z, 0.0f, playerPos_.z - z1});
             return std::sqrt(ex * ex + ez * ez);
         };
+        // the farthest goes (S. 17.12 «по расстоянию»); one by a portal he is at (rank 0) only when nothing else is left
         auto low = standby_.begin();
         int lowRank = standbyRank(srv, *low);
         for (auto it = std::next(standby_.begin()); it != standby_.end(); ++it) {
             const int rk = standbyRank(srv, *it);
-            if (rk > lowRank || (rk == lowRank && distOf(*it) > distOf(*low))) low = it, lowRank = rk;
+            if ((rk > 0) != (lowRank > 0) ? rk > 0
+                                           : distOf(*it) + (it->receding ? 25.0f : 0.0f) >
+                                                 distOf(*low) + (low->receding ? 25.0f : 0.0f))
+                low = it, lowRank = rk;
         }
         standbyFreeT_ = time_ + kStandbyFreeGap;
         log::info("[seamless] freeing '{}' (rank {}): the player is by a portal to a map not loaded (over the memory limit)",
@@ -10773,9 +10777,9 @@ void GameScene::updatePrefetch(Application& app) {
         }
         auto low = standby_.end();
         int lowRank = 0;
-        for (auto it = standby_.begin(); it != standby_.end(); ++it) {
+        for (auto it = standby_.begin(); it != standby_.end(); ++it) {  // the farthest of the ones not by his side
             const int rk = standbyRank(srv, *it);
-            if (rk > 0 && (rk > lowRank || (rk == lowRank && it->usedAt < low->usedAt))) low = it, lowRank = rk;
+            if (rk > 0 && (low == standby_.end() || standbyFreeScore(*it) > standbyFreeScore(*low))) low = it, lowRank = rk;
         }
         if (sideMissing && low != standby_.end() && time_ >= standbyFreeT_) {
             standbyFreeT_ = time_ + kStandbyFreeGap;
@@ -10832,15 +10836,21 @@ void GameScene::updatePrefetch(Application& app) {
         }
     }
     std::string diagSrv;
-    if (!best && weOnSheet) {  // the portal ones all in: the world-map ones next, the one nearest the player first
+    // The world-map neighbours with the portal ones, by distance alone (S. 17.12 «приоритезировать соседа по растоянию,
+    // чем меньше тем выше вероятность его использования»): the nearest of them all goes first
+    std::string sheetName;
+    float sheetCells = std::numeric_limits<float>::max();
+    if (weOnSheet) {  // the one nearest the player
         // (S. 16.12: north of Prontera stayed empty -- mjolnir_09 came first in the sheet's order and prt_fild01,
         // straight north, never got its turn while he was in town)
         const ref::WorldTile* o = nullptr;
         for (std::size_t i = 0; i < nTiles && !o; ++i)
             if (srv == tiles[i].map) o = &tiles[i];
         const MapData& md = renderer_.data();
-        const float W = static_cast<float>(std::max<u32>(1, md.gnd.width()));
-        const float Hh = static_cast<float>(std::max<u32>(1, md.gnd.height()));
+        // px/py are GAT cells (twice the ground's): the GAT size, else the player sat twice as far east / north and
+        // the "nearest" neighbour was the wrong one over half the map
+        const float W = static_cast<float>(std::max<u32>(1, md.gat ? md.gat->width() : md.gnd.width() * 2));
+        const float Hh = static_cast<float>(std::max<u32>(1, md.gat ? md.gat->height() : md.gnd.height() * 2));
         const float sx = o->l + static_cast<float>(px) / W * o->w;           // the player on the sheet
         const float sy = o->t + (1.0f - static_cast<float>(py) / Hh) * o->h;  // sheet y grows south
         float bestSheetD = std::numeric_limits<float>::max();
@@ -10854,14 +10864,20 @@ void GameScene::updatePrefetch(Application& app) {
             if (memFreed_.count(target)) continue;  // freed for memory: waits for room
             const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
             const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
-            // the side ones before any diagonal one (S. 17.12: diagonals at a lower priority)
-            const float d = ex * ex + ey * ey + (sheet_corner_only(srv, n) ? 1e12f : 0.0f);
+            // a diagonal one is farther by itself (its corner): no extra penalty now that distance decides
+            const float d = ex * ex + ey * ey;
             if (d >= bestSheetD) continue;
             bestSheetD = d;
             diagSrv = n;
-            bestName = std::move(target);
+            sheetName = std::move(target);
         }
+        if (!diagSrv.empty()) sheetCells = std::sqrt(bestSheetD) * W / std::max(1e-3f, static_cast<float>(o->w));
     }
+    if (best && !diagSrv.empty()) {  // both: the nearer one
+        if (static_cast<float>(bestD) <= sheetCells) diagSrv.clear();
+        else best = nullptr;
+    }
+    if (!diagSrv.empty()) bestName = std::move(sheetName);
     if (!best && diagSrv.empty() && inner) best = inner, bestD = innerD, bestName = std::move(innerName);
     if (!best && diagSrv.empty()) return;
     if (!best) {
@@ -11528,9 +11544,8 @@ void GameScene::checkMemLimits(Application& app) {
         int farRank = 0;
         for (auto it = standby_.begin(); it != standby_.end(); ++it) {
             const int rk = standbyRank(srv, *it);
-            if (rk == 0) continue;
-            if (far == standby_.end() || rk > farRank || (rk == farRank && it->usedAt < far->usedAt))
-                far = it, farRank = rk;
+            if (rk == 0) continue;  // by his side / by a portal he is at: stays
+            if (far == standby_.end() || standbyFreeScore(*it) > standbyFreeScore(*far)) far = it, farRank = rk;
         }
         if (far != standby_.end()) {
             static const char* const kWhy[] = {"", "diagonal", "a neighbour's neighbour", "not drawn beside"};

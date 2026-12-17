@@ -32,6 +32,7 @@
 #include "patcher/ContentQuality.hpp"  // contentPlatformId / isBakedTokenPlatform (no-patcher decision)
 #include "platform/FileSystem.hpp"
 #include "render/SamplerFilter.hpp"
+#include "render/SharedTextures.hpp"
 #include "resource/ExeNameTable.hpp"  // uaRO.exe name tables (class_tab / reality_tab: body + dye palette)
 #include "ui/Widgets.hpp"  // ui::text_input_wanted() -> drive the OS keyboard on touch (#102)
 
@@ -513,6 +514,7 @@ int Application::run(const AppConfig& cfg) {
     // Deterministic teardown: scenes (textures) -> sprites/font -> device -> platform.
     scenes_.clear(*this);
     if (vfs_.warmCache()) warm_.stop();  // the last write of cache/warm/
+    shared_tex::evictAllFree();          // unused map textures kept by the warm cache, while bgfx is alive
     CharacterActor::clearSharedCache();  // free the shared sprite-frame textures while bgfx is alive
     sprites_.shutdown();
     font_.shutdown();

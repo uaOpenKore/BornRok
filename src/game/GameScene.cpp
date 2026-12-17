@@ -2765,6 +2765,7 @@ void GameScene::onExit(Application& app) {
     app.setCursorVisible(true);  // restore the OS cursor for the other scenes
     clearStandby();
     renderer_.destroy();
+    shared_tex::evictAllFree();  // the map textures nothing holds any more (warm cache: kept only within a session)
     player_.destroy();
     destroySpritePass();
     destroyOverlayPass();
@@ -11660,6 +11661,42 @@ void GameScene::checkMemLimits(Application& app) {
         if (st->gpuMemoryMax > 0) vramLimit = static_cast<double>(st->gpuMemoryMax) * app.maxVramPct() / 100.0;
     }
     const double ramShare = ramLimit > 0.0 && priv > 0 ? static_cast<double>(priv) / ramLimit : 0.0;
+    // Free map textures (warm cache, S. 17.12): nothing holds them, they stay resident for a map that names them
+    // again and go, the longest unused first, when video memory reaches 97 % of its limit -- down to 93 %. Before
+    // the standby maps (less wanted than any map in standby). By video memory only: on a discrete card they hold
+    // no RAM, so the RAM limit keeps freeing standby maps as before.
+    {
+        shared_tex::Stats ts = shared_tex::stats();
+        const double vramAll = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
+        const double top = vramAll;
+        if (top >= 0.97) texEvicting_ = true;
+        const bgfx::Stats* bst = bgfx::getStats();
+        const usize texCount = bst ? bst->numTextures : 0;
+        const usize overCount = texCount > 3800 ? texCount - 3600 : 0;  // bgfx's 4096 textures for everything
+        constexpr u64 kFreeCapNoLimit = 256ull << 20;
+        const bool overCap = vramLimit <= 0.0 && ts.freeBytes > kFreeCapNoLimit;
+        if (overCap) texEvicting_ = true;
+        if ((texEvicting_ || overCount) && ts.freeTextures > 0) {
+            double need = 0.0;
+            if (texEvicting_ && vramLimit > 0.0) need = vramUsed - 0.93 * vramLimit;
+            // no video memory size from the driver (no limit to measure against): keep at most 256 MB free
+            if (overCap) need = static_cast<double>(ts.freeBytes - kFreeCapNoLimit);
+            usize n = 0;
+            const u64 freed = shared_tex::evictFree(need > 0.0 ? static_cast<u64>(need) : 0, overCount, &n);
+            if (n) {
+                log::info("[warm] freed {} unused map textures ({} MB, the longest unused {:.0f} s){}; {} free left "
+                          "({} MB); video memory {}% of the limit",
+                          n, freed / 1048576, ts.oldestFreeSecs, overCount ? ", too many textures" : "",
+                          ts.freeTextures - n, (ts.freeBytes - std::min<u64>(ts.freeBytes, freed)) / 1048576,
+                          static_cast<int>(top * 100.0));
+                vramUsed = std::max(0.0, vramUsed - static_cast<double>(freed));  // bgfx counts it next frame
+                ts = shared_tex::stats();
+            }
+        }
+        if ((vramLimit > 0.0 && top <= 0.93) || vramLimit <= 0.0 || ts.freeTextures == 0) texEvicting_ = false;
+        // everything else (half-size neighbours, prefetch hold, freeing standby maps) as before: on what is held
+        vramUsed = std::max(0.0, vramUsed - static_cast<double>(ts.freeBytes));
+    }
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
     const double share = std::max(ramShare, vramShare);
     memShare_ = share;
@@ -11788,8 +11825,10 @@ void GameScene::logStandbyMem(const std::string& name, const char* when) {
               standby_.size(), total / 1048576, mapBase_, cur / 1048576, curParts, readProcessPrivateBytes() / 1048576,
               readProcessRssBytes() / 1048576);
     const shared_tex::Stats st = shared_tex::stats();
-    log::info("[mem] shared map textures: {} resident ({} MB), {} reused by another map so far ({} MB not uploaded again)",
-              st.textures, st.bytes / 1048576, st.hits, st.hitBytes / 1048576);
+    log::info("[mem] shared map textures: {} resident ({} MB; {} free, {} MB), {} reused by another map so far ({} MB not "
+              "uploaded again; {} of them free ones taken back); {} unused freed by age ({} MB)",
+              st.textures, st.bytes / 1048576, st.freeTextures, st.freeBytes / 1048576, st.hits, st.hitBytes / 1048576,
+              st.freeHits, st.evicted, st.evictedBytes / 1048576);
 }
 
 void GameScene::noteDrawnTouching() {

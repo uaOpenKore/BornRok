@@ -21,13 +21,24 @@ bgfx::TextureHandle acquire(const std::string& key);
 // A texture just uploaded: shared from now on, held once by the caller. If another map uploaded the same key
 // meanwhile, `h` is destroyed and that one is returned (held). Game thread.
 bgfx::TextureHandle publish(const std::string& key, bgfx::TextureHandle h, u64 bytes);
-// One holder fewer; the texture goes with the last. Game thread.
+// One holder fewer. With the last one gone the texture stays resident but FREE (S. 17.12, warm cache: «если не
+// используется, его можно выгрузить»): a map or neighbour that names it again takes it with no decode or upload.
+// Free textures go only when memory asks for it (evictFree), the longest unused first. Game thread.
 void release(bgfx::TextureHandle h);
+// Destroy free textures, the longest unused first, until `bytes` are freed AND at least `count` textures are gone
+// (either may be 0). Returns the bytes freed; `freedCount` gets how many. Game thread.
+u64 evictFree(u64 bytes, usize count = 0, usize* freedCount = nullptr);
+void evictAllFree();  // map-server disconnect / shutdown (bgfx still up)
 struct Stats {
-    usize textures = 0;
+    usize textures = 0;      // resident, held or free
     u64 bytes = 0;
+    usize freeTextures = 0;  // resident with no holder (the warm cache's free part)
+    u64 freeBytes = 0;
+    double oldestFreeSecs = 0;  // how long the longest unused free one has been unused
     u64 hits = 0;      // acquires that found it resident (an upload saved)
     u64 hitBytes = 0;  // their sizes
+    u64 freeHits = 0;  // ...of them, taken back from the free ones
+    u64 evicted = 0, evictedBytes = 0;
 };
 Stats stats();
 

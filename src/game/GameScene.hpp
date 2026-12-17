@@ -374,6 +374,7 @@ private:
     void checkMemLimits(Application& app);
     double memCheckT_ = 0.0;
     bool memPressure_ = false;
+    bool texEvicting_ = false;  // freeing unused map textures: from 97 % of a limit down to 93 % (warm cache)
     bool memNear_ = false;  // at 95 % of a limit or over: no new prefetch
     // Neighbours prepared with half-size textures (S. 17.12 «да»: small video memory, or most of the limit used);
     // the current map gets its full ones back when it becomes current (MapRenderer::startTextureUpgrade)

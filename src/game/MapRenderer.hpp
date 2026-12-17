@@ -149,6 +149,9 @@ private:
     static void buildSandMask(const MapData& map, bool snowMap, std::vector<u8>& cells, u32& w, u32& h);
     static std::vector<MapPrep::Tile> buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads);
     void uploadRelief(const std::vector<MapPrep::Tile>& tiles);
+    static MapPrep::Tile reliefTile(const std::vector<u8>* authored, const Image* diffuse);
+    std::string reliefKey(usize ti) const;  // shared_tex key of ground tile ti's relief map
+    void releaseNormalTextures();
     void freeNormalMaps();
 
     struct PendingGround {
@@ -178,6 +181,7 @@ private:
     // ground shader always has a valid slot-2 binding and renders relief-free. (#107)
     std::vector<u8> texShared_;  // parallel to textures_: 1 = held in shared_tex (released, not destroyed)
     std::vector<bgfx::TextureHandle> normalTextures_;
+    std::vector<u8> nrmShared_;  // parallel to normalTextures_: 1 = held in shared_tex (released, not destroyed)
     bgfx::TextureHandle flatNrm_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle nrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm (slot 2)
     bgfx::UniformHandle nrmParams_ = BGFX_INVALID_HANDLE;   // u_nrmParams (has-map, strength)

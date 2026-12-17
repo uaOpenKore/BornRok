@@ -351,9 +351,20 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     if (g_normalsFactor > 0.001f) {
         if (prep->reliefBuilt) {  // flat placeholders now, the real ones a few a frame (pumpUploads)
             for (usize i = 0; i < prep->relief.size(); ++i) {
+                MapPrep::Tile& r = prep->relief[i];
                 normalTextures_.push_back(flatNrm_);
-                if (!prep->relief[i].chain.empty())
-                    pendingRelief_.push_back({i, prep->relief[i].w, prep->relief[i].h, 0, std::move(prep->relief[i].chain)});
+                nrmShared_.push_back(0);
+                if (r.shared) {  // another map's copy (S. 17.12: one copy of what the maps share)
+                    const bgfx::TextureHandle h = shared_tex::acquire(reliefKey(i));
+                    if (bgfx::isValid(h)) {
+                        normalTextures_.back() = h;
+                        nrmShared_.back() = 1;
+                        continue;
+                    }
+                    // freed since the prepare skipped it: derived here after all
+                    r = reliefTile(nullptr, i < map_.textures.size() ? (map_.textures[i] ? &*map_.textures[i] : nullptr) : nullptr);
+                }
+                if (!r.chain.empty()) pendingRelief_.push_back({i, r.w, r.h, r.fmt, std::move(r.chain)});
             }
             normalsBuilt_ = true;
         } else {
@@ -457,6 +468,10 @@ void MapRenderer::buildNormalMaps(Application& app) {
     if (!hadCpu) releaseCpuTextures();  // a rebuild later in the map: free them again
 }
 
+std::string MapRenderer::reliefKey(usize ti) const {
+    return shared_tex::key('n', ti < map_.gnd.textures().size() ? map_.gnd.textures()[ti] : std::string());
+}
+
 // Read the optional _n maps, decode / derive the relief + mips on `threads` threads (S. 2026-11-30: 0.6 s for
 // Prontera one tile after another). VFS + CPU only: runs in the background for a seamless-warp prefetch.
 std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads) {
@@ -472,43 +487,87 @@ std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData
     }
     std::vector<MapPrep::Tile> out(n);
     parallelFor(n, std::max(1u, threads), [&](usize ti) {
-        Image img;
-        if (nbytes[ti]) {
-            if (auto d = decodeImage(*nbytes[ti]); d && d->valid()) {
-                downscaleToMaxDim(*d, static_cast<u32>(std::max(0, g_texMaxDim)));
-                img = std::move(*d);
-            }
+        // resident for another map already: finish / uploadRelief take that copy
+        if (shared_tex::has(shared_tex::key('n', map.gnd.textures()[ti]))) {
+            out[ti].shared = true;
             nbytes[ti].reset();
-        } else if (ti < map.textures.size() && map.textures[ti] && map.textures[ti]->valid()) {
-            // No hand-authored _n.png: derive relief from the diffuse's own luminance (S.: "исходя из яркости
-            // пикселя сделать высоту нормали"). Subtle strength -- the dark seams of stone/brick become grooves
-            // without over-embossing painted detail.
-            img = normalFromLuminance(*map.textures[ti], 3.0f);  // x2 base; scaled live by g_normalsFactor
+            return;
         }
-        if (img.valid()) {
-            out[ti].chain = buildMipChain(img);
-            out[ti].w = static_cast<u16>(img.width);
-            out[ti].h = static_cast<u16>(img.height);
-        }
+        out[ti] = reliefTile(nbytes[ti] ? &*nbytes[ti] : nullptr,
+                             ti < map.textures.size() ? (map.textures[ti] ? &*map.textures[ti] : nullptr) : nullptr);
+        nbytes[ti].reset();
     });
     return out;
 }
 
+// One tile's relief map: the hand-authored _n bytes when there are any (kept RGBA8, like the models'), else
+// derived from the diffuse's own luminance (S.: "исходя из яркости пикселя сделать высоту нормали") -- subtle
+// strength, the dark seams of stone/brick become grooves without over-embossing painted detail -- and
+// compressed like the ground tiles (S. 17.12: these were most of the RAM a standby map still held).
+MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Image* diffuse) {
+    MapPrep::Tile t;
+    Image img;
+    bool derived = false;
+    if (authored) {
+        if (auto d = decodeImage(*authored); d && d->valid()) {
+            downscaleToMaxDim(*d, static_cast<u32>(std::max(0, g_texMaxDim)));
+            img = std::move(*d);
+        }
+    } else if (diffuse && diffuse->valid()) {
+        img = normalFromLuminance(*diffuse, 3.0f);  // x2 base; scaled live by g_normalsFactor
+        derived = true;
+    }
+    if (img.valid()) {
+        t.chain = buildMipChain(img);
+        t.w = static_cast<u16>(img.width);
+        t.h = static_cast<u16>(img.height);
+        if (derived) compressMipChain(t.chain, t.w, t.h, t.fmt);
+    }
+    return t;
+}
+
 void MapRenderer::uploadRelief(const std::vector<MapPrep::Tile>& tiles) {
     normalTextures_.reserve(tiles.size());
-    for (const MapPrep::Tile& t : tiles) {
+    for (usize i = 0; i < tiles.size(); ++i) {
+        const MapPrep::Tile* t = &tiles[i];
+        MapPrep::Tile rebuilt;
         bgfx::TextureHandle h = flatNrm_;
-        if (!t.chain.empty())
-            h = bgfx::createTexture2D(t.w, t.h, true, 1, bgfx::TextureFormat::RGBA8, kGroundTexFlags,
-                                      bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size())));
+        u8 shared = 0;
+        if (t->shared) {
+            h = shared_tex::acquire(reliefKey(i));
+            if (bgfx::isValid(h)) {
+                shared = 1;
+            } else {  // freed since the build skipped it
+                h = flatNrm_;
+                rebuilt = reliefTile(nullptr, i < map_.textures.size() ? (map_.textures[i] ? &*map_.textures[i] : nullptr) : nullptr);
+                t = &rebuilt;
+            }
+        }
+        if (!shared && !t->chain.empty()) {
+            h = shared_tex::publish(reliefKey(i),
+                                    bgfx::createTexture2D(t->w, t->h, true, 1, texFormatOf(t->fmt), kGroundTexFlags,
+                                                          bgfx::copy(t->chain.data(), static_cast<u32>(t->chain.size()))),
+                                    t->chain.size());
+            shared = bgfx::isValid(h) ? 1 : 0;
+            if (!shared) h = flatNrm_;
+        }
         normalTextures_.push_back(h);
+        nrmShared_.push_back(shared);
     }
 }
 
-void MapRenderer::freeNormalMaps() {
-    for (auto t : normalTextures_)
-        if (bgfx::isValid(t) && t.idx != flatNrm_.idx) bgfx::destroy(t);
+void MapRenderer::releaseNormalTextures() {
+    for (usize i = 0; i < normalTextures_.size(); ++i) {
+        const bgfx::TextureHandle t = normalTextures_[i];
+        if (i < nrmShared_.size() && nrmShared_[i]) shared_tex::release(t);  // the last map holding it frees it
+        else if (bgfx::isValid(t) && t.idx != flatNrm_.idx) bgfx::destroy(t);
+    }
     normalTextures_.clear();
+    nrmShared_.clear();
+}
+
+void MapRenderer::freeNormalMaps() {
+    releaseNormalTextures();
     pendingRelief_.clear();
     normalsBuilt_ = false;
 }
@@ -554,8 +613,14 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         pendingRelief_.pop_back();
         budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
         if (p.ti >= normalTextures_.size() || !normalsBuilt_) continue;
-        normalTextures_[p.ti] = bgfx::createTexture2D(p.w, p.h, true, 1, bgfx::TextureFormat::RGBA8, kTexFlags,
-                                                      bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size())));
+        const bgfx::TextureHandle h = shared_tex::publish(
+            reliefKey(p.ti),
+            bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags,
+                                  bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size()))),
+            p.chain.size());
+        if (!bgfx::isValid(h)) continue;
+        normalTextures_[p.ti] = h;
+        if (p.ti < nrmShared_.size()) nrmShared_[p.ti] = 1;
     }
     water_.pumpFrames(budgetBytes);
     while (!pendingGround_.empty() && budgetBytes > 0) {
@@ -646,9 +711,7 @@ void MapRenderer::destroy() {
     }
     textures_.clear();
     texShared_.clear();
-    for (auto t : normalTextures_)
-        if (bgfx::isValid(t) && t.idx != flatNrm_.idx) bgfx::destroy(t);
-    normalTextures_.clear();
+    releaseNormalTextures();
     normalsBuilt_ = false;
     if (bgfx::isValid(flatNrm_)) bgfx::destroy(flatNrm_);
     if (bgfx::isValid(nrmSampler_)) bgfx::destroy(nrmSampler_);

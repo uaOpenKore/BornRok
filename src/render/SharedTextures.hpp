@@ -12,7 +12,7 @@ namespace uaro::shared_tex {
 // neighbours in standby hold one GPU copy of a texture they both name, counted; the last holder frees it.
 // The key carries what shapes the pixels (kind, the Texture Size cap, xBR) so a settings change never mixes.
 
-// 'g' ground tile, 'm' model texture; the name as the map names it (case and slashes folded).
+// 'g' ground tile, 'n' its relief map, 'm' model texture; the name as the map names it (case and slashes folded).
 std::string key(char kind, const std::string& name);
 // Is it resident? Any thread (the background prepare skips decoding what is). May be gone by the time it is acquired.
 bool has(const std::string& key);

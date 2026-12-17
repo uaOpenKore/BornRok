@@ -52,3 +52,14 @@ TEST_CASE(worldsheet_pay_gld_west_neighbour_by_its_warp) {
     CHECK_EQ(t[1].via, 2);                           // Payon east, by its warp, as before
     CHECK(std::fabs(t[1].dx - 350.0f) < 1e-3f);
 }
+
+// S. 17.12 «из пайона пай_глд не подгружается»: from Payon, the guild field west (by its warp) is drawn with Payon's
+// other neighbours around.
+TEST_CASE(worldsheet_payon_draws_pay_gld_west) {
+    const std::vector<std::string> around = {"pay_gld", "pay_arche", "pay_fild01", "pay_fild08", "pay_fild07",
+                                             "pay_fild04", "pay_fild09"};
+    const auto t = placeRound("payon", around);
+    CHECK(t[0].keep);
+    CHECK_EQ(t[0].via, 2);
+    CHECK(std::fabs(t[0].dx + 350.0f) < 1e-3f);  // (300 + 400) / 2: its east edge on our west edge
+}

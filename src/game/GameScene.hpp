@@ -574,16 +574,28 @@ private:
     // A shrunk body (EF_BABYBODY / EF_BABYBODY2: the server's small players and monsters, Body.js render flag 0x10):
     // CRenderObject::ScaleByFadePulse with the shrink phase -- EF_BABYBODY counts it up to 45 a tick, EF_BABYBODY2
     // holds it at 45 (half size). gid -> when it began, animated.
+    // A grown body (EF_GIANTBODY / EF_GIANTBODY2, render flag 0x400, phase byte +0xdd) is the mirror, uaRO.exe
+    // 0x005482a0: index = phase * 4 + 90; scale = 1.5 - (sin(index deg) + 1) * 0.25, 1.5 from index 270 on --
+    // 1.0 -> 1.5 over 45 ticks (EF_GIANTBODY, CEffect 0x005bd3d0 case 0x1a6 copies its tick count) or at once
+    // (EF_GIANTBODY2, case 0x1a7: 45). Both flags may stand together: the exe multiplies the two scales.
     struct BodyShrink { double born; bool grows; };
     std::unordered_map<u32, BodyShrink> bodyShrinks_;
+    std::unordered_map<u32, BodyShrink> bodyGrowths_;
     float bodyScale(u32 gid) const {
-        auto it = bodyShrinks_.find(gid);
-        if (it == bodyShrinks_.end()) return 1.0f;
-        const long tick = static_cast<long>((time_ - it->second.born) / cfx::kTickSec);
-        const long phase = it->second.grows ? std::min<long>(tick, 45) : 45;
-        const long index = phase * 4 + 90;
-        if (index > 270) return 0.5f;
-        return (std::sin(static_cast<float>(index) * 0.017453292f) + 1.0f) * 0.25f + 0.5f;
+        auto phaseIndex = [&](const BodyShrink& b) {
+            const long tick = static_cast<long>((time_ - b.born) / cfx::kTickSec);
+            return (b.grows ? std::min<long>(tick, 45) : 45) * 4 + 90;
+        };
+        float scale = 1.0f;
+        if (auto it = bodyShrinks_.find(gid); it != bodyShrinks_.end()) {
+            const long index = phaseIndex(it->second);
+            scale *= index > 270 ? 0.5f : (std::sin(static_cast<float>(index) * 0.017453292f) + 1.0f) * 0.25f + 0.5f;
+        }
+        if (auto it = bodyGrowths_.find(gid); it != bodyGrowths_.end()) {
+            const long index = phaseIndex(it->second);
+            scale *= index > 269 ? 1.5f : 1.5f - (std::sin(static_cast<float>(index) * 0.017453292f) + 1.0f) * 0.25f;
+        }
+        return scale;
     }
     // A spinning body (rbl Body.js: EF_CASTSPIN / EF_CASTSPIN2 standing, EF_SPINMOVE always): the effect turns
     // render.angle by so many degrees a tick and the unit shows the octant it has turned to (RagEffectRenderer:
@@ -749,6 +761,8 @@ private:
     bool waterSprTried_ = false;
     CharacterActor soulSprite_;   // 이펙트\particle1
     bool soulSpriteTried_ = false;
+    CharacterActor sparkSprite_;  // 이펙트\particle4 (Fire Bolt's sparks)
+    bool sparkSpriteTried_ = false;
     const Texture* fxTexture(Application& app, const std::string& name);
     void drawAuras(Application& app, const WorldSpritePass& pass);
     void ensureTurnUndeadFx(Application& app);  // load the three textures once

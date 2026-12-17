@@ -529,6 +529,34 @@ BoltRain::BoltRain(bool fire, int count, double born, std::uint32_t seed) : fire
         b.axes[2] = {sy * dz, -sx * dz, sx * dy - sy * dx};
         bolts_.push_back(b);
     }
+    if (!fire_) return;
+    // Fire Bolt's sparks (BoltRainSim.js planSparks / SPARK): every 4 ticks while the effect lasts (160)
+    ClientRand srnd{seed ^ 0x9e3779b9u};
+    constexpr float kDeg = 0.017453292f;
+    for (int tick = 4; tick < 160; tick += 4) {
+        const Bolt* bolt = nullptr;
+        for (const Bolt& b : bolts_)
+            if (b.spawn <= tick) bolt = &b;
+        if (!bolt) continue;
+        const int age = std::min(tick - bolt->spawn, bolt->flight);
+        Spark sp;
+        sp.tick = tick;
+        sp.start = {bolt->start.x + bolt->step.x * age, bolt->start.y + bolt->step.y * age,
+                    bolt->start.z + bolt->step.z * age};
+        sp.life = 6 + srnd.range(24);
+        const float heading = std::atan2(bolt->step.y, bolt->step.x) + static_cast<float>(srnd.range(40) - 20) * kDeg;
+        const float elevation = std::atan2(-bolt->step.z, std::hypot(bolt->step.x, bolt->step.y)) +
+                                static_cast<float>(srnd.range(20) - 10) * kDeg;
+        sp.speed = static_cast<float>(60 + srnd.range(90)) / 100.0f;
+        sp.scale = static_cast<float>(20 + srnd.range(30)) / 100.0f;
+        const float life = static_cast<float>(sp.life);
+        sp.slow = sp.speed / life / 1.5f;
+        sp.distance = sp.speed * life - sp.slow * life * (life + 1.0f) / 2.0f;
+        const float flat = std::cos(elevation) * sp.distance;
+        sp.end = {sp.start.x - std::cos(heading) * flat, sp.start.y - std::sin(heading) * flat,
+                  sp.start.z + std::sin(elevation) * sp.distance};
+        sparks_.push_back(sp);
+    }
 }
 
 double BoltRain::landTime(int i) const {

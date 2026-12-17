@@ -2590,6 +2590,7 @@ void GameScene::onExit(Application& app) {
     bodyFlickers_.clear();
     bodyTints_.clear();
     bodyShrinks_.clear();
+    bodyGrowths_.clear();
     bodySpins_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
@@ -10329,6 +10330,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     bodyFlickers_.clear();
     bodyTints_.clear();
     bodyShrinks_.clear();
+    bodyGrowths_.clear();
     bodySpins_.clear();
     quakes_.clear(), quakeEnd_ = -1.0;
     cloudTrails_.clear();
@@ -13408,6 +13410,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             return true;
         case 420: case 421:  // EF_BABYBODY / EF_BABYBODY2: shrinking to half (over 45 ticks) / half size
             bodyShrinks_[gid] = {time_, effectId == 420};
+            return true;
+        case 422: case 423:  // EF_GIANTBODY / EF_GIANTBODY2: growing to 1.5x (over 45 ticks) / 1.5x (uaRO.exe 0x005482a0)
+            bodyGrowths_[gid] = {time_, effectId == 422};
             return true;
         // More of Body.js by id: blinks (a colour on even ticks), steady colours, and the ids that do nothing
         case 538:  // EF_GREENBODY: green, to tick 30
@@ -20749,6 +20754,8 @@ void GameScene::render(Application& app) {
             std::erase_if(bodySpins_, [&](const auto& kv) { return time_ - kv.second.born > 101 * cfx::kTickSec; });
             std::erase_if(bodyShrinks_, [&](const auto& kv) {
                 return kv.first != app.session().accountId && actors_.find(kv.first) == actors_.end(); });
+            std::erase_if(bodyGrowths_, [&](const auto& kv) {
+                return kv.first != app.session().accountId && actors_.find(kv.first) == actors_.end(); });
             if (!agiStreaks_.empty()) {
                 agiStreaks_.erase(std::remove_if(agiStreaks_.begin(), agiStreaks_.end(),
                                                  [&](const AgiStreakFx& a) { return a.eff.finished(time_); }),
@@ -21023,6 +21030,19 @@ void GameScene::render(Application& app) {
                     else b.eff.draw(cfxBatch_, cold, 1, fxTexture(app, "ring_blue.tga"), b.pos, time_);
                 }
                 cfxBatch_.flush(pass);
+                // Fire Bolt's particle4 sparks off the newest bolt
+                if (!sparkSpriteTried_) {
+                    sparkSpriteTried_ = true;
+                    sparkSprite_.loadActor(app.vfs(), "particle4");
+                }
+                if (sparkSprite_.ready())
+                    for (const BoltFx& b : boltFx_)
+                        if (b.eff.fire())
+                            b.eff.eachSpark(b.pos, time_, [&](const Vec3& p, float size, float alpha) {
+                                sparkSprite_.setFrameInterp(app.fxInterp());
+                                sparkSprite_.renderWorld(pass, p, 0, Anim::Effect, time_, time_, 0.0f, alpha, size,
+                                                         true, true, true, false, 0.0f, Vec3{1.0f, 1.0f, 1.0f});
+                            });
             }
             // Turn Undead holy burst (halo + flash rays + ground ring) at the struck target.
             if (!turnUndeadFx_.empty()) {

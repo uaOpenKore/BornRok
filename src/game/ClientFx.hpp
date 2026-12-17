@@ -263,6 +263,25 @@ public:
     // `frames` the bolt's textures (icearrow.tga, or the six 불화살 frames), `ring` ring_blue / ring_yellow
     void draw(QuadBatch& out, const Texture* const* frames, int frameCount, const Texture* ring, const Vec3& base,
               double now) const;
+    // Fire Bolt's sparks (BoltRainSim.js planSparks: primitive 5, the 이펙트\particle4 sprite): one every 4 ticks
+    // from the newest bolt's point (flying or stuck), back up its line 20 degrees either side and 10 up or down,
+    // slowing to a third, shrinking and fading to nothing. fn(world point, scale, alpha 0..1).
+    template <class Fn>
+    void eachSpark(const Vec3& base, double now, Fn&& fn) const {
+        const double t = (now - born_) / kTickSec;
+        for (const Spark& s : sparks_) {
+            const double a = t - s.tick;
+            if (a < 0.0 || a >= s.life) continue;
+            const float n = static_cast<float>(a);
+            const float d = s.speed * n - s.slow * n * (n + 1.0f) / 2.0f;
+            const float f = s.distance > 0.0f ? std::clamp(d / s.distance, 0.0f, 1.0f) : 0.0f;
+            const float left = 1.0f - n / static_cast<float>(s.life);
+            const Vec3 p{s.start.x + (s.end.x - s.start.x) * f, s.start.y + (s.end.y - s.start.y) * f,
+                         s.start.z + (s.end.z - s.start.z) * f};
+            const Vec3 w = toWorld({p.x, -p.z, p.y});
+            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, s.scale * left, left);
+        }
+    }
 
 private:
     struct Bolt {
@@ -270,9 +289,15 @@ private:
         Vec3 start, step;  // client (x, y on the ground, up)
         Vec3 axes[3];      // the line, the level side axis, the upright one
     };
+    struct Spark {
+        int tick = 0, life = 0;
+        Vec3 start, end;  // client (x, y on the ground, up)
+        float speed = 0, slow = 0, distance = 0, scale = 0;
+    };
     bool fire_ = false;
     double born_ = 0.0;
     std::vector<Bolt> bolts_;
+    std::vector<Spark> sparks_;
 };
 
 // Soul Strike (EF_SOULSTRIKE 15) as the client flies it (roBrowserLegacy SoulStrikeSim.js / Rag/SoulStrike.js,

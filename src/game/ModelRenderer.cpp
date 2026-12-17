@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <future>
@@ -20,6 +21,7 @@
 #include "formats/ImageIO.hpp"
 #include "render/SamplerFilter.hpp"
 #include "render/Shader.hpp"
+#include "render/BgfxCompat.hpp"
 #include "render/TexCompress.hpp"
 #include "world/ModelMesh.hpp"
 
@@ -234,6 +236,7 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const Map
 
 bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep) {
     program_ = load_program(app.assetDir(), "vs_model", "fs_model");
+    if (bgfxc::hasInstancing(bgfx::getCaps())) programInst_ = load_program(app.assetDir(), "vs_model_inst", "fs_model");
     if (!bgfx::isValid(program_)) {
         log::warn("ModelRenderer: model shader unavailable; objects not drawn");
         return false;
@@ -779,6 +782,10 @@ void ModelRenderer::destroy() {
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(fade_)) bgfx::destroy(fade_);
     if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(programInst_)) bgfx::destroy(programInst_);
+    programInst_ = BGFX_INVALID_HANDLE;
+    instScratch_.clear();
+    instUsed_.clear();
     white_ = BGFX_INVALID_HANDLE;
     flatNrm_ = BGFX_INVALID_HANDLE;
     sampler_ = BGFX_INVALID_HANDLE;
@@ -845,6 +852,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     const bool lodOn = lodR > 0.5f;
     const f32 lodR2 = lodR * lodR;
 
+    const bool instOn = bgfx::isValid(programInst_);
+    if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
     for (usize pi = 0; pi < placed_.size(); ++pi) {
         const Placed& P = placed_[pi];
         if (hidden && pi < hidden->size() && (*hidden)[pi]) continue;  // a seam copy of the current map's model
@@ -885,6 +894,11 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         const f32 fade[4] = {fadeVal, 0.0f, 0.0f, 0.0f};
         const u64 state = (xray || occludes) ? fadeState : opaqueState;
 
+        // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn below)
+        if (instOn && !xray && !occludes) {
+            if (instScratch_[P.mi].empty()) instUsed_.push_back(static_cast<u32>(P.mi));
+            instScratch_[P.mi].push_back(place);
+        } else
         for (const Batch& b : M.batches) {
             bgfx::setTransform(place.m);
             bgfx::setVertexBuffer(0, M.vbh);
@@ -926,6 +940,41 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             }
         }
     }
+    if (!instOn) return;
+    // The opaque placements, one draw per model and texture: a model met once draws as before (no instance buffer).
+    const f32 opaque[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    for (u32 mi : instUsed_) {
+        std::vector<Mat4>& mats = instScratch_[mi];
+        const Model& M = models_[mi];
+        const u32 n = static_cast<u32>(mats.size());
+        bgfx::InstanceDataBuffer idb{};
+        const bool inst = n >= 2 && bgfx::getAvailInstanceDataBuffer(n, sizeof(Mat4)) == n;
+        if (inst) {
+            bgfx::allocInstanceDataBuffer(&idb, n, sizeof(Mat4));
+            std::memcpy(idb.data, mats.data(), static_cast<usize>(n) * sizeof(Mat4));
+        }
+        for (const Batch& b : M.batches) {
+            const bool hasNrm = bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, 0.0f, 0.0f};
+            for (u32 k = 0; k < (inst ? 1u : n); ++k) {
+                if (inst) bgfx::setInstanceDataBuffer(&idb);
+                else bgfx::setTransform(mats[k].m);
+                bgfx::setVertexBuffer(0, M.vbh);
+                bgfx::setIndexBuffer(M.ibh, b.indexStart, b.indexCount);
+                bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
+                bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
+                bgfx::setUniform(nrmParams_, np);
+                bgfx::setUniform(lightDir_, lightDirV_);
+                bgfx::setUniform(lightColor_, lightColorV_);
+                bgfx::setUniform(ambient_, ambientV_);
+                bgfx::setUniform(fade_, opaque);
+                bgfx::setState(opaqueState);
+                bgfx::submit(0, inst ? programInst_ : program_);
+            }
+        }
+        mats.clear();
+    }
+    instUsed_.clear();
 }
 
 int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, const Mat4& proj,

@@ -142,6 +142,10 @@ private:
     std::future<std::vector<NrmReady>> nrmFuture_;
     std::vector<NrmReady> pendingNrm_;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
+    // Instanced draws (vs_model_inst): the opaque placements of one model in one draw per texture (S. 17.12)
+    bgfx::ProgramHandle programInst_ = BGFX_INVALID_HANDLE;
+    mutable std::vector<std::vector<Mat4>> instScratch_;  // per model: this frame's opaque placements
+    mutable std::vector<u32> instUsed_;                   // the models with any (to clear them after)
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;  // u_fade.x: per-draw alpha (camera-occlude fade)
     bgfx::TextureHandle white_ = BGFX_INVALID_HANDLE;

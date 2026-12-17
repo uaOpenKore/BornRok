@@ -246,19 +246,65 @@ struct Audio::Impl {
         return s;
     }
 
-    const Pcm* loadSfx(const Vfs& vfs, const std::string& nameRaw) {
+    // SFX decoded on a worker (S. 17.12 «все загрузки вынесем из главного потока»): a play asked while its clip is
+    // still decoding waits here and starts when it is in, unless it is too late by then (kSfxLateMs).
+    std::unordered_map<std::string, std::future<Pcm>> sfxLoading;
+    struct PendingPlay {
+        std::string key;
+        float gain = 1.0f;  // the final stream gain
+        Uint64 askedMs = 0;
+    };
+    std::vector<PendingPlay> pendingPlays;
+    static constexpr Uint64 kSfxLateMs = 400;
+
+    static std::string sfxKey(const std::string& nameRaw) {
         // Key the cache case-insensitively: the map-entry preload enumerates archive vpaths (always
         // lowercased by the VFS), but play sites pass literal RO names of mixed case -- lowercasing
         // here makes both converge on one cache entry (no double decode, no preload miss). (S.)
         std::string name = nameRaw;
         for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return name;
+    }
+    // The decoded clip, or null: missing, or still decoding (`*loading` = true; its decode started if it was not).
+    const Pcm* loadSfx(const Vfs& vfs, const std::string& nameRaw, bool* loading = nullptr) {
+        const std::string name = sfxKey(nameRaw);
         if (const auto it = sfxCache.find(name); it != sfxCache.end())
             return it->second.f32.empty() ? nullptr : &it->second;
-        Pcm pcm;
-        prof::Scope ps(prof::Sound);  // hitch log: first-play decode
-        pcm = loadAudioPreferFlac(vfs, "data/wav/", name);  // .flac in priority over .wav (S.)
-        const Pcm& stored = (sfxCache[name] = std::move(pcm));
-        return stored.f32.empty() ? nullptr : &stored;
+        if (loading) *loading = true;
+        if (sfxLoading.count(name)) return nullptr;
+        const Vfs* v = &vfs;
+        sfxLoading.emplace(name, std::async(std::launch::async, [v, name]() {
+            prof::g_background = true;  // not a frame's work
+            return loadAudioPreferFlac(*v, "data/wav/", name);  // .flac in priority over .wav (S.)
+        }));
+        return nullptr;
+    }
+    void play(const Pcm& pcm, float g) {
+        SDL_AudioStream* s = makeBound(pcm.spec);
+        if (!s) return;
+        SDL_SetAudioStreamGain(s, g);
+        SDL_PutAudioStreamData(s, pcm.f32.data(), static_cast<int>(pcm.f32.size() * sizeof(float)));
+        SDL_FlushAudioStream(s);  // one-shot: no more data is coming, so let it drain to the end
+        voices.push_back(s);
+    }
+    // The clips decoded since the last call into the cache, and the plays waiting for them.
+    void pumpSfx() {
+        if (sfxLoading.empty()) return;
+        const Uint64 now = SDL_GetTicks();
+        for (auto it = sfxLoading.begin(); it != sfxLoading.end();) {
+            if (it->second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+                ++it;
+                continue;
+            }
+            const std::string key = it->first;
+            const Pcm& stored = (sfxCache[key] = it->second.get());  // a miss is cached too (empty)
+            it = sfxLoading.erase(it);
+            std::erase_if(pendingPlays, [&](const PendingPlay& p) {
+                if (p.key != key) return false;
+                if (!stored.f32.empty() && now - p.askedMs <= kSfxLateMs) play(stored, p.gain);
+                return true;
+            });
+        }
     }
 
     // Drop finished one-shot voices (nothing queued and nothing left to output).
@@ -597,13 +643,17 @@ void Audio::update() {
     std::erase_if(impl_->bgmAbandoned, [](std::future<BgmDecoded>& f) {
         return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     });
+    impl_->pumpSfx();  // the clips decoded on the workers, and the plays that waited for them
     impl_->reap();  // drop finished one-shot SFX voices
 }
 
 void Audio::clearSfxCache() {
     // Drop the decoded-SFX clips (map-server disconnect, #cache). BGM streams separately and is
     // unaffected. Clips re-decode lazily on the next playSfx.
-    if (impl_) impl_->sfxCache.clear();
+    if (!impl_) return;
+    impl_->pendingPlays.clear();
+    impl_->sfxLoading.clear();  // waits for the decodes running (they read the Vfs)
+    impl_->sfxCache.clear();
 }
 
 void Audio::shutdown() {
@@ -612,6 +662,8 @@ void Audio::shutdown() {
     clearAmbients();
     for (SDL_AudioStream* s : impl_->voices) SDL_DestroyAudioStream(s);
     impl_->voices.clear();
+    impl_->pendingPlays.clear();
+    impl_->sfxLoading.clear();  // waits for the decodes running
     impl_->sfxCache.clear();
     SDL_CloseAudioDevice(impl_->dev);
     impl_->dev = 0;
@@ -622,15 +674,14 @@ void Audio::shutdown() {
 void Audio::playSfx(const Vfs& vfs, const std::string& name, float gain, float /*pan*/, float atten) {
     if (!impl_->ready || !impl_->sfxOn || impl_->sfxVol <= 0.0f) return;
     impl_->reap();
-    const Pcm* pcm = impl_->loadSfx(vfs, name);
-    if (!pcm) return;
-    SDL_AudioStream* s = impl_->makeBound(pcm->spec);
-    if (!s) return;
     const float g = std::clamp(gain, 0.0f, 4.0f) * impl_->sfxVol * impl_->masterVol * std::clamp(atten, 0.0f, 1.0f);
-    SDL_SetAudioStreamGain(s, g);
-    SDL_PutAudioStreamData(s, pcm->f32.data(), static_cast<int>(pcm->f32.size() * sizeof(float)));
-    SDL_FlushAudioStream(s);  // one-shot: no more data is coming, so let it drain to the end
-    impl_->voices.push_back(s);
+    bool loading = false;
+    const Pcm* pcm = impl_->loadSfx(vfs, name, &loading);
+    if (!pcm) {
+        if (loading) impl_->pendingPlays.push_back({Impl::sfxKey(name), g, SDL_GetTicks()});  // played when decoded
+        return;
+    }
+    impl_->play(*pcm, g);
 }
 
 void Audio::warmSfx(const Vfs& vfs, const std::string& name) {

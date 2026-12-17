@@ -896,6 +896,7 @@ private:
     std::vector<PendingBurst> pendingBursts_;
     std::unordered_map<std::string, StrEffect> skillFxCache_;  // .str name -> loaded effect (cached)
     StrEffect* skillEffect(Application& app, const char* name);  // load+cache a .str by name, or null
+    bool skillEffectPending(Application& app, const char* name);  // its background load still running
     // Build the coded skill effects reproduced from the exe (magnum/bash) into skillFxCache_ once, so
     // skillFx_ can play them by name ("coded_magnum"/"coded_bash"). No-op after the first call.
     void ensureCodedFx(Application& app);

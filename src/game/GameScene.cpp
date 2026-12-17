@@ -2588,6 +2588,7 @@ void GameScene::onExit(Application& app) {
     conn_.disconnect();
     pcLookQueue_.clear();
     if (pcLookFut_.valid()) pcLookFut_.get();  // a look loading on the worker ends before the caches go
+    cancelEffectTextures();  // none put into a texture of this scene after it is gone
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
     warps_.clear();
     groundUnits_.clear();
@@ -4656,7 +4657,7 @@ void GameScene::fireAilmentOnset(Application& app, const Vec3& at, u16 o1o, u16 
     auto play = [&](u16 fxId, const char* wav) {
         if (fxId)
             if (const char* s = effectFxStr(fxId))
-                if (skillEffect(app, s)) skillFx_.push_back({at, time_, s, gid});  // follow the afflicted unit
+                if (skillEffect(app, s) || skillEffectPending(app, s)) skillFx_.push_back({at, time_, s, gid});  // follow the afflicted unit
         if (wav && *wav) playWorldSfx(app, wav, at);
     };
     if (o1n != o1o) {  // body state is a value (not a mask): one ailment at a time
@@ -6364,7 +6365,7 @@ void GameScene::pumpStream(Application& app) {
                             for (int i = 0; i < std::clamp<int>(sd.div, 1, 10); ++i) {
                                 seed = seed * 1103515245u + 12345u;
                                 const char* name = h.names[(seed >> 16) % h.variants];
-                                if (skillEffect(app, name))
+                                if (skillEffect(app, name) || skillEffectPending(app, name))
                                     skillFx_.push_back({dstPos, land + 0.2 * i, name, sd.skillId == 80 ? 0u : sd.dst});
                             }
                             break;
@@ -9147,14 +9148,14 @@ void GameScene::pumpStream(Application& app) {
                             // coded effects (sprites, firecrackers ...) first, then the effect's .str following me
                             if (!playClientEffect(app, ef, app.session().accountId, playerPos_))
                                 if (const char* s = effectFxStr(ef))
-                                    if (skillEffect(app, s)) skillFx_.push_back({playerPos_, time_, s, app.session().accountId});  // follow me
+                                    if (skillEffect(app, s) || skillEffectPending(app, s)) skillFx_.push_back({playerPos_, time_, s, app.session().accountId});  // follow me
                             // Fruits ALSO get the yellow "fruit.str" ring above the head (EFFECTID 210),
                             // played simultaneously with their colour effect -- the original exe does this
                             // on fruit consumption. (S.: "жёлтый кружок над головой при съедании фруктов".)
                             switch (nameid) {
                                 case 512: case 513: case 514: case 515: case 516: case 522:  // apple/banana/grape/carrot/sweet potato/mastela
                                     if (const char* fs = effectFxStr(210))
-                                        if (skillEffect(app, fs)) skillFx_.push_back({playerPos_, time_, fs, app.session().accountId});  // follow me
+                                        if (skillEffect(app, fs) || skillEffectPending(app, fs)) skillFx_.push_back({playerPos_, time_, fs, app.session().accountId});  // follow me
                                     break;
                                 default: break;
                             }
@@ -9825,7 +9826,7 @@ void GameScene::pumpStream(Application& app) {
                             else if (auto it = actors_.find(gid); it != actors_.end()) { at = it->second.pos; have = true; }
                             if (have)
                                 if (const char* s = effectFxStr(sfx))
-                                    if (skillEffect(app, s)) skillFx_.push_back({at, time_, s, gid});  // follow the unit
+                                    if (skillEffect(app, s) || skillEffectPending(app, s)) skillFx_.push_back({at, time_, s, gid});  // follow the unit
                         }
                     }
                 }
@@ -13970,8 +13971,7 @@ void GameScene::ensureEarthSpikeFx(Application& app) {
     if (earthSpikeTexTried_) return;
     earthSpikeTexTried_ = true;
     // nostalre names it stone.bmp; the existing coded path used stone.tga. Try .tga then .bmp.
-    earthSpikeTexReady_ = loadEffectTexture(app.vfs(), "stone.tga", earthSpikeStoneTex_) ||
-                          loadEffectTexture(app.vfs(), "stone.bmp", earthSpikeStoneTex_);
+    earthSpikeTexReady_ = loadEffectTexture(app.vfs(), "stone.tga", earthSpikeStoneTex_, "stone.bmp");
     if (!earthSpikeTexReady_)
         log::warn("game: Earth Spike FX disabled -- stone texture not found (stone.tga/.bmp)");
 }
@@ -13979,8 +13979,7 @@ void GameScene::ensureEarthSpikeFx(Application& app) {
 void GameScene::ensureHeavensDriveFx(Application& app) {
     if (heavensDriveTexTried_) return;
     heavensDriveTexTried_ = true;
-    heavensDriveTexReady_ = loadEffectTexture(app.vfs(), "stone.tga", heavensDriveStoneTex_) ||
-                            loadEffectTexture(app.vfs(), "stone.bmp", heavensDriveStoneTex_);
+    heavensDriveTexReady_ = loadEffectTexture(app.vfs(), "stone.tga", heavensDriveStoneTex_, "stone.bmp");
     if (!heavensDriveTexReady_)
         log::warn("game: Heaven's Drive FX disabled -- stone texture not found (stone.tga/.bmp)");
 }
@@ -14011,8 +14010,15 @@ StrEffect* GameScene::skillEffect(Application& app, const char* name) {
     auto it = skillFxCache_.find(name);
     if (it != skillFxCache_.end()) return it->second.ready() ? &it->second : nullptr;  // cached (incl. miss)
     StrEffect& fx = skillFxCache_[name];  // in-place default-construct (node-stored, non-movable OK)
-    fx.load(app.vfs(), name);             // load once; a failed load stays as a negative cache entry
+    // read + decoded on a background thread (S. 17.12): null until it is in; a failed load stays a negative entry
+    fx.loadAsync(app.vfs(), name);
     return fx.ready() ? &fx : nullptr;
+}
+
+bool GameScene::skillEffectPending(Application& app, const char* name) {
+    if (skillEffect(app, name)) return false;  // (starts the load on a first use)
+    auto it = skillFxCache_.find(name);
+    return it != skillFxCache_.end() && it->second.loading();
 }
 
 // uaRO-HD "Часы под миникартой": a small plaque under the minimap's right edge with this computer's time; a click
@@ -16021,6 +16027,7 @@ void GameScene::pushChatToast(const std::string& text, u32 color) {
 void GameScene::update(Application& app, double dt) {
     time_ += dt;
     CharacterActor::setContentSpriteScale(app.spriteQuality());  // 1k base; 2k/4k pack -> shrink to 1k
+    pumpEffectTextures();          // effect textures read on the background loader (S. 17.12)
     CharacterActor::beginFrame();  // sprite texture cache clock + budget (releases long-unused frames)
     renderer_.syncNormals(app);    // relief maps follow the Normals setting live (built/freed on change)
     renderer_.syncGrass(app);      // so does the grass: off frees its clumps/mesh/texture (#grass)
@@ -20296,17 +20303,18 @@ void GameScene::render(Application& app) {
             // 3D billboard pass as the arrows above (camera-facing, depth-tested, per-layer blend).
             if (!levelFx_.empty()) {
                 if (!levelFxBaseLoaded_) {
-                    levelFxBase_.load(app.vfs(), "angel");
+                    levelFxBase_.loadAsync(app.vfs(), "angel");
                     levelFxBaseLoaded_ = true;
                 }
                 if (!levelFxJobLoaded_) {
-                    levelFxJob_.load(app.vfs(), "joblvup");
+                    levelFxJob_.loadAsync(app.vfs(), "joblvup");
                     levelFxJobLoaded_ = true;
                 }
                 levelFx_.erase(std::remove_if(levelFx_.begin(), levelFx_.end(),
                                               [&](const LevelFx& fx) {
                                                   const StrEffect& e =
                                                       fx.job ? levelFxJob_ : levelFxBase_;
+                                                  if (!e.ready() && e.loading()) return false;  // on its way
                                                   return time_ - fx.born >= e.duration();
                                               }),
                                levelFx_.end());
@@ -20327,7 +20335,8 @@ void GameScene::render(Application& app) {
                 skillFx_.erase(std::remove_if(skillFx_.begin(), skillFx_.end(),
                                               [&](const SkillFx& fx) {
                                                   StrEffect* e = skillEffect(app, fx.effect);
-                                                  return !e || time_ - fx.born >= e->duration();
+                                                  if (!e) return !skillEffectPending(app, fx.effect);  // loading: kept
+                                                  return time_ - fx.born >= e->duration();
                                               }),
                                skillFx_.end());
                 for (const SkillFx& fx : skillFx_)

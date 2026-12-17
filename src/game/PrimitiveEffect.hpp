@@ -317,6 +317,13 @@ private:
 // Load data/texture/effect/<nameTga> into `out` through the same decode + magenta-key path StrEffect
 // uses for its layers (hi-res .png override honoured). Returns false if the file is missing/undecodable;
 // the caller then simply skips the effect (safe no-op, never a crash).
-bool loadEffectTexture(const Vfs& vfs, const char* nameTga, Texture& out);
+// Since 0.0.599 (S. 17.12 «все загрузки вынесем из главного потока»): `out` gets a clear 1x1 placeholder at once and
+// the file is read + decoded on a background thread; pumpEffectTextures (game thread, every frame) puts the real
+// texture in. true = on its way (a missing file is logged by the loader and leaves the clear placeholder);
+// `fallback` = a second name tried when the first is missing (stone.tga -> stone.bmp). `out` must outlive the load
+// or cancelEffectTextures() run first (the scene's exit).
+bool loadEffectTexture(const Vfs& vfs, const char* nameTga, Texture& out, const char* fallback = nullptr);
+void pumpEffectTextures();
+void cancelEffectTextures();
 
 }  // namespace uaro

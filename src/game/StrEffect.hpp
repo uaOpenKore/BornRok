@@ -1,4 +1,6 @@
 #pragma once
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,7 +35,15 @@ public:
     // the same renderer. `dir` is prepended to each layer texture name (""= effect root). Textures are
     // loaded via readPreferPng like load(), so HD .png overrides apply here too.
     bool loadFromStr(const Vfs& vfs, Str str, const std::string& dir = "");
-    bool ready() const { return str_.has_value(); }
+    // load() on a background thread (S. 17.12 «все загрузки вынесем из главного потока»): the .str / .ezv parsed and
+    // its textures read + decoded there; ready() uploads them on the game thread when it is done. Not ready meanwhile.
+    void loadAsync(const Vfs& vfs, const std::string& name);
+    bool loading() const { return fut_.valid(); }
+    bool ready() const {
+        if (fut_.valid()) const_cast<StrEffect*>(this)->pollAsync();
+        return str_.has_value();
+    }
+    struct Prepared;  // the CPU half of a load (background)
     double duration() const;  // seconds: maxKey / fps
 
     // Draw the whole effect for `elapsed` seconds since it started, billboarded at `pos`.
@@ -54,6 +64,10 @@ private:
         tex_.clear();
     }
     void loadLayerTextures(const Vfs& vfs, const std::string& dir);  // shared by load()/loadFromStr()
+    static std::shared_ptr<Prepared> prepare(const Vfs& vfs, const std::string& name, bool background);
+    bool adopt(Prepared& p);  // the GPU half: textures created (game thread)
+    void pollAsync();
+    std::future<std::shared_ptr<Prepared>> fut_;
 
     std::optional<Str> str_;
     std::vector<std::vector<Texture>> tex_;  // [layer][texture-frame]

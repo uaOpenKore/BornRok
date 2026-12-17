@@ -4,9 +4,16 @@
 #include <cmath>
 #include <cstring>
 #include <vector>
+#include <thread>
+#include <string>
+#include <optional>
+#include <mutex>
+#include <deque>
+#include <condition_variable>
 
 #include <bgfx/bgfx.h>
 
+#include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "formats/ImageIO.hpp"      // decodeImage + keyAndDespillMagenta (same path as StrEffect layers)
 #include "game/CharacterActor.hpp"  // WorldSpritePass
@@ -1096,25 +1103,132 @@ void JupitelEffect::render(const WorldSpritePass& pass, const Texture* const tex
                           abgr(1.0f, 1.0f, 1.0f, 1.0f), /*additive=*/true);
 }
 
-bool loadEffectTexture(const Vfs& vfs, const char* nameTga, Texture& out) {
+namespace {
+std::string effectTexPath(const char* nameTga) {
     // a name under data/texture/effect/, or a whole path (an item picture thrown, data/texture/유저인터페이스/item/)
-    const std::string path =
-        std::string(nameTga).rfind("data/", 0) == 0 ? std::string(nameTga) : std::string("data/texture/effect/") + nameTga;
+    return std::string(nameTga).rfind("data/", 0) == 0 ? std::string(nameTga) : std::string("data/texture/effect/") + nameTga;
+}
+
+// Read + decode + key one effect texture (any thread).
+std::optional<Image> decodeEffectTexture(const Vfs& vfs, const std::string& path) {
     auto bytes = vfs.readPreferPng(path);
-    if (!bytes) {
-        log::warn("PrimitiveEffect: texture NOT FOUND at '{}' (check the content pack)", path);
-        return false;
-    }
+    if (!bytes) return std::nullopt;
     auto img = decodeImage(*bytes);
     if (!img || !img->valid()) {
         log::warn("PrimitiveEffect: '{}' loaded ({} bytes) but decode failed", path, bytes->size());
-        return false;
+        return std::nullopt;
     }
     keyAndDespillMagenta(*img);  // key the magenta background + despill the rim (shared with StrEffect)
     // A hi-res override that came out opaque lost the original's alpha (the texture packs' effect .webp)
     if (restoreOverrideAlpha(*img, path, &vfs)) log::info("PrimitiveEffect: '{}' opaque override, original alpha", path);
-    out.create(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(), /*smooth=*/true);
-    return out.valid();
+    return img;
 }
+
+class EffectTexLoader {
+public:
+    struct Job {
+        const Vfs* vfs = nullptr;
+        std::string path, fallback;
+        Texture* out = nullptr;
+        u64 gen = 0;
+    };
+    struct Done {
+        Texture* out = nullptr;
+        u64 gen = 0;
+        Image img;
+    };
+    ~EffectTexLoader() {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            stop_ = true;
+            jobs_.clear();
+        }
+        cv_.notify_all();
+        if (thread_.joinable()) thread_.join();
+    }
+    void push(Job j) {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            j.gen = gen_;
+            jobs_.push_back(std::move(j));
+            if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
+        }
+        cv_.notify_one();
+    }
+    void take(std::vector<Done>& into) {
+        std::lock_guard<std::mutex> l(m_);
+        for (Done& d : done_)
+            if (d.gen == gen_) into.push_back(std::move(d));
+        done_.clear();
+    }
+    void drain() {
+        std::unique_lock<std::mutex> l(m_);
+        jobs_.clear();
+        done_.clear();
+        ++gen_;
+        idle_.wait(l, [this] { return running_ == 0; });
+    }
+
+private:
+    void run() {
+        prof::g_background = true;  // not a frame's work
+        for (;;) {
+            Job j;
+            {
+                std::unique_lock<std::mutex> l(m_);
+                cv_.wait(l, [this] { return stop_ || !jobs_.empty(); });
+                if (stop_) return;
+                j = std::move(jobs_.front());
+                jobs_.pop_front();
+                ++running_;
+            }
+            std::optional<Image> img = decodeEffectTexture(*j.vfs, j.path);
+            if (!img && !j.fallback.empty()) img = decodeEffectTexture(*j.vfs, j.fallback);
+            if (!img)
+                log::warn("PrimitiveEffect: texture NOT FOUND at '{}'{} (check the content pack)", j.path,
+                          j.fallback.empty() ? "" : " nor '" + j.fallback + "'");
+            {
+                std::lock_guard<std::mutex> l(m_);
+                if (img && j.gen == gen_) done_.push_back({j.out, j.gen, std::move(*img)});
+                --running_;
+            }
+            idle_.notify_all();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_, idle_;
+    std::deque<Job> jobs_;
+    std::vector<Done> done_;
+    std::thread thread_;
+    int running_ = 0;
+    bool stop_ = false;
+    u64 gen_ = 0;
+};
+EffectTexLoader& effectTexLoader() {
+    static EffectTexLoader l;
+    return l;
+}
+}  // namespace
+
+bool loadEffectTexture(const Vfs& vfs, const char* nameTga, Texture& out, const char* fallback) {
+    const u8 clear[4] = {0, 0, 0, 0};
+    out.create(1, 1, clear, /*smooth=*/true);  // drawn as nothing until the real one is in
+    EffectTexLoader::Job j;
+    j.vfs = &vfs;
+    j.path = effectTexPath(nameTga);
+    if (fallback) j.fallback = effectTexPath(fallback);
+    j.out = &out;
+    effectTexLoader().push(std::move(j));
+    return true;
+}
+
+void pumpEffectTextures() {
+    std::vector<EffectTexLoader::Done> done;
+    effectTexLoader().take(done);
+    for (auto& d : done)
+        d.out->create(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(), /*smooth=*/true);
+}
+
+void cancelEffectTextures() { effectTexLoader().drain(); }
 
 }  // namespace uaro

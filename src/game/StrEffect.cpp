@@ -150,8 +150,25 @@ void keyMagenta(std::vector<u8>& rgba, int w, int h) {
 
 }  // namespace
 
-bool StrEffect::load(const Vfs& vfs, const std::string& name) {
-    prof::Scope ps(prof::Effect);
+struct StrEffect::Prepared {
+    std::optional<Str> str;
+    struct Tex {
+        usize li = 0, ti = 0;
+        Image img;
+    };
+    std::vector<Tex> tex;
+    usize expected = 0;
+};
+
+namespace {
+// Layer textures of `str`: read (named relative to the .str's own folder, roBrowser convention, else the effect root),
+// decoded and magenta-keyed on `threads` threads.
+void prepareLayerImages(const Vfs& vfs, const Str& str, const std::string& dir, StrEffect::Prepared& out,
+                        unsigned threads);
+}  // namespace
+
+std::shared_ptr<StrEffect::Prepared> StrEffect::prepare(const Vfs& vfs, const std::string& name, bool background) {
+    auto out = std::make_shared<Prepared>();
     const std::string base = "data/texture/effect/";
     std::optional<Str> parsed;
     if (auto bytes = vfs.read(base + name + ".str")) {
@@ -166,20 +183,59 @@ bool StrEffect::load(const Vfs& vfs, const std::string& name) {
         else log::warn("StrEffect: '{}{}.ezv' EVFF parse failed", base, name);
     } else {
         log::warn("StrEffect: effect NOT FOUND at '{}{}.str' or '.ezv' (check the GRF path)", base, name);
-        return false;
+        return out;
     }
-    if (!parsed) return false;
-    releaseTextures();  // free any prior load's handles (Texture has no destructor)
-    str_ = std::move(parsed);
-    tex_.assign(str_->layers().size(), {});
+    if (!parsed) return out;
     // Effect textures are named relative to the .str's OWN folder (roBrowser convention), not the effect
     // root: e.g. new_comet/new_comet_cast_bottom/new_comet_cast_bottom.str -> its .tga live in
     // data/texture/effect/new_comet/new_comet_cast_bottom/. Prepend that dir; fall back to the effect
     // root for effects whose texture names already carry a path (or sit at the root). (S.: warp .str
     // parsed but 0/14 textures because we only looked in the effect root.)
     const std::string dir = name.substr(0, name.find_last_of('/') + 1);  // "" if the effect is at the root
-    loadLayerTextures(vfs, dir);
+    prepareLayerImages(vfs, *parsed, dir, *out,
+                       background ? 2u : std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
+    out->str = std::move(parsed);
+    return out;
+}
+
+bool StrEffect::adopt(Prepared& p) {
+    if (!p.str) return false;
+    releaseTextures();  // free any prior load's handles (Texture has no destructor)
+    str_ = std::move(p.str);
+    tex_.assign(str_->layers().size(), {});
+    for (usize li = 0; li < str_->layers().size(); ++li) tex_[li].resize(str_->layers()[li].textures.size());
+    usize loaded = 0;
+    for (Prepared::Tex& t : p.tex) {
+        if (t.li >= tex_.size() || t.ti >= tex_[t.li].size()) continue;
+        tex_[t.li][t.ti].create(static_cast<u16>(t.img.width), static_cast<u16>(t.img.height), t.img.rgba.data(),
+                                /*smooth=*/true);
+        ++loaded;
+    }
+    log::debug("StrEffect: {} layers, {}/{} textures, maxKey {}", str_->layers().size(), loaded, p.expected,
+               str_->maxKey());
     return true;
+}
+
+bool StrEffect::load(const Vfs& vfs, const std::string& name) {
+    prof::Scope ps(prof::Effect);
+    fut_ = {};
+    std::shared_ptr<Prepared> p = prepare(vfs, name, false);
+    return adopt(*p);
+}
+
+void StrEffect::loadAsync(const Vfs& vfs, const std::string& name) {
+    if (fut_.valid() || str_) return;  // on its way / loaded
+    const Vfs* v = &vfs;
+    fut_ = std::async(std::launch::async, [v, name]() {
+        prof::g_background = true;  // not a frame's work
+        return prepare(*v, name, true);
+    });
+}
+
+void StrEffect::pollAsync() {
+    if (fut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    std::shared_ptr<Prepared> p = fut_.get();
+    if (p) adopt(*p);  // a failed one stays not ready (its warning is logged)
 }
 
 bool StrEffect::loadFromStr(const Vfs& vfs, Str str, const std::string& dir) {
@@ -191,11 +247,16 @@ bool StrEffect::loadFromStr(const Vfs& vfs, Str str, const std::string& dir) {
 }
 
 void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
+    Prepared p;
+    prepareLayerImages(vfs, *str_, dir, p, std::clamp(std::thread::hardware_concurrency(), 1u, 8u));
+    p.str = std::move(str_);
+    adopt(p);
+}
+
+namespace {
+void prepareLayerImages(const Vfs& vfs, const Str& str, const std::string& dir, StrEffect::Prepared& out,
+                        unsigned threads) {
     const std::string base = "data/texture/effect/";
-    usize loaded = 0, expected = 0;
-    // The files are read here (the VFS stays on this thread), decoded + magenta-keyed on all cores, uploaded
-    // after: an effect with ~30 hi-res frames took 45-110 ms on its first cast one frame after another (S.
-    // 2026-11-30 hitch log).
     struct Job {
         usize li = 0, ti = 0;
         std::vector<u8> bytes;
@@ -203,11 +264,10 @@ void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
         std::optional<Image> img;
     };
     std::vector<Job> jobs;
-    for (usize li = 0; li < str_->layers().size(); ++li) {
-        const StrLayer& L = str_->layers()[li];
-        tex_[li].resize(L.textures.size());
+    for (usize li = 0; li < str.layers().size(); ++li) {
+        const StrLayer& L = str.layers()[li];
         for (usize ti = 0; ti < L.textures.size(); ++ti) {
-            ++expected;
+            ++out.expected;
             std::string path = base + dir + L.textures[ti];
             auto tb = vfs.readPreferPng(path);  // .str-folder-relative (hi-res .png first)
             if (!tb && !dir.empty()) tb = vfs.readPreferPng(path = base + L.textures[ti]);  // fallback: effect root
@@ -215,39 +275,30 @@ void StrEffect::loadLayerTextures(const Vfs& vfs, const std::string& dir) {
             jobs.push_back({li, ti, std::move(*tb), std::move(path), std::nullopt});
         }
     }
-    {
-        std::atomic<usize> next{0};
-        auto work = [&] {
-            for (usize i; (i = next.fetch_add(1)) < jobs.size();) {
-                Job& j = jobs[i];
-                if (auto img = decodeImage(j.bytes); img && img->valid()) {
-                    // an opaque pack override: the alpha of the original (the pack of originals; the VFS stays
-                    // on the loading thread)
-                    restoreOverrideAlpha(*img, j.path, nullptr);
-                    keyMagenta(img->rgba, static_cast<int>(img->width),
-                               static_cast<int>(img->height));  // key magenta bg + edge-bleed (no pink halo)
-                    j.img = std::move(img);
-                }
-                j.bytes.clear();
-                j.bytes.shrink_to_fit();
+    std::atomic<usize> next{0};
+    auto work = [&] {
+        for (usize i; (i = next.fetch_add(1)) < jobs.size();) {
+            Job& j = jobs[i];
+            if (auto img = decodeImage(j.bytes); img && img->valid()) {
+                // an opaque pack override: the alpha of the original (the pack of originals)
+                restoreOverrideAlpha(*img, j.path, nullptr);
+                keyMagenta(img->rgba, static_cast<int>(img->width),
+                           static_cast<int>(img->height));  // key magenta bg + edge-bleed (no pink halo)
+                j.img = std::move(img);
             }
-        };
-        const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-        std::vector<std::thread> pool;
-        if (jobs.size() > 2)
-            for (unsigned t = 1; t < nThreads && t < jobs.size(); ++t) pool.emplace_back(work);
-        work();
-        for (auto& t : pool) t.join();
-    }
-    for (Job& j : jobs) {
-        if (!j.img) continue;
-        tex_[j.li][j.ti].create(static_cast<u16>(j.img->width), static_cast<u16>(j.img->height), j.img->rgba.data(),
-                                /*smooth=*/true);
-        ++loaded;
-    }
-    log::debug("StrEffect: {} layers, {}/{} textures, maxKey {}", str_->layers().size(), loaded,
-               expected, str_->maxKey());
+            j.bytes.clear();
+            j.bytes.shrink_to_fit();
+        }
+    };
+    std::vector<std::thread> pool;
+    if (jobs.size() > 2)
+        for (unsigned t = 1; t < threads && t < jobs.size(); ++t) pool.emplace_back(work);
+    work();
+    for (auto& t : pool) t.join();
+    for (Job& j : jobs)
+        if (j.img) out.tex.push_back({j.li, j.ti, std::move(*j.img)});
 }
+}  // namespace
 
 double StrEffect::duration() const {
     if (!str_ || str_->fps() == 0) return 0.0;

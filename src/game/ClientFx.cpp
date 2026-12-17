@@ -7178,6 +7178,7 @@ const std::vector<std::string>& FacingSheets::pictures(const Sheet& s) const {
         {"thunder_pang.bmp"},
         {"thunder_plazma_blast_a.bmp", "thunder_plazma_blast_b.bmp", "thunder_ball_d.bmp", "thunder_ball_e.bmp",
          "thunder_ball_f.bmp"},
+        {"fire_ivy.bmp"},
     };
     return kSets[s.set];
 }
@@ -7217,9 +7218,10 @@ void FacingSheets::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
     while (ticks_ < due && ticks_ < 250) {
         const int tick = static_cast<int>(ticks_);
-        if (kind_ == Kind::WaterSplash && tick == 0) {
+        if ((kind_ == Kind::WaterSplash || kind_ == Kind::FireIvy) && tick == 0) {
             Sheet s;
-            s.duration = 250, s.w = s.h = 3.5f, s.driftY = -25.0f / 250.0f, s.animSpeed = 5, s.set = 0;
+            s.duration = 250, s.w = s.h = 3.5f, s.driftY = -25.0f / 250.0f, s.animSpeed = 5;
+            s.set = kind_ == Kind::FireIvy ? 3 : 0;
             sheets_.push_back(s);
         }
         if (kind_ == Kind::JupitelHit && tick % 20 == 0) {

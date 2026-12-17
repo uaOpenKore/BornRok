@@ -12433,6 +12433,10 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             facingSheets_.push_back({cfx::FacingSheets(cfx::FacingSheets::Kind::WaterSplash, time_), 0u, at});
             playWorldSfx(app, "effect/wizard_waterball_chulung.wav", at);
             return true;
+        case 118:  // EF_FIREIVY by id (TextureSheet.js): Water Ball's splash of fire_ivy.bmp, wizard_fire_ivy.wav
+            facingSheets_.push_back({cfx::FacingSheets(cfx::FacingSheets::Kind::FireIvy, time_), 0u, at});
+            playWorldSfx(app, "effect/wizard_fire_ivy.wav", at);
+            return true;
         case 79:  // EF_EARTHSPIKE by id (Spike.js earthSpike): Hyousensou's spikes of stone.bmp, wizard_earthspike.wav
             iceFx_.push_back({cfx::IceSpikes::iceSpike(time_, seed, true), gid, at});
             playWorldSfx(app, "effect/wizard_earthspike.wav", at);

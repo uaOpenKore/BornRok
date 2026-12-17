@@ -1800,7 +1800,7 @@ private:
 
 class FacingSheets {
 public:
-    enum class Kind { WaterSplash, JupitelHit };
+    enum class Kind { WaterSplash, JupitelHit, FireIvy };  // FireIvy (EF_FIREIVY): the splash of fire_ivy.bmp
     FacingSheets(Kind kind, double born) : kind_(kind), born_(born) {}
     void advance(double now);
     bool finished(double now) const { return now >= born_ && ticks_ >= 250; }

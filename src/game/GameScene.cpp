@@ -30,6 +30,7 @@
 #include <sstream>
 #include <mutex>
 #include <unordered_map>
+#include <map>
 #include <unordered_set>
 
 #include "platform/ConsoleServices.hpp"  // console-port prep: per-char hotbar via save container
@@ -2197,6 +2198,37 @@ u32 serverItemSellPrice(u32 nameid) {
     const ref::Item* it = std::lower_bound(all, e, nameid, [](const ref::Item& m, u32 v) { return m.id < v; });
     if (it == e || it->id != nameid) return 0;
     return it->sell > 0 ? it->sell : it->buy / 2;
+}
+
+// The always-on bonuses of an item in the server's item_db words ("STR +2; MDEF +5; bonus2 bAddRace,..."): only the
+// plain "<what> +N" / "<what> -N" terms, summed into `out` (uaRO-HD item card 'bonuses vs worn'; refine / set /
+// chance conditions are not counted).
+void addPlainBonuses(u32 nameid, std::map<std::string, int>& out) {
+    std::size_t n = 0;
+    const ref::Item* all = ref::items(n);
+    const ref::Item* e = all + n;
+    const ref::Item* it = std::lower_bound(all, e, nameid, [](const ref::Item& m, u32 v) { return m.id < v; });
+    if (it == e || it->id != nameid || !it->effect) return;
+    const std::string fx = it->effect;
+    usize a = 0;
+    while (a < fx.size()) {
+        usize b = fx.find(';', a);
+        if (b == std::string::npos) b = fx.size();
+        std::string term = fx.substr(a, b - a);
+        a = b + 1;
+        while (!term.empty() && term.front() == ' ') term.erase(term.begin());
+        while (!term.empty() && term.back() == ' ') term.pop_back();
+        if (term.find(',') != std::string::npos || term.find("bonus") != std::string::npos) continue;
+        const usize sp = term.rfind(' ');
+        if (sp == std::string::npos || sp + 2 > term.size()) continue;
+        const char sign = term[sp + 1];
+        if (sign != '+' && sign != '-') continue;
+        const std::string num = term.substr(sp + 2);
+        if (num.empty() || num.size() > 6 || num.find_first_not_of("0123456789") != std::string::npos) continue;
+        const std::string what = term.substr(0, sp);
+        if (what.empty() || what.size() > 24) continue;
+        out[what] += (sign == '-' ? -1 : 1) * std::stoi(num);
+    }
 }
 
 // The chance x100 the refine NPC gives to take nameid from +refine to +refine+1, as the server computes it:
@@ -24137,6 +24169,7 @@ void GameScene::render(Application& app) {
                     descItemId_ = it.nameid;
                     descRefine_ = it.refine;
                     for (int k = 0; k < 4; ++k) descCards_[k] = it.cards[k];  // carded equips in the bag/storage/cart
+                    descBagIndex_ = it.index;  // a bag equip: its bonuses vs the worn one (uaRO-HD)
                 }
                 // Favorite star at the row's right end: gold when starred, dim on hover; a click toggles it.
                 const bool fav = favItems_.count(it.nameid) != 0;
@@ -25256,8 +25289,51 @@ void GameScene::render(Application& app) {
                     }
                 }
                 const float refineH = refineLine.empty() ? 0.0f : lh + 4.0f;
+                // uaRO-HD 'bonuses vs worn' (game.cfg equipcmp, off by default): a bag equip's always-on bonuses
+                // (its own and its cards') against what is worn in its slot now -- better green, worse red
+                std::vector<std::pair<std::string, u32>> cmpTok;
+                if (app.equipCompare()) {
+                    const auto bi = inventory_.find(descBagIndex_);
+                    if (bi != inventory_.end() && bi->second.nameid == descItemId_ && bi->second.equipPos == 0 &&
+                        bi->second.equipMask != 0) {
+                        auto withCards = [&](const net::InvItem& x, std::map<std::string, int>& m) {
+                            addPlainBonuses(x.nameid, m);
+                            if (x.cards[0] != 0x00FF && x.cards[0] != 0x00FE && x.cards[0] != 0x0100)
+                                for (u16 c : x.cards)
+                                    if (c) addPlainBonuses(c, m);
+                        };
+                        std::map<std::string, int> mine, worn;
+                        withCards(bi->second, mine);
+                        // what it would replace: the worn item in its slots (of an accessory pair, the first)
+                        const net::InvItem* old = nullptr;
+                        for (const auto& [ix, w] : inventory_)
+                            if (w.equipPos & bi->second.equipMask)
+                                if (!old || w.equipPos < old->equipPos) old = &w;
+                        if (old) withCards(*old, worn);
+                        std::map<std::string, int> diff = mine;
+                        for (const auto& [k, v] : worn) diff[k] -= v;
+                        for (const auto& [k, v] : diff) {
+                            if (v == 0) continue;
+                            cmpTok.push_back({k + (v > 0 ? " +" : " ") + std::to_string(v),
+                                              v > 0 ? ui::rgba(60, 170, 60, 255) : ui::rgba(210, 60, 60, 255)});
+                        }
+                        if (cmpTok.empty() && (!mine.empty() || !worn.empty()))
+                            cmpTok.push_back({"same bonuses", ui::color::kWinTextDim});
+                    }
+                }
+                int cmpLines = 0;
+                {
+                    float lx = font.width("Vs worn: ", sc);
+                    if (!cmpTok.empty()) cmpLines = 1;
+                    for (const auto& t : cmpTok) {
+                        const float tw = font.width(t.first + "  ", sc);
+                        if (lx + tw > maxW) { ++cmpLines; lx = 0.0f; }
+                        lx += tw;
+                    }
+                }
+                const float cmpH = cmpLines > 0 ? static_cast<float>(cmpLines) * lh + 4.0f : 0.0f;
                 const float dh = ui::kTitleBarH + picBlock + makerH + static_cast<float>(lines.size()) * lh + pad +
-                                 4.0f + cardH + priceH + refineH;
+                                 4.0f + cardH + priceH + refineH + cmpH;
                 float dx = 24.0f, dy = std::max(70.0f, (static_cast<float>(uiH) - dh) * 0.5f);
                 ScopedLayer layerPopup12(*this, sb, uin, 100 + (POPUP_ITEM_DESC), false);
                 float ty = popupWindow(POPUP_ITEM_DESC, dx, dy, dw, dh,
@@ -25318,6 +25394,19 @@ void GameScene::render(Application& app) {
                 if (!refineLine.empty()) {
                     ty += 4.0f;
                     font.draw(sb, dx + pad, ty, sc, ui::color::kWinTextDim, refineLine);
+                    ty += lh;
+                }
+                if (!cmpTok.empty()) {
+                    ty += 4.0f;
+                    float lx = dx + pad;
+                    font.draw(sb, lx, ty, sc, ui::color::kWinTextDim, "Vs worn: ");
+                    lx += font.width("Vs worn: ", sc);
+                    for (const auto& t : cmpTok) {
+                        const float tw = font.width(t.first + "  ", sc);
+                        if (lx + tw > dx + pad + maxW) { ty += lh; lx = dx + pad; }
+                        font.draw(sb, lx, ty, sc, t.second, t.first);
+                        lx += tw;
+                    }
                 }
                 uiBlockRects_.push_back({dx, dy, dw, dh});
                 // Second-level window: the description of a card RMB'd inside this popup (S.). Drawn on

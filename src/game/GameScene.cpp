@@ -10868,8 +10868,11 @@ void GameScene::updatePrefetch(Application& app) {
                 if (n == tiles[i].map) t = &tiles[i];
             if (!t) continue;
             if (noRoom(target)) continue;  // freed for memory: waits for room
-            const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
-            const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
+            // in this map's cells, each axis by its own scale: the sheet draws Prontera 58x56 for 312x392 cells, so one
+            // scale for both made the maps north / south a quarter nearer than they are (S. 17.12 log: the diagonals
+            // prt_fild02 and izlude, ~200 cells away, came before prt_fild08's portal at 180)
+            const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)}) * W / std::max<float>(1.0f, o->w);
+            const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)}) * Hh / std::max<float>(1.0f, o->h);
             // a diagonal one is farther by itself (its corner): no extra penalty now that distance decides
             const float d = ex * ex + ey * ey;
             if (d >= bestSheetD) continue;
@@ -10877,7 +10880,7 @@ void GameScene::updatePrefetch(Application& app) {
             diagSrv = n;
             sheetName = std::move(target);
         }
-        if (!diagSrv.empty()) sheetCells = std::sqrt(bestSheetD) * W / std::max(1e-3f, static_cast<float>(o->w));
+        if (!diagSrv.empty()) sheetCells = std::sqrt(bestSheetD);
     }
     if (best && !diagSrv.empty()) {  // both: the nearer one
         if (static_cast<float>(bestD) <= sheetCells) diagSrv.clear();
@@ -10888,8 +10891,8 @@ void GameScene::updatePrefetch(Application& app) {
     if (!best && diagSrv.empty()) return;
     if (!best) {
         log::info("[seamless] player {},{} on '{}': neighbour '{}' on the world map (no portal to it); preparing '{}' in the "
-                  "background ({} in standby){}",
-                  px, py, srv, diagSrv, bestName, standby_.size(), memHalf_ ? "; half-size textures" : "");
+                  "background ({} cells away; {} in standby){}",
+                  px, py, srv, diagSrv, bestName, static_cast<int>(sheetCells), standby_.size(), memHalf_ ? "; half-size textures" : "");
         prefetchName_ = bestName;
         prefetchSrv_ = diagSrv;
         prefetchStartT_ = time_;

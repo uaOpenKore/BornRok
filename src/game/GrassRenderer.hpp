@@ -65,6 +65,7 @@ public:
         float frac = -1.0f;
         bool flowers = false;
         bool ok = false;
+        bool none = false;  // worked out: no cell of this map grows grass (nothing to redo on the game thread)
     };
     static std::shared_ptr<Prepared> prepare(const MapData& map, bool hasWater);
     // reground() split for a worker (seamless warps' seams): a copy of the tufts now, set on the new ground and

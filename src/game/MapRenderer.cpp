@@ -468,6 +468,10 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
         grass_.load(app, map_, water_.ready(), prep->grass.get());
         grassLoaded_ = true;
         prep->grass.reset();
+    } else if (prep->grass && prep->grass->none && g_grassEnabled) {
+        grassLoaded_ = true;  // no grassy cell (worked out in the background): nothing to build here
+        prep->grass.reset();
+        log::info("MapRenderer: grass none on this map");
     }
     syncGrass(app);  // ground-grass billboards on grassy cells (best-effort; #grass) -- only while Grass is on
     const double msGrass = lapMs(tLap);

@@ -365,7 +365,10 @@ bool GrassRenderer::prepareClumps(const MapData& map, bool hasWater, std::vector
 std::shared_ptr<GrassRenderer::Prepared> GrassRenderer::prepare(const MapData& map, bool hasWater) {
     auto p = std::make_shared<Prepared>();
     if (!g_grassEnabled) return p;  // built when the setting turns on (MapRenderer::syncGrass)
-    if (!prepareClumps(map, hasWater, p->clumps, p->grassyTex)) return p;
+    if (!prepareClumps(map, hasWater, p->clumps, p->grassyTex)) {
+        p->none = true;  // S. 17.12 log: a desert map redid this on the game thread, 100-160 ms when it came in
+        return p;
+    }
     p->frac = g_grassHeightFrac;
     p->flowers = g_grassFlowers;
     meshOf(p->clumps, p->frac, p->flowers, p->vb, p->idx, p->chunks);

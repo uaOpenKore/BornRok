@@ -818,13 +818,13 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     while (!pendingRelief_.empty() && budgetBytes > 0) {  // the ground's relief maps finish() left for later
         PendingGround p = std::move(pendingRelief_.back());
         pendingRelief_.pop_back();
-        budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
+        const usize pBytes = p.chain.size();
+        budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
         if (p.ti >= normalTextures_.size() || !normalsBuilt_) continue;
         const bgfx::TextureHandle h = shared_tex::publish(
             reliefKey(p.ti),
-            bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags,
-                                  bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size()))),
-            p.chain.size());
+            bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags, takeMemory(std::move(p.chain))),
+            pBytes);
         if (!bgfx::isValid(h)) continue;
         normalTextures_[p.ti] = h;
         if (p.ti < nrmShared_.size()) nrmShared_[p.ti] = 1;
@@ -836,15 +836,16 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         PendingGround p = std::move(pendingGround_.back());
         pendingGround_.pop_back();
         if (p.half && !half_) continue;  // a late half-size one after the upgrade began: the full one comes instead
-        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags,
-                                                               bgfx::copy(p.chain.data(), static_cast<u32>(p.chain.size())));
-        budgetBytes = budgetBytes > p.chain.size() ? budgetBytes - p.chain.size() : 0;
+        const usize pBytes = p.chain.size();
+        const bgfx::TextureHandle real =
+            bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags, takeMemory(std::move(p.chain)));
+        budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
         if (!bgfx::isValid(real) || p.ti >= textures_.size()) continue;
         releaseTile(p.ti);  // the 1x1 placeholder, or the half-size copy it replaces
         // shared with the other maps from now on (or theirs, uploaded meanwhile)
         textures_[p.ti] = shared_tex::publish(
             shared_tex::key(p.half ? 'G' : 'g', p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string()),
-            real, p.chain.size());
+            real, pBytes);
         if (p.ti < texShared_.size()) texShared_[p.ti] = 1;
         if (p.ti < texHalf_.size()) texHalf_[p.ti] = p.half ? 1 : 0;
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -27,6 +28,9 @@ struct MapData {
     std::vector<u8> rim;
     std::vector<GndCube> cubesLoaded;
     usize surfacesLoaded = 0;  // the GND's own surfaces; the seams append unlit copies past them
+    // The ground as loaded (healed), shared with the seam worker: it copies it there instead of the game thread copying
+    // every map's ground on each placing (S. 17.12 log: «seams start» 64-114 ms a frame). Never changed after the load.
+    std::shared_ptr<const Gnd> gndLoaded;
 
     // Decoded GND textures, parallel to gnd.textures() (nullopt if missing/undecodable).
     std::vector<std::optional<Image>> textures;

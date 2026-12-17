@@ -699,14 +699,32 @@ void ModelRenderer::buildNormals(Application& app) {
                         r.mips = !t.chain.empty();
                         r.data = r.mips ? std::move(t.chain) : std::move(t.img.rgba);
                     }
-                } else if (auto img = decodeImage(in[i].bytes); img && img->valid()) {
-                    downscaleToMaxDim(*img, static_cast<u32>(texMax));  // same cap as the diffuse
-                    const Image gen = normalFromLuminance(*img, 3.0f);  // x2 base; scaled live by g_normalsFactor
-                    if (gen.valid()) {
-                        r.w = static_cast<u16>(gen.width);
-                        r.h = static_cast<u16>(gen.height);
-                        r.mips = true;
-                        r.data = buildMipChain(gen.rgba, gen.width, gen.height);
+                } else {
+                    // derived from the diffuse's luminance: read back from the disk cache when made before, else made
+                    // and compressed like the ground's (S. 17.12: these uploaded RGBA8, up to 89 MB a texture)
+                    const bool cache = texcache::global().isOpen() && in[i].bytes.size() >= 4096;
+                    const u64 ckey = cache ? texcache::keyOf('n', in[i].bytes.data(), in[i].bytes.size(),
+                                                             static_cast<u64>(texMax) | (u64(g_texCompress.load()) << 33))
+                                           : 0;
+                    if (auto e = cache ? texcache::global().get(ckey) : std::nullopt; e && !e->chain.empty()) {
+                        r.w = e->w, r.h = e->h, r.mips = true, r.fmt = e->fmt;
+                        r.data = std::move(e->chain);
+                    } else if (auto img = decodeImage(in[i].bytes); img && img->valid()) {
+                        downscaleToMaxDim(*img, static_cast<u32>(texMax));  // same cap as the diffuse
+                        const Image gen = normalFromLuminance(*img, 3.0f);  // x2 base; scaled live by g_normalsFactor
+                        if (gen.valid() && gen.width <= 0xffff && gen.height <= 0xffff) {
+                            r.w = static_cast<u16>(gen.width);
+                            r.h = static_cast<u16>(gen.height);
+                            r.mips = true;
+                            r.data = buildMipChain(gen.rgba, gen.width, gen.height);
+                            compressMipChain(r.data, r.w, r.h, r.fmt);
+                            if (cache) {
+                                texcache::Entry ce;
+                                ce.w = r.w, ce.h = r.h, ce.fmt = r.fmt;
+                                ce.chain = r.data;
+                                texcache::global().put(ckey, ce);
+                            }
+                        }
                     }
                 }
                 in[i].bytes.clear();
@@ -735,9 +753,10 @@ void ModelRenderer::pumpNormals(u64& budgetBytes) {
         const u64 flags = r.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                     BGFX_SAMPLER_MAG_ANISOTROPIC)
                                  : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
-        const bgfx::TextureHandle h = bgfx::createTexture2D(r.w, r.h, r.mips, 1, bgfx::TextureFormat::RGBA8, flags,
-                                                            bgfx::copy(r.data.data(), static_cast<u32>(r.data.size())));
-        budgetBytes = budgetBytes > r.data.size() ? budgetBytes - r.data.size() : 0;
+        const usize bytes = r.data.size();
+        const bgfx::TextureHandle h =
+            bgfx::createTexture2D(r.w, r.h, r.mips, 1, texFormatOf(r.fmt), flags, takeMemory(std::move(r.data)));
+        budgetBytes = budgetBytes > bytes ? budgetBytes - bytes : 0;
         if (!bgfx::isValid(h)) continue;
         normals_.push_back(h);
         auto fill = [&](std::vector<Batch>& batches) {
@@ -825,15 +844,16 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         const u64 flags = p.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                     BGFX_SAMPLER_MAG_ANISOTROPIC)
                                  : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
-        const bgfx::Memory* mem = bgfx::copy(p.data.data(), static_cast<u32>(p.data.size()));
+        const usize pBytes = p.data.size();
+        const bgfx::Memory* mem = takeMemory(std::move(p.data));
         const auto t1 = Clk::now();
         const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, p.mips, 1, texFormatOf(p.fmt), flags, mem);
         const auto t2 = Clk::now();
-        budgetBytes = budgetBytes > p.data.size() ? budgetBytes - p.data.size() : 0;
+        budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays
         // shared with the other maps from now on (another map may have uploaded it meanwhile: that one is used)
         const bgfx::TextureHandle shared =
-            shared_tex::publish(shared_tex::key(p.half ? 'M' : 'm', p.name), real, p.data.size());
+            shared_tex::publish(shared_tex::key(p.half ? 'M' : 'm', p.name), real, pBytes);
         const auto t3 = Clk::now();
         auto swap = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
@@ -854,7 +874,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         if (ms(t0, t5) >= 20.0)
             log::info("ModelRenderer: upload of '{}' {}x{} ({} KB, fmt {}, mips {}) took {} ms: copy {}, create {}, "
                       "share {}, swap {}, drop {} ({} models, {} shared refs, {} own textures)",
-                      p.name, p.w, p.h, p.data.size() / 1024, static_cast<int>(p.fmt), p.mips ? 1 : 0,
+                      p.name, p.w, p.h, pBytes / 1024, static_cast<int>(p.fmt), p.mips ? 1 : 0,
                       static_cast<int>(ms(t0, t5)), static_cast<int>(ms(t0, t1)), static_cast<int>(ms(t1, t2)),
                       static_cast<int>(ms(t2, t3)), static_cast<int>(ms(t3, t4)), static_cast<int>(ms(t4, t5)),
                       models_.size(), sharedRefs_.size(), textures_.size());

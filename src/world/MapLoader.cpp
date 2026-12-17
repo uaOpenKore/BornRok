@@ -62,6 +62,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
             log::info("map '{}': {} edge filler / open margin cells healed to the nearest ground (seamless warps)", mapName, n);
         m.cubesLoaded = m.gnd.cubes();
         m.surfacesLoaded = m.gnd.surfaces().size();
+        m.gndLoaded = std::make_shared<const Gnd>(m.gnd);
         log::info("map '{}': {} rim cells by the edge (rebuilt across the seam on a side with a neighbour)", mapName,
                   static_cast<usize>(std::count_if(m.rim.begin(), m.rim.end(), [](u8 r) { return r != 0; })));
     }

@@ -10774,8 +10774,31 @@ void GameScene::updatePrefetch(Application& app) {
             if (d <= nearD) nearD = d, nearMap = &sm;
         }
     }
-    if (nearMap && nearMap->r->pumpUploads(1)) {
-        nearMap->r->pumpUploads(1);
+    // where a slow step goes (S. 17.12 log: one 1770 ms with 46 ms of it logged by the uploads)
+    const auto tUp0 = std::chrono::steady_clock::now();
+    int upCalls = 0;
+    std::string upSlow;
+    const auto pumpOne = [&](StandbyMap& sm) {
+        const auto t = std::chrono::steady_clock::now();
+        const bool did = sm.r->pumpUploads(1);
+        ++upCalls;
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+        if (ms >= 20.0) upSlow += " " + sm.name + " " + std::to_string(static_cast<int>(ms));
+        return did;
+    };
+    struct UpLog {
+        std::chrono::steady_clock::time_point t0;
+        int& calls;
+        std::string& slow;
+        ~UpLog() {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            if (ms >= 150.0)
+                log::info("[seamless] standby uploads step {} ms: {} call(s), the slow ones:{} (the rest outside them)",
+                          static_cast<int>(ms), calls, slow.empty() ? std::string(" none") : slow);
+        }
+    } upLog{tUp0, upCalls, upSlow};
+    if (nearMap && pumpOne(*nearMap)) {
+        pumpOne(*nearMap);
         standbyUploadTick_ = 0;
     } else if (!standby_.empty() && ++standbyUploadTick_ >= kStandbyUploadEvery) {
         standbyUploadTick_ = 0;
@@ -10804,7 +10827,7 @@ void GameScene::updatePrefetch(Application& app) {
         }
         std::sort(order.begin(), order.end());
         for (const auto& [d, i] : order)
-            if (standby_[i].r->pumpUploads(1)) break;  // a 1-byte budget: exactly one resource
+            if (pumpOne(standby_[i])) break;  // a 1-byte budget: exactly one resource
     }
     steps.mark("standby upload");
     if (!finishedThisFrame) {
@@ -11133,13 +11156,15 @@ void GameScene::placeNeighbors(Application& app) {
             const auto t1 = std::chrono::steady_clock::now();
             s->startSeams();
             // S. 16.12 log: 220-265 ms frames right after the placing lines -- where does it go?
-            log::info("[seamless] placing took {:.0f} ms (lift {:.0f}, copies {:.0f}, models {:.0f}), seams start {:.0f} ms",
-                      std::chrono::duration<double, std::milli>(t1 - t0).count(), s->placeMsLift_, s->placeMsCopies_,
-                      s->placeMsModels_,
-                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count());
+            log::info("[seamless] placing took {} ms (world map {}, lift {}, dock+ {}, copies {}, models {}), seams start {} ms",
+                      static_cast<int>(std::chrono::duration<double, std::milli>(t1 - t0).count()),
+                      static_cast<int>(s->placeMsPlace_), static_cast<int>(s->placeMsLift_), static_cast<int>(s->placeMsDock_),
+                      static_cast<int>(s->placeMsCopies_), static_cast<int>(s->placeMsModels_),
+                      static_cast<int>(
+                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count()));
         }
     } seamsAfter{this};
-    placeMsLift_ = placeMsCopies_ = placeMsModels_ = 0.0;
+    placeMsLift_ = placeMsCopies_ = placeMsModels_ = placeMsPlace_ = placeMsDock_ = 0.0;
     for (auto& sm : standby_) sm.beside = false, sm.rot = false, sm.hidden.clear();
     renderer_.setOwnHidden({});
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
@@ -11244,7 +11269,9 @@ void GameScene::placeNeighbors(Application& app) {
         for (const std::string& n : names)
             for (const WarpLink* l : warp_links_from(n))
                 if (names.count(l->to) && n != l->to) links.push_back({n, l->x, l->y, l->to, l->tx, l->ty});
+        const auto tp = std::chrono::steady_clock::now();
         worldplace::place(ours, places, links);
+        placeMsPlace_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tp).count();
     }
     // Cells -> world: X mirrored (east = -x), GAT cells gnd/gat world units each; middles matched.
     const float osx = static_cast<float>(od.gnd.width()) / od.gat->width();
@@ -11295,6 +11322,12 @@ void GameScene::placeNeighbors(Application& app) {
         // toward us by both rims' depth on the facing sides, the rims then lie under the other map's ground.
         int dock = 0;
         u8 ourSide = 0, theirSide = 0;
+        const auto td = std::chrono::steady_clock::now();
+        struct DockMs {
+            double& acc;
+            std::chrono::steady_clock::time_point t0;
+            ~DockMs() { acc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+        } dockMs{placeMsDock_, td};
         if (!sm.rot) {  // a turned one lies edge to edge, whole (no seam is made with it)
             const int wo = static_cast<int>(od.gnd.width()), ho = static_cast<int>(od.gnd.height());
             const int wn = static_cast<int>(nd.gnd.width()), hn = static_cast<int>(nd.gnd.height());
@@ -11400,16 +11433,17 @@ void GameScene::startSeams() {
     }
     struct Job {
         std::string name;
+        std::shared_ptr<const Gnd> base;  // the ground as loaded: copied into gnd on the worker
         Gnd gnd;
         std::vector<u8> rim;
         int sx = 0, sy = 0;
         float lift = 0.0f;
         bool beside = false;
-        std::shared_ptr<GrassRenderer::Prepared> grass;
+        std::shared_ptr<GrassRenderer::Prepared> grass;  // snapshot taken only for a job rebuilt (not skip)
+        const MapRenderer* src = nullptr;
         std::string sig;
         bool skip = false;  // cut as last time: blended (it shapes the current map) but not rebuilt
         float ox = 0.0f, oz = 0.0f;  // its world offset (the current map's world)
-        std::vector<GndCube> loaded;  // its cubes before the cut: the mesh closes the cut's edge
     };
     std::vector<Job> jobs;
     const MapData& od = renderer_.data();
@@ -11433,22 +11467,18 @@ void GameScene::startSeams() {
     };
     // both cut to the walkable edges, 2 cells left for the joint (S. 15.12, 0.0.260: the current map's uncut rim was a
     // grass band between Prontera's wall and the field)
-    jobs.push_back({mapBase_, od.gnd, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
-    jobs.back().gnd.cubesMutable() = od.cubesLoaded;
-    jobs.back().loaded = od.cubesLoaded;
-    if (od.surfacesLoaded) jobs.back().gnd.surfacesMutable().resize(od.surfacesLoaded);  // the last seams' copies out
-    jobs.back().grass = renderer_.grassSnapshot();
+    if (!od.gndLoaded) return;
+    jobs.push_back({mapBase_, od.gndLoaded, {}, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
+    jobs.back().src = &renderer_;
     bool any = renderer_.groundBlended();
     for (const StandbyMap& sm : standby_) {
         const MapData& nd = sm.r->data();
-        if (nd.rim.empty() || nd.cubesLoaded.empty()) continue;
+        if (nd.rim.empty() || !nd.gndLoaded) continue;
         const bool seamed = sm.beside && !sm.rot;  // a turned one (a dungeon floor) is drawn whole, no seam
         if (!seamed && !sm.r->groundBlended()) continue;
-        Job j{sm.name, nd.gnd, seamed ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
-        j.gnd.cubesMutable() = nd.cubesLoaded;
-        j.loaded = nd.cubesLoaded;
-        if (nd.surfacesLoaded) j.gnd.surfacesMutable().resize(nd.surfacesLoaded);
-        j.grass = sm.r->grassSnapshot();
+        Job j{sm.name, nd.gndLoaded, {},
+              seamed ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
+        j.src = sm.r.get();
         if (seamed) {
             // their cell x lies at our cell x + sx: both grids mirror X (world x = W - x)
             j.sx = static_cast<int>(od.gnd.width()) - static_cast<int>(nd.gnd.width()) -
@@ -11470,8 +11500,8 @@ void GameScene::startSeams() {
             const Job& A = jobs[a];
             const Job& B = jobs[b];
             if (!A.beside || !B.beside) continue;
-            const float aw = static_cast<float>(A.gnd.width()), ah = static_cast<float>(A.gnd.height());
-            const float bw = static_cast<float>(B.gnd.width()), bh = static_cast<float>(B.gnd.height());
+            const float aw = static_cast<float>(A.base->width()), ah = static_cast<float>(A.base->height());
+            const float bw = static_cast<float>(B.base->width()), bh = static_cast<float>(B.base->height());
             if (side_toward(A.ox, A.oz, A.ox + aw, A.oz + ah, B.ox, B.oz, B.ox + bw, B.oz + bh)) pairs.push_back({a, b});
         }
     if (!any) return;  // nothing beside, nothing to put back
@@ -11512,12 +11542,15 @@ void GameScene::startSeams() {
         jobs[0].skip = it != seamSig_.end() && it->second == jobs[0].sig;
         if (std::all_of(jobs.begin(), jobs.end(), [](const Job& j) { return j.skip; })) return;  // all as they are
     }
+    for (Job& j : jobs)
+        if (!j.skip && j.src) j.grass = j.src->grassSnapshot();
     if (seamFut_.valid()) seamOld_.push_back(std::move(seamFut_));  // superseded: dropped when it is done
     seamStartT_ = time_;
     seamFut_ = std::async(std::launch::async, [jobs = std::move(jobs), pairs = std::move(pairs)]() mutable {
         prof::g_background = true;  // not a frame's work
         configureCurrentThread(ThreadRole::Background, "map seams");
         std::vector<SeamGround> out;
+        for (Job& j : jobs) j.gnd = *j.base;  // the loaded ground: the last seams' cubes and surface copies out
         std::vector<usize> cells(jobs.size(), 0);
         for (usize i = 1; i < jobs.size(); ++i)
             if (jobs[i].beside) {
@@ -11551,7 +11584,7 @@ void GameScene::startSeams() {
                     g.skip = true;
                     continue;
                 }
-                g.mesh = GroundMesh::build(jobs[i].gnd, &jobs[i].loaded);
+                g.mesh = GroundMesh::build(jobs[i].gnd, &jobs[i].base->cubes());
                 g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
                 if (jobs[i].grass) {
                     GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);

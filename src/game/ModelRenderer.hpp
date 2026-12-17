@@ -153,6 +153,7 @@ private:
         std::string name;
         u16 w = 0, h = 0;
         bool mips = false;
+        u8 fmt = 0;            // bc::Format of data (a derived relief map: BC on the fly like the ground's)
         std::vector<u8> data;  // RGBA or the mip chain; empty = no relief for this texture
     };
     std::future<std::vector<NrmReady>> nrmFuture_;

@@ -118,6 +118,7 @@ std::string asciiLower(std::string s) {
 }
 // Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
 constexpr int kPrefetchCells = 64;
+constexpr int kUrgentCells = 40;  // a portal this near to a map not loaded: it is loaded whatever the memory limit
 constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12: 3 -> 6; + the diagonal ones -> 10)
 constexpr double kStandbyFreeGap = 3.0;  // seconds between two maps freed (S. 16.12: выгружать поочерёдно, дальних первыми)
 
@@ -10713,8 +10714,46 @@ void GameScene::updatePrefetch(Application& app) {
     steps.mark("sprite preload");
 
     checkMemLimits(app);
-    if (memNear_) {  // at the RAM/VRAM limit (85 %+): no new maps beside us, so none is loaded only to go again --
-        // but a side / portal neighbour still missing takes the place of a diagonal or further one (S. 17.12)
+    // The map the player is about to walk into (S. 17.12 log: at 20 % the limit held prt_fild05 back while he walked
+    // to its portal -> a loading screen; «если я подхожу к какой-то соседней локации близко, то её нужно
+    // приоритезировать максимально»): a portal within kUrgentCells to a map not loaded comes first, whatever the limit.
+    bool urgent = false;
+    if (renderer_.ready() && phase_ == Phase::InGame) {
+        u16 ux = 0, uy = 0;
+        if (worldToCell(playerPos_, ux, uy))
+            for (const WarpLink* l : warp_links_from(asciiLower(stripExt(app.session().mapName)))) {
+                const int d = std::max(std::abs(static_cast<int>(l->x) - ux), std::abs(static_cast<int>(l->y) - uy));
+                if (d > kUrgentCells) continue;
+                const std::string t = renderMapName(app.vfs(), l->to);
+                if (t != mapBase_ && !prefetchFailed_.count(t) && !inStandby(t)) urgent = true;
+            }
+    }
+    if (memNear_ && urgent && memPressure_ && !prefetchFut_.valid() && !standby_.empty() && time_ >= standbyFreeT_) {
+        // over the limit: room made by the least wanted map, a side one too if nothing else is left (the farthest)
+        const std::string srv = asciiLower(stripExt(app.session().mapName));
+        auto distOf = [&](const StandbyMap& sm) {
+            if (!sm.beside) return 1e9f;
+            const float x0 = sm.offset.m[12], z0 = sm.offset.m[14];
+            const float x1 = x0 + static_cast<float>(sm.r->data().gnd.width());
+            const float z1 = z0 + static_cast<float>(sm.r->data().gnd.height());
+            const float ex = std::max({x0 - playerPos_.x, 0.0f, playerPos_.x - x1});
+            const float ez = std::max({z0 - playerPos_.z, 0.0f, playerPos_.z - z1});
+            return std::sqrt(ex * ex + ez * ez);
+        };
+        auto low = standby_.begin();
+        int lowRank = standbyRank(srv, *low);
+        for (auto it = std::next(standby_.begin()); it != standby_.end(); ++it) {
+            const int rk = standbyRank(srv, *it);
+            if (rk > lowRank || (rk == lowRank && distOf(*it) > distOf(*low))) low = it, lowRank = rk;
+        }
+        standbyFreeT_ = time_ + kStandbyFreeGap;
+        log::info("[seamless] freeing '{}' (rank {}): the player is by a portal to a map not loaded (over the memory limit)",
+                  low->name, lowRank);
+        low->r->destroy();
+        standby_.erase(low);
+    }
+    if (memNear_ && !urgent) {  // at the RAM/VRAM limit (85 %+): no new maps beside us, so none is loaded only to go
+        // again -- but a side / portal neighbour still missing takes the place of a diagonal or further one (S. 17.12)
         if (time_ < standbyFreeT_ || prefetchFut_.valid() || !renderer_.ready()) return;
         const std::string srv = asciiLower(stripExt(app.session().mapName));
         bool sideMissing = false;
@@ -10819,7 +10858,8 @@ void GameScene::updatePrefetch(Application& app) {
         return;
     }
     // One thread at the lowest priority (S. 15.12: «снизить приоритет»): the game keeps the cores.
-    const unsigned threads = 1;
+    // ... two when he is right by its portal (S. 17.12: the map he walks into first, as fast as it goes)
+    const unsigned threads = bestD <= kUrgentCells ? 2u : 1u;
     log::info("[seamless] player {},{} on '{}': portal {},{} -> {} {},{} is {} cells away; preparing '{}' in the "
               "background ({} thread(s); {} in standby)",
               px, py, srv, best->x, best->y, best->to, best->tx, best->ty, bestD, bestName, threads, standby_.size());

@@ -12433,6 +12433,15 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             facingSheets_.push_back({cfx::FacingSheets(cfx::FacingSheets::Kind::WaterSplash, time_), 0u, at});
             playWorldSfx(app, "effect/wizard_waterball_chulung.wav", at);
             return true;
+        case 26: case 31: {  // EF_ICEARROW / EF_FIREARROW by id (CrossStreak.js): one bolt falling onto the unit
+            const bool fire = effectId == 31;
+            boltFx_.push_back({cfx::BoltRain(fire, 1, time_, seed), gid, at});
+            static const char* const kArrowWav[2][3] = {
+                {"effect/ef_icearrow1.wav", "effect/ef_icearrow2.wav", "effect/ef_icearrow3.wav"},
+                {"effect/ef_firearrow1.wav", "effect/ef_firearrow2.wav", "effect/ef_firearrow3.wav"}};
+            timedSfx_.push_back({time_ + 12 * cfx::kTickSec, kArrowWav[fire ? 1 : 0][(seed >> 7) % 3], gid, at});
+            return true;
+        }
         case 361: {  // EF_SOULBREAKER by id (SoulBreaker.js): four waves the way the unit faces, it flashes purple,
                      // 기공포.wav at tick 20 (the skill itself aims them at its target)
             u8 dir = 0;

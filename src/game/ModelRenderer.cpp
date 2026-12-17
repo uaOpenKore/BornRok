@@ -191,9 +191,6 @@ bgfx::TextureHandle uploadPrepared(const PreparedTex& t) {
                                  bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size())));
 }
 
-bgfx::TextureHandle uploadBmp(const std::vector<u8>& bytes, const char* dbgName = nullptr) {
-    return uploadPrepared(prepareTex(bytes, dbgName));
-}
 } // namespace
 
 struct ModelTexPrep {
@@ -335,14 +332,27 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             }
             prepared.erase(pi);
         } else if (auto bytes = app.vfs().readPreferPng("data/texture/" + name)) {
-            // a name no model listed up front, or a shared one freed since the prepare skipped it
-            h = uploadBmp(*bytes, name.c_str());
-            if (bgfx::isValid(h)) {
-                h = shared_tex::publish(shared_tex::key('m', name), h, 0);
-                sharedRefs_.push_back(h);
-                texCache.emplace(name, h);
-                return h;
-            }
+            // a name no model listed up front, or a shared one freed since the prepare skipped it: a worker
+            // decodes + mips + compresses it (S. 17.12: that took up to 287 ms of a frame here), pumpUploads swaps it in
+            const u8 clear[4] = {0, 0, 0, 0};
+            h = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT,
+                                      bgfx::copy(clear, 4));
+            AsyncTex a;
+            a.placeholder = h;
+            a.fut = std::async(std::launch::async, [name, bytes = std::move(*bytes)]() {
+                prof::g_background = true;  // not a frame's work
+                PendingTex p;
+                p.name = name;
+                PreparedTex pt = prepareTex(bytes, nullptr);
+                if (!pt.ok) return p;
+                p.w = static_cast<u16>(pt.img.width);
+                p.h = static_cast<u16>(pt.img.height);
+                p.mips = !pt.chain.empty();
+                p.fmt = pt.fmt;
+                p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
+                return p;
+            });
+            asyncTex_.push_back(std::move(a));
         }
         if (bgfx::isValid(h)) textures_.push_back(h);
         texCache.emplace(name, h);
@@ -708,6 +718,16 @@ void ModelRenderer::freeNormals() {
 }
 
 void ModelRenderer::pumpUploads(u64& budgetBytes) {
+    for (auto it = asyncTex_.begin(); it != asyncTex_.end();) {  // the worker's textures, as they are done
+        if (it->fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++it;
+            continue;
+        }
+        PendingTex p = it->fut.get();
+        p.placeholder = it->placeholder;
+        if (!p.data.empty()) pendingTex_.push_back(std::move(p));  // else the clear placeholder stays
+        it = asyncTex_.erase(it);
+    }
     while (!pendingTex_.empty() && budgetBytes > 0) {
         PendingTex p = std::move(pendingTex_.back());
         pendingTex_.pop_back();
@@ -737,6 +757,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
 
 void ModelRenderer::destroy() {
     pendingTex_.clear();  // their placeholders are in textures_, freed below
+    asyncTex_.clear();    // waits for the workers (they own copies of their bytes); placeholders as above
     freeNormals();
     placed_.clear();
     for (auto& m : models_) {

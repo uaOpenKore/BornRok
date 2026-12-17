@@ -75,6 +75,13 @@ private:
         bgfx::TextureHandle placeholder = BGFX_INVALID_HANDLE;  // 1x1 average colour (cutout: clear)
     };
     std::vector<PendingTex> pendingTex_;
+    // Textures load() found neither prepared nor shared (unlisted, or another map's copy freed since the prepare
+    // skipped it): decoded + mipped + compressed on a worker (S. 17.12: not on the game thread), a clear 1x1 meanwhile.
+    struct AsyncTex {
+        bgfx::TextureHandle placeholder = BGFX_INVALID_HANDLE;
+        std::future<PendingTex> fut;
+    };
+    std::vector<AsyncTex> asyncTex_;
     struct Batch {
         bgfx::TextureHandle tex = BGFX_INVALID_HANDLE;
         bgfx::TextureHandle nrm = BGFX_INVALID_HANDLE;  // optional _n.png normal map (#107)

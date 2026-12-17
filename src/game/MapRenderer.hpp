@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <future>
 #include <memory>
 #include <string>
 #include <optional>
@@ -162,6 +163,9 @@ private:
     };
     std::vector<PendingGround> pendingGround_;
     std::vector<PendingGround> pendingRelief_;  // the ground's relief maps from the prepare, uploaded a few a frame
+    // tiles finish() found neither prepared nor shared any more: keyed / mipped / compressed on a worker (S. 17.12:
+    // not on the game thread), into pendingGround_ / pendingRelief_ when done
+    std::vector<std::future<PendingGround>> asyncGround_, asyncRelief_;
     MapData map_;
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it

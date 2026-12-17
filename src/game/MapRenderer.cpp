@@ -307,16 +307,17 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
                 ++groundShared;
                 continue;
             }
-            // freed since the prepare skipped it: keyed + mipped here after all
+            // freed since the prepare skipped it: keyed + mipped + compressed on a worker after all (white meanwhile)
             if (ti < map_.textures.size() && map_.textures[ti] && map_.textures[ti]->valid()) {
-                Image keyed = *map_.textures[ti];
-                keyAndDespillMagenta(keyed);
-                xbrUpscaleImage(keyed);
-                t.chain = buildMipChain(keyed);
-                t.w = static_cast<u16>(keyed.width);
-                t.h = static_cast<u16>(keyed.height);
-                std::copy_n(t.chain.end() - 4, 4, t.avg);
-                compressMipChain(t.chain, t.w, t.h, t.fmt);
+                asyncGround_.push_back(std::async(std::launch::async, [ti, keyed = *map_.textures[ti]]() mutable {
+                    prof::g_background = true;  // not a frame's work
+                    keyAndDespillMagenta(keyed);
+                    xbrUpscaleImage(keyed);
+                    PendingGround g{ti, static_cast<u16>(keyed.width), static_cast<u16>(keyed.height), 0,
+                                    buildMipChain(keyed)};
+                    compressMipChain(g.chain, g.w, g.h, g.fmt);
+                    return g;
+                }));
             }
         }
         texShared_.push_back(0);
@@ -361,8 +362,14 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
                         nrmShared_.back() = 1;
                         continue;
                     }
-                    // freed since the prepare skipped it: derived here after all
-                    r = reliefTile(nullptr, i < map_.textures.size() ? (map_.textures[i] ? &*map_.textures[i] : nullptr) : nullptr);
+                    // freed since the prepare skipped it: derived on a worker after all (flat meanwhile)
+                    if (i < map_.textures.size() && map_.textures[i] && map_.textures[i]->valid())
+                        asyncRelief_.push_back(std::async(std::launch::async, [i, img = *map_.textures[i]]() {
+                            prof::g_background = true;
+                            MapPrep::Tile t = reliefTile(nullptr, &img);
+                            return PendingGround{i, t.w, t.h, t.fmt, std::move(t.chain)};
+                        }));
+                    continue;
                 }
                 if (!r.chain.empty()) pendingRelief_.push_back({i, r.w, r.h, r.fmt, std::move(r.chain)});
             }
@@ -569,6 +576,7 @@ void MapRenderer::releaseNormalTextures() {
 void MapRenderer::freeNormalMaps() {
     releaseNormalTextures();
     pendingRelief_.clear();
+    asyncRelief_.clear();
     normalsBuilt_ = false;
 }
 
@@ -607,6 +615,16 @@ void MapRenderer::syncGrass(Application& app) {
 
 bool MapRenderer::pumpUploads(u64 budgetBytes) {
     const u64 budget0 = budgetBytes;
+    auto collect = [](std::vector<std::future<PendingGround>>& from, std::vector<PendingGround>& to) {
+        std::erase_if(from, [&](std::future<PendingGround>& f) {
+            if (f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+            PendingGround g = f.get();
+            if (!g.chain.empty()) to.push_back(std::move(g));
+            return true;
+        });
+    };
+    collect(asyncGround_, pendingGround_);
+    if (normalsBuilt_) collect(asyncRelief_, pendingRelief_);
     constexpr u64 kTexFlags = kGroundTexFlags;
     while (!pendingRelief_.empty() && budgetBytes > 0) {  // the ground's relief maps finish() left for later
         PendingGround p = std::move(pendingRelief_.back());
@@ -704,6 +722,8 @@ void MapRenderer::destroy() {
     sandW_ = sandH_ = 0;
     pendingGround_.clear();  // their placeholders are in textures_, freed below
     pendingRelief_.clear();
+    asyncGround_.clear();  // waits for the workers (they own copies of their images)
+    asyncRelief_.clear();
     for (usize i = 0; i < textures_.size(); ++i) {
         const bgfx::TextureHandle t = textures_[i];
         if (i < texShared_.size() && texShared_[i]) shared_tex::release(t);  // the last map holding it frees it

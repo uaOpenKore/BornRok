@@ -203,6 +203,75 @@ void AssetRegistry::maybeLog() {
               st.records, st.hits, st.knownMiss, st.stale, st.searches);
 }
 
+std::optional<AssetRegistry::MapFoot> AssetRegistry::findMap(const std::string& key) const {
+    std::lock_guard<std::mutex> l(mapsMu_);
+    const auto it = maps_.find(key);
+    if (it == maps_.end()) return std::nullopt;
+    return it->second;
+}
+
+void AssetRegistry::putMap(const std::string& key, u64 ram, u64 vram) {
+    std::lock_guard<std::mutex> l(mapsMu_);
+    maps_[key] = MapFoot{ram, vram, now()};
+}
+
+usize AssetRegistry::mapCount() const {
+    std::lock_guard<std::mutex> l(mapsMu_);
+    return maps_.size();
+}
+
+namespace {
+constexpr u32 kMapsMagic = 0x464d5242;  // "BRMF"
+constexpr u32 kMapsVersion = 1;
+}  // namespace
+
+std::vector<u8> AssetRegistry::encodeMaps(i64 t) const {
+    std::vector<std::pair<std::string, MapFoot>> recs;
+    {
+        std::lock_guard<std::mutex> l(mapsMu_);
+        recs.assign(maps_.begin(), maps_.end());
+    }
+    recs.erase(std::remove_if(recs.begin(), recs.end(),
+                              [&](const auto& kv) { return t - kv.second.lastUsed > 4 * kStaleSecs; }),
+               recs.end());
+    std::vector<u8> v;
+    putU32(v, kMapsMagic);
+    putU32(v, kMapsVersion);
+    putU32(v, static_cast<u32>(recs.size()));
+    for (const auto& [key, f] : recs) {
+        putStr(v, key);
+        putU64(v, f.ram);
+        putU64(v, f.vram);
+        putU64(v, static_cast<u64>(f.lastUsed));
+    }
+    putU32(v, crcOf(v.data(), v.size()));
+    return v;
+}
+
+bool AssetRegistry::decodeMaps(const std::vector<u8>& bytes) {
+    if (bytes.size() < 16) return false;
+    const usize body = bytes.size() - 4;
+    Reader tail{bytes.data() + body, 4};
+    if (tail.u32_() != crcOf(bytes.data(), body)) return false;
+    Reader r{bytes.data(), body};
+    if (r.u32_() != kMapsMagic || r.u32_() != kMapsVersion) return false;
+    const u32 n = r.u32_();
+    if (!r.ok || n > 100000) return false;
+    std::vector<std::pair<std::string, MapFoot>> recs;
+    for (u32 i = 0; i < n && r.ok; ++i) {
+        std::string key = r.str();
+        MapFoot f;
+        f.ram = r.u64_();
+        f.vram = r.u64_();
+        f.lastUsed = static_cast<i64>(r.u64_());
+        recs.emplace_back(std::move(key), f);
+    }
+    if (!r.ok || r.at != body) return false;
+    std::lock_guard<std::mutex> l(mapsMu_);
+    for (auto& [k, f] : recs) maps_.emplace(k, f);  // measured this session already: that one wins
+    return true;
+}
+
 // ---- file ---------------------------------------------------------------------------------------------------
 
 std::vector<u8> AssetRegistry::encode(i64 t) const {
@@ -305,8 +374,42 @@ bool AssetRegistry::decode(const std::vector<u8>& bytes) {
     return true;
 }
 
+namespace {
+std::optional<std::vector<u8>> readAll(const std::string& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return std::nullopt;
+    const std::streamsize sz = in.tellg();
+    in.seekg(0);
+    std::vector<u8> bytes(static_cast<usize>(std::max<std::streamsize>(sz, 0)));
+    if (sz > 0 && !in.read(reinterpret_cast<char*>(bytes.data()), sz)) return std::nullopt;
+    return bytes;
+}
+
+bool writeAtomic(const std::string& path, const std::vector<u8>& v) {
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out || !out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size()))) {
+            log::warn("[warm] could not write {}", tmp);
+            return false;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        log::warn("[warm] could not replace {}: {}", path, ec.message());
+        return false;
+    }
+    return true;
+}
+}  // namespace
+
 bool AssetRegistry::loadNow() {
     if (dir_.empty()) return false;
+    if (auto mb = readAll(dir_ + "/maps.bin")) {
+        if (decodeMaps(*mb)) log::info("[warm] read cache/warm/maps.bin: {} map footprints", mapCount());
+        else log::warn("[warm] cache/warm/maps.bin is damaged or of an older format: ignored");
+    }
     const auto t0 = std::chrono::steady_clock::now();
     const std::string path = dir_ + "/paths.bin";
     std::ifstream in(path, std::ios::binary | std::ios::ate);
@@ -336,29 +439,17 @@ void AssetRegistry::loadAsync() {
 bool AssetRegistry::saveNow() {
     if (dir_.empty()) return false;
     std::lock_guard<std::mutex> l(saveMu_);
+    std::error_code ec;
+    std::filesystem::create_directories(dir_, ec);
+    const i64 t = now();
+    bool ok = true;
+    if (mapCount() > 0) ok = writeAtomic(dir_ + "/maps.bin", encodeMaps(t)) && ok;
     {
         // nothing bound yet = nothing that could be checked against the mounts
         std::lock_guard<std::mutex> bl(bindMu_);
         if (ids_.empty()) return false;
     }
-    const std::vector<u8> v = encode(now());
-    std::error_code ec;
-    std::filesystem::create_directories(dir_, ec);
-    const std::string path = dir_ + "/paths.bin";
-    const std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out || !out.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size()))) {
-            log::warn("[warm] could not write {}", tmp);
-            return false;
-        }
-    }
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) {
-        log::warn("[warm] could not replace {}: {}", path, ec.message());
-        return false;
-    }
-    return true;
+    return writeAtomic(dir_ + "/paths.bin", encode(t)) && ok;
 }
 
 void AssetRegistry::requestSave() {

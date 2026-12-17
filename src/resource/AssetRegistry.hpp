@@ -83,7 +83,21 @@ public:
     Stats stats() const;
     usize size() const;
 
-    // Persistence: <dir>/paths.bin. loadAsync reads it on a background thread and takes its records once they
+    // Map footprints (warm cache, S. 17.12 «прогнозировать хватит ли памяти»): what a map in standby held, measured
+    // when it was freed (RAM and video memory that came back), by map name and texture size. Kept in maps.bin, so a
+    // neighbour is judged before it is loaded, in later sessions too.
+    struct MapFoot {
+        u64 ram = 0;
+        u64 vram = 0;
+        i64 lastUsed = 0;
+    };
+    std::optional<MapFoot> findMap(const std::string& key) const;
+    void putMap(const std::string& key, u64 ram, u64 vram);
+    usize mapCount() const;
+    std::vector<u8> encodeMaps(i64 now) const;
+    bool decodeMaps(const std::vector<u8>& bytes);
+
+    // Persistence: <dir>/paths.bin (+ maps.bin). loadAsync reads it on a background thread and takes its records once they
     // match the bound mounts (now or at the next bind); startAutosave writes every `periodSec`; stop() ends both
     // threads and writes a last time.
     void setDir(const std::string& dir) { dir_ = dir; }
@@ -121,6 +135,8 @@ private:
     void takePending();  // under bindMu_: merge a loaded file whose mounts match the bound ones
 
     std::array<Shard, kShards> shards_;
+    mutable std::mutex mapsMu_;
+    std::unordered_map<std::string, MapFoot> maps_;
     std::atomic<bool> bound_{false};
     mutable std::mutex bindMu_;
     std::vector<ArchiveId> ids_;  // what the live records refer to

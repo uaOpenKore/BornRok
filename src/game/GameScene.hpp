@@ -391,7 +391,15 @@ private:
     std::map<std::string, double> memFreed_;
     std::string memCostOf_;           // freed a moment ago, its cost measured at the next check
     double memCostShare0_ = 0.0;      // the share before that free
-    void noteMemFreed(const std::string& name);
+    std::string memCostKey_;          // its warm-cache footprint key (name|f or name|h)
+    i64 memCostRam0_ = 0;             // private bytes before that free
+    double memCostVram0_ = 0.0;       // held video memory before that free
+    double memRamLimit_ = 0.0, memVramLimit_ = 0.0;  // the limits, bytes (last check)
+    i64 memPriv_ = 0;                 // private bytes (last check)
+    double memVramHeld_ = 0.0;        // held video memory, without the free map textures (last check)
+    double mapFootShare(Application& app, const std::string& name, bool half) const;
+    bool memHalfOf(const std::string& name) const;  // a standby map at half-size textures
+    void noteMemFreed(Application& app, const std::string& name);
     // Maps let go while a worker of theirs still ran (S. 17.12 log: a 2.3 s freeze waiting for izlude's relief maps):
     // destroyed when it is done
     std::vector<std::unique_ptr<MapRenderer>> retired_;

@@ -10815,7 +10815,7 @@ void GameScene::updatePrefetch(Application& app) {
             standbyFreeT_ = time_ + kStandbyFreeGap;
             log::info("[seamless] freeing '{}' (rank {}) for a side neighbour of '{}' still missing (near the memory limit)",
                       low->name, lowRank, srv);
-            noteMemFreed(low->name);
+            noteMemFreed(app, low->name);
             retireMap(std::move(low->r));
             standby_.erase(low);
         }
@@ -10846,14 +10846,19 @@ void GameScene::updatePrefetch(Application& app) {
     std::string innerName;
     // The maps freed for memory come back only with room to spare or on another map (S. 17.12 log: at 95 % / 100 % they
     // went and came back every few seconds -- izlude and mjolnir_09 in turn, prt_in a dozen times)
-    auto noRoom = [this](const std::string& t) {  // freed for memory, and still no room for what it held
+    // With its footprint known (warm cache maps.bin, measured when it was freed, this session or an earlier one) a map
+    // waits too while loading it would take us over 95 % (S. 17.12: «прогнозировать хватит ли памяти»)
+    auto noRoom = [this, &app](const std::string& t) {  // freed for memory, and still no room for what it held
         const auto it = memFreed_.find(t);
-        if (it == memFreed_.end()) return false;
-        if (memShare_ + it->second < 0.9) {
-            memFreed_.erase(it);
-            return false;
+        if (it != memFreed_.end()) {
+            if (memShare_ + it->second <= 0.95) {
+                memFreed_.erase(it);
+                return false;
+            }
+            return true;
         }
-        return true;
+        const double cost = mapFootShare(app, t, memHalf_);
+        return cost >= 0.0 && memShare_ + cost > 0.95;
     };
     for (const WarpLink* l : warp_links_from(srv)) {
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
@@ -11684,9 +11689,9 @@ void GameScene::checkMemLimits(Application& app) {
             usize n = 0;
             const u64 freed = shared_tex::evictFree(need > 0.0 ? static_cast<u64>(need) : 0, overCount, &n);
             if (n) {
-                log::info("[warm] freed {} unused map textures ({} MB, the longest unused {:.0f} s){}; {} free left "
+                log::info("[warm] freed {} unused map textures ({} MB, the longest unused {} s){}; {} free left "
                           "({} MB); video memory {}% of the limit",
-                          n, freed / 1048576, ts.oldestFreeSecs, overCount ? ", too many textures" : "",
+                          n, freed / 1048576, static_cast<i64>(ts.oldestFreeSecs), overCount ? ", too many textures" : "",
                           ts.freeTextures - n, (ts.freeBytes - std::min<u64>(ts.freeBytes, freed)) / 1048576,
                           static_cast<int>(top * 100.0));
                 vramUsed = std::max(0.0, vramUsed - static_cast<double>(freed));  // bgfx counts it next frame
@@ -11701,9 +11706,22 @@ void GameScene::checkMemLimits(Application& app) {
     const double share = std::max(ramShare, vramShare);
     memShare_ = share;
     // what the map freed held, once it is really gone (a busy one is destroyed later; bgfx frees a frame after)
+    memRamLimit_ = ramLimit;
+    memVramLimit_ = vramLimit;
+    memPriv_ = priv;
+    memVramHeld_ = vramUsed;
     if (!memCostOf_.empty() && retired_.empty() && time_ >= memFreeSettleT_) {
         if (auto it = memFreed_.find(memCostOf_); it != memFreed_.end())
             it->second = std::clamp(memCostShare0_ - share, 0.02, 1.0);
+        // its footprint for the warm cache (maps.bin): judged before loading it again, later sessions too
+        const i64 ramBack = memCostRam0_ - priv;
+        const double vramBack = memCostVram0_ - vramUsed;
+        if (app.vfs().warmCache() && (ramBack > 0 || vramBack > 0)) {
+            app.warmCache().putMap(memCostKey_, static_cast<u64>(std::max<i64>(0, ramBack)),
+                                   static_cast<u64>(std::max(0.0, vramBack)));
+            log::info("[warm] footprint of '{}': {} MB RAM, {} MB video memory", memCostKey_,
+                      std::max<i64>(0, ramBack) / 1048576, static_cast<i64>(std::max(0.0, vramBack) / 1048576.0));
+        }
         memCostOf_.clear();
     }
     const bool was = memPressure_;
@@ -11711,8 +11729,10 @@ void GameScene::checkMemLimits(Application& app) {
     // small video memory (a limit under 4 GB: S. 17.12 «что будет на видеокартах с маленькой памятью») or 3/4 of it
     // used: the neighbours come at half size per side, a quarter of the memory
     memHalf_ = vramLimit > 0.0 && (vramLimit < 4.0 * 1073741824.0 || vramShare > 0.75);
-    if (share > 1.0) memPressure_ = true;
-    else if (share < 0.9) memPressure_ = false;
+    // S. 17.12 (warm cache): from 97 % of a limit maps go, down to 93 % («выгружать если кеш достигнет 97-100% и
+    // прекращать выгрузку если кеш достиг 92-94%»)
+    if (share >= 0.97) memPressure_ = true;
+    else if (share <= 0.93) memPressure_ = false;
     g_spriteTexBudgetMB = memPressure_ ? std::max(128, kBaseSpriteMB / 2) : kBaseSpriteMB;
     if (memPressure_ != was)
         log::info("[mem] limit {}: ram {} / {} MB ({}%), vram {} / {} MB ({}%)", memPressure_ ? "REACHED" : "eased",
@@ -11720,38 +11740,63 @@ void GameScene::checkMemLimits(Application& app) {
                   static_cast<i64>(vramUsed / 1048576.0), static_cast<i64>(vramLimit / 1048576.0), app.maxVramPct());
     // The least wanted first (S. 17.12): not drawn beside, then a neighbour's neighbour, then a diagonal one, the
     // oldest of a rank first; the side / portal neighbours stay (their vanishing and loading again was ugly).
-    // One at a time, each measured gone before the next (S. 17.12 log, 20 % limits: a freed map's memory showed only
-    // seconds later, so every 2 s one more went -- the interiors, then pay_arche, pay_fild08, pay_fild07 and pay_gld --
-    // while the first ones were still on their way out)
+    // As many as it takes to come down to 93 % at once when their footprints are known (warm cache, maps.bin); a map
+    // with no footprint yet goes alone and is measured gone before the next (S. 17.12 log, 20 % limits: a freed map's
+    // memory showed only seconds later, so every 2 s one more went while the first ones were still on their way out)
     if (memPressure_ && !standby_.empty() && retired_.empty() && time_ >= memFreeSettleT_) {
         const std::string srv = asciiLower(stripExt(app.session().mapName));
-        auto far = standby_.end();
-        int farRank = 0;
-        for (auto it = standby_.begin(); it != standby_.end(); ++it) {
-            const int rk = standbyFreeKey(srv, *it);
-            if (rk == 0) continue;  // by his side / by a portal he is at: stays
-            // the less wanted kind first (the diagonals before a side one, S. 17.12), the farthest of a kind
-            if (far == standby_.end() || rk > farRank || (rk == farRank && standbyFreeScore(srv, *it) > standbyFreeScore(srv, *far)))
-                far = it, farRank = rk;
-        }
-        if (far != standby_.end()) {
-            (void)farRank;
+        double need = share - 0.93;
+        int freedN = 0;
+        double freedShare = 0.0;
+        while (need > 0.0) {
+            auto far = standby_.end();
+            int farRank = 0;
+            for (auto it = standby_.begin(); it != standby_.end(); ++it) {
+                const int rk = standbyFreeKey(srv, *it);
+                if (rk == 0) continue;  // by his side / by a portal he is at: stays
+                // the less wanted kind first (the diagonals before a side one, S. 17.12), the farthest of a kind
+                if (far == standby_.end() || rk > farRank || (rk == farRank && standbyFreeScore(srv, *it) > standbyFreeScore(srv, *far)))
+                    far = it, farRank = rk;
+            }
+            if (far == standby_.end()) break;
+            const double cost = mapFootShare(app, far->name, far->r->halfTextures());
+            if (cost < 0.0 && freedN > 0) break;  // no footprint: it goes alone, in a later check
             static const char* const kWhy[] = {"side", "side with no portal", "diagonal", "a neighbour's neighbour",
                                                "not drawn beside"};
-            log::info("[seamless] freeing '{}' ({}{}, {:.0f} cells away; over the memory limit; {} in standby)", far->name,
+            log::info("[seamless] freeing '{}' ({}{}, {:.0f} cells away; over the memory limit; {} in standby{})", far->name,
                       far->beside ? kWhy[standbyRank(srv, *far, false)]
                       : standbyRank(srv, *far, false) == 0 ? "behind our portal" : "not drawn beside",
                       far->receding ? ", walked away from" : "",
-                      far->beside ? standbyGap(*far) * 2.0f : standbyDoorCells(srv, *far), standby_.size() - 1);
-            noteMemFreed(far->name);  // not loaded again until there is room for it
-            const std::string gone = far->name;
-            const i64 rss0 = readProcessPrivateBytes();
+                      far->beside ? standbyGap(*far) * 2.0f : standbyDoorCells(srv, *far), standby_.size() - 1,
+                      cost >= 0.0 ? "; footprint " + std::to_string(static_cast<int>(cost * 100.0 + 0.5)) + "% of the limit" : std::string());
+            if (freedN == 0) noteMemFreed(app, far->name);  // the first one is measured (its footprint)
+            else memFreed_[far->name] = cost;                // not loaded again until there is room for it
             retireMap(std::move(far->r));
             standby_.erase(far);
-            memFreeSettleT_ = time_ + 3.0;  // the next check after this one: its memory is gone by then
-            log::info("[mem] freed '{}': private {} MB", gone, (readProcessPrivateBytes() - rss0) / 1048576);
+            ++freedN;
+            if (cost < 0.0) break;  // unknown: measured first
+            need -= std::max(cost, 0.01);  // a footprint measured near 0 must not empty the whole standby at once
+            freedShare += cost;
+        }
+        if (freedN) {
+            if (freedN > 1) memCostOf_.clear();  // several at once: no single map to measure
+            memFreeSettleT_ = time_ + 3.0;  // the next check after this one: their memory is gone by then
+            log::info("[mem] freed {} standby map(s) at {}% of the limit{}", freedN, static_cast<int>(share * 100.0),
+                      freedShare > 0.0 ? ", about " + std::to_string(static_cast<int>(freedShare * 100.0 + 0.5)) + "% expected back"
+                                       : std::string());
         }
     }
+}
+
+// What a standby map held, as a share of the limits (measured when it was freed, warm cache maps.bin); -1 = unknown.
+double GameScene::mapFootShare(Application& app, const std::string& name, bool half) const {
+    if (!app.vfs().warmCache()) return -1.0;
+    const auto f = app.warmCache().findMap(name + (half ? "|h" : "|f"));
+    if (!f) return -1.0;
+    double s = 0.0;
+    if (memRamLimit_ > 0.0) s = std::max(s, static_cast<double>(f->ram) / memRamLimit_);
+    if (memVramLimit_ > 0.0) s = std::max(s, static_cast<double>(f->vram) / memVramLimit_);
+    return s;
 }
 
 void GameScene::pumpStandbyFree(Application& app) {
@@ -11843,10 +11888,20 @@ void GameScene::noteDrawnTouching() {
             drawnTouching_.insert(sm.name);
 }
 
-void GameScene::noteMemFreed(const std::string& name) {
-    memFreed_[name] = 1.0;  // no room for it until its share is measured (next check)
+void GameScene::noteMemFreed(Application& app, const std::string& name) {
+    const double known = mapFootShare(app, name, memHalfOf(name));
+    memFreed_[name] = known >= 0.0 ? known : 1.0;  // no room for it until its share is measured (next check)
     memCostOf_ = name;
+    memCostKey_ = name + (memHalfOf(name) ? "|h" : "|f");
     memCostShare0_ = memShare_;
+    memCostRam0_ = memPriv_;
+    memCostVram0_ = memVramHeld_;
+}
+
+bool GameScene::memHalfOf(const std::string& name) const {
+    for (const StandbyMap& sm : standby_)
+        if (sm.name == name) return sm.r && sm.r->halfTextures();
+    return false;
 }
 
 void GameScene::retireMap(std::unique_ptr<MapRenderer> r) {

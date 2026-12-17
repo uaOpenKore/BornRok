@@ -212,3 +212,28 @@ TEST_CASE(warm_paths_save_load_file) {
     CHECK(h && h->slot == 1 && h->bytes == 7);
     stdfs::remove_all(tmp);
 }
+
+// Map footprints: kept in maps.bin, independent of the mounts.
+TEST_CASE(warm_maps_footprints_roundtrip) {
+    stdfs::path tmp = stdfs::temp_directory_path() / "uaro_warm_maps";
+    stdfs::remove_all(tmp);
+    {
+        AssetRegistry a;
+        a.setDir(tmp.string());
+        a.bind(twoIds());
+        a.putMap("prt_fild08|f", 300u << 20, 200u << 20);
+        CHECK(a.saveNow());
+    }
+    AssetRegistry b;
+    b.setDir(tmp.string());
+    b.bind({ArchiveId{"other.zip", 1, 1, 0, true}});  // other packs: the path hints go, the footprints stay
+    b.loadNow();
+    auto f = b.findMap("prt_fild08|f");
+    CHECK(f.has_value());
+    if (f) {
+        CHECK(f->ram == (300u << 20));
+        CHECK(f->vram == (200u << 20));
+    }
+    CHECK(!b.findMap("prt_fild08|h"));
+    stdfs::remove_all(tmp);
+}

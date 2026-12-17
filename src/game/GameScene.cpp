@@ -2627,6 +2627,7 @@ void GameScene::onExit(Application& app) {
     devotion_.clear();
     devotionTubes_.clear();
     skillFxCache_.clear();  // StrEffect dtors release their .str textures (bgfx still up here)
+    skillFxUsed_.clear();
     skillFx_.clear();
     windFx_.clear();
     auras_.clear();
@@ -11671,15 +11672,29 @@ void GameScene::checkMemLimits(Application& app) {
         vramUsed = static_cast<double>(st->textureMemoryUsed + st->rtMemoryUsed);
         if (st->gpuMemoryMax > 0) vramLimit = static_cast<double>(st->gpuMemoryMax) * app.maxVramPct() / 100.0;
     }
-    const double ramShare = ramLimit > 0.0 && priv > 0 ? static_cast<double>(priv) / ramLimit : 0.0;
+    double ramShare = ramLimit > 0.0 && priv > 0 ? static_cast<double>(priv) / ramLimit : 0.0;
+    // F4 (S. 17.12): at 97 % of the RAM limit the decoded sound clips go first, the longest unused (not asked for
+    // 20 s) first, down to 93 % -- before any map. A clip playing has its own copy.
+    if (ramShare >= 0.97) {
+        usize n = 0;
+        const u64 freed = app.audio().evictSfx(static_cast<u64>(static_cast<double>(priv) - 0.93 * ramLimit), 20.0, &n);
+        if (n) {
+            log::info("[warm] freed {} unused sound clips ({} MB); {} MB of clips left; RAM {}% of the limit", n,
+                      freed / 1048576, app.audio().sfxBytes() / 1048576, static_cast<int>(ramShare * 100.0));
+            ramShare = std::max(0.0, static_cast<double>(priv) - static_cast<double>(freed)) / ramLimit;
+        }
+    }
     // Free map textures (warm cache, S. 17.12): nothing holds them, they stay resident for a map that names them
     // again and go, the longest unused first, when video memory reaches 97 % of its limit -- down to 93 %. Before
     // the standby maps (less wanted than any map in standby). By video memory only: on a discrete card they hold
     // no RAM, so the RAM limit keeps freeing standby maps as before.
+    // F4 (S. 17.12 «ф4»): sprite frames not drawn for ~3 s are free too, and both go in one line by age: the
+    // longest unused first, whichever cache it is in. The sprite cache's own byte budget is kept only with no
+    // video memory size to measure against.
     {
         shared_tex::Stats ts = shared_tex::stats();
-        const double vramAll = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
-        const double top = vramAll;
+        u64 idleSpr = CharacterActor::idleBytes() + idleWarmBytes();  // + icons and .str effects not asked for 3 s
+        const double top = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
         if (top >= 0.97) texEvicting_ = true;
         const bgfx::Stats* bst = bgfx::getStats();
         const usize texCount = bst ? bst->numTextures : 0;
@@ -11687,26 +11702,60 @@ void GameScene::checkMemLimits(Application& app) {
         constexpr u64 kFreeCapNoLimit = 256ull << 20;
         const bool overCap = vramLimit <= 0.0 && ts.freeBytes > kFreeCapNoLimit;
         if (overCap) texEvicting_ = true;
-        if ((texEvicting_ || overCount) && ts.freeTextures > 0) {
-            double need = 0.0;
-            if (texEvicting_ && vramLimit > 0.0) need = vramUsed - 0.93 * vramLimit;
-            // no video memory size from the driver (no limit to measure against): keep at most 256 MB free
-            if (overCap) need = static_cast<double>(ts.freeBytes - kFreeCapNoLimit);
+        if (texEvicting_ && vramLimit > 0.0 && (ts.freeTextures > 0 || idleSpr > 0)) {
+            const double need = vramUsed - 0.93 * vramLimit;
+            std::vector<std::pair<double, u64>> ages;  // idle seconds, bytes
+            shared_tex::freeAges(ages);
+            const usize nMap = ages.size();
+            std::vector<CharacterActor::IdleTex> spr;
+            CharacterActor::idleTextures(spr);
+            for (const auto& t : spr) ages.emplace_back(t.idleSec, t.bytes);
+            const usize nSpr = spr.size(), before = ages.size();
+            idleWarm(ages);
+            const usize nWarm = ages.size() - before;
+            std::sort(ages.begin(), ages.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            // the age down to which they go: the oldest until `need` bytes are covered
+            double cutoff = 1e30, got = 0.0;
+            for (const auto& [age, bytes] : ages) {
+                if (got >= need) break;
+                cutoff = age;
+                got += static_cast<double>(bytes);
+            }
+            if (need > 0.0 && cutoff < 1e30) {
+                usize nT = 0, nS = 0;
+                const u64 fT = shared_tex::evictFreeOlderThan(cutoff, &nT);
+                const u64 fS = CharacterActor::evictIdleOlderThan(cutoff, &nS);
+                usize nI = 0, nE = 0;
+                const u64 fW = evictWarmOlderThan(cutoff, nI, nE);
+                if (nT + nS + nI + nE) {
+                    log::info("[warm] freed {} unused map textures ({} MB), {} sprite frames ({} MB), {} icons + {} "
+                              "effects ({} MB), unused {} s and longer (of {} + {} + {} free); video memory {}% of the "
+                              "limit",
+                              nT, fT / 1048576, nS, fS / 1048576, nI, nE, fW / 1048576, static_cast<i64>(cutoff), nMap,
+                              nSpr, nWarm, static_cast<int>(top * 100.0));
+                    vramUsed = std::max(0.0, vramUsed - static_cast<double>(fT + fS + fW));  // bgfx counts it next frame
+                    ts = shared_tex::stats();
+                    idleSpr = CharacterActor::idleBytes() + idleWarmBytes();
+                }
+            }
+        }
+        if ((overCap || overCount) && ts.freeTextures > 0) {
+            // no video memory size from the driver: keep at most 256 MB of free map textures; too many textures
+            const double need = overCap ? static_cast<double>(ts.freeBytes - kFreeCapNoLimit) : 0.0;
             usize n = 0;
             const u64 freed = shared_tex::evictFree(need > 0.0 ? static_cast<u64>(need) : 0, overCount, &n);
             if (n) {
-                log::info("[warm] freed {} unused map textures ({} MB, the longest unused {} s){}; {} free left "
-                          "({} MB); video memory {}% of the limit",
+                log::info("[warm] freed {} unused map textures ({} MB, the longest unused {} s){}; {} free left ({} MB)",
                           n, freed / 1048576, static_cast<i64>(ts.oldestFreeSecs), overCount ? ", too many textures" : "",
-                          ts.freeTextures - n, (ts.freeBytes - std::min<u64>(ts.freeBytes, freed)) / 1048576,
-                          static_cast<int>(top * 100.0));
-                vramUsed = std::max(0.0, vramUsed - static_cast<double>(freed));  // bgfx counts it next frame
+                          ts.freeTextures - n, (ts.freeBytes - std::min<u64>(ts.freeBytes, freed)) / 1048576);
+                vramUsed = std::max(0.0, vramUsed - static_cast<double>(freed));
                 ts = shared_tex::stats();
             }
         }
-        if ((vramLimit > 0.0 && top <= 0.93) || vramLimit <= 0.0 || ts.freeTextures == 0) texEvicting_ = false;
+        if ((vramLimit > 0.0 && top <= 0.93) || vramLimit <= 0.0 || (ts.freeTextures == 0 && idleSpr == 0))
+            texEvicting_ = false;
         // everything else (half-size neighbours, prefetch hold, freeing standby maps) as before: on what is held
-        vramUsed = std::max(0.0, vramUsed - static_cast<double>(ts.freeBytes));
+        vramUsed = std::max(0.0, vramUsed - static_cast<double>(ts.freeBytes + idleSpr));
     }
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
     const double share = std::max(ramShare, vramShare);
@@ -11749,7 +11798,8 @@ void GameScene::checkMemLimits(Application& app) {
     // прекращать выгрузку если кеш достиг 92-94%»)
     if (share >= 0.97) memPressure_ = true;
     else if (share <= 0.93) memPressure_ = false;
-    g_spriteTexBudgetMB = memPressure_ ? std::max(128, kBaseSpriteMB / 2) : kBaseSpriteMB;
+    // with a video memory limit the idle frames go with the free map textures by age (above); 0 = no byte budget
+    g_spriteTexBudgetMB = vramLimit > 0.0 ? 0 : memPressure_ ? std::max(128, kBaseSpriteMB / 2) : kBaseSpriteMB;
     if (memPressure_ != was)
         log::info("[mem] limit {}: ram {} / {} MB ({}%), vram {} / {} MB ({}%)", memPressure_ ? "REACHED" : "eased",
                   priv / 1048576, static_cast<i64>(ramLimit / 1048576.0), app.maxRamPct(),
@@ -14222,9 +14272,60 @@ void GameScene::ensureJupitelFx(Application& app) {
                   "(thunder_center.bmp / thunder_ball_a-f.bmp)");
 }
 
+namespace {
+constexpr double kWarmMinIdleSec = 3.0;  // F4: an icon or effect not asked for this long is free (like sprite frames)
+}
+
+void GameScene::idleWarm(std::vector<std::pair<double, u64>>& out) const {
+    itemIcons_.idle(out, kWarmMinIdleSec);
+    itemCollections_.idle(out, kWarmMinIdleSec);
+    skillIcons_.idle(out, kWarmMinIdleSec);
+    statusIcons_.idle(out, kWarmMinIdleSec);
+    const double now = uiimg::nowSec();
+    for (const auto& [name, t] : skillFxUsed_)
+        if (now - t >= kWarmMinIdleSec)
+            if (const auto it = skillFxCache_.find(name); it != skillFxCache_.end() && !it->second.loading())
+                out.emplace_back(now - t, it->second.gpuBytes());
+}
+
+u64 GameScene::idleWarmBytes() const {
+    std::vector<std::pair<double, u64>> v;
+    idleWarm(v);
+    u64 b = 0;
+    for (const auto& [a, n] : v) b += n;
+    return b;
+}
+
+u64 GameScene::evictWarmOlderThan(double idleSec, usize& icons, usize& effects) {
+    idleSec = std::max(idleSec, kWarmMinIdleSec);
+    u64 freed = 0;
+    icons = effects = 0;
+    usize n = 0;
+    freed += itemIcons_.evictOlderThan(idleSec, &n), icons += n;
+    freed += itemCollections_.evictOlderThan(idleSec, &n), icons += n;
+    freed += skillIcons_.evictOlderThan(idleSec, &n), icons += n;
+    freed += statusIcons_.evictOlderThan(idleSec, &n), icons += n;
+    const double now = uiimg::nowSec();
+    for (auto u = skillFxUsed_.begin(); u != skillFxUsed_.end();) {
+        const auto it = skillFxCache_.find(u->first);
+        if (now - u->second < idleSec || it == skillFxCache_.end() || it->second.loading()) {
+            ++u;
+            continue;
+        }
+        freed += it->second.gpuBytes();
+        skillFxCache_.erase(it);  // its dtor releases the layer textures; asked again: loaded again
+        u = skillFxUsed_.erase(u);
+        ++effects;
+    }
+    return freed;
+}
+
 StrEffect* GameScene::skillEffect(Application& app, const char* name) {
     auto it = skillFxCache_.find(name);
-    if (it != skillFxCache_.end()) return it->second.ready() ? &it->second : nullptr;  // cached (incl. miss)
+    if (it != skillFxCache_.end()) {
+        if (it->second.ready() && std::strncmp(name, "coded_", 6) != 0) skillFxUsed_[name] = uiimg::nowSec();
+        return it->second.ready() ? &it->second : nullptr;  // cached (incl. miss)
+    }
     StrEffect& fx = skillFxCache_[name];  // in-place default-construct (node-stored, non-movable OK)
     // read + decoded on a background thread (S. 17.12): null until it is in; a failed load stays a negative entry
     fx.loadAsync(app.vfs(), name);

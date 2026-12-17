@@ -2,6 +2,8 @@
 #include <bgfx/bgfx.h>
 
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/Types.hpp"
 
@@ -29,6 +31,10 @@ void release(bgfx::TextureHandle h);
 // (either may be 0). Returns the bytes freed; `freedCount` gets how many. Game thread.
 u64 evictFree(u64 bytes, usize count = 0, usize* freedCount = nullptr);
 void evictAllFree();  // map-server disconnect / shutdown (bgfx still up)
+// Warm cache F4 (S. 17.12): the free ones' idle seconds and sizes, for one line by age with the idle sprite frames,
+// and freeing the ones free for at least `idleSec`. Game thread.
+void freeAges(std::vector<std::pair<double, u64>>& out);
+u64 evictFreeOlderThan(double idleSec, usize* freedCount = nullptr);
 struct Stats {
     usize textures = 0;      // resident, held or free
     u64 bytes = 0;

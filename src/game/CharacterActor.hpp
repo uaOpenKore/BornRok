@@ -137,6 +137,15 @@ public:
     // whole client into bgfx's 4096-texture limit.
     static void beginFrame();
     static u64 cacheBytes();  // GPU bytes of the shared frame + relief texture cache (perf log)
+    // Warm cache (S. 17.12): frames not drawn for ~3 s are free. Their idle time and size (for the one line of free
+    // textures by age, with the free map textures), their sum, and freeing the ones idle at least `idleSec`. Game thread.
+    struct IdleTex {
+        double idleSec;
+        u64 bytes;
+    };
+    static void idleTextures(std::vector<IdleTex>& out);
+    static u64 idleBytes();
+    static u64 evictIdleOlderThan(double idleSec, usize* count = nullptr);
     // Every player body (all jobs x both sexes) + hairstyle head .spr/.act vpath, for warming the
     // VFS byte cache on map entry so WoE crowds compose without a GRF-inflate hitch (S.).
     static std::vector<std::string> playerPartPaths();

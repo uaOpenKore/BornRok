@@ -57,6 +57,10 @@ public:
     void updateListener(const Vec3& listenerPos);
     void clearAmbients();
     void clearSfxCache();  // free decoded SFX clips on map-server disconnect (#cache); BGM unaffected
+    // Warm cache F4 (S. 17.12): the decoded clips' RAM, and freeing the longest unused ones (not asked for at least
+    // `minIdleSec`) until `bytes` are freed. Returns the bytes freed; `n` how many. Game thread.
+    u64 sfxBytes() const;
+    u64 evictSfx(u64 bytes, double minIdleSec, usize* n = nullptr);
 
     // Settings (0..1). on=false mutes that bus without forgetting the volume. Master scales both buses.
     void setMasterVolume(float v);

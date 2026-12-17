@@ -4,6 +4,7 @@
 #include "core/thread/ThreadRole.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -1298,6 +1299,7 @@ namespace {
 struct CachedTex {
     Texture tex;
     u64 lastUse = 0;  // s_texFrame when it was last drawn (LRU, see beginFrame)
+    double lastSec = 0.0;  // s_nowSec then: its age next to the free map textures (warm cache, S. 17.12)
 };
 std::unordered_map<std::string, CachedTex> s_frameTex;
 std::unordered_map<std::string, CachedTex> s_nrmTex;
@@ -1305,6 +1307,7 @@ u64 s_cacheBytes = 0;  // GPU bytes of both (summed in beginFrame)
 // Frame clock of the cache (bumped by beginFrame), and the uploads the GPU refused with the frame of
 // their next attempt: the refused frame used to be decoded, keyed and edge-bled again every frame.
 u64 s_texFrame = 0;
+double s_nowSec = 0.0;  // steady seconds at the last beginFrame
 std::unordered_map<std::string, u64> s_texRetryAt;
 constexpr u64 kTexRetryFrames = 30;   // ~1 s at the 30 fps cap
 constexpr u64 kTexMinIdleFrames = 90; // never release a frame drawn in the last ~3 s
@@ -1588,8 +1591,46 @@ void CharacterActor::clearActorCache() {
 
 u64 CharacterActor::cacheBytes() { return s_cacheBytes; }
 
+void CharacterActor::idleTextures(std::vector<IdleTex>& out) {
+    for (const auto* cache : {&s_frameTex, &s_nrmTex})
+        for (const auto& [k, e] : *cache)
+            if (e.lastUse + kTexMinIdleFrames < s_texFrame) out.push_back({s_nowSec - e.lastSec, e.tex.bytes()});
+}
+
+u64 CharacterActor::idleBytes() {
+    u64 b = 0;
+    for (const auto* cache : {&s_frameTex, &s_nrmTex})
+        for (const auto& [k, e] : *cache)
+            if (e.lastUse + kTexMinIdleFrames < s_texFrame) b += e.tex.bytes();
+    return b;
+}
+
+u64 CharacterActor::evictIdleOlderThan(double idleSec, usize* count) {
+    std::unique_lock<std::recursive_mutex> lk(cacheMutex(), std::try_to_lock);  // a background load holds it: later
+    if (count) *count = 0;
+    if (!lk.owns_lock()) return 0;
+    u64 freed = 0;
+    usize n = 0;
+    for (auto* cache : {&s_frameTex, &s_nrmTex})
+        for (auto it = cache->begin(); it != cache->end();) {
+            const CachedTex& e = it->second;
+            if (e.lastUse + kTexMinIdleFrames < s_texFrame && s_nowSec - e.lastSec >= idleSec) {
+                freed += e.tex.bytes();
+                ++n;
+                it->second.tex.destroy();  // bgfx frees it after the frames already submitted have rendered
+                it = cache->erase(it);
+            } else {
+                ++it;
+            }
+        }
+    s_cacheBytes -= std::min(s_cacheBytes, freed);
+    if (count) *count = n;
+    return freed;
+}
+
 void CharacterActor::beginFrame() {
     ++s_texFrame;
+    s_nowSec = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     // Swap in the xBR upscales the workers finished (a few per frame, so a crowd's batch spreads out).
     s_xbrPool.takeDone(s_xbrReady);
     for (int n = 0; n < kXbrUploadsPerFrame && !s_xbrReady.empty(); ++n) {
@@ -1612,7 +1653,10 @@ void CharacterActor::beginFrame() {
         for (const auto& [k, e] : s_nrmTex) bytes += e.tex.bytes();
         s_cacheBytes = bytes;
     }
-    if (total <= budget && s_cacheBytes <= budgetBytes) return;
+    // the byte budget only without a video memory limit to measure against (g_spriteTexBudgetMB 0: the warm cache's
+    // regulator frees idle frames with the free map textures from 97 % of the limit, GameScene::checkMemLimits)
+    const bool byBytes = g_spriteTexBudgetMB > 0;
+    if (total <= budget && (!byBytes || s_cacheBytes <= budgetBytes)) return;
     if (total <= budget && (s_texFrame & 15) != 0) return;
     // Over budget: release frames idle for kTexMinIdleFrames, least recently drawn first, down to ~85% of
     // the budget, so one sweep frees a batch instead of running every frame at the limit. Frames drawn
@@ -1630,7 +1674,7 @@ void CharacterActor::beginFrame() {
     const usize target = budget * 85 / 100;
     const usize need = total - std::min(total, target);
     const u64 targetBytes = budgetBytes * 85 / 100;
-    const u64 needBytes = s_cacheBytes > targetBytes ? s_cacheBytes - targetBytes : 0;
+    const u64 needBytes = byBytes && s_cacheBytes > targetBytes ? s_cacheBytes - targetBytes : 0;
     if (victims.empty() || (need == 0 && needBytes == 0)) return;
     std::sort(victims.begin(), victims.end(), [](const Victim& a, const Victim& b) { return a.lastUse < b.lastUse; });
     usize freedN = 0;
@@ -1685,6 +1729,7 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
     auto it = s_frameTex.find(skey);
     if (it != s_frameTex.end()) {
         it->second.lastUse = s_texFrame;
+        it->second.lastSec = s_nowSec;
         return it->second.tex;
     }
     if (auto r = s_texRetryAt.find(skey); r != s_texRetryAt.end()) {  // refused recently: wait (see below)
@@ -1747,7 +1792,7 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
         s_texRetryAt[skey] = s_texFrame + kTexRetryFrames;
         return failedTex_;
     }
-    return s_frameTex.emplace(skey, CachedTex{t, s_texFrame}).first->second.tex;
+    return s_frameTex.emplace(skey, CachedTex{t, s_texFrame, s_nowSec}).first->second.tex;
 }
 
 Texture& CharacterActor::frameNrmTex(int part, int idx, bool indexed) {
@@ -1756,6 +1801,7 @@ Texture& CharacterActor::frameNrmTex(int part, int idx, bool indexed) {
     auto it = s_nrmTex.find(skey);
     if (it != s_nrmTex.end()) {
         it->second.lastUse = s_texFrame;
+        it->second.lastSec = s_nowSec;
         return it->second.tex;
     }
     if (auto r = s_texRetryAt.find(skey); r != s_texRetryAt.end()) {  // refused recently: wait (see frameTex)
@@ -1793,7 +1839,7 @@ Texture& CharacterActor::frameNrmTex(int part, int idx, bool indexed) {
         s_texRetryAt[skey] = s_texFrame + kTexRetryFrames;
         return failedTex_;
     }
-    return s_nrmTex.emplace(skey, CachedTex{t, s_texFrame}).first->second.tex;
+    return s_nrmTex.emplace(skey, CachedTex{t, s_texFrame, s_nowSec}).first->second.tex;
 }
 
 // Align an optional part (head / headgear) so its anchor coincides with the body

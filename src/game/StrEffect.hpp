@@ -45,6 +45,12 @@ public:
     }
     struct Prepared;  // the CPU half of a load (background)
     double duration() const;  // seconds: maxKey / fps
+    u64 gpuBytes() const {  // its layer textures (warm cache F4)
+        u64 b = 0;
+        for (const auto& layer : tex_)
+            for (const auto& t : layer) b += t.bytes();
+        return b;
+    }
 
     // Draw the whole effect for `elapsed` seconds since it started, billboarded at `pos`.
     // `intensity` (<1) dims the whole effect: it multiplies every layer's RGBA colour, so it works for

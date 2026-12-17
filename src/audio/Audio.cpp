@@ -212,6 +212,12 @@ struct Audio::Impl {
     float sfxVol = 0.8f, bgmVol = 0.6f;
     bool sfxOn = true, bgmOn = true;
     Vec3 listener{0, 0, 0};
+    // Warm cache F4 (S. 17.12): when each decoded clip was last asked for (steady seconds), so the longest unused
+    // go first when RAM reaches its limit. A playing clip has its own copy (SDL streams copy, XAudio2 voices own it).
+    std::unordered_map<std::string, double> sfxUsed;
+    static double nowSec() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
 
 #if defined(CLIENT_WITH_AUDIO)
     SDL_AudioDeviceID dev = 0;     // one logical playback device; SDL mixes every stream bound to it
@@ -461,6 +467,7 @@ void Audio::playSfx(const Vfs& vfs, const std::string& name, float gain, float /
     impl_->reap();
     std::string key = name;  // cache case-insensitively (preload uses lowercased vpaths)
     for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    impl_->sfxUsed[key] = Impl::nowSec();
     const Pcm* pcm = nullptr;
     if (const auto it = impl_->sfxCache.find(key); it != impl_->sfxCache.end())
         pcm = it->second.empty() ? nullptr : &it->second;
@@ -484,6 +491,7 @@ void Audio::warmSfx(const Vfs& vfs, const std::string& name) {
     if (!impl_->ready) return;
     std::string key = name;
     for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    impl_->sfxUsed[key] = Impl::nowSec();
     if (impl_->sfxCache.count(key)) return;
     impl_->sfxCache[key] = loadAudioPreferFlac(vfs, "data/wav/", key);  // decode + cache (miss too)
 }
@@ -597,6 +605,11 @@ void Audio::shutdown() {}
 void Audio::update() {}
 void Audio::playSfx(const Vfs&, const std::string&, float, float, float) {}
 void Audio::warmSfx(const Vfs&, const std::string&) {}
+u64 Audio::sfxBytes() const { return 0; }
+u64 Audio::evictSfx(u64, double, usize* n) {
+    if (n) *n = 0;
+    return 0;
+}
 void Audio::playBgm(const Vfs&, const std::string&) {}
 void Audio::stopBgm() {}
 void Audio::setAmbients(const Vfs&, const std::vector<AmbientSound>&) {}
@@ -676,6 +689,7 @@ void Audio::playSfx(const Vfs& vfs, const std::string& name, float gain, float /
     impl_->reap();
     const float g = std::clamp(gain, 0.0f, 4.0f) * impl_->sfxVol * impl_->masterVol * std::clamp(atten, 0.0f, 1.0f);
     bool loading = false;
+    impl_->sfxUsed[Impl::sfxKey(name)] = Impl::nowSec();
     const Pcm* pcm = impl_->loadSfx(vfs, name, &loading);
     if (!pcm) {
         if (loading) impl_->pendingPlays.push_back({Impl::sfxKey(name), g, SDL_GetTicks()});  // played when decoded
@@ -686,6 +700,7 @@ void Audio::playSfx(const Vfs& vfs, const std::string& name, float gain, float /
 
 void Audio::warmSfx(const Vfs& vfs, const std::string& name) {
     if (!impl_->ready) return;
+    impl_->sfxUsed[Impl::sfxKey(name)] = Impl::nowSec();
     impl_->loadSfx(vfs, name);  // decode + cache (or negative-cache a miss); no playback
 }
 
@@ -832,6 +847,40 @@ void Audio::setBgmOn(bool on) {
     impl_->bgmOn = on;
     if (impl_->ready && impl_->bgmStream)
         SDL_SetAudioStreamGain(impl_->bgmStream, (on ? impl_->bgmVol : 0.0f) * impl_->masterVol);
+}
+#endif
+
+#if defined(CLIENT_WITH_AUDIO) || defined(CLIENT_AUDIO_XAUDIO2)
+// ---- Warm cache F4 (both backends): decoded clips by age -------------------------------------
+u64 Audio::sfxBytes() const {
+    u64 b = 0;
+    for (const auto& [k, p] : impl_->sfxCache) b += p.f32.size() * sizeof(float);
+    return b;
+}
+
+u64 Audio::evictSfx(u64 bytes, double minIdleSec, usize* n) {
+    if (n) *n = 0;
+    const double now = Impl::nowSec();
+    std::vector<std::pair<double, std::string>> idle;  // last asked, key: the oldest first
+    for (const auto& [k, p] : impl_->sfxCache) {
+        if (p.f32.empty()) continue;  // a miss: a few bytes, it saves a search
+        const auto u = impl_->sfxUsed.find(k);
+        const double at = u != impl_->sfxUsed.end() ? u->second : 0.0;
+        if (now - at >= minIdleSec) idle.emplace_back(at, k);
+    }
+    std::sort(idle.begin(), idle.end());
+    u64 freed = 0;
+    usize c = 0;
+    for (const auto& [at, k] : idle) {
+        if (freed >= bytes) break;
+        const auto it = impl_->sfxCache.find(k);
+        freed += it->second.f32.size() * sizeof(float);
+        impl_->sfxCache.erase(it);
+        impl_->sfxUsed.erase(k);
+        ++c;
+    }
+    if (n) *n = c;
+    return freed;
 }
 #endif
 

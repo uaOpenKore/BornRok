@@ -127,6 +127,30 @@ u64 evictFree(u64 bytes, usize count, usize* freedCount) {
 
 void evictAllFree() { evictFree(~0ull); }
 
+void freeAges(std::vector<std::pair<double, u64>>& out) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    const double now = nowSecs();
+    for (const auto& [seq, key] : g_free) {
+        const auto t = g_freedAt.find(seq);
+        const auto it = g_byKey.find(key);
+        if (t != g_freedAt.end() && it != g_byKey.end()) out.emplace_back(now - t->second, it->second.bytes);
+    }
+}
+
+u64 evictFreeOlderThan(double idleSec, usize* freedCount) {
+    usize n = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        const double now = nowSecs();
+        for (const auto& [seq, key] : g_free) {  // seq order = freed order: the oldest first
+            const auto t = g_freedAt.find(seq);
+            if (t == g_freedAt.end() || now - t->second < idleSec) break;
+            ++n;
+        }
+    }
+    return evictFree(0, n, freedCount);
+}
+
 Stats stats() {
     std::lock_guard<std::mutex> lk(g_mu);
     Stats s;

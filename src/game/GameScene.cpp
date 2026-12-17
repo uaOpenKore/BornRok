@@ -17743,11 +17743,14 @@ void GameScene::update(Application& app, double dt) {
             const u32 m = pickActor(in.mouseX, in.mouseY, kCursorMagnet);
             if (m && isMobActor(m)) plateGid_ = m;
         }
+        // a unit beyond a portal (0x7b01, S. 17.12 «на мобах и нпц и чарах у соседних локациях курсор не
+        // активируется»): its name plate too (its name came with the snapshot)
+        if (!plateGid_ && worldInput && !pointerOverUi_) plateGid_ = pickActor(in.mouseX, in.mouseY, kCursorMagnet, true);
         // Request the name once; for a monster keep re-asking (~1s) so its HP% (which
         // the server packs into the name reply) stays live. Do it for the hovered unit
         // and the attack target, so the target's HP bar keeps updating during a fight.
         auto requestName = [&](u32 gid) {
-            if (!gid) return;
+            if (!gid || isBeyond(gid)) return;  // beyond a portal: not in the server's sight of us
             const bool isMob = isMobActor(gid);
             const bool known = names_.find(gid) != names_.end();
             const auto it = nameReqAt_.find(gid);
@@ -29128,6 +29131,13 @@ void GameScene::render(Application& app) {
         else if (hoveredGid_ && isNpcActor(hoveredGid_)) action = 1;
         else if (hoveredGid_ && isWarpActor(hoveredGid_)) action = 7;  // door/warp cursor (S. request)
         else if (!pointerOverUi_ && pickGroundItem(uin.mouseX, uin.mouseY)) action = 9;
+        else if (!pointerOverUi_ && !hoveredGid_) {
+            // a unit beyond a portal (S. 17.12): the cursor a click on it gets -- attack a monster or a foe, talk to
+            // an NPC (the click walks through the portal first, then does it)
+            if (const u32 bg = pickActor(uin.mouseX, uin.mouseY, kCursorMagnet, true); bg)
+                if (const auto bt = actors_.find(bg); bt != actors_.end())
+                    action = bt->second.beyondType == 2 ? 5 : bt->second.beyondType == 1 ? 1 : 0;
+        }
         const int frame = static_cast<int>(time_ * 10.0);  // wrapped to the action's length
         // Magnetism: when a unit is hovered, stick the cursor to its mid-body so aiming skills/
         // attacks at mobs is easy (S.: "прилипание курсора к мобам"). Hit-testing still uses the

@@ -68,7 +68,15 @@ constexpr int kTuftW = 128, kTuftH = 128, kNumModels = 5, kNumBlades = 15;
 // fanning WIDE from a clustered base (S.: "увеличь веер"), with a darker central midrib. GRAYSCALE —
 // colour comes from the per-tuft tint (the tile mean); alpha-cutout silhouette. Each tuft occupies a
 // kTuftW-wide column so a draw can pick a variant by UV.
+std::vector<u8> grassAtlasPixels();
 bgfx::TextureHandle makeGrassAtlas() {
+    // The pixels are the same for every map: made once (a few ms of blade maths each map before, 17.12 log)
+    static const std::vector<u8> px = grassAtlasPixels();
+    return bgfx::createTexture2D(static_cast<u16>(kTuftW * kNumModels), static_cast<u16>(kTuftH), false, 1,
+                                 bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+                                 bgfx::makeRef(px.data(), static_cast<u32>(px.size())));
+}
+std::vector<u8> grassAtlasPixels() {
     const int AW = kTuftW * kNumModels;
     std::vector<u8> px(static_cast<usize>(AW) * kTuftH * 4, 0);
     const float sc = static_cast<float>(kTuftW) / 64.0f;  // pixel params were tuned at 64px -> scale up
@@ -110,10 +118,7 @@ bgfx::TextureHandle makeGrassAtlas() {
             }
         }
     }
-    return bgfx::createTexture2D(static_cast<u16>(AW), static_cast<u16>(kTuftH), false, 1,
-                                 bgfx::TextureFormat::RGBA8,
-                                 BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
-                                 bgfx::copy(px.data(), static_cast<u32>(px.size())));
+    return px;
 }
 
 // Mean colour over ALL pixels of a decoded texture (S.: the grass tone must equal the tile's average
@@ -384,7 +389,7 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
     gfade_ = bgfx::createUniform("u_grassFade", bgfx::UniformType::Vec4);
     ready_ = true;
     if (prepared) {  // the mesh made on the worker: upload only
-        uploadMesh(pre->vb, pre->idx, std::move(pre->chunks), pre->frac, pre->flowers);
+        uploadMesh(std::move(pre->vb), std::move(pre->idx), std::move(pre->chunks), pre->frac, pre->flowers);
         pre->vb.clear(), pre->idx.clear();
     } else {
         buildMesh(g_grassHeightFrac);
@@ -400,7 +405,7 @@ void GrassRenderer::buildMesh(float heightFrac) {
     std::vector<u32> idx;
     std::vector<Chunk> chunks;
     meshOf(clumps_, heightFrac, g_grassFlowers, vb, idx, chunks);
-    uploadMesh(vb, idx, std::move(chunks), heightFrac, g_grassFlowers);
+    uploadMesh(std::move(vb), std::move(idx), std::move(chunks), heightFrac, g_grassFlowers);
 }
 
 void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, bool flowers, std::vector<u8>& vbOut,
@@ -477,7 +482,18 @@ void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, 
     if (!verts.empty()) std::memcpy(vbOut.data(), verts.data(), vbOut.size());
 }
 
-void GrassRenderer::uploadMesh(const std::vector<u8>& vb, const std::vector<u32>& idx, std::vector<Chunk> chunks,
+namespace {
+// Hand a vector to bgfx without a copy: bgfx frees it once uploaded (S. 17.12 log: a map's 200-260k tufts are
+// ~60 MB of vertices + indices; bgfx::copy of that on the game thread was most of the 20-123 ms "grass" step).
+template <class T>
+const bgfx::Memory* ownedMemory(std::vector<T>&& v) {
+    auto* held = new std::vector<T>(std::move(v));
+    return bgfx::makeRef(held->data(), static_cast<u32>(held->size() * sizeof(T)),
+                         [](void*, void* user) { delete static_cast<std::vector<T>*>(user); }, held);
+}
+}  // namespace
+
+void GrassRenderer::uploadMesh(std::vector<u8>&& vb, std::vector<u32>&& idx, std::vector<Chunk> chunks,
                                float heightFrac, bool flowers) {
     if (bgfx::isValid(vbh_)) { bgfx::destroy(vbh_); vbh_ = BGFX_INVALID_HANDLE; }
     if (bgfx::isValid(ibh_)) { bgfx::destroy(ibh_); ibh_ = BGFX_INVALID_HANDLE; }
@@ -494,10 +510,11 @@ void GrassRenderer::uploadMesh(const std::vector<u8>& vb, const std::vector<u32>
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
         .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
         .end();
-    vbh_ = bgfx::createVertexBuffer(bgfx::copy(vb.data(), static_cast<u32>(vb.size())), layout);
-    ibh_ = bgfx::createIndexBuffer(bgfx::copy(idx.data(), static_cast<u32>(idx.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
-    chunks_ = std::move(chunks);
     quadCount_ = static_cast<u32>(idx.size() / 6);  // tufts on a dropped cell are not in the mesh
+    vbh_ = bgfx::createVertexBuffer(ownedMemory(std::move(vb)), layout);
+    ibh_ = bgfx::createIndexBuffer(ownedMemory(std::move(idx)), BGFX_BUFFER_INDEX32);
+    vb.clear(), idx.clear();
+    chunks_ = std::move(chunks);
     builtHeight_ = heightFrac;
     builtFlowers_ = flowers;
 }
@@ -548,7 +565,7 @@ void GrassRenderer::adopt(Prepared& p) {
     if (!ready_ || !p.ok || p.clumps.size() != clumps_.size()) return;
     clumps_ = std::move(p.clumps);
     if (p.frac == builtHeight_ && p.flowers == builtFlowers_)
-        uploadMesh(p.vb, p.idx, std::move(p.chunks), p.frac, p.flowers);
+        uploadMesh(std::move(p.vb), std::move(p.idx), std::move(p.chunks), p.frac, p.flowers);
     else if (builtHeight_ >= 0.0f)
         buildMesh(builtHeight_);  // the setting changed meanwhile
 }

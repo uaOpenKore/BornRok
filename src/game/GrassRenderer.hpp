@@ -79,7 +79,7 @@ private:
     static bool prepareClumps(const MapData& map, bool hasWater, std::vector<Clump>& clumps, u32& grassyTex);
     static void meshOf(const std::vector<Clump>& clumps, float heightFrac, bool flowers, std::vector<u8>& vb,
                        std::vector<u32>& idx, std::vector<Chunk>& chunks);
-    void uploadMesh(const std::vector<u8>& vb, const std::vector<u32>& idx, std::vector<Chunk> chunks, float heightFrac,
+    void uploadMesh(std::vector<u8>&& vb, std::vector<u32>&& idx, std::vector<Chunk> chunks, float heightFrac,
                     bool flowers);
 
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_grass + fs_sprite3d

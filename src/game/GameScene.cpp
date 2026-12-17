@@ -3422,20 +3422,6 @@ static bool kyivNightlyRestart() {
     return minute >= 180 && minute < 185;
 }
 
-static const char* weaponAtkWav(u16 w) {
-    switch (w) {
-        case 1:  return "_attack_dagger.wav";
-        case 4: case 5:   return "_attack_spear.wav";   // 1H/2H spear
-        case 6: case 7:   return "_attack_axe.wav";     // 1H/2H axe
-        case 8: case 9:   return "_attack_mace.wav";    // 1H/2H mace
-        case 10: return "_attack_rod.wav";              // staff
-        case 11: return "_attack_bow.wav";
-        case 15: return "_attack_book.wav";
-        case 16: return "_attack_katar.wav";
-        default: return "_attack_sword.wav";            // fist/sword/knuckle/etc.
-    }
-}
-
 void GameScene::playFrameSounds(Application& app, CharacterActor& sprite, const Vec3& pos, bool pc, u16 weapon) {
     for (const std::string& name : sprite.takeFrameSounds()) {
         if (name == "atk") {

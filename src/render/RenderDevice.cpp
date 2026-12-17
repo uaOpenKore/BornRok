@@ -600,11 +600,15 @@ void RenderDevice::destroyGodrayTarget() {
     godrayFb_ = BGFX_INVALID_HANDLE;
 }
 
+namespace {
+constexpr float kReflectScale = 0.5f;  // the water mirror's size per side (SSR and Planar)
+}  // namespace
+
 void RenderDevice::createReflectTarget() {
     destroyReflectTarget();
-    // SSR (mode 2) renders the mirror pass at HALF resolution to cut fill cost; Planar (mode 3) at
-    // native. Clamp to >=1 so a tiny window can't make a 0-sized target.
-    const float s = (waterReflect_ == 2) ? 0.5f : 1.0f;
+    // Half size per side for SSR and Planar alike (a quarter of the pixels; S. 17.12: «снизить качество до 25%»,
+    // the ripples blur it anyway). Clamp to >=1 so a tiny window can't make a 0-sized target.
+    const float s = kReflectScale;
     reflectW_ = std::max(1, static_cast<int>(width_ * s));
     reflectH_ = std::max(1, static_cast<int>(height_ * s));
     const u64 rt = BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;  // clamp: no wrap at the edges
@@ -954,7 +958,7 @@ void RenderDevice::beginFrame() {
     // offscreen the main scene is routed through above. Created lazily / resized here. The view runs
     // after view 0 in ascending order -> the water samples last frame's reflection (1-frame latency).
     if (waterReflect_ >= 2 && worldScene_) {
-        const float s = (waterReflect_ == 2) ? 0.5f : 1.0f;
+        const float s = kReflectScale;
         const int wantW = std::max(1, static_cast<int>(width_ * s));
         const int wantH = std::max(1, static_cast<int>(height_ * s));
         if (!bgfx::isValid(reflectFb_) || reflectW_ != wantW || reflectH_ != wantH) createReflectTarget();

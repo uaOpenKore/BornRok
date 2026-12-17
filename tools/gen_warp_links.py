@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Regenerate src/world/WarpLinks.cpp from the server (S. 2026-12-15, seamless warps): every warp portal the
-# map-server loads (a "warp" NPC: <map>,<x>,<y>,<dir> warp <name> <spanx>,<spany>,<to map>,<tx>,<ty>), so the
+# map-server loads (a "warp" NPC, and a touch script of the warp sprite whose warps all go to one map: <map>,<x>,<y>,<dir> warp <name> <spanx>,<spany>,<to map>,<tx>,<ty>), so the
 # client knows where a map's portals stand and where they lead -- the map it should prepare in the background
 # when the player walks up to one. Follows the npc: / import: lines from npc/scripts_main.conf like the
 # map-server (delnpc: is not used by our scripts). Usage (from the client root):
@@ -10,6 +10,11 @@ import os, re, sys
 root = sys.argv[1] if len(sys.argv) > 1 else "../uAthena"
 OUT = "src/world/WarpLinks.cpp"
 WARP = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+)(?:,\d+)?\t+warp\t+[^\t]+\t+(\d+),(\d+),([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+)")
+
+# A warp made as a script (S. 17.12: pay_dun03 -> pay_dun04 is "script payd04r 45,2,2,{ ... warp "pay_dun04",x,y }",
+# a random spot of four): an OnTouch script with the warp sprite (45) whose warps all go to one map.
+SCRIPT45 = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+),\d+\t+script\t+[^\t]+\t+45,\d+,\d+,\{")
+SWARP = re.compile(r'warp\s+"([A-Za-z0-9_@\-]+)(?:\.gat)?"\s*,\s*(\d+)\s*,\s*(\d+)')
 
 seen, links = set(), set()
 def load_conf(path):
@@ -36,6 +41,7 @@ def load_npc(path):
     if not os.path.exists(p):
         return
     comment = False
+    script = None
     for line in open(p, encoding="utf-8", errors="replace"):
         s = line.rstrip("\r\n")
         if comment:  # inside /* ... */
@@ -45,10 +51,26 @@ def load_npc(path):
         if s.lstrip().startswith("/*") and "*/" not in s:
             comment = True
             continue
+        if script is not None:  # inside a touch-warp script: its warp "map",x,y lines, to its closing brace
+            for w in SWARP.finditer(s):
+                script[3].append((w.group(1).lower(), int(w.group(2)), int(w.group(3))))
+            if s.startswith("}"):
+                fm, x, y, dests = script
+                maps = {d[0] for d in dests}
+                # one map only (a random spot on it, as pay_dun03 -> pay_dun04); not a menu of places
+                if len(maps) == 1 and not maps & {"savepoint", "random"}:
+                    to, tx, ty = dests[0]
+                    links.add((fm, x, y, to, tx, ty))
+                script = None
+            continue
         m = WARP.match(s)
         if m:
             fm, x, y, sx, sy, to, tx, ty = m.groups()
             links.add((fm.lower(), int(x), int(y), to.lower(), int(tx), int(ty)))
+            continue
+        m = SCRIPT45.match(s)
+        if m and not s.rstrip().endswith("}"):
+            script = (m.group(1).lower(), int(m.group(2)), int(m.group(3)), [])
 
 load_conf("npc/scripts_main.conf")
 rows = sorted(links)

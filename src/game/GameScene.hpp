@@ -395,6 +395,7 @@ private:
     void retireMap(std::unique_ptr<MapRenderer> r);
     void pumpRetired(bool all = false);
     int standbyRank(const std::string& srv, const StandbyMap& sm, bool withRecede = true) const;
+    int standbyFreeKey(const std::string& srv, const StandbyMap& sm) const;  // freeing order, 0 = stays
     float standbyGap(const StandbyMap& sm) const;  // player -> its ground, world units (1e9 not beside)
     // the order maps are freed in (S. 17.12 «приоритезировать соседа по расстоянию»): the farther, the sooner
     float standbyFreeScore(const StandbyMap& sm) const { return standbyGap(sm) + (sm.receding ? 25.0f : 0.0f); }  // 0 side .. 3 not beside (S. 17.12)

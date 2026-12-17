@@ -370,6 +370,7 @@ private:
     void logStandbyMem(const std::string& name, const char* when);  // next time pumpStandbyFree may free a map
     void pumpStandbyFree(Application& app);
     bool freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap);
+    std::set<std::string> memFreed_;  // standby maps freed for memory: not prepared again while it stays near the limit
     int standbyRank(const std::string& srv, const StandbyMap& sm) const;  // 0 side .. 3 not beside (S. 17.12)
     void clearStandby();
     CharacterActor player_;

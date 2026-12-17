@@ -10752,9 +10752,9 @@ void GameScene::updatePrefetch(Application& app) {
         low->r->destroy();
         standby_.erase(low);
     }
-    // Near the RAM/VRAM limit (85 %+): no diagonal ones, but a side / portal neighbour still missing is loaded (S. 17.12:
-    // «долго происходит подгрузка соседей у соседей, будто движок боится память заполнить»), a diagonal or further
-    // one making room for it; over the limit the least wanted go (checkMemLimits).
+    // Near the RAM/VRAM limit (85 %+) maps still load (S. 17.12: «будто движок боится память заполнить», «диагональные
+    // карты что-то совсем не хотят грузиться»): a missing side / portal neighbour first, a diagonal or further one making
+    // room for it; over the limit the least wanted go (checkMemLimits) and are not loaded again while it stays near.
     const bool sidesOnly = memNear_ && !urgent;
     if (sidesOnly) {
         if (prefetchFut_.valid() || !renderer_.ready()) return;
@@ -10769,17 +10769,17 @@ void GameScene::updatePrefetch(Application& app) {
             if (!sheet_corner_only(srv, n) && t != mapBase_ && !prefetchFailed_.count(t) && !inStandby(t))
                 sideMissing = true;
         }
-        if (!sideMissing) return;
         auto low = standby_.end();
         int lowRank = 0;
         for (auto it = standby_.begin(); it != standby_.end(); ++it) {
             const int rk = standbyRank(srv, *it);
             if (rk > 0 && (rk > lowRank || (rk == lowRank && it->usedAt < low->usedAt))) low = it, lowRank = rk;
         }
-        if (low != standby_.end() && time_ >= standbyFreeT_) {
+        if (sideMissing && low != standby_.end() && time_ >= standbyFreeT_) {
             standbyFreeT_ = time_ + kStandbyFreeGap;
             log::info("[seamless] freeing '{}' (rank {}) for a side neighbour of '{}' still missing (near the memory limit)",
                       low->name, lowRank, srv);
+            memFreed_.insert(low->name);
             low->r->destroy();
             standby_.erase(low);
         }
@@ -10803,15 +10803,29 @@ void GameScene::updatePrefetch(Application& app) {
     const WarpLink* best = nullptr;
     int bestD = std::numeric_limits<int>::max();
     std::string bestName;
+    // An interior (not drawn beside us) only after every world-map one, the diagonal ones too (S. 17.12: «диагональные
+    // карты что-то совсем не хотят грузиться» -- Prontera's many house doors came first)
+    const WarpLink* inner = nullptr;
+    int innerD = std::numeric_limits<int>::max();
+    std::string innerName;
+    if (!memNear_) memFreed_.clear();  // room again: the maps freed for memory may come back
     for (const WarpLink* l : warp_links_from(srv)) {
         const int d = std::max(std::abs(static_cast<int>(l->x) - px), std::abs(static_cast<int>(l->y) - py));
-        if (d >= bestD) continue;
-        if (d > kPrefetchCells && !(weOnSheet && onSheet(l->to))) continue;  // far, and not drawn beside us
+        const bool drawn = weOnSheet && onSheet(l->to);
+        if (d > kPrefetchCells && !drawn) continue;  // far, and not drawn beside us
+        if (d >= (drawn || !weOnSheet ? bestD : innerD)) continue;
         std::string target = renderMapName(app.vfs(), l->to);
         if (target == mapBase_ || prefetchFailed_.count(target) || inStandby(target)) continue;
-        best = l;
-        bestD = d;
-        bestName = std::move(target);
+        if (memFreed_.count(target) && d > kUrgentCells) continue;  // freed for memory a moment ago
+        if (drawn || !weOnSheet) {
+            best = l;
+            bestD = d;
+            bestName = std::move(target);
+        } else {
+            inner = l;
+            innerD = d;
+            innerName = std::move(target);
+        }
     }
     std::string diagSrv;
     if (!best && weOnSheet) {  // the portal ones all in: the world-map ones next, the one nearest the player first
@@ -10833,7 +10847,7 @@ void GameScene::updatePrefetch(Application& app) {
             for (std::size_t i = 0; i < nTiles && !t; ++i)
                 if (n == tiles[i].map) t = &tiles[i];
             if (!t) continue;
-            if (sidesOnly && sheet_corner_only(srv, n)) continue;  // near the memory limit: no diagonal ones
+            if (sidesOnly && sheet_corner_only(srv, n) && memFreed_.count(target)) continue;  // freed for memory: wait
             const float ex = std::max({t->l - sx, 0.0f, sx - (t->l + t->w)});
             const float ey = std::max({t->t - sy, 0.0f, sy - (t->t + t->h)});
             // the side ones before any diagonal one (S. 17.12: diagonals at a lower priority)
@@ -10844,6 +10858,7 @@ void GameScene::updatePrefetch(Application& app) {
             bestName = std::move(target);
         }
     }
+    if (!best && diagSrv.empty() && inner) best = inner, bestD = innerD, bestName = std::move(innerName);
     if (!best && diagSrv.empty()) return;
     if (!best) {
         log::info("[seamless] player {},{} on '{}': neighbour '{}' on the world map (no portal to it); preparing '{}' in the "
@@ -11472,6 +11487,7 @@ void GameScene::checkMemLimits(Application& app) {
             static const char* const kWhy[] = {"", "diagonal", "a neighbour's neighbour", "not drawn beside"};
             log::info("[seamless] freeing '{}' ({}; over the memory limit; {} in standby)", far->name, kWhy[farRank],
                       standby_.size() - 1);
+            memFreed_.insert(far->name);  // not loaded again while the memory stays near the limit
             const std::string gone = far->name;
             const i64 rss0 = readProcessPrivateBytes();
             far->r->destroy();

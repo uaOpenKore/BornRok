@@ -11376,7 +11376,7 @@ void GameScene::placeNeighbors(Application& app) {
             if (oursSeam.empty()) oursSeam = renderer_.seamModels(Mat4::identity());
             sm.hidden = neighbor_seam_copies(srv, sm.srv, oursSeam, static_cast<float>(od.gnd.width()),
                                              static_cast<float>(od.gnd.height()), sm.r->seamModels(standbyXf(sm)));
-            if (copiesCache_.size() > 256) copiesCache_.clear();
+            if (copiesCache_.size() > 1024) copiesCache_.clear();  // ×4 (S. 17.12)
             copiesCache_.emplace(ck, sm.hidden);
         }
         const auto tm0 = std::chrono::steady_clock::now();

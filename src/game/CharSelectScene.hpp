@@ -1,4 +1,5 @@
 #pragma once
+#include <future>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,12 @@ private:
     bool sentSelect_ = false;
     std::vector<net::CharInfo> chars_;
     std::vector<CharacterActor> actors_;  // parallel to chars_; composed sprites
+    // composed on worker threads (S. 17.12 log: 862 ms frozen composing 7 characters), taken in as each is done;
+    // looksOld_ holds the ones a rebuilt list no longer wants until they finish
+    std::vector<std::future<CharacterActor>> looks_;
+    std::vector<std::future<CharacterActor>> looksOld_;
+    void composeLooks(Application& app);
+    void pumpLooks();
     int selIdx_ = -1;  // index into chars_ of the highlighted character (-1 if the slot is empty)
     int selSlot_ = 0;  // currently highlighted SLOT (0..kMaxChars-1); arrow keys step this so the
                        // cursor visits empty slots too and never jumps over gaps between chars

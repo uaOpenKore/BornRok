@@ -11,6 +11,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstring>
 #include <string>
 
@@ -18,7 +19,8 @@
 
 using namespace uaro;
 
-TEST_CASE(socket_loopback_roundtrip) {
+namespace {
+void loopbackRoundtrip(const char* host) {
     // Listener on 127.0.0.1:<ephemeral>, non-blocking.
     int ls = ::socket(AF_INET, SOCK_STREAM, 0);
     CHECK(ls >= 0);
@@ -37,7 +39,7 @@ TEST_CASE(socket_loopback_roundtrip) {
 
     net::Socket::globalInit();
     net::Connection conn;
-    conn.connect("127.0.0.1", port);
+    conn.connect(host, port);
 
     int srv = -1;
     bool sentPing = false, gotPong = false, serverEcho = false;
@@ -76,6 +78,27 @@ TEST_CASE(socket_loopback_roundtrip) {
     conn.disconnect();
     if (srv >= 0) ::close(srv);
     ::close(ls);
+    net::Socket::globalShutdown();
+}
+}  // namespace
+
+TEST_CASE(socket_loopback_roundtrip) { loopbackRoundtrip("127.0.0.1"); }
+
+// A host NAME is resolved off the calling thread (S. 17.12: 318-724 ms frozen at «login: connecting»): it connects
+// the same way, through poll()
+TEST_CASE(socket_loopback_by_name) { loopbackRoundtrip("localhost"); }
+
+// connect() to a name returns at once, whatever the resolver does; an unknown name ends Failed, not Connected
+TEST_CASE(socket_connect_by_name_does_not_block) {
+    net::Socket::globalInit();
+    net::Socket s;
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(s.connect("no-such-host.invalid", 6900));
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(ms < 20.0);
+    CHECK(s.state() == net::Socket::State::Connecting);
+    for (int i = 0; i < 10000 && s.poll() == net::Socket::State::Connecting; ++i) usleep(1000);
+    CHECK(s.state() != net::Socket::State::Connected);
     net::Socket::globalShutdown();
 }
 #endif  // !_WIN32

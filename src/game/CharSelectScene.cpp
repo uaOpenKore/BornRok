@@ -5,6 +5,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
 #include <memory>
 
 #include "app/Application.hpp"
@@ -220,6 +221,11 @@ void CharSelectScene::onExit(Application&) {
     conn_.disconnect();
     for (auto& a : actors_) a.destroy();
     actors_.clear();
+    for (auto* v : {&looks_, &looksOld_}) {  // a character still being composed: done in a moment, then freed
+        for (auto& f : *v)
+            if (f.valid()) f.get().destroy();
+        v->clear();
+    }
 }
 
 int CharSelectScene::charAtSlot(int slot) const {
@@ -293,14 +299,8 @@ void CharSelectScene::pumpList(Application& app) {
                         break;
                     }
             }
-            // Compose each character's sprite (body + head) from the GRF.
-            const u8 sex = app.session().sex;
-            actors_.clear();
-            actors_.resize(chars_.size());
-            for (usize i = 0; i < chars_.size(); ++i)
-                actors_[i].load(app.vfs(), chars_[i].class_, sex, chars_[i].hair,
-                                chars_[i].headBottom, chars_[i].headMid, chars_[i].headTop,
-                                false, 0, 0, chars_[i].hairColor, chars_[i].clothesColor);
+            // Compose each character's sprite (body + head) from the GRF, in the background.
+            composeLooks(app);
             return;
         }
         if (id == net::PKT_HC_REFUSE_ENTER) {
@@ -386,13 +386,7 @@ void CharSelectScene::pumpDelete(Application& app) {
             if (delIdx_ >= 0 && delIdx_ < static_cast<int>(chars_.size()))
                 chars_.erase(chars_.begin() + delIdx_);
             for (auto& a : actors_) a.destroy();
-            actors_.clear();
-            actors_.resize(chars_.size());
-            const u8 sex = app.session().sex;
-            for (usize i = 0; i < chars_.size(); ++i)
-                actors_[i].load(app.vfs(), chars_[i].class_, sex, chars_[i].hair,
-                                chars_[i].headBottom, chars_[i].headMid, chars_[i].headTop,
-                                false, 0, 0, chars_[i].hairColor, chars_[i].clothesColor);
+            composeLooks(app);
             restoreSelection(app);  // re-highlight the last-used char after the list shrank
             delIdx_ = -1;
             phase_ = Phase::Select;
@@ -412,6 +406,35 @@ void CharSelectScene::pumpDelete(Application& app) {
         log::warn("charselect: unexpected packet 0x{:04x} during delete", id);
         conn_.consume(2);
     }
+}
+
+void CharSelectScene::composeLooks(Application& app) {
+    for (auto& f : looks_)
+        if (f.valid()) looksOld_.push_back(std::move(f));
+    looks_.clear();
+    for (auto& a : actors_) a.destroy();
+    actors_.clear();
+    actors_.resize(chars_.size());
+    const u8 sex = app.session().sex;
+    const Vfs* vfs = &app.vfs();
+    for (const net::CharInfo& c : chars_)
+        looks_.push_back(std::async(std::launch::async, [vfs, sex, c] {
+            CharacterActor a;
+            a.load(*vfs, c.class_, sex, c.hair, c.headBottom, c.headMid, c.headTop, false, 0, 0, c.hairColor,
+                   c.clothesColor);
+            return a;
+        }));
+}
+
+void CharSelectScene::pumpLooks() {
+    for (usize i = 0; i < looks_.size() && i < actors_.size(); ++i)
+        if (looks_[i].valid() && looks_[i].wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            actors_[i] = looks_[i].get();
+    std::erase_if(looksOld_, [](std::future<CharacterActor>& f) {
+        if (f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+        f.get().destroy();
+        return true;
+    });
 }
 
 void CharSelectScene::restoreSelection(Application& app) {
@@ -459,6 +482,7 @@ void CharSelectScene::selectSlot(Application& app, const net::CharInfo& c) {
 }
 
 void CharSelectScene::update(Application& app, double dt) {
+    pumpLooks();
     time_ += dt;
     CharacterActor::setContentSpriteScale(app.spriteQuality());  // 1k base; 2k/4k pack -> shrink to 1k
     InputState in = app.input();  // logical-space copy so UI hit-tests match the scaled canvas (#134)
@@ -892,13 +916,7 @@ void CharSelectScene::pumpMake(Application& app) {
             chars_.push_back(nc);
             // Rebuild the parallel composed sprites (actors_ stays aligned with chars_).
             for (auto& a : actors_) a.destroy();
-            actors_.clear();
-            actors_.resize(chars_.size());
-            const u8 sex = app.session().sex;
-            for (usize i = 0; i < chars_.size(); ++i)
-                actors_[i].load(app.vfs(), chars_[i].class_, sex, chars_[i].hair,
-                                chars_[i].headBottom, chars_[i].headMid, chars_[i].headTop,
-                                false, 0, 0, chars_[i].hairColor, chars_[i].clothesColor);
+            composeLooks(app);
             selIdx_ = static_cast<int>(chars_.size()) - 1;
             page_ = chars_.back().slot / 3;
             phase_ = Phase::Select;

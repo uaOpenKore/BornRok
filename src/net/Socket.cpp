@@ -1,7 +1,9 @@
 #include "net/Socket.hpp"
 
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <thread>
 
 #include "core/Log.hpp"
 
@@ -72,7 +74,7 @@ void Socket::globalShutdown() {
 
 Socket::~Socket() { close(); }
 
-Socket::Socket(Socket&& o) noexcept : fd_(o.fd_), state_(o.state_) {
+Socket::Socket(Socket&& o) noexcept : fd_(o.fd_), state_(o.state_), resolving_(std::move(o.resolving_)) {
     o.fd_ = kInvalid;
     o.state_ = State::Idle;
 }
@@ -82,32 +84,57 @@ Socket& Socket::operator=(Socket&& o) noexcept {
         close();
         fd_ = o.fd_;
         state_ = o.state_;
+        resolving_ = std::move(o.resolving_);
         o.fd_ = kInvalid;
         o.state_ = State::Idle;
     }
     return *this;
 }
 
+struct Socket::Resolve {
+    std::mutex mu;
+    bool done = false, ok = false;
+    sockaddr_in addr{};
+    std::string host;
+};
+
 bool Socket::connect(const std::string& host, u16 port) {
     close();
     state_ = State::Idle;
+    resolving_.reset();
 
-    addrinfo hints;
-    std::memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_INET;  // IPv4 (RO servers are v4)
-    hints.ai_socktype = SOCK_STREAM;
+    sockaddr_in sa{};
+    sa.sin_family = AF_INET;  // IPv4 (RO servers are v4)
+    sa.sin_port = htons(port);
+    if (inet_pton(AF_INET, host.c_str(), &sa.sin_addr) == 1)  // an address: nothing to resolve
+        return startConnect(&sa, static_cast<int>(sizeof sa));
 
-    addrinfo* res = nullptr;
-    const std::string portStr = std::to_string(port);
-    if (getaddrinfo(host.c_str(), portStr.c_str(), &hints, &res) != 0 || !res) {
-        log::error("net: cannot resolve host '{}'", host);
-        state_ = State::Failed;
-        return false;
-    }
+    // a name: getaddrinfo can take hundreds of ms (or seconds), never on the caller's thread
+    auto r = std::make_shared<Resolve>();
+    r->host = host;
+    std::thread([r, port] {
+        addrinfo hints;
+        std::memset(&hints, 0, sizeof(hints));
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        addrinfo* res = nullptr;
+        const std::string portStr = std::to_string(port);
+        const bool ok = getaddrinfo(r->host.c_str(), portStr.c_str(), &hints, &res) == 0 && res &&
+                        res->ai_addrlen >= static_cast<socklen_t>(sizeof(sockaddr_in));
+        std::lock_guard lk(r->mu);
+        if (ok) std::memcpy(&r->addr, res->ai_addr, sizeof(sockaddr_in));
+        if (res) freeaddrinfo(res);
+        r->ok = ok;
+        r->done = true;
+    }).detach();
+    resolving_ = std::move(r);
+    state_ = State::Connecting;  // the resolve, then the connect: both seen through poll()
+    return true;
+}
 
-    fd_t fd = static_cast<fd_t>(socket(res->ai_family, res->ai_socktype, res->ai_protocol));
+bool Socket::startConnect(const void* addr, int addrLen) {
+    fd_t fd = static_cast<fd_t>(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
     if (fd == kInvalid) {
-        freeaddrinfo(res);
         state_ = State::Failed;
         return false;
     }
@@ -121,9 +148,7 @@ bool Socket::connect(const std::string& host, u16 port) {
     setsockopt(fd, IPPROTO_TCP, TCP_MAXRT, reinterpret_cast<const char*>(&maxRt), sizeof(maxRt));
 #endif
 
-    int rc = ::connect(fd, res->ai_addr, static_cast<int>(res->ai_addrlen));
-    freeaddrinfo(res);
-
+    int rc = ::connect(fd, static_cast<const sockaddr*>(addr), addrLen);
     if (rc == 0) {
         fd_ = fd;
         state_ = State::Connected;  // immediate (common for loopback)
@@ -134,6 +159,7 @@ bool Socket::connect(const std::string& host, u16 port) {
         state_ = State::Connecting;  // completion observed via poll()
         return true;
     }
+    lastErr_ = os_err();
     close_fd(fd);
     state_ = State::Failed;
     return false;
@@ -141,6 +167,23 @@ bool Socket::connect(const std::string& host, u16 port) {
 
 Socket::State Socket::poll() {
     if (state_ != State::Connecting) return state_;
+    if (resolving_) {
+        sockaddr_in sa{};
+        {
+            std::lock_guard lk(resolving_->mu);
+            if (!resolving_->done) return state_;
+            if (!resolving_->ok) {
+                log::error("net: cannot resolve host '{}'", resolving_->host);
+                resolving_.reset();
+                state_ = State::Failed;
+                return state_;
+            }
+            sa = resolving_->addr;
+        }
+        resolving_.reset();
+        startConnect(&sa, static_cast<int>(sizeof sa));
+        return state_;
+    }
 
     fd_set wset, eset;
     FD_ZERO(&wset);
@@ -200,6 +243,7 @@ int Socket::recv(u8* dst, usize cap) {
 }
 
 void Socket::close() {
+    resolving_.reset();  // a resolve still running finishes alone and is dropped
     if (fd_ != kInvalid) {
         close_fd(fd_);
         fd_ = kInvalid;

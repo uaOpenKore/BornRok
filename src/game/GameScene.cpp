@@ -10711,6 +10711,8 @@ void GameScene::updatePrefetch(Application& app) {
             log::warn("[seamless] background prepare of '{}' failed ({:.0f} ms); not retried", name, bgMs);
         } else if (name == mapBase_ || inStandby(name)) {
             log::info("[seamless] '{}' prepared ({:.0f} ms) but no longer needed", name, bgMs);
+            // freed off the game thread: a big map's CPU copies took 122 ms to free (S. 17.12 log, cmd_fild08)
+            std::thread([p = std::move(prep)]() mutable { p.reset(); }).detach();
         } else if (const std::string cur = asciiLower(stripExt(app.session().mapName));
                    [&] {  // the player went elsewhere meanwhile: not next to the current map -> no GPU part at all
                        for (const std::string& n : warp_neighbors(cur))
@@ -10725,6 +10727,8 @@ void GameScene::updatePrefetch(Application& app) {
                        return true;
                    }()) {
             log::info("[seamless] '{}' prepared ({:.0f} ms) but not next to '{}' any more: dropped", name, bgMs, cur);
+            // freed off the game thread: a big map's CPU copies took 122 ms to free (S. 17.12 log, cmd_fild08)
+            std::thread([p = std::move(prep)]() mutable { p.reset(); }).detach();
         } else {
             const double filesMs = prep->msRead, cpuMs = prep->msCpu;
             const auto t0 = std::chrono::steady_clock::now();

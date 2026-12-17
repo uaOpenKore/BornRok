@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <memory>
 #include <string>
 
 #include "core/Types.hpp"
@@ -13,8 +14,8 @@ inline std::atomic<u64> g_netBytesRecv{0};
 inline std::atomic<int> g_netPingMs{-1};
 
 // Cross-platform non-blocking TCP client socket (Winsock on Windows, BSD sockets
-// elsewhere). Thin RAII wrapper used by Connection; the DNS resolve in connect()
-// is synchronous (brief), the rest of the lifecycle is non-blocking and polled.
+// elsewhere). Thin RAII wrapper used by Connection; the whole lifecycle is non-blocking and polled -- a host
+// NAME is resolved on a thread of its own (S. 17.12: 318-724 ms frozen at «login: connecting»).
 class Socket {
 public:
     enum class State { Idle, Connecting, Connected, Closed, Failed };
@@ -59,9 +60,13 @@ private:
     using fd_t = int;
     static constexpr fd_t kInvalid = static_cast<fd_t>(-1);
 #endif
+    struct Resolve;  // a name being resolved in the background (left to finish alone on close())
+    bool startConnect(const void* addr, int addrLen);
+
     fd_t fd_ = kInvalid;
     State state_ = State::Idle;
     int lastErr_ = 0;
+    std::shared_ptr<Resolve> resolving_;
 };
 
 } // namespace uaro::net

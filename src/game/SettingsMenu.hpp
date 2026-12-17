@@ -931,7 +931,7 @@ public:
                         app.setNextAfterKill(!t5);
                     y += 30.0f;
                 }
-                {  // memory limits (S. 17.12): Max = 95 % of the PC's RAM / the GPU's memory, or 65 / 35 %
+                {  // memory limits (S. 17.12): Max = 95 % of the PC's RAM / the GPU's memory, or 65 / 35 / 20 %
                     auto pctText = [&](int pct, double totalBytes) {
                         char b[64];
                         const std::string head = pct >= 95 ? tr("set.mem_max") + " (95%)" : std::to_string(pct) + "%";
@@ -941,7 +941,7 @@ public:
                             std::snprintf(b, sizeof(b), "%s", head.c_str());
                         return std::string(b);
                     };
-                    auto nextPct = [](int p) { return p >= 95 ? 65 : p >= 65 ? 35 : 95; };
+                    auto nextPct = [](int p) { return p >= 95 ? 65 : p >= 65 ? 35 : p >= 35 ? 20 : 95; };
                     const MemInfo mi = readMemInfo();
                     const bgfx::Stats* st = bgfx::getStats();
                     const double ramTotal = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) * 1024.0 : 0.0;

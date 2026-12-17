@@ -10642,7 +10642,7 @@ void GameScene::updatePrefetch(Application& app) {
     steps.mark("sprite preload");
 
     checkMemLimits(app);
-    if (memPressure_) return;  // over the RAM/VRAM limit: no new maps beside us until it eases
+    if (memNear_) return;  // at the RAM/VRAM limit (85 %+): no new maps beside us, so none is loaded only to go again
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
     u16 px = 0, py = 0;
@@ -11287,6 +11287,7 @@ void GameScene::checkMemLimits(Application& app) {
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
     const double share = std::max(ramShare, vramShare);
     const bool was = memPressure_;
+    memNear_ = share > 0.85;
     if (share > 1.0) memPressure_ = true;
     else if (share < 0.9) memPressure_ = false;
     g_spriteTexBudgetMB = memPressure_ ? std::max(128, kBaseSpriteMB / 2) : kBaseSpriteMB;
@@ -11294,8 +11295,22 @@ void GameScene::checkMemLimits(Application& app) {
         log::info("[mem] limit {}: ram {} / {} MB ({}%), vram {} / {} MB ({}%)", memPressure_ ? "REACHED" : "eased",
                   priv / 1048576, static_cast<i64>(ramLimit / 1048576.0), app.maxRamPct(),
                   static_cast<i64>(vramUsed / 1048576.0), static_cast<i64>(vramLimit / 1048576.0), app.maxVramPct());
-    if (memPressure_ && !standby_.empty())
-        freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), /*anyOverCap=*/true);
+    // Only the maps not drawn beside us (S. 17.12: the neighbours vanishing and loading again while walking in
+    // Prontera was ugly): the ones in sight stay, the limit just holds new ones back.
+    if (memPressure_ && !standby_.empty()) {
+        auto far = standby_.end();
+        for (auto it = standby_.begin(); it != standby_.end(); ++it)
+            if (!it->beside && (far == standby_.end() || it->usedAt < far->usedAt)) far = it;
+        if (far != standby_.end()) {
+            log::info("[seamless] freeing '{}' (not drawn beside the current map; over the memory limit; {} in standby)",
+                      far->name, standby_.size() - 1);
+            const std::string gone = far->name;
+            const i64 rss0 = readProcessPrivateBytes();
+            far->r->destroy();
+            standby_.erase(far);
+            log::info("[mem] freed '{}': private {} MB", gone, (readProcessPrivateBytes() - rss0) / 1048576);
+        }
+    }
 }
 
 void GameScene::pumpStandbyFree(Application& app) {

@@ -843,8 +843,8 @@ void Application::loadConfig() {
             else if (key == "tabskipplants") tabSkipPlants_ = (v != 0.0f);
             else if (key == "tabskippassive") tabSkipPassive_ = (v != 0.0f);
             else if (key == "texcompress") texCompress_ = (v != 0.0f);
-            else if (key == "maxram") maxRamPct_ = v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
-            else if (key == "maxvram") maxVramPct_ = v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
+            else if (key == "maxram") maxRamPct_ = v <= 27.0f ? 20 : v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
+            else if (key == "maxvram") maxVramPct_ = v <= 27.0f ? 20 : v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
             else if (key == "nextafterkill") nextAfterKill_ = (v != 0.0f);
             else if (key == "tabmvpfirst") tabMvpFirst_ = (v != 0.0f);
             else if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);

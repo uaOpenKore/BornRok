@@ -277,6 +277,7 @@ bool Platform::pump(InputState& state) {
     state.closeRequested = false;
     state.keyGrave = false;
     state.keySpace = false;
+    state.keyG = false;
     state.appResumed = false;  // one-frame edge; appSuspended is a level that persists across pumps
     state.wheel = 0.0f;
     state.mouseDX = state.mouseDY = 0;
@@ -350,6 +351,7 @@ bool Platform::pump(InputState& state) {
                     switch (e.key.scancode) {
                         case SDL_SCANCODE_GRAVE: if (!e.key.repeat) state.keyGrave = true; break;
                         case SDL_SCANCODE_SPACE: if (!e.key.repeat) state.keySpace = true; break;
+                        case SDL_SCANCODE_G: if (!e.key.repeat) state.keyG = true; break;
                         case SDL_SCANCODE_W: state.wHeld = true; break;
                         case SDL_SCANCODE_A: state.aHeld = true; break;
                         case SDL_SCANCODE_S: state.sHeld = true; break;

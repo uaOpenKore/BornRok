@@ -260,6 +260,10 @@ public:
     void setTabNotOthers(bool on) { tabNotOthers_ = on; saveConfig(); }
     bool tabSkipPlants() const { return tabSkipPlants_; }
     void setTabSkipPlants(bool on) { tabSkipPlants_ = on; saveConfig(); }
+    bool tabSkipPassive() const { return tabSkipPassive_; }
+    void setTabSkipPassive(bool on) { tabSkipPassive_ = on; saveConfig(); }
+    bool nextAfterKill() const { return nextAfterKill_; }
+    void setNextAfterKill(bool on) { nextAfterKill_ = on; saveConfig(); }
     bool tabMvpFirst() const { return tabMvpFirst_; }
     void setTabMvpFirst(bool on) { tabMvpFirst_ = on; saveConfig(); }
     bool partyMarks() const { return partyMarks_; }  // uaRO-HD: middle button marks for the party
@@ -467,6 +471,7 @@ private:
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
     bool dmgShort_ = false, dmgNoMiss_ = false, clock_ = false, mobCasts_ = false, srvRing_ = false, smoothCam_ = false, partyMarks_ = false;
     bool tabNotOthers_ = false, tabSkipPlants_ = false, tabMvpFirst_ = false;
+    bool tabSkipPassive_ = false, nextAfterKill_ = false;  // uaRO-HD: Tab skips passive monsters / next target on a kill
     int dmgAlpha_ = 100, dmgMotion_ = 0;
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD

@@ -4900,6 +4900,9 @@ void GameScene::pumpStream(Application& app) {
                 u32 gid = 0;
                 u8 reason = 0;
                 if (net::decodeVanish(rx.data(), rx.size(), gid, reason) != 0) {
+                    if (reason == 1 && app.nextAfterKill() && gid != app.session().accountId && isMobActor(gid) &&
+                        (gid == padTarget_ || gid == attackTarget_ || gid == plateGid_))
+                        pickNextAfterKill(app, gid);  // uaRO-HD option: our target died -> the next one, picked
                     if (killTouched_.erase(gid) && reason == 1)  // a monster I hit died: an all-time kill
                         if (auto ait = actors_.find(gid); ait != actors_.end() && isMobActor(gid)) {
                             ++killsByMob_[ait->second.info.class_];
@@ -14712,6 +14715,7 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
             float bd = 1e30f;
             for (const auto& [gid, a] : actors_) {
                 if (!alive(gid) || !near(a.pos, 15.0f)) continue;
+                if (app.tabSkipPassive() && !isAggressiveClass(a.info.class_)) continue;  // uaRO-HD option
                 const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
                 if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; best = gid; }
             }
@@ -14728,6 +14732,8 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
             u32 t = self;
             if (padTarget_ && padTarget_ != self)
                 if (auto it = actors_.find(padTarget_); it != actors_.end() && it->second.info.pc) t = padTarget_;
+            if (friendTarget_ && actors_.count(friendTarget_)) t = friendTarget_;  // G's pick (uaRO-HD)
+            else if (friendTargetIsUs_) t = self;
             queueSkill(t, false, 0, 0);
             done = true;
         } else if (inf & (INF_GROUND | INF_TRAP)) {
@@ -16222,6 +16228,9 @@ void GameScene::update(Application& app, double dt) {
     // Not while a text field has focus or a form window is up: there Tab moves between the fields (S. 15.12).
     const bool tabForFields = uiTextFocus();
     if (in.keyTab && !tabForFields && !app.session().walkMode) minimapOpen_ = !minimapOpen_;
+    // uaRO-HD walk mode: G (Shift+G back) picks one of our own for the support skills on the keys
+    if (app.session().walkMode && in.keyG && !tabForFields && !chatFocused_ && !dead_ && !dialogOpen_ && haveAuth_)
+        cycleFriendTarget(app, in.shift);
     // Walk-mode combat (uaRO-HD 3.0.24 '3D combat', stages 1-2): Tab pins the next target -- first the
     // monsters that hit me in the last 8 s (latest first), then the nearest ones; Space attacks the pinned
     // target, or with none: whoever hits me, else the nearest monster (not a far one under the cursor).
@@ -16235,11 +16244,15 @@ void GameScene::update(Application& app, double dt) {
         // uaRO-HD Tab rules (each its own switch): skip monsters another player (not of our party) fought in
         // the last 10 s unless it is fighting us; skip plants and mushrooms; bosses (MVP) first
         const bool skipOthers = app.tabNotOthers(), skipPlants = app.tabSkipPlants(), mvpFirst = app.tabMvpFirst();
+        const bool skipPassive = app.tabSkipPassive();
         auto excluded = [&](u32 gid) {
             const auto a = actors_.find(gid);
             if (a == actors_.end()) return true;
             const u16 cls = a->second.info.class_;
             if (skipPlants && cls >= 1078 && cls <= 1085) return true;  // RED_PLANT .. RED_MUSHROOM
+            // passive monsters (no Mode 0x04) unless one fights us
+            if (skipPassive && !isAggressiveClass(cls) && !(hitMeAt_.count(gid) && time_ - hitMeAt_[gid] <= 10.0))
+                return true;
             if (skipOthers) {
                 const auto o = othersFightAt_.find(gid);
                 const auto m = myFightAt_.find(gid);
@@ -16490,7 +16503,7 @@ void GameScene::update(Application& app, double dt) {
     // letter); while on, W A S D lead the character relative to the screen and are not hotbar keys.
     if (in.keyGrave && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && haveAuth_) {
         app.session().walkMode = !app.session().walkMode;
-        chatLog_.push_back({app.session().walkMode ? "Walk mode ON: W A S D move, Space attacks, Tab picks a target (` to turn off)"
+        chatLog_.push_back({app.session().walkMode ? "Walk mode ON: W A S D move, Space attacks, Tab picks a target, G (Shift+G back) picks one of us for support skills (` to turn off)"
                                                    : "Walk mode OFF: W A S D are hotbar keys again, Tab toggles the minimap",
                             kChatServer});
     }
@@ -17807,6 +17820,58 @@ bool GameScene::isMvpClass(u16 cls) const {
     return kMvp.count(cls) != 0;
 }
 
+bool GameScene::isAggressiveClass(u16 cls) const {
+    static const std::unordered_set<u16> kAggr = [] {
+        std::unordered_set<u16> s;
+        std::size_t n = 0;
+        const ref::Mob* m = ref::mobs(n);
+        for (std::size_t i = 0; i < n; ++i)
+            if (m[i].aggressive) s.insert(m[i].id);
+        return s;
+    }();
+    return kAggr.count(cls) != 0;
+}
+
+void GameScene::cycleFriendTarget(Application& app, bool back) {
+    const u32 me = app.session().accountId;
+    std::vector<u32> order{me};  // me, the party (on screen), players near by distance; then none
+    std::unordered_set<u32> inParty;
+    for (const net::PartyMember& m : party_)
+        if (m.accountId != me && actors_.count(m.accountId)) { order.push_back(m.accountId); inParty.insert(m.accountId); }
+    std::vector<std::pair<float, u32>> near;
+    for (const auto& [gid, a] : actors_) {
+        if (!a.info.pc || inParty.count(gid) || a.dyingUntil > 0) continue;
+        const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
+        if (dx * dx + dz * dz > 15.0f * 15.0f * 0.25f) continue;  // ~15 cells
+        near.push_back({dx * dx + dz * dz, gid});
+    }
+    std::sort(near.begin(), near.end());
+    for (const auto& [d, gid] : near) order.push_back(gid);
+    order.push_back(0);  // none
+    const u32 cur = friendTargetIsUs_ ? me : friendTarget_;
+    std::size_t k = order.size() - 1;  // "none" when the current one is gone
+    for (std::size_t i = 0; i < order.size(); ++i)
+        if (order[i] == cur && (cur != 0 || !friendTargetIsUs_)) { k = i; break; }
+    k = back ? (k + order.size() - 1) % order.size() : (k + 1) % order.size();
+    friendTargetIsUs_ = order[k] == me;
+    friendTarget_ = order[k] == me ? 0 : order[k];
+}
+
+void GameScene::pickNextAfterKill(Application& app, u32 dead) {
+    u32 best = 0;
+    float bd = 15.0f * 15.0f * 0.25f;  // ~15 cells
+    for (const auto& [gid, a] : actors_) {
+        if (gid == dead || !isMobActor(gid) || a.dyingUntil > 0) continue;
+        if (const auto o = othersFightAt_.find(gid); o != othersFightAt_.end() && time_ - o->second <= 10.0 &&
+                                                     !hitMeAt_.count(gid))
+            continue;  // another player's fight
+        if (app.tabSkipPlants() && a.info.class_ >= 1078 && a.info.class_ <= 1085) continue;
+        const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
+        if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; best = gid; }
+    }
+    padTarget_ = plateGid_ = best;  // picked only, no attack
+}
+
 void GameScene::sendPartyMark(Application& app, const InputState& in) {
     if (party_.empty() || time_ - lastMarkAt_ < 1.5) return;
     std::string text;
@@ -17872,6 +17937,7 @@ void GameScene::noteServerCell(u16 x, u16 y) {
 
 void GameScene::tickServerRing(Application& app) {
     srvRingOn_ = app.serverPosRing();
+    walkModeRing_ = app.session().walkMode;
     srvRingShow_ = false;
     if (!srvKnown_) { srvOffSince_ = -1.0; return; }
     // where the server has us now
@@ -17990,6 +18056,24 @@ void GameScene::drawGroundOverlays(const InputState& in) {
                 return Vec3{x, groundY(x, z), z};
             };
             quad(at(r0, a0), at(r1, a0), at(r1, a1), at(r0, a1), col);
+        }
+    }
+    // G's pick (walk mode): a green ring under it
+    if (walkModeRing_ && (friendTarget_ || friendTargetIsUs_)) {
+        Vec3 p = playerPos_;
+        bool have = friendTargetIsUs_;
+        if (!have)
+            if (auto it = actors_.find(friendTarget_); it != actors_.end()) p = it->second.pos, have = true;
+        if (have) {
+            const float r0 = 0.40f * sx, r1 = 0.52f * sx;
+            for (int i = 0; i < 24; ++i) {
+                const float a0 = i * (6.2831853f / 24.0f), a1 = (i + 1) * (6.2831853f / 24.0f);
+                const auto at = [&](float r, float a) {
+                    const float x = p.x + std::cos(a) * r, z = p.z + std::sin(a) * r;
+                    return Vec3{x, groundY(x, z), z};
+                };
+                quad(at(r0, a0), at(r1, a0), at(r1, a1), at(r0, a1), 0xd040ff40u);  // ABGR green
+            }
         }
     }
     // Where the server sees us (uaRO-HD option): a pale blue dashed ring on that cell, 16 dashes

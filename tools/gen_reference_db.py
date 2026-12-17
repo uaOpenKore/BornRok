@@ -42,7 +42,7 @@ for name in ("db/mob_db.txt", "db/mob_db2.txt"):
                 mvp.append((iid, rate, 2))
         mobs[mid] = dict(name=f[3].strip(), lv=num(f[4]), hp=num(f[5]), exp=num(f[7]), jexp=num(f[8]),
                          atk1=num(f[10]), atk2=num(f[11]), df=num(f[12]), mdf=num(f[13]), size=num(f[22]),
-                         race=num(f[23]), ele=num(f[24]), mexp=num(f[30]), drops=mvp + drops)
+                         race=num(f[23]), ele=num(f[24]), mode=num(f[25]), mexp=num(f[30]), drops=mvp + drops)
 
 STAT = {"bStr": "STR", "bAgi": "AGI", "bVit": "VIT", "bInt": "INT", "bDex": "DEX", "bLuk": "LUK", "bAllStats": "All stats",
         "bMaxHP": "Max HP", "bMaxSP": "Max SP", "bMaxHPrate": "Max HP %", "bMaxSPrate": "Max SP %", "bAtk": "ATK",
@@ -282,10 +282,10 @@ with open(OUT, "w", encoding="utf-8") as o:
     o.write('    {"", 0, 0}};\n\nstatic const Mob kMobs[] = {\n')
     for mid in mob_ids:
         m = mobs[mid]
-        o.write("    {%d, %s, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d},\n" % (
+        o.write("    {%d, %s, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d, %d},\n" % (
             mid, cstr(m["name"]), m["lv"], m["hp"], m["exp"], m["jexp"], m["atk1"], m["atk2"], m["df"], m["mdf"],
             m["size"], m["race"], m["ele"], 1 if m["mexp"] > 0 else 0, dofs[mid], len(m["drops"]), sofs[mid],
-            len(spawns.get(mid, {}))))
+            len(spawns.get(mid, {})), 1 if m["mode"] & 0x04 else 0))
     o.write("};\n\nstatic const Item kItems[] = {\n")
     for iid in item_ids:
         it = items[iid]

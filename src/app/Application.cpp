@@ -837,6 +837,8 @@ void Application::loadConfig() {
             else if (key == "partymarks") partyMarks_ = (v != 0.0f);
             else if (key == "tabnotothers") tabNotOthers_ = (v != 0.0f);
             else if (key == "tabskipplants") tabSkipPlants_ = (v != 0.0f);
+            else if (key == "tabskippassive") tabSkipPassive_ = (v != 0.0f);
+            else if (key == "nextafterkill") nextAfterKill_ = (v != 0.0f);
             else if (key == "tabmvpfirst") tabMvpFirst_ = (v != 0.0f);
             else if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);
             else if (key == "dmgalpha") dmgAlpha_ = std::clamp(static_cast<int>(v + 0.5f), 30, 100);
@@ -1064,6 +1066,8 @@ void Application::saveConfig() const {
         << "partymarks " << (partyMarks_ ? 1 : 0) << "\n"
         << "tabnotothers " << (tabNotOthers_ ? 1 : 0) << "\n"
         << "tabskipplants " << (tabSkipPlants_ ? 1 : 0) << "\n"
+        << "tabskippassive " << (tabSkipPassive_ ? 1 : 0) << "\n"
+        << "nextafterkill " << (nextAfterKill_ ? 1 : 0) << "\n"
         << "tabmvpfirst " << (tabMvpFirst_ ? 1 : 0) << "\n"
         << "dmgnomiss " << (dmgNoMiss_ ? 1 : 0) << "\n"
         << "dmgalpha " << dmgAlpha_ << "\n"

@@ -1798,6 +1798,15 @@ private:
     std::unordered_map<u32, double> othersFightAt_, myFightAt_;  // Tab rules: last swings at / from a monster
     void noteFight(Application& app, u32 src, u32 dst);
     bool isMvpClass(u16 cls) const;
+    bool isAggressiveClass(u16 cls) const;  // mob_db Mode & 0x04 (ref::Mob::aggressive)
+    // uaRO-HD walk mode: G / Shift+G pick one of our own (me, the party, players near, none); a support skill
+    // from the keys goes to it without a click. Green ring under it.
+    u32 friendTarget_ = 0;
+    bool friendTargetIsUs_ = false;  // friendTarget_ 0 with this set = me
+    bool walkModeRing_ = false;      // walk mode on (drawGroundOverlays has no Application)
+    void cycleFriendTarget(Application& app, bool back);
+    // uaRO-HD "after a kill: next target": the nearest monster no other player fights (picked, not attacked)
+    void pickNextAfterKill(Application& app, u32 dead);
     // New units' sprite loads share a budget per frame (S. 2026-11-30: a crowd of ~45 on map entry loaded in one
     // 250-350 ms frame): over it, a unit waits for retryActorSprites in the next frames, invisible meanwhile.
     double spawnLoadMs_ = 0.0;

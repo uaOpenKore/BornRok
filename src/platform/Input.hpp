@@ -45,6 +45,7 @@ struct InputState {
     // Walk mode (S. 2026-11-23): the key left of 1 (` / ё) toggles it; W A S D held lead the character.
     bool keyGrave = false;  // edge
     bool keySpace = false;  // edge, no Alt/Ctrl: walk mode attack (uaRO-HD 3.0.24 combat)
+    bool keyG = false;      // edge, no Alt/Ctrl: walk mode friendly target (Shift+G back)
     bool wHeld = false, aHeld = false, sHeld = false, dHeld = false;  // by scancode, any layout
     bool keyHome = false;
     bool keyEnd = false;

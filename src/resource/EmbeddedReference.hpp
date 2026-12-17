@@ -17,6 +17,7 @@ struct Mob {
     std::uint8_t mvp;
     std::uint32_t drop0;  std::uint8_t dropN;   // kDrops[drop0 .. drop0 + dropN)
     std::uint32_t spawn0; std::uint16_t spawnN; // kSpawns[spawn0 .. spawn0 + spawnN)
+    std::uint8_t aggressive;                    // mob_db Mode & 0x04: attacks first
 };
 struct Item {
     std::uint32_t id;

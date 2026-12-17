@@ -161,8 +161,10 @@ TEST_CASE(sysmem_parses_meminfo) {
     const MemInfo m = parseMeminfo(text);
     CHECK_EQ(m.availKb, 409012);
     CHECK_EQ(m.swapUsedKb, 1200000);
+    CHECK_EQ(m.totalKb, 3954164);
     const MemInfo none = parseMeminfo("garbage\n");
     CHECK_EQ(none.availKb, -1);
+    CHECK_EQ(none.totalKb, -1);
     CHECK_EQ(none.swapUsedKb, -1);
 }
 

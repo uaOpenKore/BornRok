@@ -11,6 +11,7 @@ namespace uaro {
 struct MemInfo {
     i64 availKb = -1;     // MemAvailable
     i64 swapUsedKb = -1;  // SwapTotal - SwapFree
+    i64 totalKb = -1;     // MemTotal: the physical memory (the client's RAM limit is a share of it)
 };
 
 // Parsers for the /proc text formats (kept separate from the readers so they can be unit-tested).

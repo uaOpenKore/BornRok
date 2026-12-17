@@ -10641,6 +10641,8 @@ void GameScene::updatePrefetch(Application& app) {
     pumpSpritePreload(app);
     steps.mark("sprite preload");
 
+    checkMemLimits(app);
+    if (memPressure_) return;  // over the RAM/VRAM limit: no new maps beside us until it eases
     if (phase_ != Phase::InGame || prefetchFut_.valid() || time_ < prefetchCheckT_ || !renderer_.ready()) return;
     prefetchCheckT_ = time_ + 0.5;
     u16 px = 0, py = 0;
@@ -11267,6 +11269,33 @@ void GameScene::trimStandby(Application& app, const std::string& srv, const std:
     if (touching) drawnTouching_ = *touching;  // lying against the current map as drawn (S. 16.12)
     constexpr usize kHardCap = kMaxStandby + 4;
     while (standby_.size() > kHardCap) freeFarthestStandby(app, srv, /*anyOverCap=*/true);
+}
+
+void GameScene::checkMemLimits(Application& app) {
+    if (time_ < memCheckT_) return;
+    memCheckT_ = time_ + 2.0;
+    static const int kBaseSpriteMB = g_spriteTexBudgetMB;
+    const MemInfo mi = readMemInfo();
+    const i64 priv = readProcessPrivateBytes();
+    const double ramLimit = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) * 1024.0 * app.maxRamPct() / 100.0 : 0.0;
+    double vramUsed = 0.0, vramLimit = 0.0;
+    if (const bgfx::Stats* st = bgfx::getStats()) {
+        vramUsed = static_cast<double>(std::max<i64>(st->gpuMemoryUsed, st->textureMemoryUsed + st->rtMemoryUsed));
+        if (st->gpuMemoryMax > 0) vramLimit = static_cast<double>(st->gpuMemoryMax) * app.maxVramPct() / 100.0;
+    }
+    const double ramShare = ramLimit > 0.0 && priv > 0 ? static_cast<double>(priv) / ramLimit : 0.0;
+    const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
+    const double share = std::max(ramShare, vramShare);
+    const bool was = memPressure_;
+    if (share > 1.0) memPressure_ = true;
+    else if (share < 0.9) memPressure_ = false;
+    g_spriteTexBudgetMB = memPressure_ ? std::max(128, kBaseSpriteMB / 2) : kBaseSpriteMB;
+    if (memPressure_ != was)
+        log::info("[mem] limit {}: ram {} / {} MB ({}%), vram {} / {} MB ({}%)", memPressure_ ? "REACHED" : "eased",
+                  priv / 1048576, static_cast<i64>(ramLimit / 1048576.0), app.maxRamPct(),
+                  static_cast<i64>(vramUsed / 1048576.0), static_cast<i64>(vramLimit / 1048576.0), app.maxVramPct());
+    if (memPressure_ && !standby_.empty())
+        freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), /*anyOverCap=*/true);
 }
 
 void GameScene::pumpStandbyFree(Application& app) {

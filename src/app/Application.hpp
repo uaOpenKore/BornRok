@@ -260,6 +260,12 @@ public:
     void setTabNotOthers(bool on) { tabNotOthers_ = on; saveConfig(); }
     bool tabSkipPlants() const { return tabSkipPlants_; }
     void setTabSkipPlants(bool on) { tabSkipPlants_ = on; saveConfig(); }
+    // Memory limits (S. 17.12): the share of the PC's physical RAM / the GPU's memory the client may use: 95 (Max),
+    // 65 or 35 %. Over it the client trims its caches and the maps held beside the current one.
+    int maxRamPct() const { return maxRamPct_; }
+    int maxVramPct() const { return maxVramPct_; }
+    void setMaxRamPct(int p) { maxRamPct_ = p; saveConfig(); }
+    void setMaxVramPct(int p) { maxVramPct_ = p; saveConfig(); }
     bool tabSkipPassive() const { return tabSkipPassive_; }
     void setTabSkipPassive(bool on) { tabSkipPassive_ = on; saveConfig(); }
     bool nextAfterKill() const { return nextAfterKill_; }
@@ -471,7 +477,8 @@ private:
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
     bool dmgShort_ = false, dmgNoMiss_ = false, clock_ = false, mobCasts_ = false, srvRing_ = false, smoothCam_ = false, partyMarks_ = false;
     bool tabNotOthers_ = false, tabSkipPlants_ = false, tabMvpFirst_ = false;
-    bool tabSkipPassive_ = false, nextAfterKill_ = false;  // uaRO-HD: Tab skips passive monsters / next target on a kill
+    bool tabSkipPassive_ = false, nextAfterKill_ = false;
+    int maxRamPct_ = 95, maxVramPct_ = 95;  // uaRO-HD: Tab skips passive monsters / next target on a kill
     int dmgAlpha_ = 100, dmgMotion_ = 0;
     bool partyBuffs_ = true;   // party list buff icons, on by default like uaRO-HD
     bool skillOnCursor_ = false;  // off by default, like uaRO-HD

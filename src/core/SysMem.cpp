@@ -13,6 +13,7 @@
 #endif
 #if defined(__APPLE__)
 #include <mach/mach.h>
+#include <sys/sysctl.h>
 #endif
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -55,6 +56,7 @@ MemInfo parseMeminfo(const std::string& text) {
         std::istringstream ls(line);
         if (!(ls >> key >> value)) continue;
         if (key == "MemAvailable:") m.availKb = value;
+        else if (key == "MemTotal:") m.totalKb = value;
         else if (key == "SwapTotal:") swapTotal = value;
         else if (key == "SwapFree:") swapFree = value;
     }
@@ -76,7 +78,16 @@ MemInfo readMemInfo() {
     MemInfo m;
     MEMORYSTATUSEX st{};
     st.dwLength = sizeof(st);
-    if (GlobalMemoryStatusEx(&st)) m.availKb = static_cast<i64>(st.ullAvailPhys / 1024);
+    if (GlobalMemoryStatusEx(&st)) {
+        m.availKb = static_cast<i64>(st.ullAvailPhys / 1024);
+        m.totalKb = static_cast<i64>(st.ullTotalPhys / 1024);
+    }
+    return m;
+#elif defined(__APPLE__)
+    MemInfo m;
+    u64 bytes = 0;
+    size_t len = sizeof(bytes);
+    if (sysctlbyname("hw.memsize", &bytes, &len, nullptr, 0) == 0) m.totalKb = static_cast<i64>(bytes / 1024);
     return m;
 #else
     return {};

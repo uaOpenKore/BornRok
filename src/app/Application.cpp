@@ -840,6 +840,8 @@ void Application::loadConfig() {
             else if (key == "tabnotothers") tabNotOthers_ = (v != 0.0f);
             else if (key == "tabskipplants") tabSkipPlants_ = (v != 0.0f);
             else if (key == "tabskippassive") tabSkipPassive_ = (v != 0.0f);
+            else if (key == "maxram") maxRamPct_ = v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
+            else if (key == "maxvram") maxVramPct_ = v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
             else if (key == "nextafterkill") nextAfterKill_ = (v != 0.0f);
             else if (key == "tabmvpfirst") tabMvpFirst_ = (v != 0.0f);
             else if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);
@@ -1069,6 +1071,8 @@ void Application::saveConfig() const {
         << "tabnotothers " << (tabNotOthers_ ? 1 : 0) << "\n"
         << "tabskipplants " << (tabSkipPlants_ ? 1 : 0) << "\n"
         << "tabskippassive " << (tabSkipPassive_ ? 1 : 0) << "\n"
+        << "maxram " << maxRamPct_ << "\n"
+        << "maxvram " << maxVramPct_ << "\n"
         << "nextafterkill " << (nextAfterKill_ ? 1 : 0) << "\n"
         << "tabmvpfirst " << (tabMvpFirst_ ? 1 : 0) << "\n"
         << "dmgnomiss " << (dmgNoMiss_ ? 1 : 0) << "\n"

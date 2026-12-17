@@ -354,6 +354,11 @@ private:
     std::unordered_map<std::string, float> liftCache_;                  // "cur|neighbour" -> its level (placeNeighbors)
     std::unordered_map<std::string, std::vector<u8>> copiesCache_;      // "cur|neighbour|x,z" -> its seam copies left out
     double standbyFreeT_ = 0.0;
+    // Memory limits (S. 17.12, Settings: Max RAM / Max VRAM): over either one the client frees a standby map every
+    // check, halves the sprite cache and holds new prefetches until it is back under 90 % of the limit.
+    void checkMemLimits(Application& app);
+    double memCheckT_ = 0.0;
+    bool memPressure_ = false;
     i64 prefetchRss0_ = 0;  // process RSS when the running prepare began ([mem] log)
     void logStandbyMem(const std::string& name, const char* when);  // next time pumpStandbyFree may free a map
     void pumpStandbyFree(Application& app);

@@ -591,6 +591,7 @@ private:
     std::unordered_map<u32, SightFx> sightFx_;  // caster gid -> its Sight flames (EF_SIGHT)
     CharacterActor sightSprite_, sightShadow_;
     bool sightSpriteTried_ = false;
+    std::unordered_map<u32, SightFx> sight2Fx_;  // gid -> Sight Blaster's ring (EF_SIGHT2: alpha 50, no shadow)
     struct HealFx2 { cfx::HealBurst eff; u32 gid = 0; Vec3 pos; };
     std::vector<HealFx2> healBursts_;  // the client's Heal (EF_HEAL + EF_HEAL3) on its targets
     void startHeal(u32 gid, const Vec3& at);
@@ -621,6 +622,7 @@ private:
             case 542: strength = tick <= 150 ? static_cast<int>(tick / 3) : 0; break;
             case 548: case 549: strength = tick <= 16 ? static_cast<int>(tick * 3) : 0; break;
             case 449: strength = tick <= 50 ? static_cast<int>(tick) : 0; break;  // EF_TAE_READY (Body.js), 60 ticks
+            case 544: strength = tick <= 200 ? static_cast<int>(tick * 0.125) : 25; break;  // EF_REDLIGHTBODY (BodyTint.js)
             default: strength = tick < 60 && tick % 4 == 0 ? 20 : 0; break;
         }
         if (strength <= 0) return light;
@@ -1267,6 +1269,8 @@ private:
     // once through (or until `life` ticks from born), `lift` client units up, following `gid`. `facing`: the action
     // by the screen quarter of the way to `toward` (as the Fireball's towardGid; -1 = use `action`).
     struct SpriteFx { const char* sprite = nullptr; u32 gid = 0; Vec3 pos; double born = 0.0; int action = 0;
+                      u16 status = 0;     // non-zero: kept while the unit has this SI_ (rbl StatusChangeEffects relaunch)
+                      bool hold = false;  // holds its last frame instead of ending (GroundSprite.js held)
                       int animSpeed = 2, start = 0, life = 100; float lift = 0.0f, size = 1.0f;  // animSpeed 0: the ACT's own pace
                       bool loop = false;  // plays its frames over and over for its life
                       float alpha = 1.0f;

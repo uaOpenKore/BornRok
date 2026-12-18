@@ -1003,6 +1003,7 @@ float effectRenderIntensity(const char* effect) {
 bool isLookStatus(u16 si) {
     switch (si) {
         case 2: case 25: case 68: case 86: case 107: case 110: case 161: case 188: case 207: return true;
+        case 159: case 165: case 198: case 200: case 201: return true;  // Esma, Warmth, Sight Blaster, Close Confine
         default: return false;
     }
 }
@@ -5205,6 +5206,7 @@ void GameScene::pumpStream(Application& app) {
                     devotion_.erase(gid);
                     unitStatus_.erase(gid);   // and its buff auras (#146)
                     trails_.erase(gid);       // and its afterimages
+                    sight2Fx_.erase(gid);
                     partyStatus_.erase(gid);  // and its Party-list buff icons
                     if (gid == attackTarget_) attackTarget_ = 0;  // target died/left
                     if (gid == hoveredGid_) hoveredGid_ = 0;
@@ -9997,6 +9999,35 @@ void GameScene::pumpStream(Application& app) {
                         }
                     }
                     if (type == 95 && !flag) npcStops_.erase(gid);  // SI_STOP off: NPC Stop's sprite goes
+                    {  // rbl StatusChangeEffects: Warmth, Esma, Sight Blaster, Close Confine
+                        Vec3 at;
+                        bool have = true;
+                        if (gid == app.session().accountId) at = playerPos_;
+                        else if (auto it = actors_.find(gid); it != actors_.end()) at = it->second.pos;
+                        else have = false;
+                        const u32 seed = gid * 2654435761u + type;
+                        if (type == 165) {  // Warmth: EF_DOUBLEGUMGANG + EF_REDLIGHTBODY while on
+                            std::erase_if(steelBubbles_, [&](const SteelFx& s) { return s.gid == gid; });
+                            if (auto bt = bodyTints_.find(gid); bt != bodyTints_.end() && bt->second.effectId == 544)
+                                bodyTints_.erase(bt);
+                            if (flag && have) {
+                                steelBubbles_.push_back({cfx::SteelBubbles(time_, time_ + 99999999 * cfx::kTickSec, seed,
+                                                                           false, 2, true), gid, at});
+                                bodyTints_[gid] = {time_, 544};
+                            }
+                        } else if (type == 159 && flag && have) {  // Esma ready: EF_SMA_READY, once (200 ticks)
+                            risingBubbles_.push_back({cfx::RisingBubbles(time_, seed, 40, 120, 200), gid, at});
+                        } else if (type == 198) {  // Sight Blaster: EF_SIGHT2's ring while on
+                            if (flag) sight2Fx_[gid] = {time_, time_ + 999999 * cfx::kTickSec};
+                            else if (auto s2 = sight2Fx_.find(gid); s2 != sight2Fx_.end()) s2->second.end = time_;
+                        } else if ((type == 200 || type == 201) && flag && have) {  // Close Confine: EF_NPC_STOP2
+                            std::erase_if(spriteFxs_, [&](const SpriteFx& s) { return s.gid == gid && s.status == type; });
+                            SpriteFx s;  // cconfine at alpha 100, a frame every 12 ticks, holding its last
+                            s.gid = gid, s.pos = at, s.born = time_, s.animSpeed = 12, s.life = 99999, s.hold = true;
+                            s.alpha = 100.0f / 255.0f, s.status = type, s.sprite = "cconfine";
+                            spriteFxs_.push_back(s);
+                        }
+                    }
                     if (type == 86) {  // rbl StatusChangeEffects: Explosion Spirits keeps EF_GUMGANG's bubbles on while on
                         if (flag) {
                             if (gid == app.session().accountId) playClientEffect(app, 203u, gid, playerPos_);
@@ -10681,6 +10712,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
     trails_.clear();
+    sight2Fx_.clear();
     killTouched_.clear();
     partyStatus_.clear();
     mapPvpType_ = 0;       // reset pvp/gvg state; the new map re-sends 0x199 if it's a pvp/gvg map (S.)
@@ -20653,6 +20685,7 @@ void GameScene::render(Application& app) {
                 std::erase_if(spriteFxs_, [&](SpriteFx& s) {
                     const long ticks = static_cast<long>(std::floor((time_ - s.born) / cfx::kTickSec));
                     if (ticks >= s.life) return true;
+                    if (s.status && !statusOn(s.gid, s.gid == app.session().accountId, s.status)) return true;
                     if (ticks < s.start) return false;
                     std::unique_ptr<CharacterActor>& actor = spriteFxActors_[s.sprite];
                     if (!actor) {
@@ -20708,6 +20741,7 @@ void GameScene::render(Application& app) {
                         if (s.alpha <= 0.0f) return false;
                     }
                     if (s.loop && nf > 0) frame %= nf;
+                    if (s.hold && nf > 0) frame = std::min(frame, nf - 1);
                     if (frame >= nf) return true;
                     const Vec3 at{s.pos.x, s.pos.y + s.lift * cfx::kWorldPerUnit, s.pos.z};
                     actor->setFrameInterp(false);
@@ -22006,20 +22040,22 @@ void GameScene::render(Application& app) {
             // backwards each time, and its shadow under it; each for 20 ticks, following the character, the
             // flame shrinking from 2.5 by 0.1 a tick and fading from 150 by 3, the shadow from 1.5 by 0.06
             // and from 120 by 1.
-            if (!sightFx_.empty()) {
+            // Sight Blaster (EF_SIGHT2, rbl DriftParticle.js): the same flames from 50 alpha, without their shadows.
+            auto sightRing = [&](std::unordered_map<u32, SightFx>& fxs, float alpha0, bool shadow) {
+                if (fxs.empty()) return;
                 if (!sightSpriteTried_) {
                     sightSpriteTried_ = true;
                     sightSprite_.loadActorAsync(app.vfs(), "Sight");
                     sightShadow_.loadActorAsync(app.vfs(), "shadow");
                     log::info("sight: flame ready={} shadow ready={}", sightSprite_.ready(), sightShadow_.ready());
                 }
-                for (auto it = sightFx_.begin(); it != sightFx_.end();) {
+                for (auto it = fxs.begin(); it != fxs.end();) {
                     const SightFx& sf = it->second;
-                    if (time_ >= sf.end + 20 * cfx::kTickSec) { it = sightFx_.erase(it); continue; }
+                    if (time_ >= sf.end + 20 * cfx::kTickSec) { it = fxs.erase(it); continue; }
                     Vec3 c;
                     if (it->first == app.session().accountId) c = playerPos_;
                     else if (auto a = actors_.find(it->first); a != actors_.end()) c = a->second.pos;
-                    else { it = sightFx_.erase(it); continue; }
+                    else { it = fxs.erase(it); continue; }
                     const int tick = static_cast<int>(std::floor((time_ - sf.born) / cfx::kTickSec));
                     const int lastLaunch = static_cast<int>((sf.end - sf.born) / cfx::kTickSec);
                     for (int n = 20; n >= 1; --n) {  // the oldest first
@@ -22029,20 +22065,23 @@ void GameScene::render(Application& app) {
                         const Vec3 off{15.0f * cfx::sinDeg(ang), 0.0f, -15.0f * cfx::cosDeg(ang)};
                         const Vec3 w = cfx::toWorld(off);
                         const float fn = static_cast<float>(n);
-                        if (sightShadow_.ready())
+                        if (shadow && sightShadow_.ready())
                             sightShadow_.renderWorld(pass, Vec3{c.x + w.x, c.y + 0.02f, c.z + w.z}, 0, Anim::Effect,
                                                      time_, sf.born, 0.0f, (120.0f - fn) / 255.0f, 1.5f - 0.06f * fn,
                                                      true, false, false, true);
-                        if (sightSprite_.ready()) {
+                        const float fa = (alpha0 - 3.0f * fn) / 255.0f;
+                        if (sightSprite_.ready() && fa > 0.0f) {
                             sightSprite_.setFrameInterp(app.fxInterp());
                             sightSprite_.renderWorld(pass, Vec3{c.x + w.x, c.y + 20.0f * cfx::kWorldPerUnit, c.z + w.z},
-                                                     0, Anim::Effect, time_, sf.born, 0.0f, (150.0f - 3.0f * fn) / 255.0f,
+                                                     0, Anim::Effect, time_, sf.born, 0.0f, fa,
                                                      2.5f - 0.1f * fn, true, true, true);
                         }
                     }
                     ++it;
                 }
-            }
+            };
+            sightRing(sightFx_, 150.0f, true);
+            sightRing(sight2Fx_, 50.0f, false);
             // Ice spikes (Frost Diver's trail and burst): the burst follows its target, the trail stays put.
             if (!iceFx_.empty()) {
                 iceFx_.erase(std::remove_if(iceFx_.begin(), iceFx_.end(),

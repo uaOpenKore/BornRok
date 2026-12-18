@@ -1250,7 +1250,9 @@ private:
 // one ring, blue.
 class SteelBubbles {
 public:
-    SteelBubbles(double born, double until, std::uint32_t seed, bool npc = false, int rings = 0);
+    // doubleRed: EF_DOUBLEGUMGANG (Warmth): 2 rings, 2 across, first alphas 40/80/120/160, each bubble drawn three
+    // times (255,100,100 x1, 120,0,0 x1.2 and x2), none brighter than the ticks it has been going
+    SteelBubbles(double born, double until, std::uint32_t seed, bool npc = false, int rings = 0, bool doubleRed = false);
     void advance(double now);
     bool finished(double now) const { return now >= until_; }
     // camYaw: the camera's turn about up in the client's degrees (cameraTurn's yaw)
@@ -1265,6 +1267,7 @@ private:
     Bubble bubbles_[16];
     int count_ = 16;
     bool npc_ = false;
+    bool double_ = false;
 };
 
 // Chain Combo's plates (EF_TEIHIT1, roBrowserLegacy Rag/HitPlates.js, CRagEffect TexturedScatter): where the unit

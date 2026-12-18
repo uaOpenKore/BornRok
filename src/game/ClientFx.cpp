@@ -6502,15 +6502,17 @@ void CloudTrail::draw(QuadBatch& out, const Texture* tex, const Vec3& base) cons
 
 // ---- Steel Body's bubbles -----------------------------------------------------------------------------------------
 
-SteelBubbles::SteelBubbles(double born, double until, std::uint32_t seed, bool npc, int rings)
-    : born_(born), until_(until), rnd_{seed}, count_(rings > 0 ? std::min(rings, 4) * 4 : npc ? 8 : 16), npc_(npc) {
+SteelBubbles::SteelBubbles(double born, double until, std::uint32_t seed, bool npc, int rings, bool doubleRed)
+    : born_(born), until_(until), rnd_{seed},
+      count_(doubleRed ? 8 : rings > 0 ? std::min(rings, 4) * 4 : npc ? 8 : 16), npc_(npc), double_(doubleRed) {
     static const float kAlphas[4] = {70, 130, 190, 250};
+    static const float kDoubleAlphas[4] = {40, 80, 120, 160};
     for (int i = 0; i < count_; ++i) {  // four rings of four, the client's order of random numbers
         Bubble& b = bubbles_[i];
         b.y = -static_cast<float>(rnd_.range(10));
         b.picture = rnd_.range(5);
         b.angle = rnd_.range(360);
-        b.alpha = kAlphas[i % 4];
+        b.alpha = double_ ? kDoubleAlphas[i % 4] : kAlphas[i % 4];
     }
 }
 
@@ -6540,11 +6542,18 @@ void SteelBubbles::advance(double now) {
 void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const Vec3& base, const Vec3& camRight,
                         const Vec3& camUp, int camYaw) const {
     if (ticks_ < 1) return;
-    const float h = 3.5f * 0.70710678f * kWorldPerUnit;  // the corners at 45, 135, 225, 315 of 3.5
+    struct Layer { int r, g, b; float scale; };
+    static const Layer kBlue[1] = {{100, 100, 255, 1.0f}}, kNpc[1] = {{255, 20, 20, 1.0f}};
+    static const Layer kDouble[3] = {{255, 100, 100, 1.0f}, {120, 0, 0, 1.2f}, {120, 0, 0, 2.0f}};
+    const Layer* layers = double_ ? kDouble : npc_ ? kNpc : kBlue;
+    const int nLayers = double_ ? 3 : 1;
+    for (int l = 0; l < nLayers; ++l)
     for (int i = 0; i < count_; ++i) {
+        const float h = (double_ ? 2.0f : 3.5f) * layers[l].scale * 0.70710678f * kWorldPerUnit;  // corners at 45..315
         const Bubble& b = bubbles_[i];
         const Texture* tex = pictures[b.picture];
-        const int alpha = std::clamp(static_cast<int>(b.alpha), 0, 255);
+        int alpha = std::clamp(static_cast<int>(b.alpha), 0, 255);
+        if (double_) alpha = std::min<int>(alpha, static_cast<int>(ticks_));  // none brighter than its ticks
         if (!tex || alpha <= 0) continue;
         const Vec3 w = toWorld(Vec3{cosDeg(static_cast<float>(b.angle)) * 4.0f, b.y, sinDeg(static_cast<float>(b.angle)) * 4.0f});
         const Vec3 c{base.x + w.x, base.y + w.y, base.z + w.z};
@@ -6558,7 +6567,7 @@ void SteelBubbles::draw(QuadBatch& out, const Texture* const pictures[5], const 
         const float flip = plain == front ? 1.0f : -1.0f;  // the other way round: mirrored
         Quad q;
         q.tex = tex;
-        q.abgr = npc_ ? packColor(255, 20, 20, alpha) : packColor(100, 100, 255, alpha);
+        q.abgr = packColor(layers[l].r, layers[l].g, layers[l].b, alpha);
         q.src = kSrcAlpha, q.dst = kOne;
         q.p[0] = at(-h * flip, h), q.u[0] = 0, q.v[0] = 0;
         q.p[1] = at(h * flip, h), q.u[1] = 1, q.v[1] = 0;

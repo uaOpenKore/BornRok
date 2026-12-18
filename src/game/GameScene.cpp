@@ -8,6 +8,7 @@
 #include "world/WarpLinks.hpp"
 #include "render/BgfxCompat.hpp"
 #include "resource/EmbeddedReference.hpp"
+#include "resource/EmbeddedSkillTree.hpp"
 #include "game/OnlineMark.hpp"
 
 #include "net/RxCursor.hpp"
@@ -15639,6 +15640,264 @@ void GameScene::startSkillCooldown(u16 id) {
     if (ms > 0) skillCooldownUntil_[id] = time_ + ms / 1000.0;
 }
 
+// Skill window, tree view (S. 2026-12-18: «в окне скиллов строилось дерево, понятно какие скиллы от каких
+// зависят; непрокачанные при наведении подсвечивают требуемые: выполнено -- зелёным, нет -- розовым»).
+// The whole tree of the job comes from the server's skill_tree (EmbeddedSkillTree; 0x10f only lists the
+// skills already open), split into tiers (novice / 1st / 2nd / transcendent) and laid out on the original
+// 7-column grid of skilltreeview.lub. Lines join every skill to what it needs.
+void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, InputState& uin, float bx, float top,
+                              float bw, float bot, float cs) {
+    struct Cell { u16 id = 0; u8 maxLv = 0; std::string name; skilltree::Need need[5]{}; int row = 0, col = 0; };
+    const u16 job = static_cast<u16>(app.session().charClass);
+    // Layout cache per job (the tables never change at runtime; a GRF remount only reloads the lub grid).
+    static u16 cJob = 0xFFFF;
+    static std::size_t cSkillsN = ~std::size_t{0};
+    static std::vector<Cell> cells;
+    static std::vector<int> secStart;  // first global grid row of each non-empty section
+    static int totalRows = 0;
+    if (cJob != job || cSkillsN != skills_.size()) {
+        cJob = job;
+        cSkillsN = skills_.size();
+        cells.clear();
+        secStart.clear();
+        totalRows = 0;
+        std::size_t n = 0;
+        const skilltree::Row* rows = skilltree::rows(n);
+        auto rank = [](u16 j) {
+            if (j == 0 || j == 4001 || j == 4023) return 0;
+            if ((j >= 1 && j <= 6) || j == 24 || j == 25 || j == 4046 || (j >= 4002 && j <= 4007) ||
+                (j >= 4024 && j <= 4029))
+                return 1;
+            if (j >= 4008 && j <= 4022) return 3;
+            return 2;
+        };
+        std::unordered_map<u16, int> tier;
+        for (std::size_t i = 0; i < n; ++i) {
+            const int r = rank(rows[i].job);
+            auto it = tier.find(rows[i].id);
+            if (it == tier.end() || r < it->second) tier[rows[i].id] = r;
+        }
+        std::vector<Cell> sec[5];
+        std::unordered_set<u16> inTree;
+        for (std::size_t i = 0; i < n; ++i) {
+            if (rows[i].job != job || !inTree.insert(rows[i].id).second) continue;
+            Cell c;
+            c.id = rows[i].id;
+            c.maxLv = rows[i].maxLv;
+            c.name = rows[i].name;
+            if (c.name.empty()) c.name = app.grfData().skillInternal(c.id);
+            std::copy(std::begin(rows[i].need), std::end(rows[i].need), c.need);
+            sec[std::clamp(tier[c.id], 0, 3)].push_back(std::move(c));
+        }
+        for (const auto& s : skills_)  // open skills outside the tree (quest / item skills): their own group
+            if (s.id != 0 && !inTree.count(s.id)) {
+                Cell c;
+                c.id = s.id;
+                c.maxLv = static_cast<u8>(std::min<int>(255, std::max<int>(1, s.level)));
+                c.name = s.name;
+                sec[4].push_back(std::move(c));
+            }
+        const auto& lubs = app.grfData().skillTreeCells();
+        for (auto& v : sec) {
+            if (v.empty()) continue;
+            // The lub job whose grid holds most of this group (the player's own job wins a tie).
+            const std::unordered_map<u16, u16>* grid = nullptr;
+            int best = 0;
+            for (const auto& [lj, m] : lubs) {
+                int hits = 0;
+                for (const auto& c : v) hits += m.count(c.id) ? 1 : 0;
+                if (hits > best || (hits == best && hits > 0 && lj == job)) { best = hits; grid = &m; }
+            }
+            std::unordered_set<int> used;
+            std::vector<Cell*> loose;
+            for (auto& c : v) {
+                auto it = grid ? grid->find(c.id) : decltype(grid->end()){};
+                if (grid && it != grid->end() && !used.count(it->second)) {
+                    used.insert(it->second);
+                    c.row = it->second / 7;
+                    c.col = it->second % 7;
+                } else {
+                    loose.push_back(&c);
+                }
+            }
+            int nextFree = 0;
+            for (Cell* c : loose) {
+                while (used.count(nextFree)) ++nextFree;
+                used.insert(nextFree);
+                c->row = nextFree / 7;
+                c->col = nextFree % 7;
+            }
+            int minRow = 1 << 20, maxRow = 0;
+            for (const auto& c : v) { minRow = std::min(minRow, c.row); maxRow = std::max(maxRow, c.row); }
+            secStart.push_back(totalRows);
+            for (auto& c : v) { c.row = c.row - minRow + totalRows; cells.push_back(std::move(c)); }
+            totalRows += maxRow - minRow + 1;
+        }
+    }
+
+    std::unordered_map<u16, const net::SkillInfo*> learned;
+    for (const auto& s : skills_) learned[s.id] = &s;
+    auto levelOf = [&](u16 id) { auto it = learned.find(id); return it != learned.end() ? static_cast<int>(it->second->level) : 0; };
+    std::unordered_map<u16, std::size_t> byId;
+    for (std::size_t i = 0; i < cells.size(); ++i) byId[cells[i].id] = i;
+
+    if (cells.empty()) {
+        font.draw(sb, bx + 14.0f, top + 3.0f, 1.3f, ui::color::kWinTextDim, tr("skill.none"));
+        return;
+    }
+    // Rows scroll whole (no clipping); a thin gap separates the tiers.
+    constexpr float kSecGap = 8.0f;
+    const int fit = std::max(1, static_cast<int>((bot - top) / cs));
+    const int maxScroll = std::max(0, totalRows + static_cast<int>(secStart.size()) / 2 - fit);
+    if (uin.hit(bx, top, bw, bot - top) && uin.wheel != 0.0f)
+        skillTreeScroll_ -= static_cast<int>(uin.wheel);
+    skillTreeScroll_ = std::clamp(skillTreeScroll_, 0, maxScroll);
+    const float gx = bx + (bw - 7.0f * cs) * 0.5f;
+    auto rowY = [&](int row) {
+        int gaps = 0;
+        for (std::size_t k = 1; k < secStart.size(); ++k)
+            if (row >= secStart[k]) ++gaps;
+        int gapsAbove = 0;
+        for (std::size_t k = 1; k < secStart.size(); ++k)
+            if (skillTreeScroll_ >= secStart[k]) ++gapsAbove;
+        return top + static_cast<float>(row - skillTreeScroll_) * cs + static_cast<float>(gaps - gapsAbove) * kSecGap;
+    };
+    auto visible = [&](int row) { const float y = rowY(row); return row >= skillTreeScroll_ && y + cs <= bot + 1.0f; };
+    auto centre = [&](const Cell& c, float& x, float& y) { x = gx + (c.col + 0.5f) * cs; y = rowY(c.row) + 20.0f; };
+    auto seg = [&](float x1, float y1, float x2, float y2, float th, u32 col) {
+        const float dx = x2 - x1, dy = y2 - y1, len = std::sqrt(dx * dx + dy * dy);
+        if (len < 1.0f) return;
+        sb.drawRotated((x1 + x2) * 0.5f, (y1 + y2) * 0.5f, len, th, std::atan2(dy, dx), col, sb.whiteTexture());
+    };
+    // tier separators
+    for (std::size_t k = 1; k < secStart.size(); ++k)
+        if (visible(secStart[k])) {
+            const float y = rowY(secStart[k]) - kSecGap * 0.5f;
+            sb.draw(bx + 10.0f, y, bw - 20.0f, 1.0f, ui::rgba(0x82, 0x94, 0xC8, 160));
+        }
+    // The hovered cell first (its requirement chain is drawn over the plain links).
+    int hov = -1;
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        const Cell& c = cells[i];
+        if (!visible(c.row)) continue;
+        if (uin.hit(gx + c.col * cs, rowY(c.row), cs, cs)) hov = static_cast<int>(i);
+    }
+    // Plain links: grey, under the icons.
+    for (const Cell& c : cells) {
+        if (!visible(c.row)) continue;
+        for (const auto& nd : c.need) {
+            if (nd.id == 0) continue;
+            auto it = byId.find(nd.id);
+            if (it == byId.end() || !visible(cells[it->second].row)) continue;
+            float x1, y1, x2, y2;
+            centre(cells[it->second], x1, y1);
+            centre(c, x2, y2);
+            seg(x1, y1, x2, y2, 1.5f, ui::rgba(120, 130, 155, 120));
+        }
+    }
+    // Requirement chain of the hovered skill: met -> green, not met -> pink (links + a ring on the cell).
+    const u32 kOk = ui::rgba(40, 165, 75, 255), kNo = ui::rgba(230, 80, 150, 255);
+    std::unordered_map<u16, bool> mark;  // required skill -> met
+    if (hov >= 0) {
+        std::vector<std::size_t> stack{static_cast<std::size_t>(hov)};
+        std::unordered_set<u16> seen;
+        while (!stack.empty()) {
+            const Cell& c = cells[stack.back()];
+            stack.pop_back();
+            for (const auto& nd : c.need) {
+                if (nd.id == 0) continue;
+                const bool ok = levelOf(nd.id) >= nd.lv;
+                auto it = byId.find(nd.id);
+                if (it == byId.end()) continue;
+                auto m = mark.find(nd.id);
+                if (m == mark.end()) mark[nd.id] = ok; else m->second = m->second && ok;
+                if (visible(cells[it->second].row) && visible(c.row)) {
+                    float x1, y1, x2, y2;
+                    centre(cells[it->second], x1, y1);
+                    centre(c, x2, y2);
+                    seg(x1, y1, x2, y2, 3.0f, ok ? kOk : kNo);
+                }
+                if (seen.insert(nd.id).second) stack.push_back(it->second);
+            }
+        }
+    }
+    // Cells.
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        const Cell& c = cells[i];
+        if (!visible(c.row)) continue;
+        const float x = gx + c.col * cs, y = rowY(c.row);
+        const float ix = x + (cs - 32.0f) * 0.5f, iy = y + 4.0f;
+        const net::SkillInfo* si = learned.count(c.id) ? learned[c.id] : nullptr;
+        const int lv = si ? si->level : 0;
+        const bool isLearned = lv > 0;
+        const bool passive = si ? si->inf == 0 : false;
+        if (static_cast<int>(i) == hov) ui::panel(sb, x + 1.0f, y + 1.0f, cs - 2.0f, cs - 2.0f, ui::rgba(0, 0, 0, 22));
+        auto mk = mark.find(c.id);
+        if (mk != mark.end()) {  // ring around a required skill
+            const u32 rc = mk->second ? kOk : kNo;
+            const float rx = ix - 3.0f, ry = iy - 3.0f, rs = 38.0f, t = 2.0f;
+            sb.draw(rx, ry, rs, t, rc); sb.draw(rx, ry + rs - t, rs, t, rc);
+            sb.draw(rx, ry, t, rs, rc); sb.draw(rx + rs - t, ry, t, rs, rc);
+        }
+        const std::string& iconName = si && !si->name.empty() ? si->name : c.name;
+        if (const ui::UiImage* ic = skillIcon(app, iconName))
+            ui::imageScaled(sb, *ic, ix, iy, 32.0f, 32.0f, isLearned ? ui::color::kWhite : ui::rgba(255, 255, 255, 95));
+        else
+            ui::panel(sb, ix, iy, 32.0f, 32.0f, ui::rgba(0, 0, 0, 28));
+        if (isLearned) drawSkillCooldown(sb, font, c.id, ix, iy, 32.0f, 32.0f);
+        const std::string lvS = std::to_string(lv) + "/" + std::to_string(c.maxLv);
+        font.draw(sb, x + (cs - font.width(lvS, 0.8f)) * 0.5f, y + 39.0f, 0.8f,
+                  isLearned ? ui::color::kWinText : ui::color::kWinTextDim, lvS);
+        // raise (+) at the icon's top-right while points are left
+        if (si && si->up && skillPoint_ > 0 &&
+            ui::button(sb, font, uin, ix + 22.0f, iy - 3.0f, 14.0f, 14.0f, "+", 1.0f))
+            conn_.send(net::buildSkillUp(c.id));
+        const bool h = static_cast<int>(i) == hov;
+        const int selv = std::clamp<int>(skillSelLevel_.count(c.id) ? skillSelLevel_[c.id] : lv, 1, std::max(1, lv));
+        if (h && uin.mouseDoubleClick && !passive && isLearned) activateSkill(app, c.id, static_cast<u16>(selv));
+        bool conf = false;
+        if (ui::navCell(sb, x + 2.0f, y + 2.0f, cs - 4.0f, cs - 4.0f, &conf) && conf && !passive && isLearned)
+            activateSkill(app, c.id, static_cast<u16>(selv));
+        if (h && uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_ && !passive && isLearned &&
+            !uin.hit(ix + 22.0f, iy - 3.0f, 14.0f, 14.0f)) {
+            dragSrc_ = 5;
+            dragIndex_ = c.id;
+            dragAmount_ = static_cast<u16>(selv);
+            dragNameid_ = 0;
+            dragEquipMask_ = 0;
+            dragStartX_ = uin.mouseX;
+            dragStartY_ = uin.mouseY;
+            dragActive_ = false;
+        }
+        if (h && uin.rightDown) { skillDescName_ = iconName; skillDescScroll_ = 0; }
+    }
+    // Tooltip: name, level, and what it needs (green = met, pink = not yet).
+    if (hov >= 0) {
+        const Cell& c = cells[static_cast<std::size_t>(hov)];
+        std::vector<std::pair<std::string, u32>> tl;
+        tl.emplace_back(net::skillName(c.name), ui::color::kWinText);
+        tl.emplace_back("Lv " + std::to_string(levelOf(c.id)) + "/" + std::to_string(c.maxLv), ui::color::kWinTextDim);
+        bool any = false;
+        for (const auto& nd : c.need) {
+            if (nd.id == 0) continue;
+            if (!any) { tl.emplace_back(tr("skill.requires") + ":", ui::color::kWinTextDim); any = true; }
+            auto it = byId.find(nd.id);
+            std::string nm = it != byId.end() ? cells[it->second].name : app.grfData().skillInternal(nd.id);
+            const int have = levelOf(nd.id);
+            tl.emplace_back("  " + net::skillName(nm) + " " + std::to_string(nd.lv) + "  (" + std::to_string(have) + ")",
+                            have >= nd.lv ? kOk : kNo);
+        }
+        float tw = 0.0f;
+        for (const auto& [t, col] : tl) tw = std::max(tw, font.width(t, 0.9f));
+        const float lh = 14.0f, th = lh * static_cast<float>(tl.size()) + 8.0f;
+        float tx = static_cast<float>(uin.mouseX) + 16.0f, ty = static_cast<float>(uin.mouseY) + 12.0f;
+        if (tx + tw + 12.0f > bx + bw + 200.0f) tx = static_cast<float>(uin.mouseX) - tw - 20.0f;
+        ui::frame(sb, tx, ty, tw + 12.0f, th);
+        float yy = ty + 5.0f;
+        for (const auto& [t, col] : tl) { font.draw(sb, tx + 6.0f, yy, 0.9f, col, t); yy += lh; }
+    }
+}
+
 void GameScene::drawSkillCooldown(SpriteBatch& sb, Font& font, u16 id, float x, float y, float w,
                                   float h) {
     const auto it = skillCooldownUntil_.find(id);
@@ -26012,7 +26271,9 @@ void GameScene::render(Application& app) {
         // skill-name DB yet, so the internal name (e.g. "SM_SWORD") is shown; a raisable
         // skill's level is highlighted.
         if (skillsOpen_) {
-            const float bw = 280.0f, rowH = 40.0f;  // two lines: name + level/SP row
+            // Tree view (S. 18.12): the job's whole tree on the original 7-column grid; List = the old rows.
+            constexpr float kTreeCell = 52.0f;
+            const float bw = skillTreeView_ ? 7.0f * kTreeCell + 24.0f : 280.0f, rowH = 40.0f;
             const float kSkHdr = 18.0f;  // skill-point summary header below the titlebar (#skills)
             // Resizable height (S.): visRows from the corner grip, default ~11 rows (the old fixed size).
             const int visRows = winRows_[WIN_SKILLS] > 0 ? std::clamp(winRows_[WIN_SKILLS], 3, 20) : 11;
@@ -26031,10 +26292,20 @@ void GameScene::render(Application& app) {
             // skill levels). S.: "не видно сколько нераспределённых и сколько использовал".
             int usedSp = 0;
             for (const auto& s : skills_) usedSp += s.level;
-            const std::string skHdr = "Skill Points: " + std::to_string(skillPoint_) +
-                                      "    Used: " + std::to_string(usedSp);
+            const std::string skHdr = tr("skill.points") + ": " + std::to_string(skillPoint_) + "    " +
+                                      tr("skill.used") + ": " + std::to_string(usedSp);
             font.draw(sb, bx + 10.0f, cy + 3.0f, 1.0f,
                       skillPoint_ > 0 ? ui::color::kZeny : ui::color::kWinTextDim, skHdr);
+            {   // Tree <-> List switch, top-right of the header
+                const std::string vl = skillTreeView_ ? tr("skill.view_list") : tr("skill.view_tree");
+                const float vw = std::max(44.0f, font.width(vl, 0.85f) + 12.0f);
+                if (ui::button(sb, font, app.input(), bx + bw - vw - 8.0f, cy + 1.0f, vw, 16.0f, vl, 0.85f))
+                    skillTreeView_ = !skillTreeView_;
+            }
+            if (skillTreeView_) {
+                drawSkillTree(app, sb, font, uin, bx, cy + kSkHdr + 4.0f, bw, listBot, kTreeCell);
+                resizeGrip(WIN_SKILLS, bx, by, bw, bh, cy + 2.0f, rowH);
+            } else {
             const int maxRow = std::max(0, static_cast<int>(skills_.size()) - visRows);
             if (app.input().hit(bx, by, bw, bh) && uin.wheel != 0.0f)  // scroll, don't zoom (S.)
                 skillScroll_ = std::clamp(skillScroll_ - static_cast<int>(uin.wheel), 0, maxRow);
@@ -26124,8 +26395,9 @@ void GameScene::render(Application& app) {
                 ++shown;
             }
             if (shown == 0)
-                font.draw(sb, bx + 14.0f, y + 3.0f, 1.3f, ui::color::kWinTextDim, "(no skills)");
+                font.draw(sb, bx + 14.0f, y + 3.0f, 1.3f, ui::color::kWinTextDim, tr("skill.none"));
             resizeGrip(WIN_SKILLS, bx, by, bw, bh, cy + 2.0f, rowH);
+            }  // list view
         }
 
         // Pet-taming slot machine (#149): the uaRO capture minigame. 0x19e opened it; the player

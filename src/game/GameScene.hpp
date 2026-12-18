@@ -1481,6 +1481,11 @@ private:
     void startSkillCooldown(u16 id);              // begin a skill's after-cast-delay cooldown (baked, #72)
     // Veil a skill icon at (x,y,w,h) while it's on cooldown + show remaining seconds (#72). No-op otherwise.
     void drawSkillCooldown(SpriteBatch& sb, Font& font, u16 id, float x, float y, float w, float h);
+    // Skill window tree view (S. 18.12): the job's whole skill tree with requirement links.
+    void drawSkillTree(Application& app, SpriteBatch& sb, Font& font, InputState& uin, float bx, float top, float bw,
+                       float bot, float cs);
+    bool skillTreeView_ = true;   // skill window: tree (true) or the old list
+    int skillTreeScroll_ = 0;     // tree view scroll, in grid rows
     bool identifyOpen_ = false;    // Magnifier: item-identify list window (server 0x177)
     std::vector<u16> identifyList_;  // inventory indices awaiting identification (click sends 0x178)
     u16 equippedAmmoIndex_ = 0;    // inv index (slot+2) of the worn arrow/ammo from 0x013c; 0 = none (S.: archer arrow)

@@ -56,6 +56,8 @@ public:
     // list: out[k] = [v1, v2, ...]. e.g. SKILL_TREEVIEW_FOR_JOB[jobId] = { pos -> skillId } yields
     // jobId -> [skillId...]. Non-table entries / non-int values are skipped.
     bool intSubValues(const char* name, std::vector<std::pair<i64, std::vector<i64>>>& out);
+    // Same walk, but keeps each sub-table's own integer key next to its value: name[k] = {[key] = value}.
+    bool intSubPairs(const char* name, std::vector<std::pair<i64, std::vector<std::pair<i64, i64>>>>& out);
 
     // Promote every entry of global table `src` (string key -> value) to a global of that name, so
     // lubs that reference the enum as bare globals (e.g. JT_NOVICE) resolve. Mirrors the original

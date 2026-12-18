@@ -87,7 +87,20 @@ bool GrfData::load(const Reader& read) {
         {"JT_MECHANIC", 4058}, {"JT_GUILLOTINE_CROSS", 4059}, {"JT_ROYAL_GUARD", 4066},
         {"JT_SORCERER", 4067}, {"JT_MINSTREL", 4068}, {"JT_WANDERER", 4069}, {"JT_SURA", 4070},
         {"JT_GENETIC", 4071}, {"JT_SHADOW_CHASER", 4072}, {"JT_KAGEROU", 4211}, {"JT_OBORO", 4212},
+        {"JT_REBELLION", 4215}, {"JT_DO_SUMMONER", 4218},
     });
+    {   // A JOBID the list above doesn't know (JT_DRUID, JT_STAR2, ... in newer lubs) must not become a nil
+        // table key -- that aborts the whole skilltreeview.lub ("table index is nil"). Unknown names get
+        // their own negative id instead, which no player job ever matches.
+        static const char kJobidFallback[] =
+            "local n = -1000\n"
+            "setmetatable(JOBID, {__index = function(t, k) n = n - 1; rawset(t, k, n); return n end})\n"
+            // newer skilltreeview.lub ends with JobSkillTab.ChangeSkillTabName(...) calls (the EXE's tab
+            // names); a no-op stub keeps the chunk from failing after the table is built
+            "JobSkillTab = JobSkillTab or {}\n"
+            "JobSkillTab.ChangeSkillTabName = JobSkillTab.ChangeSkillTabName or function() end\n";
+        lt.run(reinterpret_cast<const u8*>(kJobidFallback), sizeof(kJobidFallback) - 1, "jobid_fallback");
+    }
     if (runLub("skillinfoz/skillid.lub", "skillid")) {  // builds SKID (skill-id enum) the tree indexes
         lua_State* L = lt.L();
         lua_getglobal(L, "SKID");
@@ -103,7 +116,8 @@ bool GrfData::load(const Reader& read) {
         }
         lua_pop(L, 1);
     }
-    if (runLub("skillinfoz/skilltreeview.lub", "skilltreeview")) {
+    runLub("skillinfoz/skilltreeview.lub", "skilltreeview");  // read the table even if a trailing call failed
+    {
         std::vector<std::pair<i64, std::vector<i64>>> rows;
         if (lt.intSubValues("SKILL_TREEVIEW_FOR_JOB", rows)) {
             for (auto& r : rows) {
@@ -115,6 +129,16 @@ bool GrfData::load(const Reader& read) {
                 if (!ids.empty()) skillTree_[static_cast<u32>(r.first)] = std::move(ids);
             }
         }
+        skillTreeCells_.clear();
+        std::vector<std::pair<i64, std::vector<std::pair<i64, i64>>>> cells;
+        if (lt.intSubPairs("SKILL_TREEVIEW_FOR_JOB", cells))
+            for (auto& r : cells) {
+                if (r.first < 0) continue;
+                auto& m = skillTreeCells_[static_cast<u32>(r.first)];
+                for (auto& [cell, sid] : r.second)
+                    if (cell >= 0 && cell < 0x10000 && sid > 0 && sid < 0x10000)
+                        m[static_cast<u16>(sid)] = static_cast<u16>(cell);
+            }
     }
 
     // World map boxes: worldtable_main[i] = { group, "map.rsw", x1, y1, x2, y2, WORLD_MSGID[MSI_*], "level" }.

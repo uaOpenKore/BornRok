@@ -92,6 +92,7 @@ if(ZLIB_FOUND)
     resource/EmbeddedItemLooks.cpp
     resource/EmbeddedMvpSpawns.cpp
     resource/EmbeddedReference.cpp
+    resource/EmbeddedSkillTree.cpp
     resource/EmbeddedWorldSheet.cpp
     resource/LuaTables.cpp
     resource/GrfData.cpp

@@ -187,6 +187,29 @@ bool LuaTables::intSubValues(const char* name, std::vector<std::pair<i64, std::v
     return true;
 }
 
+bool LuaTables::intSubPairs(const char* name, std::vector<std::pair<i64, std::vector<std::pair<i64, i64>>>>& out) {
+    if (!L_) return false;
+    lua_getglobal(L_, name);
+    if (!lua_istable(L_, -1)) { lua_pop(L_, 1); return false; }
+    lua_pushnil(L_);
+    while (lua_next(L_, -2) != 0) {
+        if (lua_type(L_, -2) == LUA_TNUMBER && lua_istable(L_, -1)) {
+            const i64 k = static_cast<i64>(lua_tointeger(L_, -2));
+            std::vector<std::pair<i64, i64>> vals;
+            lua_pushnil(L_);
+            while (lua_next(L_, -2) != 0) {
+                if (lua_type(L_, -2) == LUA_TNUMBER && lua_type(L_, -1) == LUA_TNUMBER)
+                    vals.emplace_back(static_cast<i64>(lua_tointeger(L_, -2)), static_cast<i64>(lua_tointeger(L_, -1)));
+                lua_pop(L_, 1);
+            }
+            if (!vals.empty()) out.emplace_back(k, std::move(vals));
+        }
+        lua_pop(L_, 1);
+    }
+    lua_pop(L_, 1);
+    return true;
+}
+
 void LuaTables::promoteToGlobals(const char* src) {
     if (!L_) return;
     lua_getglobal(L_, src);

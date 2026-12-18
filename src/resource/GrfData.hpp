@@ -43,6 +43,8 @@ public:
     // original client. nullptr if this job has no tree. Requires the client's JOBID enum, which the
     // original supplies from its EXE -- GrfData injects it (JobConst) so the lub resolves.
     const std::vector<u16>* skillTree(u16 jobId) const;
+    // The same lub's grid: job id -> (skill id -> cell, row * 7 + column as the original window lays it out).
+    const std::unordered_map<u32, std::unordered_map<u16, u16>>& skillTreeCells() const { return skillTreeCells_; }
 
     // A skill's internal name by id (skillid.lub's SKID, e.g. 89 -> "WZ_STORMGUST"), or "" if unknown.
     const std::string& skillInternal(u16 skillId) const;
@@ -62,7 +64,8 @@ private:
     std::unordered_map<u32, std::string> jobSprite_;  // player job id -> body sprite folder
     std::unordered_map<u32, std::string> npcSprite_;  // npc/mob class id -> sprite folder
     std::unordered_map<u32, StatusDesc> statusDesc_;  // EFST id -> tooltip text
-    std::unordered_map<u32, std::vector<u16>> skillTree_;  // player job id -> learnable skill ids
+    std::unordered_map<u32, std::vector<u16>> skillTree_;
+    std::unordered_map<u32, std::unordered_map<u16, u16>> skillTreeCells_;  // job -> skill -> grid cell  // player job id -> learnable skill ids
     std::unordered_map<u16, std::string> skillInternal_;   // skill id -> internal name (SKID)
     std::vector<WorldArea> worldMap_;
     std::string empty_;

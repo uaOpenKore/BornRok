@@ -16183,6 +16183,7 @@ void GameScene::drawLoadingOverlay(Application& app, double since) {
     // render()-driven overlay could never show during it. Present ONE standalone frame here, right before
     // the blocking load, so the player sees a loading screen on first map entry + every warp. (S.
     // 2026-07-29: "экран: Загрузка, пожалуйста ожидайте - пока не прогрузится уровень".)
+    if (since >= 0.0) app.markLiveLoading();  // a live loading screen: the hitch log leaves this frame out
     RenderDevice& rd = app.render();
     const float W = static_cast<float>(rd.width());
     const float H = static_cast<float>(rd.height());
@@ -27172,16 +27173,19 @@ void GameScene::render(Application& app) {
                 // out like the site's / uaRO-HD's (ref::worldSheet). Built once into one texture (<= 2048 px); the old
                 // worldmap.jpg with its lub boxes stays as the fallback when the sheet has no tiles.
                 // S. 2026-12-05 "загрузка карты мира идёт долго": 38 s frozen on the render thread (183 HD minimaps
-                // decoded, despilled and box-filtered one by one). Now: the bytes are read here (~0.5 s), the decode +
-                // key + box filter runs on a worker pool behind a future, the tab shows "Building..." meanwhile.
+                // decoded, despilled and box-filtered one by one). Now: the reads, the decode + key + box filter run
+                // on workers behind a future, the tab shows "Building..." meanwhile.
                 if (nTile && !worldSheetTried_) {
                     worldSheetTried_ = true;
                     static const std::string kMapDir =
                         "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
-                    std::vector<std::vector<u8>> files(nTile);
-                    for (std::size_t t = 0; t < nTile; ++t)
-                        if (auto bytes = app.vfs().readPreferPng(kMapDir + tiles[t].map + ".bmp")) files[t] = std::move(*bytes);
-                    worldSheetFuture_ = std::async(std::launch::async, [files = std::move(files), tiles, nTile, shW, shH]() mutable {
+                    // S. 18.12 log: the reads alone still froze the frame 0.24 s (186 files, 97 MB) -> on the worker
+                    // too (the VFS is read from the map prepare threads all the time)
+                    Vfs* vfs = &app.vfs();
+                    worldSheetFuture_ = std::async(std::launch::async, [vfs, tiles, nTile, shW, shH]() {
+                        std::vector<std::vector<u8>> files(nTile);
+                        for (std::size_t t = 0; t < nTile; ++t)
+                            if (auto bytes = vfs->readPreferPng(kMapDir + tiles[t].map + ".bmp")) files[t] = std::move(*bytes);
                         const float d = std::min(2048.0f / shW, 2048.0f / shH);
                         WorldSheetBuild out;
                         out.w = static_cast<int>(shW * d);

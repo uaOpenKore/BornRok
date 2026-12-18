@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "app/Scene.hpp"
+#include "patcher/DownloadEta.hpp"
 #include "patcher/PatchRunner.hpp"
 
 namespace uaro {
@@ -30,6 +31,7 @@ private:
     bool transitioned_ = false;
     double doneAt_ = -1.0;        // time the patch finished (brief "done" hold before login)
     double time_ = 0.0;
+    DownloadEta eta_;             // the current download's speed and time left (S. 18.12)
 };
 
 }  // namespace uaro

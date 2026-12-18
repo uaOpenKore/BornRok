@@ -1,4 +1,5 @@
 #include "patcher/ContentQuality.hpp"
+#include "patcher/DownloadEta.hpp"
 #include "patcher/GDriveUrl.hpp"
 #include "patcher/LocalReuse.hpp"
 #include "patcher/PatchManifest.hpp"
@@ -388,4 +389,33 @@ TEST_CASE(local_reuse_ignores_stale_records_and_hashes_known_names) {
     CHECK(findLocalCopy(d, kDyeGuideDest, "dd", cache, good) == d + "/sprite.zip");
     // The destination itself is never a source.
     CHECK(findLocalCopy(d, "sprite.zip", "dd", cache, good).empty());
+}
+
+// S. 18.12: the patcher shows the download speed and the time left of the current file.
+TEST_CASE(download_eta_needs_a_measured_rate) {
+    DownloadEta eta;
+    eta.sample("sprite.zip", 0, 0.0);
+    CHECK(eta.label(0, 100u << 20).empty());  // nothing measured yet
+}
+
+TEST_CASE(download_eta_speed_and_time_left) {
+    DownloadEta eta;
+    eta.sample("sprite.zip", 0, 0.0);
+    eta.sample("sprite.zip", 10u << 20, 1.0);  // 10 MB in 1 s
+    CHECK(eta.label(10u << 20, 100u << 20) == "  10.0 MB/s, 0:09 left");
+}
+
+TEST_CASE(download_eta_hours_and_kilobytes) {
+    DownloadEta eta;
+    eta.sample("a.grf", 0, 0.0);
+    eta.sample("a.grf", 500u << 10, 1.0);  // 500 KB/s
+    CHECK(eta.label(500u << 10, 2000ull << 20) == "  500 KB/s, 1:08:15 left");
+}
+
+TEST_CASE(download_eta_resets_on_a_new_file) {
+    DownloadEta eta;
+    eta.sample("a.zip", 0, 0.0);
+    eta.sample("a.zip", 10u << 20, 1.0);
+    eta.sample("b.zip", 0, 1.5);
+    CHECK(eta.label(0, 100u << 20).empty());
 }

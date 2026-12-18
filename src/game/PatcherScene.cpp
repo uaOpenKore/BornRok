@@ -128,7 +128,9 @@ void PatcherScene::render(Application& app) {
                    std::to_string(p.total) + ")";
             break;
         case PatchProgress::Phase::Downloading:
-            line = "Downloading " + p.file + (p.source.empty() ? "" : " from " + p.source) + pct();
+            eta_.sample(p.file, p.bytesDone, time_);
+            line = "Downloading " + p.file + (p.source.empty() ? "" : " from " + p.source) + pct() +
+                   eta_.label(p.bytesDone, p.bytesTotal);
             break;
         case PatchProgress::Phase::Applying: line = "Installing " + p.file; break;
         case PatchProgress::Phase::UpToDate: line = "Up to date"; break;

@@ -24,8 +24,7 @@ void mipDown(const u8* src, u32 pw, u32 ph, u8* dst, u32 nw, u32 nh);
 
 bool cpuHasAvx2() {
 #if defined(UARO_X86)
-    [[maybe_unused]] unsigned a = 0, d = 0;  // only the GCC/Clang cpuid fills them (MSVC C4189)
-    unsigned b = 0, c = 0;
+    unsigned c = 0;
 #if defined(_MSC_VER)
     int r[4];
     __cpuid(r, 0);
@@ -34,6 +33,7 @@ bool cpuHasAvx2() {
     c = static_cast<unsigned>(r[2]);
 #else
     if (__get_cpuid_max(0, nullptr) < 7) return false;
+    unsigned a = 0, b = 0, d = 0;  // GCC/Clang only: on MSVC a/d were never read (C4189)
     __cpuid(1, a, b, c, d);
 #endif
     const bool osxsave = (c >> 27) & 1, avx = (c >> 28) & 1, fma = (c >> 12) & 1;
@@ -48,11 +48,11 @@ bool cpuHasAvx2() {
     if ((xcr0 & 6) != 6) return false;  // XMM + YMM state saved on a context switch
 #if defined(_MSC_VER)
     __cpuidex(r, 7, 0);
-    b = static_cast<unsigned>(r[1]);
+    return (static_cast<unsigned>(r[1]) >> 5) & 1;  // EBX bit 5 = AVX2
 #else
     __cpuid_count(7, 0, a, b, c, d);
+    return (b >> 5) & 1;  // EBX bit 5 = AVX2
 #endif
-    return (b >> 5) & 1;  // AVX2
 #else
     return false;
 #endif

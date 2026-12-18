@@ -410,6 +410,7 @@ add_library(uaro::audio ALIAS client_audio)
 add_library(client_ui STATIC
   ui/Font.cpp
   ui/EmbeddedFont.cpp
+  ui/EmbeddedFontSans.cpp
   ui/EmbeddedFonts.cpp
   ui/EmbeddedFontTc.cpp
   # CJKFULL begin (tools/gen_embedded_font_cjk_full.py)

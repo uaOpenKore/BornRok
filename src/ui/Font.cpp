@@ -689,6 +689,8 @@ void Font::initBitmap() {
 // is in EmbeddedFont.cpp; the per-script fallback faces are in EmbeddedFonts.cpp (both generated).
 extern const unsigned char kEmbeddedFontTtf[];
 extern const std::size_t kEmbeddedFontTtfSize;
+extern const unsigned char kEmbeddedSansTtf[];  // EmbeddedFontSans.cpp: Noto Sans Regular, Latin/Greek/Cyrillic
+extern const std::size_t kEmbeddedSansTtfSize;
 extern const unsigned char kEmbeddedThaiTtf[];
 extern const std::size_t kEmbeddedThaiTtfSize;
 extern const unsigned char kEmbeddedArabicTtf[];
@@ -706,18 +708,21 @@ extern const CjkFullPiece kCjkFullPieces[];
 extern const std::size_t kCjkFullPieceCount;
 
 bool Font::initEmbedded() {
-    // The DejaVuSansMono face is baked into the binary (EmbeddedFont.cpp), so a single exe
-    // renders text with no external font asset (S.: "зашить в клиент шрифт").
-    return packTtf(kEmbeddedFontTtf, kEmbeddedFontTtfSize);
+    // The primary face is baked into the binary (EmbeddedFontSans.cpp), so a single exe renders text with no
+    // external font asset (S.: "зашить в клиент шрифт"); DejaVu Sans Mono if that one won't parse.
+    return packTtf(kEmbeddedSansTtf, kEmbeddedSansTtfSize) || packTtf(kEmbeddedFontTtf, kEmbeddedFontTtfSize);
 }
 
 bool Font::init(const std::string& assetDir) {
-    // Primary face: DejaVuSansMono (full Latin/Greek/Cyrillic). Prefer an on-disk copy (lets a distro
-    // override it), else the copy baked into the binary, else the 5x7 bitmap so text never vanishes.
-    // The bake metrics (cap height, line/space advance) are read from whichever face loads.
-    bool primary = initTtf(assetDir + "/fonts/DejaVuSansMono.ttf") ||
+    // Primary face: Noto Sans Regular, proportional (S. 18.12: the monospace DejaVu made the UI "размашистый";
+    // "шрифт можно сменить, но лишь бы иероглифы и другие языки могли их показывать"), Latin/Greek/Cyrillic.
+    // Prefer an on-disk copy (lets a distro override it), else the copy baked into the binary, else the 5x7
+    // bitmap so text never vanishes. The bake metrics (cap height, line/space advance) come from this face.
+    bool primary = initTtf(assetDir + "/fonts/NotoSansUI.ttf") ||
                    initEmbedded();  // no external font -> use the baked-in one
     if (primary && ttf_) {
+        // DejaVu Sans Mono (the old primary) is the first fallback: every symbol Noto's subset lacks.
+        addFace(kEmbeddedFontTtf, kEmbeddedFontTtfSize);
         // Per-script fallback faces for codepoints the primary lacks. All baked into the exe so every
         // language renders from a bare binary (S.: "все шрифты в exe, загружай всё"): Thai/Arabic/
         // Hebrew/Devanagari full, CJK subset to the codepoints used by the zh/ja/ko UI texts.

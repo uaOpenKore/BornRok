@@ -123,7 +123,10 @@ public:
     // "ещё на 1 или даже 2", then "некоторые шрифты остаются крупные"): proportional, so the 1.0 UI text loses
     // 3 px (16 -> 13) and the big headings / 2.0 button labels / 1.5x windows shrink by the same ratio.
     // Applied in the leaf metric/draw paths only, so width()/lineHeight() and draw() always agree.
-    static constexpr float kSizeFactor = 13.0f / 16.0f;
+    // With the Noto Sans primary (0.0.661) the same pixel height already draws ~16% smaller letters than DejaVu
+    // Sans Mono did (stbtt maps ascent-descent, and Noto's is taller), so 31/32 keeps the size S. settled on
+    // with DejaVu at 13/16 (cap height ~8 px at scale 1.0).
+    static constexpr float kSizeFactor = 31.0f / 32.0f;
     static float textScale(float s) { return s * kSizeFactor; }
 };
 

@@ -25486,8 +25486,8 @@ void GameScene::render(Application& app) {
             if (cartMaxWeight_)
                 cap += "   " + std::to_string(cartWeight_ / 10) + "/" +
                        std::to_string(cartMaxWeight_ / 10) + "w";
-            font.draw(sb, bx + bw - font.width(cap, 1.0f) - 14.0f, cy + 5.0f, 1.0f,
-                      ui::color::kWinTextDim, cap);
+            const float capSc = 1.0f - 2.0f / (16.0f * Font::kSizeFactor);  // 2 px smaller: the weight fits (S. 18.12)
+            font.draw(sb, bx + bw - font.width(cap, capSc) - 14.0f, cy + 6.0f, capSc, ui::color::kWinTextDim, cap);
             const std::string tabs[3] = {tr("inv.usable"), tr("inv.equip"), tr("inv.etc")};
             const float tabW = (bw - 64.0f) / 3.0f, tabY = cy + 2.0f, tabH = 18.0f;
             for (int t = 0; t < 3; ++t) {

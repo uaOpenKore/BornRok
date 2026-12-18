@@ -430,14 +430,14 @@ struct StatusDef {
 const StatusDef kStatusDefs[] = {
     {0, true, "\xc7\xc1\xb7\xce\xba\xb8\xc5\xa9.tga", "Provoke"},          // SI_PROVOKE (debuff)
     {1, false, "\xc0\xce\xb5\xe0\xbe\xee.tga", "Endure"},                 // SI_ENDURE
-    {4, false, "", "Hide"},                                              // SI_HIDING (OPTION-driven chip)
-    {5, false, "", "Cloak"},                                             // SI_CLOAKING (OPTION-driven chip)
+    {4, false, "\xc7\xcf\xc0\xcc\xb5\xf9.tga", "Hide"},                                              // SI_HIDING (OPTION-driven chip)
+    {5, false, "\xc5\xac\xb7\xce\xc5\xb7.tga", "Cloak"},                                             // SI_CLOAKING (OPTION-driven chip)
     {2, false, "\xc5\xf5\xc7\xda\xb5\xe5\xc4\xfb\xc5\xab.tga", "Quicken"}, // SI_TWOHANDQUICKEN
     {3, false, "\xc1\xfd\xc1\xdf\xb7\xc2\xc7\xe2\xbb\xf3.tga", "Conc"},    // SI_CONCENTRATE
     {8, true, "\xc4\xe2\xb1\xd7\xb8\xb6\xc0\xcc\xbe\xee.tga", "Quag"},     // SI_QUAGMIRE (debuff)
     {9, false, "\xbe\xc8\xc1\xa9\xb7\xe7\xbd\xba.tga", "Angelus"},        // SI_ANGELUS
     {10, false, "\xba\xed\xb7\xb9\xbd\xcc.tga", "Bless"},                 // SI_BLESSING
-    {11, true, "", "Signm"},                                             // SI_SIGNUMCRUCIS (debuff, no .tga)
+    {11, true, "\xbd\xc3\xb1\xd7\xb3\xd1\xc5\xa9\xb7\xe7\xbd\xc3\xbd\xba.tga", "Signm"},                                             // SI_SIGNUMCRUCIS (debuff, no .tga)
     {12, false, "\xb9\xce\xc3\xb8\xbc\xba\xc1\xf5\xb0\xa1.tga", "AGI+"},   // SI_INCREASEAGI
     {13, true, "\xb9\xce\xc3\xb8\xbc\xba\xb0\xa8\xbc\xd2.tga", "AGI-"},    // SI_DECREASEAGI (debuff)
     {14, false, "\xbd\xbd\xb7\xce\xbf\xec\xc6\xf7\xc0\xcc\xc1\xf0.tga", "SlowP"},  // SI_SLOWPOISON
@@ -457,7 +457,7 @@ const StatusDef kStatusDefs[] = {
     {36, true, "\xb9\xab\xb0\xd4\x39\x30\xc0\xcc\xbb\xf3.tga", "Wt90%"},  // SI_WEIGHTOVER90 (>=90%)
     // S. batch: show these as labelled chips (no .tga wired yet -> real icons are a content follow-up).
     {27, false, "\xb6\xf3\xc0\xcc\xb5\xf9.tga", "Peco"},  // SI_RIDING -- peco mount icon (roBrowser StatusInfo cp949; S. pointed at the GRF file)
-    {37, false, "", "ASPD+", ui::rgba(180, 150, 0, 175)},   // Concentration Potion -> yellow chip (S.)
+    {37, false, "\xb0\xf8\xbc\xd3\xb9\xb0\xbe\xe0.tga", "ASPD+", ui::rgba(180, 150, 0, 175)},   // Concentration Potion -> yellow chip (S.)
     {38, false, "", "Awake", ui::rgba(0, 145, 45, 175)},    // Awakening Potion -> green chip (S.)
     {39, false, "", "Bserk", ui::rgba(175, 35, 35, 175)},   // Berserk Potion -> red chip (S.)
     {58, false, "\xbf\xc0\xc5\xe4\xb0\xa1\xb5\xe5.tga", "AGuard"},               // SI_AUTOGUARD (오토가드.tga, S.)
@@ -465,12 +465,12 @@ const StatusDef kStatusDefs[] = {
     {62, false, "\xb5\xf0\xc6\xe6\xb4\xf5.tga", "Defend"},                       // SI_DEFENDER defence aura (디펜더.tga, S.)
     {110, false, "icon05.tga", "Assum"},  // SI_ASSUMPTIO -- icon at data/texture/effect/icon05.tga in our GRF (S. screenshot)
     // More 2nd-class buff chips (no .tga wired -> labelled chip; SI_ indices from server status.h).
-    {61, false, "", "Provid"},   // SI_PROVIDENCE (CR_PROVIDENCE)
+    {61, false, "\xbd\xc5\xc0\xc7\xb6\xe6.tga", "Provid"},   // SI_PROVIDENCE (CR_PROVIDENCE)
     {86, false, "", "Fury"},     // SI_EXPLOSIONSPIRITS (MO fury / explosion spirits)
-    {115, false, "", "TrueSt"},  // SI_TRUESIGHT
-    {116, false, "", "WindWk"},  // SI_WINDWALK
-    {117, false, "", "Meltdn"},  // SI_MELTDOWN
-    {118, false, "", "CartBs"},  // SI_CARTBOOST
+    {115, false, "icon09.tga", "TrueSt"},  // SI_TRUESIGHT
+    {116, false, "icon06.tga", "WindWk"},  // SI_WINDWALK
+    {117, false, "icon03.tga", "Meltdn"},  // SI_MELTDOWN
+    {118, false, "icon07.tga", "CartBs"},  // SI_CARTBOOST
 
     // Imported from roBrowser StatusConst+StatusInfo (SC name->id + icon .tga), intersected with
     // the .tga actually present in GRO/data.grf (S.: "GRO.grf - подтяни ещё иконки статусов"). Buff/
@@ -538,6 +538,38 @@ const StatusDef kStatusDefs[] = {
     {274, false, "dex_gogi.tga", "Food_Dex_Ca"},
     {275, false, "int_gogi.tga", "Food_Int_Ca"},
     {276, false, "luk_gogi.tga", "Food_Luk_Ca"},
+    // 18.12 rbl sweep (S.: do all): statuses the server sends that had no entry -> no icon at all.
+    // Icons from roBrowser StatusInfo.js, each verified present in the GRF (97 bd_undead.tga is not -> chip).
+    {41, false, "\xb9\xce\xc3\xb8\xbc\xba\xc1\xf5\xb0\xa1.tga", "Speed"},
+    {42, false, "\xb9\xce\xc3\xb8\xbc\xba\xc1\xf5\xb0\xa1.tga", "Speed"},
+    {97, false, "", "Undead"},
+    {104, false, "icon10.tga", "Parrying"},
+    {106, false, "icon08.tga", "Tension Rel"},
+    {112, false, "i_\xc0\xe5\xc6\xc7.tga", "Land Endow"},
+    {114, false, "i_\xc4\xa1\xb5\xb6.tga", "EDP"},
+    {121, false, "icon01.tga", "Marionette"},
+    {122, false, "icon01.tga", "Marionette"},
+    {124, true, "\xc3\xe2\xc7\xf7\xbb\xf3\xc5\xc2.tga", "Bleeding"},
+    {125, true, "\xb0\xfc\xc0\xfd\xb0\xf8\xb0\xdd.tga", "Joint Beat"},
+    {130, false, "\xbe\xf6\xb8\xb6\xbe\xc6\xba\xfc\xbb\xe7\xb6\xfb\xc7\xd8\xbf\xe4.tga", "Mom & Dad"},
+    {135, false, "i_stormkick.tga", "Tornado Rdy"},
+    {145, false, "i_run.tga", "Spurt"},
+    {146, false, "\xc4\xb3\xbd\xc3\xb0\xa9\xbf\xca\xbc\xd3\xbc\xba\xba\xce\xbf\xa9.tga", "Dark Weapon"},
+    {147, false, "\xbe\xc6\xb5\xe5\xb7\xb9\xb3\xaf\xb8\xb0\xb7\xaf\xbd\xac.tga", "Full Adren"},
+    {181, false, "i_\xc7\xc1\xb8\xae\xc0\xfa\xba\xea.tga", "Preserve"},
+    {182, false, "i_\xc3\xbc\xc0\xcc\xbd\xba\xc8\xfb.tga", "STR Up"},
+    {186, false, "i_\xb4\xf5\xba\xed\xc4\xb3\xbd\xba\xc6\xc3.tga", "Double Cast"},
+    {191, true, "i_\xc5\xb8\xb7\xce\xc4\xab\xb5\xe5.tga", "Tarot Card"},
+    {205, false, "\xb1\xdb\xb7\xce\xb8\xae\xbe\xc6.tga", "Happy Break"},
+    {206, false, "i_maemi.tga", "Utsusemi"},
+    {210, false, "i_accuracy.tga", "Accuracy"},
+    {247, false, "gogi.tga", "Food_Flee"},
+    {248, false, "gogi.tga", "Food_Hit"},
+    {249, false, "gogi.tga", "Food_Cri"},
+    {250, false, "exp.tga", "Exp Boost"},
+    {251, false, "death.tga", "Life Insur"},
+    {252, false, "item.tga", "Item Boost"},
+    {282, true, "slowcast.tga", "Slow Cast"},
     {286, true, "criticalwound.tga", "Critical Wo"},
     {291, false, "\xb8\xb6\xb9\xfd\xb9\xe6\xbe\xee\xc6\xf7\xbc\xc7.tga", "Magic Armor"},
     {351, true, "frostmisty.tga", "Freezing St"},

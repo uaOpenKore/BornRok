@@ -26284,7 +26284,10 @@ void GameScene::render(Application& app) {
             const float bw = skillTreeView_ ? 7.0f * kTreeCell + 24.0f : 280.0f, rowH = 40.0f;
             const float kSkHdr = 18.0f;  // skill-point summary header below the titlebar (#skills)
             // Resizable height (S.): visRows from the corner grip, default ~11 rows (the old fixed size).
-            const int visRows = winRows_[WIN_SKILLS] > 0 ? std::clamp(winRows_[WIN_SKILLS], 3, 20) : 11;
+            // The height follows the content (S. 18.12: «окно по высоте автоматом растягивалось на весь список до
+            // максимума»): every skill row, up to what fits on the screen; the rest scrolls.
+            const int fitRows = std::max(3, static_cast<int>((static_cast<float>(uiH) - 150.0f - kSkinTitleH - kSkHdr) / rowH));
+            const int visRows = std::clamp(static_cast<int>(skills_.size()), 3, fitRows);
             // tree view: as tall as the whole tree (up to the screen), so the transcendent block isn't hidden
             // below an unnoticed scroll (S. 18.12: «нету скиллов хай профы»)
             const float bh = skillTreeView_
@@ -26408,7 +26411,6 @@ void GameScene::render(Application& app) {
             }
             if (shown == 0)
                 font.draw(sb, bx + 14.0f, y + 3.0f, 1.3f, ui::color::kWinTextDim, tr("skill.none"));
-            resizeGrip(WIN_SKILLS, bx, by, bw, bh, cy + 2.0f, rowH);
             }  // list view
         }
 

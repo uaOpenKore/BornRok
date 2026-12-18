@@ -28478,7 +28478,7 @@ void GameScene::render(Application& app) {
             winRect_[WIN_GUILD][0] = bx; winRect_[WIN_GUILD][1] = by;
             winRect_[WIN_GUILD][2] = gw; winRect_[WIN_GUILD][3] = gh; winShown_[WIN_GUILD] = true;
             ScopedLayer deafGuild(*this, sb, uin, WIN_GUILD, false);  // top window captures clicks (S.: не проваливать)
-            const std::string gtitle = guildInfo_.name.empty() ? std::string("Guild") : guildInfo_.name;
+            const std::string gtitle = guildInfo_.name.empty() ? tr("gld.guild") : guildInfo_.name;
             if (winTitlebar(WIN_GUILD, gw, gtitle)) guildOpen_ = false;
             ui::frameBody(sb, bx, by, gw, gh, kSkinTitleH);  // window background (S.), style A
             winBlock(bx, by, gw, gh);  // block world clicks/hover under the whole window (S.)
@@ -28535,22 +28535,22 @@ void GameScene::render(Application& app) {
                 for (const net::GuildMember& gm : guildMembers_)
                     if (gm.online) ++online;
                 std::vector<std::string> info = {
-                    "Guild Name : " + guildInfo_.name,
-                    "Guild Lv : " + std::to_string(guildInfo_.level),
-                    "Guild Master : " + (gMaster.empty() ? std::string("-") : gMaster),
-                    "Guildsmen : " + std::to_string(guildInfo_.members) + " / " +
+                    tr("gld.name") + " : " + guildInfo_.name,
+                    tr("gld.level") + " : " + std::to_string(guildInfo_.level),
+                    tr("gld.master") + " : " + (gMaster.empty() ? std::string("-") : gMaster),
+                    tr("gld.members") + " : " + std::to_string(guildInfo_.members) + " / " +
                         std::to_string(guildInfo_.maxMembers) + "   ON " + std::to_string(online),
-                    "Avg Lv : " + std::to_string(guildInfo_.avgLevel),
-                    "Territory : " +
-                        (guildInfo_.castles.empty() ? std::string("None Taken") : guildInfo_.castles),
+                    tr("gld.avg_lv") + " : " + std::to_string(guildInfo_.avgLevel),
+                    tr("gld.territory") + " : " +
+                        (guildInfo_.castles.empty() ? tr("gld.none_taken") : guildInfo_.castles),
                     "EXP : " + std::to_string(guildInfo_.exp),
-                    "Tax Point : " + std::to_string(guildInfo_.tax) + "%",
+                    tr("gld.tax") + " : " + std::to_string(guildInfo_.tax) + "%",
                     "",
                 };
                 // Alliances/antagonists from 0x14c (split by the opposition flag). (S.)
                 bool anyAlly = false, anyEnemy = false;
                 std::vector<int> relOf(info.size(), -1);  // info line -> guildAllies_ index (the master picks one)
-                info.push_back("Alliances :");
+                info.push_back(tr("gld.allies") + " :");
                 relOf.push_back(-1);
                 for (usize ai = 0; ai < guildAllies_.size(); ++ai)
                     if (!guildAllies_[ai].enemy) {
@@ -28558,8 +28558,8 @@ void GameScene::render(Application& app) {
                         relOf.push_back(static_cast<int>(ai));
                         anyAlly = true;
                     }
-                if (!anyAlly) info.back() = "Alliances : (none)";
-                info.push_back("Antagonists :");
+                if (!anyAlly) info.back() = tr("gld.allies") + " : ("+tr("gld.none")+")";
+                info.push_back(tr("gld.enemies") + " :");
                 relOf.push_back(-1);
                 for (usize ai = 0; ai < guildAllies_.size(); ++ai)
                     if (guildAllies_[ai].enemy) {
@@ -28567,7 +28567,7 @@ void GameScene::render(Application& app) {
                         relOf.push_back(static_cast<int>(ai));
                         anyEnemy = true;
                     }
-                if (!anyEnemy) info.back() = "Antagonists : (none)";
+                if (!anyEnemy) info.back() = tr("gld.enemies") + " : ("+tr("gld.none")+")";
                 if (guildRelSel_ >= static_cast<int>(guildAllies_.size())) guildRelSel_ = -1;
                 // Emblem top-right of the panel.
                 if (auto eit = guildEmblems_.find(guildId_); eit != guildEmblems_.end() && eit->second.valid())
@@ -28640,10 +28640,10 @@ void GameScene::render(Application& app) {
                 }
                 if (infMaster && guildRelSel_ >= 0) {
                     const net::GuildAlly& ga = guildAllies_[static_cast<usize>(guildRelSel_)];
-                    const std::string label = guildRelConfirm_ ? (ga.enemy ? "Sure? End war" : "Sure? Break")
-                                                               : (ga.enemy ? "End war" : "Break alliance");
+                    const std::string label = guildRelConfirm_ ? (ga.enemy ? tr("gld.sure_end_war") : tr("gld.sure_break"))
+                                                               : (ga.enemy ? tr("gld.end_war") : tr("gld.break_ally"));
                     if (ui::button(sb, font, uin, cx + (gw - 16.0f) - 140.0f, panelY + panelH - 22.0f, 128.0f, 20.0f,
-                                   label, 0.9f)) {
+                                   label, std::min(0.9f, 120.0f / std::max(1.0f, font.width(label, 1.0f))))) {
                         if (!guildRelConfirm_) {
                             guildRelConfirm_ = true;  // a second click sends
                         } else {
@@ -28655,9 +28655,9 @@ void GameScene::render(Application& app) {
                 }
                 vscroll(total, rows);
                 if (guildInfo_.id == 0)
-                    font.draw(sb, px, panelY + panelH - 16.0f, 1.0f, ui::color::kWinTextDim, "(not in a guild)");
+                    font.draw(sb, px, panelY + panelH - 16.0f, 1.0f, ui::color::kWinTextDim, tr("gld.not_in"));
             } else if (guildTab_ == 1) {  // Members
-                font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, "Name / Position / Job / Lv");
+                font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, tr("gld.hdr_members"));
                 const int rows = static_cast<int>((panelH - 46.0f) / 16.0f);  // the action bar below the list
                 const int n = static_cast<int>(guildMembers_.size());
                 if (guildMemberSel_ >= n) guildMemberSel_ = -1;
@@ -28702,7 +28702,7 @@ void GameScene::render(Application& app) {
                 }
                 vscroll(n, rows);
                 if (n == 0)
-                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, "(no members loaded)");
+                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, tr("gld.no_members"));
                 // Action bar for the picked member. Offline: no whisper / party / friend (the server only answers
                 // "not online"); the master can expel anyone but himself (second click confirms; 0x15b).
                 if (guildMemberSel_ >= 0) {
@@ -28713,29 +28713,30 @@ void GameScene::render(Application& app) {
                     font.draw(sb, ax, ay + 3.0f, 0.85f, ui::color::kWinText, m.name);
                     ax += 120.0f;
                     if (!me && m.online) {
-                        if (ui::button(sb, font, uin, ax, ay, 62.0f, 20.0f, "Whisper", 0.85f)) {
+                        if (ui::button(sb, font, uin, ax, ay, 62.0f, 20.0f, tr("gld.whisper"), std::min(0.85f, 54.0f / std::max(1.0f, font.width(tr("gld.whisper"), 1.0f))))) {
                             chatInput_.value = "/w " + m.name + " ";
                             chatInput_.caret = chatInput_.value.size();
                             chatFocused_ = true;
                         }
                         ax += 66.0f;
-                        if (ui::button(sb, font, uin, ax, ay, 52.0f, 20.0f, "Party", 0.85f)) {
+                        if (ui::button(sb, font, uin, ax, ay, 52.0f, 20.0f, tr("gld.party"), std::min(0.85f, 44.0f / std::max(1.0f, font.width(tr("gld.party"), 1.0f))))) {
                             conn_.send(net::buildPartyInvite(m.accountId));
-                            pushChatToast("Party invite sent: " + m.name, ui::color::kWinText);
+                            pushChatToast(tr("gld.party_sent") + " " + m.name, ui::color::kWinText);
                         }
                         ax += 56.0f;
-                        if (ui::button(sb, font, uin, ax, ay, 52.0f, 20.0f, "Friend", 0.85f)) {
+                        if (ui::button(sb, font, uin, ax, ay, 52.0f, 20.0f, tr("gld.friend"), std::min(0.85f, 44.0f / std::max(1.0f, font.width(tr("gld.friend"), 1.0f))))) {
                             conn_.send(net::buildAddFriend(m.name));
-                            pushChatToast("Friend request sent: " + m.name, ui::color::kWinText);
+                            pushChatToast(tr("gld.friend_sent") + " " + m.name, ui::color::kWinText);
                         }
                         ax += 56.0f;
                     } else if (!me) {
-                        font.draw(sb, ax, ay + 3.0f, 0.8f, ui::color::kWinTextDim, "offline");
+                        font.draw(sb, ax, ay + 3.0f, 0.8f, ui::color::kWinTextDim, tr("gld.offline"));
                         ax += 60.0f;
                     }
                     if (memMaster && !me &&
                         ui::button(sb, font, uin, cx + (gw - 16.0f) - 84.0f, ay, 76.0f, 20.0f,
-                                   guildExpelConfirm_ ? "Sure?" : "Expel", 0.85f)) {
+                                   guildExpelConfirm_ ? tr("gld.sure") : tr("gld.expel"),
+                                   std::min(0.85f, 68.0f / std::max(1.0f, font.width(guildExpelConfirm_ ? tr("gld.sure") : tr("gld.expel"), 1.0f))))) {
                         if (!guildExpelConfirm_) {
                             guildExpelConfirm_ = true;
                         } else {
@@ -28747,7 +28748,7 @@ void GameScene::render(Application& app) {
                 }
             } else if (guildTab_ == 2) {  // Position: title + invite/punish perms + tax (master edits)
                 font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim,
-                          "Title / Invite / Punish / Tax");
+                          tr("gld.hdr_positions"));
                 const bool isMaster = !guildMembers_.empty() &&
                                       guildMembers_[0].accountId == app.session().accountId;  // member[0] = master
                 const int rows = static_cast<int>((panelH - 26.0f) / 16.0f);
@@ -28763,7 +28764,7 @@ void GameScene::render(Application& app) {
                     // Title: master clicks to rename via an inline field (Enter sends 0x161). (S.)
                     if (guildPosEdit_ == static_cast<int>(gp.id)) {
                         guildPosField_.fontScale = 1.0f;
-                        guildPosField_.draw(sb, font, px, yy - 2.0f, 140.0f, 14.0f, true, time_, "title");
+                        guildPosField_.draw(sb, font, px, yy - 2.0f, 140.0f, 14.0f, true, time_, tr("gld.title_ph"));
                         if (guildPosField_.update(uin, true)) {
                             gp.name = guildPosField_.value;
                             conn_.send(net::buildGuildChangePosition(gp.id, gp.canInvite, gp.canPunish,
@@ -28772,7 +28773,7 @@ void GameScene::render(Application& app) {
                         }
                     } else {
                         font.draw(sb, px, yy, 0.85f, ui::color::kWinText,
-                                  gp.name.empty() ? ("Position " + std::to_string(gp.id)) : gp.name);
+                                  gp.name.empty() ? (tr("gld.position") + " " + std::to_string(gp.id)) : gp.name);
                         if (isMaster && uin.mousePressed && uin.hit(px, yy - 1.0f, 140.0f, 14.0f)) {
                             guildPosEdit_ = static_cast<int>(gp.id);
                             guildPosField_.value = gp.name;
@@ -28781,7 +28782,7 @@ void GameScene::render(Application& app) {
                     }
                     auto cell = [&](float cxp, bool on) -> bool {
                         font.draw(sb, cxp, yy, 0.85f, on ? ui::rgba(40, 150, 60, 255) : ui::color::kWinTextDim,
-                                  on ? "yes" : "no");
+                                  on ? tr("gld.yes") : tr("gld.no"));
                         return isMaster && uin.mousePressed && uin.hit(cxp - 2.0f, yy - 1.0f, 38.0f, 14.0f);
                     };
                     bool changed = false;
@@ -28806,13 +28807,13 @@ void GameScene::render(Application& app) {
                 }
                 vscroll(n, rows);
                 if (guildPositions_.empty())
-                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, "(no positions loaded)");
+                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, tr("gld.no_positions"));
                 else
                     font.draw(sb, px, panelY + panelH - 12.0f, 0.8f, ui::color::kWinTextDim,
-                              isMaster ? "click yes/no or tax% to change" : "(master only)");
+                              isMaster ? tr("gld.pos_hint") : tr("gld.master_only"));
             } else if (guildTab_ == 4) {  // Expel history
                 font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim,
-                          "Name / The Reason of Expulsion");
+                          tr("gld.hdr_expel"));
                 float yy = panelY + 22.0f;
                 for (const net::GuildExpel& e : guildExpels_) {
                     if (yy > panelY + panelH - 14.0f) break;
@@ -28821,7 +28822,7 @@ void GameScene::render(Application& app) {
                     yy += 16.0f;
                 }
                 if (guildExpels_.empty())
-                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, "(none)");
+                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, "(" + tr("gld.none") + ")");
             } else if (guildTab_ == 5) {  // Notice
                 const bool ntMaster = !guildMembers_.empty() &&
                                       guildMembers_[0].accountId == app.session().accountId;  // member[0] = master
@@ -28838,7 +28839,7 @@ void GameScene::render(Application& app) {
                         if (uin.mousePressed && uin.hit(px, panelY + 18.0f, nfW, 16.0f))
                             guildNoticeFocus_ = 0;
                         guildNoticeSubjField_.draw(sb, font, px, panelY + 18.0f, nfW, 16.0f, foc, time_,
-                                                   "subject");
+                                                   tr("gld.subject_ph"));
                         guildNoticeSubjField_.update(uin, guildNoticeFocus_ == 0);
                     }
                     font.draw(sb, px, panelY + 42.0f, 0.8f, ui::color::kWinTextDim, tr("guild.notice"));
@@ -28848,7 +28849,7 @@ void GameScene::render(Application& app) {
                         if (uin.mousePressed && uin.hit(px, panelY + 56.0f, nfW, 16.0f))
                             guildNoticeFocus_ = 1;
                         guildNoticeBodyField_.draw(sb, font, px, panelY + 56.0f, nfW, 16.0f, foc, time_,
-                                                   "notice text");
+                                                   tr("gld.notice_ph"));
                         guildNoticeBodyField_.update(uin, guildNoticeFocus_ == 1);
                     }
                     if (ui::button(sb, font, uin, px, panelY + panelH - 24.0f, 60.0f, 18.0f, tr("common.save"), 1.0f)) {
@@ -28862,7 +28863,7 @@ void GameScene::render(Application& app) {
                         guildNoticeEdit_ = false;
                 } else {
                     font.draw(sb, px, panelY + 8.0f, 1.05f, ui::color::kWinText,
-                              guildNoticeSubj_.empty() ? "(no notice)" : guildNoticeSubj_);
+                              guildNoticeSubj_.empty() ? tr("gld.no_notice") : guildNoticeSubj_);
                     // Wrap the body to the panel width (~46 chars/line at this scale).
                     const std::string& b = guildNoticeBody_;
                     float yy = panelY + 30.0f;
@@ -28872,7 +28873,7 @@ void GameScene::render(Application& app) {
                     }
                     if (ntMaster)
                         font.draw(sb, px, panelY + panelH - 38.0f, 0.8f, ui::color::kWinTextDim,
-                                  "(double-click or Edit to change)");
+                                  tr("gld.notice_hint"));
                     // Master enters edit via the Edit button OR a double-click on the notice area (S.:
                     // "даблклик не вызывает поле ввода").
                     const bool editBtn =
@@ -28890,7 +28891,7 @@ void GameScene::render(Application& app) {
                     }
                 }
             } else {  // Skill: the guild skill tree (0x0162) + the guild's spare skill points
-                font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, "Skill / Lv");
+                font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, tr("gld.hdr_skills"));
                 const bool skMaster = !guildMembers_.empty() &&
                                       guildMembers_[0].accountId == app.session().accountId;  // member[0] = master
                 const int rows = static_cast<int>((panelH - 38.0f) / 16.0f);
@@ -28942,9 +28943,9 @@ void GameScene::render(Application& app) {
                 }
                 vscroll(n, rows);
                 if (n == 0)
-                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, "(no guild skills)");
+                    font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, tr("gld.no_skills"));
                 font.draw(sb, px, panelY + panelH - 14.0f, 0.9f, ui::color::kWinTextDim,
-                          "SkillPoint : " + std::to_string(guildSkillPoint_));
+                          tr("gld.skill_points") + " : " + std::to_string(guildSkillPoint_));
             }
             if (guildId_ != 0 &&
                 ui::button(sb, font, uin, bx + 8.0f, by + gh - 30.0f, 90.0f, 24.0f, tr("common.leave"), 1.1f))

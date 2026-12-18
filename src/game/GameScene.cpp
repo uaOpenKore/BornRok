@@ -2239,9 +2239,12 @@ constexpr float kMobSink = 0.05f;
 // top, draw the window name on the left and a close button on the right. Returns true if
 // close was clicked. The window's content should be drawn kSkinTitleH below `by`. Returns
 // false (draws nothing) if the titlebar skin isn't loaded, so callers fall back.
-// Chat text outline, 2 px (S. 18.12: «черный контур увеличить на 1пх»): the 1 px ring + the 2 px cross.
-constexpr std::pair<float, float> kChatOutline[] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1},
-                                                    {1, 1}, {-2, 0}, {2, 0}, {0, -2}, {0, 2}};
+// Chat text outline: a full solid 2 px ring (S. 18.12: «черный контур увеличить на 1пх», then «обводку
+// усилить ещё») -- every offset within 2 px except the 4 far corners, drawn opaque.
+constexpr std::pair<float, float> kChatOutline[] = {
+    {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
+    {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-2, -1}, {-2, 1}, {2, -1}, {2, 1},
+    {-1, -2}, {1, -2}, {-1, 2}, {1, 2}, {-1.5f, -1.5f}, {1.5f, -1.5f}, {-1.5f, 1.5f}, {1.5f, 1.5f}};
 constexpr float kSkinTitleH = 17.0f;  // titlebar_mid height
 bool skinTitlebar(Application& app, float bx, float by, float w, const std::string& title) {
     // The RO title-bar ramp + close box, drawn (S. 18.12: classic RO in HD, RO colours) instead of the
@@ -23678,7 +23681,7 @@ void GameScene::render(Application& app) {
                     const u32 tc = ui::rgba(static_cast<u8>(it->color & 0xFF),
                                             static_cast<u8>((it->color >> 8) & 0xFF),
                                             static_cast<u8>((it->color >> 16) & 0xFF), a);
-                    const u32 oc = ui::rgba(0, 0, 0, static_cast<u8>(f * 235.0f + 0.5f));  // outline
+                    const u32 oc = ui::rgba(0, 0, 0, static_cast<u8>(f * 255.0f + 0.5f));  // outline, opaque
                     for (const auto& [ox, oy] : kChatOutline) font.draw(sb, tx + ox, ty + oy, sc, oc, it->text);
                     font.draw(sb, tx, ty, sc, tc, it->text);
                 }
@@ -23817,7 +23820,7 @@ void GameScene::render(Application& app) {
             const int end = total - chatScroll_;  // one past the last visible line
             // Coloured text with a black outline so it reads over any backdrop (S.: контрастная обводка).
             auto drawOutlined = [&](float x, float y, const std::string& s, u32 c) {
-                const u32 o = ui::rgba(0, 0, 0, 235);
+                const u32 o = ui::rgba(0, 0, 0, 255);
                 for (const auto& [ox, oy] : kChatOutline) font.draw(sb, x + ox, y + oy, sc, o, s);
                 font.draw(sb, x, y, sc, c, s);
             };

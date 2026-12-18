@@ -30278,7 +30278,7 @@ void GameScene::drawMvpTimers(Application& app) {
     if (shown.size() > 8) shown.resize(8);
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
-    constexpr float kMvpFont = 0.9f;  // 11.4 px on screen: Font draws every size 3 px smaller (S. 16.12 + 18.12)
+    constexpr float kMvpFont = 0.9f;  // 11.7 px on screen: Font draws every size at 13/16 (S. 16.12 + 18.12)
     const float rowH = 14.0f, w = 230.0f, h = 22.0f + rowH * static_cast<float>(shown.size());
     const float x = (mmSize_ > 0.0f ? mmX_ + mmSize_ : static_cast<float>(lastViewW_) / app.uiScale()) - w;
     const float y = (mmSize_ > 0.0f ? std::max(mmY_ + mmSize_, statusBottom_) + 6.0f : 200.0f);

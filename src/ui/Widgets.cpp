@@ -131,6 +131,8 @@ bool button(SpriteBatch& sb, const Font& font, const InputState& in, float x, fl
     const bool down = hovered && in.mouseDown;
     bevel(sb, x, y, w, h, !enabled ? 3 : down ? 2 : hovered ? 1 : 0);
 
+    // a label never taller than ~60% of the button (S. 18.12: big 2.0 labels in small buttons)
+    textScale = std::min(textScale, h * 0.6f / (16.0f * Font::kSizeFactor));
     const float tw = font.width(label, textScale);
     const float th = 8.0f * textScale;
     font.draw(sb, x + (w - tw) * 0.5f, y + (h - th) * 0.5f, textScale,
@@ -478,7 +480,7 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
 
     // per-field size (default 2.0; chat fields smaller, S.), but never taller than the box allows (S. 18.12:
     // "в некоторых полях ввода шрифт крупный остался") -- about 70% of the field height in pixels
-    const float scale = std::min(fontScale, (h * 0.7f + 3.0f) / 16.0f);  // Font draws 16*scale-3 px
+    const float scale = std::min(fontScale, h * 0.7f / (16.0f * Font::kSizeFactor));  // text <= 70% of h
     const float pad = 6.0f;
     const float ty = y + (h - 8.0f * scale) * 0.5f;
 

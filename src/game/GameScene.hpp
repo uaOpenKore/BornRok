@@ -1230,7 +1230,21 @@ private:
     // SI_ on/off accurately — no duration guessing needed (S.: "длительность статусов можешь брать с
     // сервера" -> use the explicit flag=0). Track only aura-relevant SI_ per non-self gid; dropped on
     // flag-off / vanish (0x80) / map change. Self is driven by activeStatus_.
-    std::unordered_map<u32, std::set<u16>> unitStatus_;  // gid -> active aura SI_ (allies)
+    std::unordered_map<u32, std::set<u16>> unitStatus_;  // gid -> active aura / look SI_ (other units)
+    // rbl EntityRender renderSecondBody: Assumptio's halo and the afterimage trail (EF_MAKEBLUR) of the quickens,
+    // Overthrust, Explosion Spirits, Berserk (snapshots while walking, 80 ms apart, 5 kept, 400 ms each) and
+    // Bunsinjyutsu (white, while attacking, 560 ms apart). gid -> its snapshots.
+    struct TrailSnap { Vec3 pos; u8 dir; Anim anim; double clock, animStart, walkDist, at; };
+    struct Trail { std::deque<TrailSnap> snaps; double last = 0.0; };
+    std::unordered_map<u32, Trail> trails_;
+    bool statusOn(u32 gid, bool self, u16 si) const {
+        if (self) return activeStatus_.count(si) != 0;
+        auto it = unitStatus_.find(gid);
+        return it != unitStatus_.end() && it->second.count(si) != 0;
+    }
+    void drawSecondBody(const WorldSpritePass& pass, CharacterActor& sp, u32 gid, bool self, const Vec3& drawPos,
+                        u8 dir, Anim anim, double clock, double animStart, float alpha, float scale, bool onTop,
+                        const Vec3& light);
     // gid -> SI_ with an icon, for the Party list. 0x196 is AREA: we only see a member's buffs while they are
     // in view, and the server does not resend them on re-entry, so the set is dropped when they leave view.
     std::unordered_map<u32, std::set<u16>> partyStatus_;

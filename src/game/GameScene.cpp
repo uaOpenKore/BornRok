@@ -996,9 +996,19 @@ float effectRenderIntensity(const char* effect) {
 
 // #146 Persistent buff auras: SI_ status index -> aura glow colour (return false = no aura). Shared by
 // the self path (activeStatus_) and the ally path (unitStatus_). Extend as S. confirms colours.
+// Statuses roBrowser draws on the body itself (EntityRender renderSecondBody / StatusChangeEffects): the afterimage
+// trail (2 Two-Hand Quicken, 68 Spear Quicken, 161 One-Hand Quicken, 25 Overthrust, 188 Max Overthrust, 86 Explosion
+// Spirits, 107 Berserk; 207 Bunsinjyutsu white while attacking), 110 Assumptio's halo, 107 Berserk's red body. Energy
+// Coat (31) and LK Concentration (105) keep S.'s own looks.
+bool isLookStatus(u16 si) {
+    switch (si) {
+        case 2: case 25: case 68: case 86: case 107: case 110: case 161: case 188: case 207: return true;
+        default: return false;
+    }
+}
+
 bool statusAuraColor(u16 si, float& r, float& g, float& b) {
     switch (si) {
-        case 110: r = 1.0f; g = 1.0f;  b = 1.0f;  return true;  // SI_ASSUMPTIO: white
         case 19:  r = 1.0f; g = 0.92f; b = 0.55f; return true;  // SI_KYRIE: pale gold
         case 116: r = 1.0f; g = 0.85f; b = 0.2f;  return true;  // SI_WINDWALK: yellow (S.: "жёлтый статус")
         default:  return false;
@@ -4756,6 +4766,40 @@ void GameScene::pumpAuth(Application& app) {
     }
 }
 
+void GameScene::drawSecondBody(const WorldSpritePass& pass, CharacterActor& sp, u32 gid, bool self,
+                               const Vec3& drawPos, u8 dir, Anim anim, double clock, double animStart, float alpha,
+                               float scale, bool onTop, const Vec3& light) {
+    const bool bunsin = statusOn(gid, self, 207);
+    const bool trail = bunsin || statusOn(gid, self, 2) || statusOn(gid, self, 68) || statusOn(gid, self, 161) ||
+                       statusOn(gid, self, 25) || statusOn(gid, self, 188) || statusOn(gid, self, 86) ||
+                       statusOn(gid, self, 107);
+    const bool halo = statusOn(gid, self, 110);
+    if (!trail) trails_.erase(gid);
+    if (!trail && !halo) return;
+    sp.setFrameSounds(false);  // the copies make no sound (the body's draw turns it back on)
+    if (halo)  // the body again, white, 0.6 alpha, 1.15 times the size, light added, behind it
+        sp.renderWorld(pass, drawPos, dir, anim, clock, animStart, 0.0f, 0.6f * alpha, scale * 1.15f, false, true,
+                       onTop, false, 0.0f, Vec3{1.0f, 1.0f, 1.0f});
+    if (!trail) return;
+    Trail& t = trails_[gid];
+    const bool capture = bunsin ? (anim == Anim::Attack || anim == Anim::Cast) : anim == Anim::Walk;
+    if (capture && time_ - t.last > (bunsin ? 0.56 : 0.08)) {
+        t.snaps.push_front({drawPos, dir, anim, clock, animStart, sp.walkDist(), time_});
+        t.last = time_;
+        if (t.snaps.size() > 5) t.snaps.pop_back();
+    }
+    for (const TrailSnap& s : t.snaps) {  // 0.4 alpha fading out over 400 ms, in the body's own colour
+        const double age = time_ - s.at;
+        if (age > 0.4) continue;
+        const float a = static_cast<float>(0.4 * (1.0 - age / 0.4));
+        if (a <= 0.05f) continue;
+        sp.setGhostWalkDist(s.walkDist);
+        sp.renderWorld(pass, s.pos, s.dir, s.anim, s.clock, s.animStart, 0.0f, a * alpha, scale, false, false, false,
+                       false, 0.0f, bunsin ? Vec3{1.0f, 1.0f, 1.0f} : light);
+    }
+    sp.setGhostWalkDist(-1.0);
+}
+
 void GameScene::fireAilmentOnset(Application& app, const Vec3& at, u16 o1o, u16 o2o,
                                  u16 o1n, u16 o2n, u32 gid) {
     // As roBrowser's EntityState.js (updateBodyState / updateHealthState): the sounds of a state coming or
@@ -5160,6 +5204,7 @@ void GameScene::pumpStream(Application& app) {
                     spiritBalls_.erase(gid);  // drop this unit's spheres/devotion when it leaves view
                     devotion_.erase(gid);
                     unitStatus_.erase(gid);   // and its buff auras (#146)
+                    trails_.erase(gid);       // and its afterimages
                     partyStatus_.erase(gid);  // and its Party-list buff icons
                     if (gid == attackTarget_) attackTarget_ = 0;  // target died/left
                     if (gid == hoveredGid_) hoveredGid_ = 0;
@@ -9923,7 +9968,7 @@ void GameScene::pumpStream(Application& app) {
                     // Track the player's active buff/debuff statuses for the on-screen icon row. Also track
                     // SI_AURABLADE(103, gold tint) and SI_TRICKDEAD(29, play-dead pose) even without an icon.
                     if (gid == app.session().accountId &&
-                        (statusDef(type) || type == 103 || type == 29 || type == 116)) {  // 116=WindWalk (yellow aura)
+                        (statusDef(type) || type == 103 || type == 29 || type == 116 || isLookStatus(type))) {  // 116=WindWalk (yellow aura)
                         if (flag) activeStatus_.insert(type);
                         else activeStatus_.erase(type);
                     }
@@ -9939,7 +9984,8 @@ void GameScene::pumpStream(Application& app) {
                     }
                     if (gid != app.session().accountId) {
                         float ar, ag, ab;
-                        if (statusAuraColor(type, ar, ag, ab) || type == 103) {  // 103=Aura Blade: gold tint, no aura
+                        // 103 Aura Blade gold / 105 LK Concentration red tint; the rbl looks (isLookStatus)
+                        if (statusAuraColor(type, ar, ag, ab) || type == 103 || type == 105 || isLookStatus(type)) {
                             if (flag) unitStatus_[gid].insert(type);
                             else {
                                 auto it = unitStatus_.find(gid);
@@ -9951,6 +9997,14 @@ void GameScene::pumpStream(Application& app) {
                         }
                     }
                     if (type == 95 && !flag) npcStops_.erase(gid);  // SI_STOP off: NPC Stop's sprite goes
+                    if (type == 86) {  // rbl StatusChangeEffects: Explosion Spirits keeps EF_GUMGANG's bubbles on while on
+                        if (flag) {
+                            if (gid == app.session().accountId) playClientEffect(app, 203u, gid, playerPos_);
+                            else if (auto it = actors_.find(gid); it != actors_.end()) playClientEffect(app, 203u, gid, it->second.pos);
+                        } else {
+                            std::erase_if(steelBubbles_, [&](const SteelFx& s) { return s.gid == gid; });
+                        }
+                    }
                     // Some statuses have their OWN cast visual the original exe plays when the
                     // buff lands (not a skill-cast .str). Energy Coat = the blue energy-shield
                     // flash (EFFECTID 169). Play it once on the status turning ON, at the target.
@@ -10626,6 +10680,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     skillShouts_.clear();  // and any overhead skill-name yells
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
+    trails_.clear();
     killTouched_.clear();
     partyStatus_.clear();
     mapPvpType_ = 0;       // reset pvp/gvg state; the new map re-sends 0x199 if it's a pvp/gvg map (S.)
@@ -20311,18 +20366,20 @@ void GameScene::render(Application& app) {
                                            : a.info.dir);
                 {
                     a.sprite.setFrameInterp(app.animInterp());  // char/mob frame interpolation (S.)
+                    Vec3 aLight = hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
+                                                    bodyFlicker(kv.first, renderer_.lightAt(a.pos.x, a.pos.z)),
+                                                    a.info.opt1, a.info.opt2),
+                                                    statusOn(kv.first, false, 103)),
+                                                    statusOn(kv.first, false, 105)),
+                                                a.hurtStart, time_);
+                    if (statusOn(kv.first, false, 107))  // Berserk: EF_REDBODY (rbl Body.js, 255 100 100)
+                        aLight = Vec3{aLight.x, aLight.y * 100.0f / 255.0f, aLight.z * 100.0f / 255.0f};
+                    const float aScale = babyScale(a.info.class_) * bodyScale(kv.first);  // baby classes 0.8x (roBrowser)
+                    drawSecondBody(pass, a.sprite, kv.first, false, drawPos, f, anim, aClock, animStart,
+                                   alpha * bodyAlpha(kv.first), aScale, onTop, aLight);
                     a.sprite.setFrameSounds(!isPetActor(kv.first));
                     a.sprite.renderWorld(pass, drawPos, f, anim, aClock, animStart, 0.0f, alpha * bodyAlpha(kv.first),
-                                         babyScale(a.info.class_) * bodyScale(kv.first),  // baby classes 0.8x (roBrowser)
-                                         false, false, onTop, false, 0.0f,
-                                         hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
-                                                         bodyFlicker(kv.first, renderer_.lightAt(a.pos.x, a.pos.z)),
-                                                         a.info.opt1, a.info.opt2),
-                                                         [&]{ auto it = unitStatus_.find(kv.first);
-                                                              return it != unitStatus_.end() && it->second.count(103) != 0; }()),
-                                                         [&]{ auto it = unitStatus_.find(kv.first);
-                                                              return it != unitStatus_.end() && it->second.count(105) != 0; }()),
-                                                       a.hurtStart, time_));
+                                         aScale, false, false, onTop, false, 0.0f, aLight);
                     playFrameSounds(app, a.sprite, a.pos, a.info.pc, a.info.weapon);  // shadow dim (#118) + ailment tint + Aura Blade gold + Concentration red + hit flash (#147)
                 }
                 if (a.info.pc && cartInFront)
@@ -20441,6 +20498,8 @@ void GameScene::render(Application& app) {
                                        activeStatus_.count(103) != 0),
                                        activeStatus_.count(105) != 0),
                                      playerHurtStart_, time_);  // shadow dim + ailment tint + Aura Blade + Concentration + hit flash (#147)
+                    if (activeStatus_.count(107))  // Berserk: EF_REDBODY (rbl Body.js, 255 100 100)
+                        meLight = Vec3{meLight.x, meLight.y * 100.0f / 255.0f, meLight.z * 100.0f / 255.0f};
                     // Energy Coat (SI_ENERGYCOAT 31): the real kRO look (S. reference screenshot) is a
                     // CHARACTER-SPRITE effect, NOT a .str -- the char darkens (dark red) and leaves a
                     // repeating RISING afterimage silhouette of itself ("след от чара повторяющийся, как
@@ -20458,6 +20517,9 @@ void GameScene::render(Application& app) {
                         }
                         meLight = Vec3{meLight.x * 0.55f, meLight.y * 0.40f, meLight.z * 0.45f};  // darken the char
                     }
+                    drawSecondBody(pass, player_, app.session().accountId, true, meDrawPos, f, anim, meClock, animStart,
+                                   meAlpha, babyScale(app.session().charClass) * bodyScale(app.session().accountId),
+                                   meOnTop, meLight);
                     player_.setFrameSounds(true);
                     player_.renderWorld(pass, meDrawPos, f, anim, meClock, animStart, 0.0f, meAlpha,
                                         babyScale(app.session().charClass) * bodyScale(app.session().accountId),  // baby = 0.8x

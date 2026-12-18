@@ -171,6 +171,10 @@ public:
     // render notes the sound events of the body frames passed since the last one ("atk" included: the attacker's
     // weapon sound); takeFrameSounds hands them over and clears them.
     void setFrameSounds(bool on) { frameSounds_ = on; }
+    // Afterimages (rbl renderSecondBody's trail): the ground walked so far, and a draw of an old snapshot that
+    // takes its walk frame from `d` without touching the actor's own walk count (< 0: back to normal).
+    double walkDist() const { return walkDist_; }
+    void setGhostWalkDist(double d) { ghostWalkDist_ = d; }
     std::vector<std::string> takeFrameSounds() {
         std::vector<std::string> out;
         out.swap(pendingSounds_);
@@ -351,6 +355,7 @@ private:
     int attackMotion_ = 5;   // the attack motion whose frames actually carry the weapon
     float attackScale_ = 1.0f;  // setAttackSpeedScale
     bool frameSounds_ = false;
+    double ghostWalkDist_ = -1.0;
     int soundAction_ = -1, soundFrame_ = -1;
     double soundStart_ = -1.0;
     std::vector<std::string> pendingSounds_;

@@ -2244,7 +2244,8 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     // the count restarting with each walk. The feet's XZ moves 0.5 world per GAT cell. Not for the shared cart
     // sprite (holdIdle_), which keeps the clock. A jump of more than 3 cells (a snap / warp) is not walked.
     const bool walkByDist = anim == Anim::Walk && !holdIdle_;
-    if (walkByDist) {
+    const bool ghost = ghostWalkDist_ >= 0.0;  // an afterimage: its own walked distance, the actor's left alone
+    if (walkByDist && !ghost) {
         if (!walking_) walkDist_ = 0.0;
         else {
             const float dx = feetWorld.x - lastFeetX_, dz = feetWorld.z - lastFeetZ_;
@@ -2253,7 +2254,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         }
         lastFeetX_ = feetWorld.x, lastFeetZ_ = feetWorld.z;
     }
-    walking_ = walkByDist;
+    if (!ghost) walking_ = walkByDist;
     const int nf = static_cast<int>(aa.frames.size());
     int frame = 0;
     // A PC body and any Sit hold frame 0 (the RO idle body is static bar the head's
@@ -2274,7 +2275,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     int frameNext = -1;
     if (nf > 0 && !holds) {
         if (walkByDist) {
-            const double phase = walkDist_ * 7.4 / std::max(1.0, static_cast<double>(aa.delay > 0.0f ? aa.delay : 6.0f));
+            const double phase = (ghost ? ghostWalkDist_ : walkDist_) * 7.4 / std::max(1.0, static_cast<double>(aa.delay > 0.0f ? aa.delay : 6.0f));
             frame = static_cast<int>(phase) % nf;
             if (doInterp && nf > 1) { frac = static_cast<float>(phase - std::floor(phase)); frameNext = (frame + 1) % nf; }
         } else if (loops && monLoopAnim) {

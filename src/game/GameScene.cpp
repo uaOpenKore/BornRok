@@ -26883,8 +26883,7 @@ void GameScene::render(Application& app) {
                 const net::CraftItem& ci = craftList_.items[static_cast<usize>(idx)];
                 const float ry = listTop + static_cast<float>(r) * rowH;
                 const bool hov = uin.hit(bx + 6.0f, ry, bw - 24.0f, rowH - 2.0f);
-                ui::panel(sb, bx + 6.0f, ry, bw - 24.0f, rowH - 2.0f,
-                          hov ? ui::color::kWinButtonHi : ui::color::kWinButton);  // S.: white rows, not blue
+                ui::bevel(sb, bx + 6.0f, ry, bw - 24.0f, rowH - 2.0f, hov ? 1 : 0);  // rounded RO button rows (S. 18.12)
                 std::string nm = app.itemDb().name(ci.nameid);
                 if (nm.empty()) nm = "#" + std::to_string(ci.nameid);
                 font.draw(sb, bx + 12.0f, ry + 4.0f, 0.95f, ui::color::kWinText, nm);
@@ -29116,16 +29115,16 @@ void GameScene::render(Application& app) {
         } else {
             const int vis = static_cast<int>(std::min<usize>(rows.size(), 12));
             const float rowH = 30.0f, dw = 262.0f;
-            const float dh = ui::kTitleBarH + static_cast<float>(vis) * rowH + 10.0f;
+            const float dh = kSkinTitleH + static_cast<float>(vis) * rowH + 10.0f;
             const float dx = (static_cast<float>(uiW) - dw) * 0.5f;
             const float dy = (static_cast<float>(uiH) - dh) * 0.5f;
-            ui::frame(sb, dx, dy, dw, dh);
-            font.draw(sb, dx + 8.0f, dy + 6.0f, 1.1f, ui::color::kWinText, tr("identify.title"));
-            if (ui::button(sb, font, uin, dx + dw - 26.0f, dy + 4.0f, 22.0f, 20.0f, "X", 1.1f)) {
+            // the window look every window has (S. 18.12): RO title bar with its close box + light body
+            ui::frameBody(sb, dx, dy, dw, dh, kSkinTitleH);
+            if (ui::titleBar(sb, font, uin, dx, dy, dw, kSkinTitleH, tr("identify.title"), true)) {
                 identifyOpen_ = false;
                 identifyList_.clear();
             }
-            float ry = dy + ui::kTitleBarH + 4.0f;
+            float ry = dy + kSkinTitleH + 5.0f;
             for (int i = 0; i < vis; ++i) {
                 const u16 idx = rows[static_cast<usize>(i)].first;
                 const net::InvItem* iv = rows[static_cast<usize>(i)].second;
@@ -29167,7 +29166,8 @@ void GameScene::render(Application& app) {
         if (din.escape || (din.mousePressed && !inside && !din.mouseDoubleClick)) {
             dropDialogOpen_ = false;  // click outside / Esc cancels
         } else {
-            ui::frame(sb, dx, dy, dw, dh);
+            // the window look every window has (S. 18.12): RO title bar + light body; title + close drawn below
+            ui::frameBody(sb, dx, dy, dw, dh, kSkinTitleH);
             // the item comes from the container the action moves it OUT of (storage/cart actions named the
             // inventory item with the same index before)
             const auto& from = (dropAction_ == 2 || dropAction_ == 11) ? storage_
@@ -29196,7 +29196,7 @@ void GameScene::render(Application& app) {
                 case 12: dTitle = "Store " + nm; break;        // cart -> storage
                 default: dTitle = "Drop " + nm; break;         // bag -> map
             }
-            font.draw(sb, dx + 10.0f, dy + 8.0f, 1.2f, ui::color::kWinText, dTitle);
+            if (ui::titleBar(sb, font, din, dx, dy, dw, kSkinTitleH, dTitle, true)) dropDialogOpen_ = false;
             // Quantity: a typeable field (S.: a real input, not "1/17"), with [-]/[+] either side
             // and the wheel. Keep only digits; the field, buttons and wheel stay in sync; clamp to
             // [1, max] (an empty field means "still typing" and drops 1 if OK'd as-is).

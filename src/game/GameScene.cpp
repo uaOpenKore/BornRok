@@ -25035,7 +25035,7 @@ void GameScene::render(Application& app) {
             const auto st0 = myVendStart_.find(v.index);
             const int total = st0 != myVendStart_.end() ? st0->second : v.amount;
             const int sold = std::max(0, total - static_cast<int>(v.amount));
-            const std::string info = (sold > 0 ? "sold " + std::to_string(sold) + "/" + std::to_string(total)
+            const std::string info = (sold > 0 ? tr("vend.sold") + " " + std::to_string(sold) + "/" + std::to_string(total)
                                                : "x" + std::to_string(v.amount)) +
                                      "   " + std::to_string(v.price) + "z";
             font.draw(sb, bx + bw - font.width(info, 1.0f) - 12.0f, ry + 4.0f, 1.0f,
@@ -25044,7 +25044,7 @@ void GameScene::render(Application& app) {
         // Earned: the zeny the shop brought (the server pays it with its vending tax taken off).
         const long earned = static_cast<long>(zeny_) - static_cast<long>(myVendZeny0_);
         font.draw(sb, bx + 10.0f, by + bh - 56.0f, 1.0f, ui::color::kZeny,
-                  "Earned: " + std::to_string(std::max(0L, earned)) + " z");
+                  tr("vend.earned") + ": " + std::to_string(std::max(0L, earned)) + " z");
         if (ui::button(sb, font, app.input(), bx + (bw - 100.0f) * 0.5f, by + bh - 34.0f, 100.0f, 26.0f,
                        tr("win.close"), 1.5f)) {
             conn_.send(net::buildVendingCloseStore());

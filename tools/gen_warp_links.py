@@ -13,7 +13,11 @@ WARP = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+)(?:,\d+)?\t+warp\t+
 
 # A warp made as a script (S. 17.12: pay_dun03 -> pay_dun04 is "script payd04r 45,2,2,{ ... warp "pay_dun04",x,y }",
 # a random spot of four): an OnTouch script with the warp sprite (45) whose warps all go to one map.
-SCRIPT45 = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+),\d+\t+script\t+[^\t]+\t+(45|111),(?:\d+,\d+,)?\{")
+SCRIPT45 = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+),\d+\t+script\t+[^\t]+\t+(45|111|-1),(?:\d+,\d+,?)?\{")
+# ...and an invisible touch area (sprite -1) only for these dungeon passages (S. 18.12 «да»): taken all, the
+# job-quest traps would add ~50 false links.
+TOUCH_PAIRS = {("jupe_gate", "juperos_02"), ("juperos_02", "jupe_gate"), ("juperos_01", "juperos_02"),
+               ("spl_fild01", "nyd_dun01"), ("mosk_in", "mosk_dun02")}
 # ...and a clicked hidden NPC (sprite 111) whose warps all go to one OTHER map (S. 18.12: the mosk_dun01/02/03
 # milestones, "Step forward." -> warp "mosk_dun02",165,30 -- the only way between those dungeons, so without them
 # the client never put them side by side). Same-map 111 jumps (castle switches) are left out.
@@ -61,7 +65,8 @@ def load_npc(path):
                 fm, x, y, sprite, dests = script
                 maps = {d[0] for d in dests}
                 # one map only (a random spot on it, as pay_dun03 -> pay_dun04); not a menu of places
-                if len(maps) == 1 and not maps & {"savepoint", "random"} and (sprite == "45" or fm not in maps):
+                if len(maps) == 1 and not maps & {"savepoint", "random"} and (sprite == "45" or (sprite == "111" and fm not in maps)
+                                                                     or (sprite == "-1" and (fm, next(iter(maps))) in TOUCH_PAIRS)):
                     to, tx, ty = dests[0]
                     links.add((fm, x, y, to, tx, ty))
                 script = None

@@ -1,5 +1,5 @@
 // Auto-generated from the server's warp portals (tools/gen_warp_links.py) -- do not edit.
-// 3512 portals on 543 maps, sorted by map then cell.
+// 3518 portals on 543 maps, sorted by map then cell.
 #include "world/WarpLinks.hpp"
 
 #include <algorithm>
@@ -1292,11 +1292,15 @@ static const WarpLink kWarpLinks[] = {
     {"jupe_gate", 28, 30, "jupe_area1", 115, 158},
     {"jupe_gate", 28, 146, "jupe_area1", 101, 222},
     {"jupe_gate", 49, 55, "jupe_ele_r", 49, 30},
+    {"jupe_gate", 49, 168, "juperos_02", 129, 147},
+    {"jupe_gate", 50, 171, "juperos_02", 130, 142},
     {"jupe_gate", 71, 30, "jupe_area2", 48, 158},
     {"jupe_gate", 71, 146, "jupe_area2", 62, 222},
     {"juperos_01", 50, 250, "jupe_cave", 29, 52},
+    {"juperos_01", 100, 91, "juperos_02", 128, 278},
     {"juperos_02", 33, 59, "juperos_01", 120, 72},
     {"juperos_02", 33, 60, "juperos_01", 99, 88},
+    {"juperos_02", 129, 150, "jupe_gate", 49, 162},
     {"kh_dun01", 3, 234, "yuno_fild08", 74, 174},
     {"kh_dun01", 44, 203, "kh_dun02", 41, 198},
     {"kh_dun01", 63, 7, "kh_dun01", 227, 176},
@@ -2024,6 +2028,7 @@ static const WarpLink kWarpLinks[] = {
     {"mosk_in", 211, 111, "moscovia", 253, 179},
     {"mosk_in", 214, 252, "moscovia", 203, 96},
     {"mosk_in", 215, 36, "mosk_dun02", 53, 217},
+    {"mosk_in", 215, 46, "mosk_dun02", 53, 217},
     {"mosk_in", 220, 273, "mosk_in", 152, 275},
     {"mosk_in", 222, 128, "mosk_in", 288, 118},
     {"mosk_in", 288, 116, "mosk_in", 222, 126},
@@ -3086,6 +3091,7 @@ static const WarpLink kWarpLinks[] = {
     {"schg_cas05", 119, 4, "sch_gld", 71, 315},
     {"schg_cas05", 275, 240, "schg_cas05", 120, 7},
     {"spl_fild01", 289, 28, "spl_fild02", 292, 377},
+    {"spl_fild01", 375, 109, "nyd_dun01", 72, 125},
     {"spl_fild02", 6, 241, "splendide", 386, 251},
     {"spl_fild02", 103, 30, "spl_fild03", 99, 370},
     {"spl_fild02", 293, 379, "spl_fild01", 289, 30},

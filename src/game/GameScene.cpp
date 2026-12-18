@@ -131,6 +131,8 @@ constexpr usize kMaxStandbyDeep = 18;
 // with half the memory free (S. 17.12 «при наличии 50% свободных ресурсов озу и врам»): three steps by the graph,
 // in a soft mode (one thread, one map in 5 s), up to 26 maps -- the texture count (kDeepTexLoad) still has the last word
 constexpr double kDeep3Room = 0.50;
+// how many steps by the graph with that much room: 3 -> 4 (S. 19.12 «увеличить глубину графа на ещё одного соседа»)
+constexpr int kDeepSteps = 4;
 constexpr usize kMaxStandbyDeep3 = 26;
 // bgfx holds a fixed number of textures for everything (4096 by default, 16384 in our port since 0.0.630; S. 17.12 log:
 // 3514 with 18 maps held): no neighbour's neighbour loaded past kDeepTexLoad of it, and past kDeepTexKeep the maps out
@@ -10866,7 +10868,7 @@ void GameScene::updatePrefetch(Application& app) {
                        // a neighbour's neighbour (or 3 steps away) asked for with room to spare: still that near
                        // (S. 17.12 log: 77 of them dropped on arrival, moc_fild06 five times over)
                        if (!prefetchSrv_.empty() &&
-                           graphDepth(cur, prefetchSrv_) <= (memShare_ < kDeep3Room ? 3 : memShare_ < kDeepRoom ? 2 : 1))
+                           graphDepth(cur, prefetchSrv_) <= (memShare_ < kDeep3Room ? kDeepSteps : memShare_ < kDeepRoom ? 2 : 1))
                            return false;
                        return true;
                    }()) {
@@ -11180,7 +11182,7 @@ void GameScene::updatePrefetch(Application& app) {
             // глубже, до 85%»): a neighbour's neighbour on the world map, the nearest first, its footprint permitting;
             // with half the memory free one step further (S. 17.12 «при наличии 50% свободных ресурсов»), a nearer
             // step always first
-            const int maxDepth = memShare_ < kDeep3Room ? 3 : 2;
+            const int maxDepth = memShare_ < kDeep3Room ? kDeepSteps : 2;
             std::set<std::string> seen{srv};
             std::vector<std::string> ring{srv};
             float bestDeepD = std::numeric_limits<float>::max();
@@ -11233,8 +11235,8 @@ void GameScene::updatePrefetch(Application& app) {
         log::info("[seamless] player {},{} on '{}': {} '{}' on the world map{}; preparing '{}' in the "
                   "background ({} cells away; {} in standby){}",
                   px, py, srv,
-                  deepPick ? (deepDepth >= 3 ? "3 steps away (soft: 1 thread, 20 s after the last)" : "a neighbour's neighbour (soft: 1 thread, 10 s after the last)")
-                           : "neighbour",
+                  deepPick ? (deepDepth >= 3 ? std::to_string(deepDepth) + " steps away (soft: 1 thread, 20 s after the last)" : std::string("a neighbour's neighbour (soft: 1 thread, 10 s after the last)"))
+                           : std::string("neighbour"),
                   diagSrv,
                   deepPick ? " (memory " + std::to_string(static_cast<int>(memShare_ * 100.0)) + "%)" : " (no portal to it)",
                   bestName, static_cast<int>(sheetCells), standby_.size(), memHalf_ ? "; half-size textures" : "");
@@ -11881,7 +11883,7 @@ int GameScene::graphDepth(const std::string& srv, const std::string& to) const {
     if (srv == to) return 0;
     std::set<std::string> seen{srv};
     std::vector<std::string> ring{srv};
-    for (int d = 1; d <= 4 && !ring.empty(); ++d) {
+    for (int d = 1; d <= kDeepSteps + 1 && !ring.empty(); ++d) {
         std::vector<std::string> next;
         for (const std::string& m : ring) {
             std::vector<std::string> ns = warp_neighbors(m);
@@ -12267,7 +12269,7 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
                                 [](const StandbyMap& a, const StandbyMap& b) { return a.usedAt < b.usedAt; });
     if (pick == standby_.end()) return false;
     const int pd = depth[pick->name];
-    const std::string steps = pd >= 9 ? "5+" : std::to_string(pd);
+    const std::string steps = pd >= 9 ? std::to_string(kDeepSteps + 2) + "+" : std::to_string(pd);
     const int sharePct = static_cast<int>(memShare_ * 100.0);
     if (pickFar >= 1e8f)
         log::info("[seamless] freeing '{}' (not drawn beside '{}', {} step(s) by the graph; {} in standby; memory {}%)",

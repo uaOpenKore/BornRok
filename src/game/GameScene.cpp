@@ -11988,7 +11988,7 @@ void GameScene::checkMemLimits(Application& app) {
     const MemInfo mi = readMemInfo();
     const i64 priv = readProcessPrivateBytes();
     const double ramLimit = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) * 1024.0 * app.maxRamPct() / 100.0 : 0.0;
-    double vramUsed = 0.0, vramLimit = 0.0;
+    double vramUsed = 0.0, vramLimit = 0.0, driverUsed = 0.0;
     if (const bgfx::Stats* st = bgfx::getStats()) {
         // what we hold (textures + render targets), not the driver's figure: on Vulkan that one never comes down when
         // maps are freed (S. 17.12 log: 4.1-4.8 GB through every free) -> the limit was reached for good and every
@@ -11996,6 +11996,24 @@ void GameScene::checkMemLimits(Application& app) {
         vramUsed = static_cast<double>(std::max<i64>(0, bgfxc::textureMemory(*st)) +
                                        std::max<i64>(0, bgfxc::renderTargetMemory(*st)));
         if (st->gpuMemoryMax > 0) vramLimit = static_cast<double>(st->gpuMemoryMax) * app.maxVramPct() / 100.0;
+        driverUsed = static_cast<double>(std::max<i64>(0, st->gpuMemoryUsed));
+    }
+    // The driver's own figure also holds what ours does not count (vertex/index/instance buffers of ~25 seamless
+    // neighbours, ~1 GB): S. 18.12 GTX 1060 6 GB log, textures+targets 4.8 GB = 94 % of our limit (no freeing yet),
+    // the driver 5781 / 5314 MB -> VK_ERROR_DEVICE_LOST. Over 95 % of the driver's budget (or of our limit) free by
+    // that figure too -- once per growth: on Vulkan it does not come down after freeing, so a second round needs it
+    // to have grown by 128 MB since the last one, else everything would be freed again and again.
+    double driverNeed = 0.0;
+    if (vramLimit > 0.0 && driverUsed > 0.0) {
+        const double cap = std::min(vramLimit, 0.95 * vramLimit * 100.0 / std::max(1, app.maxVramPct()));
+        if (driverUsed < 0.85 * cap) driverEvictAt_ = 0.0;
+        if (driverUsed > cap && driverUsed > driverEvictAt_ + 134217728.0) {
+            driverNeed = driverUsed - 0.90 * cap;
+            driverEvictAt_ = driverUsed;
+            log::info("[mem] video memory by the driver {} / {} MB over the limit (ours: {} MB held): freeing {} MB",
+                      static_cast<i64>(driverUsed / 1048576.0), static_cast<i64>(cap / 1048576.0),
+                      static_cast<i64>(vramUsed / 1048576.0), static_cast<i64>(driverNeed / 1048576.0));
+        }
     }
     double ramShare = ramLimit > 0.0 && priv > 0 ? static_cast<double>(priv) / ramLimit : 0.0;
     // F4 (S. 17.12): at 97 % of the RAM limit the decoded sound clips go first, the longest unused (not asked for
@@ -12020,7 +12038,7 @@ void GameScene::checkMemLimits(Application& app) {
         shared_tex::Stats ts = shared_tex::stats();
         u64 idleSpr = CharacterActor::idleBytes() + idleWarmBytes();  // + icons and .str effects not asked for 3 s
         const double top = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
-        if (top >= 0.97) texEvicting_ = true;
+        if (top >= 0.97 || driverNeed > 0.0) texEvicting_ = true;
         const bgfx::Stats* bst = bgfx::getStats();
         const usize texCount = bst ? bst->numTextures : 0;
         const usize texMax = bgfxMaxTextures();  // bgfx's textures for everything (4096 stock, 16384 ours)
@@ -12029,7 +12047,7 @@ void GameScene::checkMemLimits(Application& app) {
         const bool overCap = vramLimit <= 0.0 && ts.freeBytes > kFreeCapNoLimit;
         if (overCap) texEvicting_ = true;
         if (texEvicting_ && vramLimit > 0.0 && (ts.freeTextures > 0 || idleSpr > 0)) {
-            const double need = vramUsed - 0.93 * vramLimit;
+            const double need = std::max(vramUsed - 0.93 * vramLimit, driverNeed);
             std::vector<std::pair<double, u64>> ages;  // idle seconds, bytes
             shared_tex::freeAges(ages);
             const usize nMap = ages.size();
@@ -12084,7 +12102,8 @@ void GameScene::checkMemLimits(Application& app) {
         vramUsed = std::max(0.0, vramUsed - static_cast<double>(ts.freeBytes + idleSpr));
     }
     const double vramShare = vramLimit > 0.0 ? vramUsed / vramLimit : 0.0;
-    const double share = std::max(ramShare, vramShare);
+    // over the driver's figure: the standby maps go too (memPressure_ from 97 %), as many as the free textures did not cover
+    const double share = std::max({ramShare, vramShare, driverNeed > 0.0 ? 0.98 : 0.0});
     memShare_ = share;
     // what the map freed held, once it is really gone (a busy one is destroyed later; bgfx frees a frame after)
     memRamLimit_ = ramLimit;

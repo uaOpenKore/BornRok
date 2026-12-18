@@ -24534,7 +24534,7 @@ void GameScene::render(Application& app) {
             }
             if (rn - shopScroll_ > visRows)
                 font.draw(sb, lpx + 4.0f, listTop + listH - 13.0f, 0.95f, ui::color::kWinTextDim,
-                          "(+" + std::to_string(rn - shopScroll_ - visRows) + " more)");
+                          "(+" + std::to_string(rn - shopScroll_ - visRows) + " " + tr("shop.more") + ")");
             // RIGHT: the cart (rows with qty > 0), scrollable via shopCartScroll_. Double-click -> remove.
             int cidx = 0;  // running position among the qty>0 rows
             for (int i = 0; i < n && i < static_cast<int>(shopQty_.size()); ++i) {
@@ -24614,8 +24614,8 @@ void GameScene::render(Application& app) {
                 for (int i = 0; i < static_cast<int>(shopQty_.size()) && i < n; ++i)
                     if (shopQty_[i] > 0)
                         addW += static_cast<long>(std::max(0, embedded_item_weight(shopBuy_[i].nameid))) * shopQty_[i];
-                if (total > static_cast<long>(zeny_)) { cantBuy = true; why = "not enough zeny"; }
-                else if (maxWeight_ > 0 && static_cast<long>(weight_) + addW > maxWeight_) { cantBuy = true; why = "too heavy"; }
+                if (total > static_cast<long>(zeny_)) { cantBuy = true; why = tr("shop.no_zeny"); }
+                else if (maxWeight_ > 0 && static_cast<long>(weight_) + addW > maxWeight_) { cantBuy = true; why = tr("shop.too_heavy"); }
             }
             font.draw(sb, bx + pad, by + bh - 30.0f, 1.3f, cantBuy ? ui::rgba(220, 60, 50, 255) : ui::color::kZeny,
                       tr("shop.total") + ": " + std::to_string(total) + " Zeny" + (cantBuy ? "  (" + why + ")" : std::string()));
@@ -24738,7 +24738,7 @@ void GameScene::render(Application& app) {
         }
         if (n - vendingScroll_ > visRows)
             font.draw(sb, lpx + 4.0f, listTop + listH - 13.0f, 0.95f, ui::color::kWinTextDim,
-                      "(+" + std::to_string(n - vendingScroll_ - visRows) + " more)");
+                      "(+" + std::to_string(n - vendingScroll_ - visRows) + " " + tr("shop.more") + ")");
         // RIGHT: the cart (rows with qty > 0). Double-click -> remove.
         int crow = 0;
         for (int i = 0; i < n && i < static_cast<int>(vendingQty_.size()); ++i) {

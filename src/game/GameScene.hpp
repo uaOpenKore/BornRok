@@ -68,6 +68,8 @@ struct MapActor {
     double hurtStart = 0;    // when the flinch began (duration = dmotion from the 0x8a packet)
     double dyingUntil = 0;   // >0: playing the death motion; erase once time passes it
     bool sitting = false;    // sit/stand posture, reconciled from ZC_NOTIFY_ACT (type 2/3)
+    double stoneAt = 0;      // >0: petrified (opt1 STONE) since then -- its animation stands still at that moment
+    double frozenAt = 0;     // >0: frozen (opt1 FREEZE) since then -- the ice block plays once from it
     Vec3 fan{0, 0, 0};       // drawn offset of a monster sharing its cell with others (fanned out, see update)
     Vec3 fanDrawn{0, 0, 0};  // pos as update left it (pos + fan); differs -> a packet re-set pos since
     // A unit seen beyond a portal (0x7b01, S. 2026-12-17): the server map it stands on ("" = on ours), when last
@@ -1314,6 +1316,7 @@ private:
     bool playerFalcon_ = false;    // our own falcon state (from SI_FALCON status-load, sent to self)
     bool playerHasCart_ = false;   // our own pushcart state (from the cart-list / cart-off packets)
     u32 playerOption_ = 0;         // our own option bits (cart/falcon/riding) for the equip remove button
+    double playerStoneAt_ = 0, playerFrozenAt_ = 0;  // as MapActor::stoneAt / frozenAt, for us
     u16 playerOpt1_ = 0, playerOpt2_ = 0;  // our own ailment state (opt1 body / opt2 health) for the status row
     bool night_ = false;           // server day/night state (SI_NIGHT via clif_status_load)
     float nightLevel_ = 0.0f;      // eased 0..1 dim level toward night_, for a smooth dusk/dawn

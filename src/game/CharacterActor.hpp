@@ -53,7 +53,8 @@ struct WorldSpritePass {
 // hurt=3, dead=4), so the mapping lives in renderWorld where the type is known.
 // Effect = a single-action looping sprite (e.g. the warp-portal swirl): motion 0,
 // played as a continuous loop rather than the static idle frame.
-enum class Anim { Idle, Walk, Attack, Hurt, Sit, Dead, Effect, Cast, Ready };
+// Frozen: a frozen unit (opt1 FREEZE) -- a PC holds frame 0 of action 9 (rbl ACTION.FREEZE2), a monster its idle.
+enum class Anim { Idle, Walk, Attack, Hurt, Sit, Dead, Effect, Cast, Ready, Frozen };
 
 // Register a GRF-driven fallback for player body-sprite folder names: called once by Application
 // after the GRF's job-name lua tables load. Classes absent from CharacterActor's hardcoded table

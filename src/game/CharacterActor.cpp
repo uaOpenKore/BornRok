@@ -2214,6 +2214,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
                        : (anim == Anim::Hurt)   ? (isPlayer_ ? 6 : 3)
                        : (anim == Anim::Sit)    ? 2
                        : (anim == Anim::Dead)   ? (isPlayer_ ? 8 : 4)
+                       : (anim == Anim::Frozen) ? (isPlayer_ ? 9 : idleMotion_)  // rbl FREEZE2 (PC 9; a mob keeps its idle)
                        : (anim == Anim::Idle)   ? (isPlayer_ ? 0 : idleMotion_)  // player idles relaxed (0)
                                                 : 0;
     int action = motion * 8 + (dir & 7);
@@ -2261,7 +2262,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     // action for non-PC entities). Attack/Hurt/Dead play once from animStart and clamp.
     // holdIdle_ (the merchant cart): a non-player companion that must FREEZE when the owner stands
     // still — RO spins the pushcart wheels only while walking (S.: "телега крутит колёсами стоя").
-    const bool holds = anim == Anim::Sit || (anim == Anim::Idle && isPlayer_) ||
+    const bool holds = anim == Anim::Sit || anim == Anim::Frozen || (anim == Anim::Idle && isPlayer_) ||
                        (anim == Anim::Ready && isPlayer_) ||
                        (anim == Anim::Idle && holdIdle_);   // cart idle = static
     const bool loops = anim == Anim::Walk || anim == Anim::Effect || anim == Anim::Cast ||

@@ -4758,26 +4758,34 @@ void GameScene::pumpAuth(Application& app) {
 
 void GameScene::fireAilmentOnset(Application& app, const Vec3& at, u16 o1o, u16 o2o,
                                  u16 o1n, u16 o2n, u32 gid) {
-    auto play = [&](u16 fxId, const char* wav) {
-        if (fxId)
-            if (const char* s = effectFxStr(fxId))
-                if (skillEffect(app, s) || skillEffectPending(app, s)) skillFx_.push_back({at, time_, s, gid});  // follow the afflicted unit
-        if (wav && *wav) playWorldSfx(app, wav, at);
-    };
+    // As roBrowser's EntityState.js (updateBodyState / updateHealthState): the sounds of a state coming or
+    // going. The marks that stay while it lasts (stun / sleep sprites, the curse sprite, Silence's "...", the
+    // ice block) are drawn from the state itself each frame (drawAilmentMarks), so a unit met already stunned
+    // shows them too; only the ice breaking, which outlives the state, is a one-off sprite here.
     if (o1n != o1o) {  // body state is a value (not a mask): one ailment at a time
-        switch (o1n) {
-            case 1: case 6: play(195, nullptr);                break;  // STONE/petrify -> stonecurse
-            case 2:         play(133, "_frozen_explosion.wav"); break; // FREEZE
-            case 3:         play(194, "_stun.wav");            break;  // STUN
-            case 4:         play(197, nullptr);                break;  // SLEEP
+        switch (o1o) {  // the one that ended
+            case 1: playWorldSfx(app, "_stone_explosion.wav", at); break;  // STONE
+            case 2: {                                                       // FREEZE: the ice breaks
+                playWorldSfx(app, "_frozen_explosion.wav", at);
+                SpriteFx s;  // AM_MAKE_ICEBREAKE_FFECT: action 1 of the ice sprite, a frame every 20 ms, once
+                s.gid = gid, s.pos = at, s.born = time_, s.action = 1, s.animSpeed = 1, s.life = 400;
+                s.sprite = "\xbe\xf3\xc0\xbd\xb6\xaf";  // ice sprite
+                spriteFxs_.push_back(s);
+                break;
+            }
+            default: break;
+        }
+        switch (o1n) {  // the one that began
+            case 6: playWorldSfx(app, "_stonecurse.wav", at); break;  // STONEWAIT (petrifying)
+            case 3: playWorldSfx(app, "_stun.wav", at); break;        // STUN
             default: break;
         }
     }
     const u16 fresh = static_cast<u16>(o2n & ~o2o);  // health state is a bitmask
-    if (fresh & 0x0001) play(192, "_poison.wav");  // POISON
-    if (fresh & 0x0002) play(0,   "_curse.wav");   // CURSE (colour-tint only, no .str)
-    if (fresh & 0x0004) play(193, nullptr);        // SILENCE
-    if (fresh & 0x0010) play(0,   "_blind.wav");   // BLIND
+    if (fresh & 0x0001) playWorldSfx(app, "_poison.wav", at);   // POISON
+    if (fresh & 0x0002) playWorldSfx(app, "_curse.wav", at);    // CURSE
+    if (fresh & 0x0004) playWorldSfx(app, "_silence.wav", at);  // SILENCE
+    if (fresh & 0x0010) playWorldSfx(app, "_blind.wav", at);    // BLIND
 }
 
 void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
@@ -20239,7 +20247,7 @@ void GameScene::render(Application& app) {
                 // Cast motion for ANY unit with an active cast bar (0x13e), same as the player (S.).
                 const auto aCast = castBars_.find(kv.first);
                 const bool aCasting = aCast != castBars_.end() && time_ < aCast->second.end;
-                const Anim anim = (a.dyingUntil > 0)       ? Anim::Dead
+                const Anim anim0 = (a.dyingUntil > 0)       ? Anim::Dead
                                   : a.move.active           ? Anim::Walk
                                   : (time_ >= a.hurtStart && time_ < a.hurtUntil) ? Anim::Hurt
                                   : aCasting                ? Anim::Cast
@@ -20247,6 +20255,10 @@ void GameScene::render(Application& app) {
                                   : a.sitting               ? Anim::Sit
                                   : (a.attackUntil > 0.0 && time_ < a.attackUntil + 5.0) ? Anim::Ready
                                                             : Anim::Idle;
+                // rbl EntityState.js: a frozen unit takes the FREEZE2 pose; a petrified one stands still where it was
+                const Anim anim = (anim0 != Anim::Dead && a.info.opt1 == 2) ? Anim::Frozen : anim0;
+                if (a.info.opt1 == 1) { if (a.stoneAt <= 0.0) a.stoneAt = time_; } else a.stoneAt = 0.0;
+                const double aClock = a.stoneAt > 0.0 ? a.stoneAt : time_;
                 const u8 f = spinFacing(kv.first, a.move.active ? walkOct(a.move.from, a.move.to) : faceDir(a.info.dir),
                                         anim == Anim::Idle || anim == Anim::Ready);
                 // Start of a once-played pose = its deadline minus the pose's duration,
@@ -20300,7 +20312,7 @@ void GameScene::render(Application& app) {
                 {
                     a.sprite.setFrameInterp(app.animInterp());  // char/mob frame interpolation (S.)
                     a.sprite.setFrameSounds(!isPetActor(kv.first));
-                    a.sprite.renderWorld(pass, drawPos, f, anim, time_, animStart, 0.0f, alpha * bodyAlpha(kv.first),
+                    a.sprite.renderWorld(pass, drawPos, f, anim, aClock, animStart, 0.0f, alpha * bodyAlpha(kv.first),
                                          babyScale(a.info.class_) * bodyScale(kv.first),  // baby classes 0.8x (roBrowser)
                                          false, false, onTop, false, 0.0f,
                                          hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
@@ -20352,7 +20364,7 @@ void GameScene::render(Application& app) {
                 if (trickDead) { playerMove_.active = false; haveWalkTarget_ = false; }
                 // Motion priority (S.'s table): dead > walk > hurt > cast(non-attack, 12) > attack(swing,
                 // 10/11) > sit > ready-standby(4, up to 5s after the last swing) > idle(0).
-                const Anim anim = trickDead                       ? Anim::Dead
+                const Anim anim0 = trickDead                       ? Anim::Dead
                                   : playerMove_.active            ? Anim::Walk
                                   : (time_ >= playerHurtStart_ && time_ < playerHurtUntil_) ? Anim::Hurt
                                   : casting                        ? Anim::Cast
@@ -20361,6 +20373,10 @@ void GameScene::render(Application& app) {
                                   : sitting_                       ? Anim::Sit
                                   : (playerAttackUntil_ > 0.0 && time_ < playerAttackUntil_ + 5.0) ? Anim::Ready
                                                                    : Anim::Idle;
+                // rbl EntityState.js: frozen -> the FREEZE2 pose; petrified -> the animation stands still
+                const Anim anim = (anim0 != Anim::Dead && playerOpt1_ == 2) ? Anim::Frozen : anim0;
+                if (playerOpt1_ == 1) { if (playerStoneAt_ <= 0.0) playerStoneAt_ = time_; } else playerStoneAt_ = 0.0;
+                const double meClock = playerStoneAt_ > 0.0 ? playerStoneAt_ : time_;
                 u8 f = playerMove_.active ? walkOct(playerMove_.from, playerMove_.to)
                                           : faceDir(auth_.dir);
                 if (faceLocked_) f = faceDir(lockedFace_);  // moonwalk back: keep facing forward (S.)
@@ -20443,7 +20459,7 @@ void GameScene::render(Application& app) {
                         meLight = Vec3{meLight.x * 0.55f, meLight.y * 0.40f, meLight.z * 0.45f};  // darken the char
                     }
                     player_.setFrameSounds(true);
-                    player_.renderWorld(pass, meDrawPos, f, anim, time_, animStart, 0.0f, meAlpha,
+                    player_.renderWorld(pass, meDrawPos, f, anim, meClock, animStart, 0.0f, meAlpha,
                                         babyScale(app.session().charClass) * bodyScale(app.session().accountId),  // baby = 0.8x
                                         false, false, meOnTop, false, 0.0f, meLight);
                     playFrameSounds(app, player_, playerPos_, true, app.session().charWeapon);
@@ -20638,6 +20654,48 @@ void GameScene::render(Application& app) {
                                        true, false, 0.0f, s.tint);
                     return false;
                 });
+            }
+            // Ailment marks kept while the state lasts (rbl EntityState.js updateBodyState / updateHealthState):
+            // status-stun / status-sleep 20 client units over the head, the curse sprite half see-through 15 up,
+            // Silence's "..." emotion (action 10) 20 up, and Freeze's ice block, played once from the freeze on.
+            {
+                auto look = [&](const char* name) -> CharacterActor* {
+                    std::unique_ptr<CharacterActor>& actor = spriteFxActors_[name];
+                    if (!actor) {
+                        actor = std::make_unique<CharacterActor>();
+                        if (!actor->loadActorAsync(app.vfs(), name))
+                            log::warn("ailment mark: '{}' NOT loadable -> {}", name,
+                                      CharacterActor::probeSpriteFiles(app.vfs(), name));
+                    }
+                    return actor->ready() ? actor.get() : nullptr;
+                };
+                auto mark = [&](const char* name, int action, double since, bool loop, const Vec3& pos, float lift,
+                                float alpha) {
+                    CharacterActor* s = look(name);
+                    if (!s) return;
+                    const int nf = s->actionFrames(action);
+                    if (nf <= 0) return;
+                    const double step = std::max(1.0, s->actionDelayMs(action));
+                    int frame = static_cast<int>(std::max(0.0, time_ - since) * 1000.0 / step);
+                    frame = loop ? frame % nf : std::min(frame, nf - 1);
+                    s->setFrameInterp(false);
+                    s->renderWorld(pass, Vec3{pos.x, pos.y + lift * cfx::kWorldPerUnit, pos.z}, static_cast<u8>(action),
+                                   Anim::Effect, s->effectFrameTime(action, frame), 0.0, 0.0f, alpha, 1.0f, true, false,
+                                   true, false, 0.0f);
+                };
+                auto marks = [&](const Vec3& pos, u16 o1, u16 o2, double& frozenAt) {
+                    if (o1 == 2) { if (frozenAt <= 0.0) frozenAt = time_; } else frozenAt = 0.0;
+                    if (o1 == 3) mark("status-stun", 0, 0.0, true, pos, 20.0f, 1.0f);
+                    else if (o1 == 4) mark("status-sleep", 0, 0.0, true, pos, 20.0f, 1.0f);
+                    else if (o1 == 2) mark("\xbe\xf3\xc0\xbd\xb6\xaf", 0, frozenAt, false, pos, 0.0f, 1.0f);  // ice
+                    if (o2 & 0x0002) mark("status-curse", 0, 0.0, true, pos, 15.0f, 0.5f);
+                    if (o2 & 0x0004) mark("emotion", 10, 0.0, true, pos, 20.0f, 1.0f);
+                };
+                if (haveAuth_ && !(playerOption_ & 0x40u)) marks(playerPos_, playerOpt1_, playerOpt2_, playerFrozenAt_);
+                for (auto& [mgid, ma] : actors_) {
+                    if ((ma.info.option & 0x46u) || ma.dyingUntil > 0.0) continue;  // hidden / cloaked / invisible / dying
+                    marks(ma.pos, ma.info.opt1, ma.info.opt2, ma.frozenAt);
+                }
             }
             // Enhance's pillar and streaks (EF_ENHANCE), where it was put.
             if (!enhances_.empty()) {

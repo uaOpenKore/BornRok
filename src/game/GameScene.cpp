@@ -15111,9 +15111,10 @@ void GameScene::drawBasicInfo(Application& app) {
         // Base / Job level + EXP — the baked panel is x9..197, y73..96 (S.: "полосок опыта нету").
         // Base / Job level + EXP: label left, a TALL bar right (S.: "вдвое выше"); the groove
         // keeps it visible at 0 exp; hovering shows the percentage "XX.YY%" (S. request).
-        auto expBar = [&](float ty, const char* lbl, i32 lvl, u32 cur, u32 nxt, u32 c) {
-            font.draw(sb, px + 14.0f, py + ty, 0.8f, ui::color::kWinText,  // 0.8: keep the label clear of the bar (S.)
-                      std::string(lbl) + std::to_string(lvl));
+        auto expBar = [&](float ty, const std::string& lbl, i32 lvl, u32 cur, u32 nxt, u32 c) {
+            const std::string t = lbl + " " + std::to_string(lvl);  // translated (S. 18.12); a long one shrinks to fit
+            const float ls = std::min(0.8f, 76.0f / std::max(1.0f, font.width(t, 1.0f)));
+            font.draw(sb, px + 14.0f, py + ty, ls, ui::color::kWinText, t);  // 0.8: keep the label clear of the bar (S.)
             sb.draw(px + 92.0f, py + ty, 103.0f, 8.0f, ui::rgba(30, 34, 46, 160));  // groove
             fill(92.0f, ty, 103.0f, 8.0f, static_cast<i32>(cur), static_cast<i32>(nxt), c);
             if (app.input().hit(px + 92.0f, py + ty, 103.0f, 8.0f)) {
@@ -15124,14 +15125,14 @@ void GameScene::drawBasicInfo(Application& app) {
                           ui::color::kWhite, s);
             }
         };
-        expBar(76.0f, "Base Lv. ", baseLevel_, baseExp_, nextBaseExp_, ui::rgba(120, 200, 90, 235));
-        expBar(88.0f, "Job Lv. ", jobLevel_, jobExp_, nextJobExp_, ui::rgba(230, 180, 70, 235));
+        expBar(76.0f, tr("info.base_lv"), baseLevel_, baseExp_, nextBaseExp_, ui::rgba(120, 200, 90, 235));
+        expBar(88.0f, tr("info.job_lv"), jobLevel_, jobExp_, nextJobExp_, ui::rgba(230, 180, 70, 235));
         // Weight / Zeny (bottom strip). Zeny drawn separately in blue (S.: "зени синим, броско").
         const std::string wlabel =
-            "Weight:" + std::to_string(weight_ / 10) + "/" + std::to_string(maxWeight_ / 10);
+            tr("info.weight") + ": " + std::to_string(weight_ / 10) + "/" + std::to_string(maxWeight_ / 10);
         font.draw(sb, px + 14.0f, py + 103.0f, 0.8f, ui::color::kWinTextDim, wlabel);
-        // Tight 4px gap (was a 2-space ~12px gap) + short "Z:" instead of "Zeny:" (S.).
-        font.draw(sb, px + 14.0f + font.width(wlabel, 0.8f) + 4.0f, py + 103.0f, 0.8f,
+        // the zeny 6 spaces off the weight (S. 18.12) + short "Z:" instead of "Zeny:" (S.).
+        font.draw(sb, px + 14.0f + font.width(wlabel, 0.8f) + 6.0f * font.advance(0.8f), py + 103.0f, 0.8f,
                   ui::color::kZeny, "Z:" + std::to_string(zeny_));
         uiBlockRects_.push_back({px, py, w, h});
         // Button bar: a 2x4 grid in the baked SIDE PANEL (x200..278) from the skin — the original

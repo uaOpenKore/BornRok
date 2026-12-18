@@ -87,9 +87,21 @@ bool glyphButton(SpriteBatch& sb, const Font& font, const InputState& in, float 
     if (hov) style::gradient(sb, bx, by, d, d, 2.5f, kRoBtnHi, 4);
     else style::gradient(sb, bx, by, d, d, 2.5f, kRoClose, 3);
     style::roundedRing(sb, bx, by, d, d, 2.5f, 1.0f, rgba(0x29, 0x43, 0x79, 230));
-    const float sc = d / 13.0f;
-    font.draw(sb, bx + (d - font.width(glyph, sc)) * 0.5f, by + (d - 8.0f * sc) * 0.5f - 1.0f, sc,
-              color::kAquaClose, glyph);
+    // x / - / + are drawn as bars, exactly centred in the box (S. 18.12: «крестик не по центру кнопки» -- the
+    // font's multiplication sign sits on its own baseline, not on the box centre)
+    const std::string g = glyph ? glyph : "";
+    const float cx = bx + d * 0.5f, cy = by + d * 0.5f, len = d * 0.62f, th = std::max(1.5f, d * 0.14f);
+    if (g == "\xC3\x97") {
+        sb.drawRotated(cx, cy, len, th, 0.785398f, color::kAquaClose, sb.whiteTexture());
+        sb.drawRotated(cx, cy, len, th, -0.785398f, color::kAquaClose, sb.whiteTexture());
+    } else if (g == "\xE2\x80\x93" || g == "-" || g == "+") {
+        const float l = d * 0.56f;
+        sb.draw(cx - l * 0.5f, cy - th * 0.5f, l, th, color::kAquaClose);
+        if (g == "+") sb.draw(cx - th * 0.5f, cy - l * 0.5f, th, l, color::kAquaClose);
+    } else {
+        const float sc = d / 13.0f;
+        font.draw(sb, bx + (d - font.width(g, sc)) * 0.5f, by + (d - 8.0f * sc) * 0.5f - 1.0f, sc, color::kAquaClose, g);
+    }
     bool clicked = hov && in.mousePressed;
     if (nav().enabled) {
         Nav& n = nav();

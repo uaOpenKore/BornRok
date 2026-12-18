@@ -38,6 +38,7 @@ public:
     // Textured quad rotated by `radians` around its centre (cx, cy) — for the minimap
     // facing arrow and any other rotated 2D sprite.
     void drawRotated(f32 cx, f32 cy, f32 w, f32 h, f32 radians, u32 abgr, const Texture& tex);
+    const Texture& whiteTexture() const { return white_; }  // for solid rotated bars (drawRotated)
     void end();
 
     bool ready() const { return bgfx::isValid(program_); }

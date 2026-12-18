@@ -481,7 +481,7 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
     // per-field size (default 2.0; chat fields smaller, S.), but never taller than the box allows (S. 18.12:
     // "в некоторых полях ввода шрифт крупный остался") -- about 70% of the field height in pixels
     const float scale = std::min(fontScale, h * 0.7f / (16.0f * Font::kSizeFactor));  // text <= 70% of h
-    const float pad = 6.0f;
+    const float pad = 4.0f;  // text inset (S. 18.12: smaller gaps)
     const float ty = y + (h - 8.0f * scale) * 0.5f;
 
     std::string shown = password ? std::string(value.size(), '*') : value;

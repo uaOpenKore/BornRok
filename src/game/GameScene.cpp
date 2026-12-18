@@ -25554,7 +25554,7 @@ void GameScene::render(Application& app) {
 #if defined(__ANDROID__)
             const float S = 2.0f;   // bigger on phones for readability (S.)
 #else
-            const float S = 1.5f;
+            const float S = 1.0f;  // S. 18.12: same size as the other windows (was 1.5 since the Nov pilot)
 #endif
             const float W = 320.0f * S;
             const float P = 12.0f * S;
@@ -25577,9 +25577,8 @@ void GameScene::render(Application& app) {
 
             // RO-in-HD chrome (S. 18.12): blue title band with the title + the close box, white body.
             ui::frameTitled(sb, font, bx, wy, W, H, titleH, std::string());
-            font.draw(sb, bx + P, wy + (titleH - 8.0f * 0.95f * S) * 0.5f - 1.0f, 0.95f * S, ui::color::kWinText,
-                      tr("win.stats"));
-            const float clSz = 16.0f * S;
+            font.draw(sb, bx + P, wy + (titleH - 8.0f) * 0.5f - 1.0f, 1.0f, ui::color::kWinText, tr("win.stats"));
+            const float clSz = 16.0f;
             const float clX = bx + W - clSz - 8.0f * S, clY = wy + (titleH - clSz) * 0.5f;
             const bool clHov = uin.hit(clX, clY, clSz, clSz);
             ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
@@ -25698,7 +25697,7 @@ void GameScene::render(Application& app) {
                 // глобально"). Every layout literal below is measured in the 280x130 skin space and
                 // multiplied by S, so the backing, ovals, icons, labels, preview and extra rows all grow
                 // together. EW/EBH are the scaled backing size.
-                constexpr float S = 1.5f;
+                constexpr float S = 1.25f;  // S. 18.12: smaller (was 1.5)
                 const float EW = 280.0f * S;
                 const float EBH = static_cast<float>(eqBg->h) * S;
                 winPlace(WIN_EQUIP, (fW - EW) * 0.5f, 72.0f);
@@ -25717,17 +25716,18 @@ void GameScene::render(Application& app) {
                 ui::frameTitled(sb, font, bx, wy, EW, kSkinTitleH + EBH, 18.0f, tr("win.equip"));
                 {
                     const float clSz = 16.0f, clX = bx + EW - clSz - 5.0f, clY = wy + 1.0f;
+                    const float setSz = 13.0f;  // the 1-2-3 set buttons: small (S. 18.12)
                     const bool clHov = uin.hit(clX, clY, clSz, clSz);
                     ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
                     // Sets 1 2 3: click = wear, Shift+click = save what is worn now (S. 2026-11-23, from uaRO HD)
                     bool setHit = false;
                     for (int n = 0; n < 3; ++n) {
-                        const float sx0 = clX - (3 - n) * (clSz + 4.0f) - 6.0f;
-                        const bool h = uin.hit(sx0, clY, clSz, clSz);
+                        const float sx0 = clX - (3 - n) * (setSz + 3.0f) - 6.0f, sy0 = clY + (clSz - setSz) * 0.5f;
+                        const bool h = uin.hit(sx0, sy0, setSz, setSz);
                         const bool has = !eqSets_[n].empty();
-                        ui::bevel(sb, sx0, clY, clSz, clSz, h ? 1 : has ? 2 : 0);
+                        ui::bevel(sb, sx0, sy0, setSz, setSz, h ? 1 : has ? 2 : 0);
                         const std::string num = std::to_string(n + 1);
-                        font.draw(sb, sx0 + (clSz - font.width(num, 0.8f)) * 0.5f, clY + 2.0f, 0.8f,
+                        font.draw(sb, sx0 + (setSz - font.width(num, 0.7f)) * 0.5f, sy0 + 1.0f, 0.7f,
                                   has && !h ? ui::color::kWhite : ui::color::kWinText, num);
                         if (h) {
                             setHit = true;
@@ -25771,23 +25771,19 @@ void GameScene::render(Application& app) {
                     {net::EQP_HAND_L, 261.0f, 2},   {net::EQP_SHOES, 261.0f, 3},
                     {net::EQP_ACC_L, 261.0f, 4},
                 };
-                // Row centres of the skin's slot ovals, measured from the skin bitmap (Y of each blue
-                // oval). The 24px icon is centred on these, so it sits exactly on the oval.
-                static const float rowY[5] = {16.0f, 41.0f, 67.0f, 93.0f, 119.0f};
                 // Front-facing character preview in the centre strip (S.: "изображение чара фейсом
                 // в окне эквипа"), drawn under the slot labels. render() feet-anchors the body and
                 // faces south (toward the camera) so it shows the worn gear from the front.
                 if (player_.ready()) player_.render(sb, bx + 140.0f * S, by + 120.0f * S, 74.0f * S, 0, time_);
-                // Per-SLOT vertical nudge (real px, NEGATIVE = UP), indexed to kSlots order. Kept from the
-                // bitmap layout so icons + plates sit exactly where they did. L{head_top,head_low,weapon,
-                // garment,acc} R{head_mid,armor,shield,shoes,acc}.
-                static const float slotUp[10] = {-10.0f, -12.0f, -12.0f, -12.0f, -24.0f,
-                                                 -10.0f, -12.0f, -12.0f, -26.0f, -24.0f};
-                // Slot plates: a rounded inset tile behind every slot (worn or empty), so the slots read
-                // without the old bitmap's ovals.
+                // Slot centres: an even grid of 5 rows per column (S. 18.12: the per-slot nudges made for the
+                // old bitmap's ovals let the plates overlap). L{head_top,head_low,weapon,garment,acc}
+                // R{head_mid,armor,shield,shoes,acc}.
+                const float rowStep = (EBH - 6.0f) / 5.0f;
+                auto slotY = [&](int row) { return by + 3.0f + rowStep * (static_cast<float>(row) + 0.5f); };
+                // Slot plates: a rounded inset tile behind every slot (worn or empty).
                 for (const auto& s : kSlots) {
-                    const float pr = by + rowY[s.row] * S + slotUp[&s - &kSlots[0]];
-                    const float ps = 34.0f;
+                    const float pr = slotY(s.row);
+                    const float ps = std::min(32.0f, rowStep - 4.0f);
                     ui::style::roundedFill(sb, bx + s.cx * S - ps * 0.5f, pr - ps * 0.5f, ps, ps, 7.0f,
                                            ui::color::kWinContent);
                     ui::style::roundedRing(sb, bx + s.cx * S - ps * 0.5f, pr - ps * 0.5f, ps, ps, 7.0f, 1.0f,
@@ -25813,12 +25809,7 @@ void GameScene::render(Application& app) {
                     // Icon is 1.5x SMALLER than the window scale (S.: "иконки меньше в 1.5 раза, чтобы
                     // расставить правильно") -> 24px at the original size, CENTERED on the scaled oval.
                     const float isz = 24.0f;
-                    // Per-SLOT vertical nudge (real px, NEGATIVE = UP). Left and right columns hold
-                    // different slot TYPES in the same row, so the tweak is per slot, not per row. From S.:
-                    // head +1/4 slot up (-10); weapon/garment/accessory/shield/head_low +1/2 icon (-12);
-                    // right armor("body") +1/2 icon (-12); right SHOES a whole slot higher (-26). slotUp is
-                    // hoisted above (shared with the slot-plate pass).
-                    const float ry = by + rowY[s.row] * S + slotUp[&s - &kSlots[0]];
+                    const float ry = slotY(s.row);  // the even grid above
                     const float ix = bx + s.cx * S - isz * 0.5f, iy = ry - isz * 0.5f;
                     if (const ui::UiImage* ic = itemIcon(app, worn->nameid))
                         ui::imageScaled(sb, *ic, ix, iy, isz, isz);
@@ -25828,7 +25819,7 @@ void GameScene::render(Application& app) {
                         (worn->refine > 0 ? "+" + std::to_string(worn->refine) + " " : "") +
                         itemTitle(app, worn->nameid, worn->cards);
                     const std::string lbl = fitLabel(full, 64.0f * S);
-                    const float ly = ry - 5.0f * S;  // label rides with the icon (rowExtra applied via ry)
+                    const float ly = ry - 6.0f;  // label centred on the icon row
                     if (s.cx < 140.0f)
                         font.draw(sb, bx + 38.0f * S, ly, lblScale, ui::color::kWinText, lbl);
                     else

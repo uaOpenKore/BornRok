@@ -15747,6 +15747,7 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
     }
     // Rows scroll whole (no clipping); a thin gap separates the tiers.
     constexpr float kSecGap = 8.0f;
+    skillTreeContentH_ = static_cast<float>(totalRows) * cs + static_cast<float>(secStart.size() - 1) * kSecGap;
     const int fit = std::max(1, static_cast<int>((bot - top) / cs));
     const int maxScroll = std::max(0, totalRows + static_cast<int>(secStart.size()) / 2 - fit);
     if (uin.hit(bx, top, bw, bot - top) && uin.wheel != 0.0f)
@@ -15769,6 +15770,13 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
         if (len < 1.0f) return;
         sb.drawRotated((x1 + x2) * 0.5f, (y1 + y2) * 0.5f, len, th, std::atan2(dy, dx), col, sb.whiteTexture());
     };
+    if (maxScroll > 0) {  // scrollbar when the screen is too short for the whole tree
+        const float tx = bx + bw - 7.0f, th = bot - top;
+        ui::panel(sb, tx, top, 4.0f, th, ui::rgba(0, 0, 0, 30));
+        const float kh = std::max(20.0f, th * static_cast<float>(fit) / static_cast<float>(fit + maxScroll));
+        const float ky = top + (th - kh) * static_cast<float>(skillTreeScroll_) / static_cast<float>(maxScroll);
+        ui::panel(sb, tx, ky, 4.0f, kh, ui::rgba(0x82, 0x94, 0xC8, 220));
+    }
     // tier separators
     for (std::size_t k = 1; k < secStart.size(); ++k)
         if (visible(secStart[k])) {
@@ -26277,7 +26285,12 @@ void GameScene::render(Application& app) {
             const float kSkHdr = 18.0f;  // skill-point summary header below the titlebar (#skills)
             // Resizable height (S.): visRows from the corner grip, default ~11 rows (the old fixed size).
             const int visRows = winRows_[WIN_SKILLS] > 0 ? std::clamp(winRows_[WIN_SKILLS], 3, 20) : 11;
-            const float bh = kSkinTitleH + kSkHdr + static_cast<float>(visRows) * rowH + 14.0f;
+            // tree view: as tall as the whole tree (up to the screen), so the transcendent block isn't hidden
+            // below an unnoticed scroll (S. 18.12: «нету скиллов хай профы»)
+            const float bh = skillTreeView_
+                                 ? kSkinTitleH + kSkHdr + 4.0f +
+                                       std::clamp(skillTreeContentH_ + 8.0f, 160.0f, static_cast<float>(uiH) - 150.0f) + 12.0f
+                                 : kSkinTitleH + kSkHdr + static_cast<float>(visRows) * rowH + 14.0f;
             winPlace(WIN_SKILLS, (fW - bw) * 0.5f, 90.0f);
             const float bx = winPos_[WIN_SKILLS].x, by = winPos_[WIN_SKILLS].y;
             winRect_[WIN_SKILLS][0] = bx; winRect_[WIN_SKILLS][1] = by;
@@ -26304,7 +26317,6 @@ void GameScene::render(Application& app) {
             }
             if (skillTreeView_) {
                 drawSkillTree(app, sb, font, uin, bx, cy + kSkHdr + 4.0f, bw, listBot, kTreeCell);
-                resizeGrip(WIN_SKILLS, bx, by, bw, bh, cy + 2.0f, rowH);
             } else {
             const int maxRow = std::max(0, static_cast<int>(skills_.size()) - visRows);
             if (app.input().hit(bx, by, bw, bh) && uin.wheel != 0.0f)  // scroll, don't zoom (S.)

@@ -24402,7 +24402,7 @@ void GameScene::render(Application& app) {
             font.draw(sb, lpx + 2.0f, by + ui::kTitleBarH + 2.0f, 1.1f, ui::color::kWinTextDim,
                       buy ? tr("shop.shop_items") : tr("shop.available_to_sell"));
             font.draw(sb, rpx + 2.0f, by + ui::kTitleBarH + 2.0f, 1.1f, ui::color::kWinTextDim,
-                      buy ? "Buying Items" : "Selling Items");
+                      buy ? tr("shop.buying_items") : tr("shop.selling_items"));
             ui::panel(sb, lpx, listTop, paneW, listH, ui::rgba(0, 0, 0, 24));  // left pane
             ui::panel(sb, rpx, listTop, paneW, listH, ui::rgba(0, 0, 0, 24));  // right (cart) pane
             // A name + owned amount for a sell row resolves through inventory_; buy rows carry nameid.
@@ -24504,7 +24504,7 @@ void GameScene::render(Application& app) {
                 // вендинг"): name on top, price below pinned to the right.
                 font.draw(sb, lpx + 6.0f + isz + 6.0f, ry + 3.0f, 1.0f, ui::color::kWinText, nm);
                 const std::string pz = std::to_string(price) + " z";
-                font.draw(sb, lpx + paneW - font.width(pz, 0.95f) - 8.0f, ry + 16.0f, 0.95f,
+                font.draw(sb, lpx + paneW - font.width(pz, 0.95f) - 16.0f, ry + 16.0f, 0.95f,  // clear of the scrollbar
                           ui::color::kZeny, pz);
                 if (hov && app.input().mouseDoubleClick && !dropDialogOpen_ &&
                     i < static_cast<int>(shopQty_.size()) && sellGuard(i)) {
@@ -24595,9 +24595,12 @@ void GameScene::render(Application& app) {
                 const float chx = bx + pad, chy = by + bh - 58.0f;
                 ui::panel(sb, chx, chy, 16.0f, 16.0f, ui::color::kWinField);
                 ui::border(sb, chx, chy, 16.0f, 16.0f, ui::rgba(90, 90, 100, 255));
-                if (sellAll_) font.draw(sb, chx + 2.0f, chy - 2.0f, 1.2f, ui::rgba(40, 160, 40, 255), "v");
-                font.draw(sb, chx + 22.0f, chy + 1.0f, 1.0f, ui::color::kWinText,
-                          "Sell all (skip quantity)");
+                if (sellAll_) {  // a check mark centred in the box (S. 18.12: «флажок не в боксе»)
+                    const char* ck = "\xE2\x9C\x93";  // U+2713 (DejaVu fallback)
+                    font.draw(sb, chx + (16.0f - font.width(ck, 1.2f)) * 0.5f, chy + (16.0f - 8.0f * 1.2f) * 0.5f, 1.2f,
+                              ui::rgba(40, 160, 40, 255), ck);
+                }
+                font.draw(sb, chx + 22.0f, chy + 3.0f, 1.0f, ui::color::kWinText, tr("shop.sell_all"));
                 if (app.input().mousePressed && app.input().hit(chx, chy, 240.0f, 18.0f))
                     sellAll_ = !sellAll_;
             }
@@ -24615,9 +24618,9 @@ void GameScene::render(Application& app) {
                 else if (maxWeight_ > 0 && static_cast<long>(weight_) + addW > maxWeight_) { cantBuy = true; why = "too heavy"; }
             }
             font.draw(sb, bx + pad, by + bh - 30.0f, 1.3f, cantBuy ? ui::rgba(220, 60, 50, 255) : ui::color::kZeny,
-                      "Total : " + std::to_string(total) + " Zeny" + (cantBuy ? "  (" + why + ")" : std::string()));
+                      tr("shop.total") + ": " + std::to_string(total) + " Zeny" + (cantBuy ? "  (" + why + ")" : std::string()));
             if (ui::button(sb, font, app.input(), bx + bw - 200.0f, by + bh - 36.0f, 90.0f, 28.0f,
-                           buy ? "buy" : "sell", 1.5f, !cantBuy) && !cantBuy) {
+                           buy ? tr("shop.buy") : tr("shop.sell"), 1.5f, !cantBuy) && !cantBuy) {
                 if (buy) {
                     std::vector<net::ShopBuyEntry> order;
                     std::vector<u8> types;
@@ -24706,7 +24709,7 @@ void GameScene::render(Application& app) {
                       itemNameColor(vit.nameid, vit.cards, vit.identify != 0), nm);
             drawMakerSuffix(sb, font, lpx + 6.0f + isz + 6.0f + font.width(nm, 1.0f), ry + 3.0f, 1.0f, vit.cards);
             const std::string pz = std::to_string(vit.price) + " z";
-            font.draw(sb, lpx + paneW - font.width(pz, 0.95f) - 8.0f, ry + 16.0f, 0.95f,
+            font.draw(sb, lpx + paneW - font.width(pz, 0.95f) - 16.0f, ry + 16.0f, 0.95f,  // clear of the scrollbar
                       ui::color::kZeny, pz);
             if (hov && uin.mouseDoubleClick && !dropDialogOpen_ &&
                 i < static_cast<int>(vendingQty_.size())) {
@@ -24784,7 +24787,7 @@ void GameScene::render(Application& app) {
         }
         // Footer: total (left) + buy + cancel (right).
         font.draw(sb, bx + pad, by + bh - 30.0f, 1.3f, ui::color::kZeny,
-                  "Total : " + std::to_string(total) + " Zeny");
+                  tr("shop.total") + ": " + std::to_string(total) + " Zeny");
         // Weight after the purchase, in the server's tenths (uaRO-HD 3.0.24): a cart the server would refuse for
         // weight shows red under the window and Buy is off.
         long addW = 0;

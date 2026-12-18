@@ -145,6 +145,25 @@ std::vector<PatchEntry> PatchManifest::selectForContent(const std::vector<PatchE
                 break;
         }
     }
+    // Textures above 1k with no orig/ line in the manifest (the live downloads.list 18.12 has none): the 1k
+    // texture pack IS the originals, so it comes along as texture.orig (S. 18.12: "патчер не докачал пакет
+    // текстур 1к, для 4к текстур, он должен был скачаться в texture.orig").
+    if (!sel.bundled && sel.textureQuality != "1k" &&
+        std::none_of(out.begin(), out.end(), [](const PatchEntry& e) { return e.kind == "texture-orig"; })) {
+        for (const PatchEntry& e : all)
+            if (e.category == PatchCat::Quality && e.kind == "texture" && e.quality == "1k") {
+                PatchEntry orig = e;
+                orig.dest = kOrigTexturesDest;
+                orig.kind = "texture-orig";
+                orig.quality = "orig";
+                // right before the chosen texture pack (they share texture.zip): a client coming from 1k
+                // adopts its local 1k texture.zip as texture.orig before 4k replaces it, no re-download
+                auto chosen = std::find_if(out.begin(), out.end(),
+                                           [](const PatchEntry& x) { return x.kind == "texture"; });
+                out.insert(chosen, std::move(orig));
+                break;
+            }
+    }
     // Sprites above 1k are WebP: the 1k pack comes along as the dye guide, under its own name, right before
     // the sprite pack so the patcher can adopt a local 1k sprite.zip as the guide before 2k replaces it.
     if (!sel.bundled && sel.spriteQuality != "1k") {

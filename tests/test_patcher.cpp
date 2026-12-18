@@ -179,9 +179,9 @@ TEST_CASE(manifest_select_desktop_mixed_quality) {
     // Desktop win-x64, 4k texture + 1k sprite (sprites not ready in 4k yet).
     ContentSelection sel{"win-x64", false, false, "4k", "1k"};
     auto got = PatchManifest::selectForContent(all, sel);
-    // root + win-x64 platform + 2 events + 4k texture + 1k sprite = 6; linux binary + the other two
-    // quality packs excluded.
-    CHECK(got.size() == 6);
+    // root + win-x64 platform + 2 events + 4k texture + 1k sprite + 1k texture as texture.orig (no orig/ line)
+    // = 7; linux binary + the 4k sprite pack excluded.
+    CHECK(got.size() == 7);
     int tex = 0, spr = 0, evt = 0, plat = 0, root = 0;
     for (auto& e : got) {
         if (e.kind == "texture") { ++tex; CHECK(e.quality == "4k"); }
@@ -272,6 +272,41 @@ TEST_CASE(manifest_orig_textures_above_1k) {
         CHECK(orig == 1);
     }
     ContentSelection sb{"", true, false, "1k", "1k"};  // bundled: events only
+    for (auto& e : PatchManifest::selectForContent(all, sb)) CHECK(e.dest != kOrigTexturesDest);
+}
+
+// No orig/ line in downloads.list (the live manifest 18.12 has only 1k/texture.zip): the 1k texture pack IS
+// the originals, so a 4k client takes it as texture.orig. S. 18.12: "патчер не докачал пакет текстур 1к".
+TEST_CASE(manifest_orig_falls_back_to_1k_textures) {
+    const std::string txt = "4k/texture.zip aa m\n1k/texture.zip cc m1\n1k/sprite.zip ss m\n";
+    auto all = PatchManifest::parse(txt);
+    ContentSelection sel{"win-x64", false, false, "4k", "1k"};
+    int orig = 0, tex = 0;
+    for (auto& e : PatchManifest::selectForContent(all, sel)) {
+        if (e.dest == kOrigTexturesDest) {
+            ++orig;
+            CHECK(e.kind == "texture-orig");
+            CHECK(e.sha512 == "cc");
+            CHECK(e.serverPath == "1k/texture.zip");
+        } else if (e.kind == "texture") {
+            ++tex;
+            CHECK(e.sha512 == "aa");
+        }
+    }
+    CHECK(orig == 1);
+    CHECK(tex == 1);
+    {  // texture.orig before texture.zip, so a local 1k texture.zip is adopted before 4k overwrites it
+        auto got = PatchManifest::selectForContent(all, sel);
+        int io = -1, it = -1;
+        for (int i = 0; i < static_cast<int>(got.size()); ++i) {
+            if (got[i].dest == kOrigTexturesDest) io = i;
+            else if (got[i].kind == "texture") it = i;
+        }
+        CHECK(io >= 0 && it > io);
+    }
+    ContentSelection s1{"win-x64", false, false, "1k", "1k"};
+    for (auto& e : PatchManifest::selectForContent(all, s1)) CHECK(e.dest != kOrigTexturesDest);
+    ContentSelection sb{"", true, false, "4k", "1k"};
     for (auto& e : PatchManifest::selectForContent(all, sb)) CHECK(e.dest != kOrigTexturesDest);
 }
 

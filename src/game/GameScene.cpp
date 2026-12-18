@@ -2241,19 +2241,9 @@ constexpr float kMobSink = 0.05f;
 // false (draws nothing) if the titlebar skin isn't loaded, so callers fall back.
 constexpr float kSkinTitleH = 17.0f;  // titlebar_mid height
 bool skinTitlebar(Application& app, float bx, float by, float w, const std::string& title) {
-    const ui::UiImage* mid = app.uiSkin().get("titlebar_mid.bmp");
-    if (!mid || !mid->valid()) return false;
-    SpriteBatch& sb = app.sprites();
-    const float mw = static_cast<float>(mid->w), h = static_cast<float>(mid->h);
-    for (float x = bx; x < bx + w; x += mw)
-        ui::imageScaled(sb, *mid, x, by, std::min(mw, bx + w - x), h);
-    app.font().draw(sb, bx + 6.0f, by + 3.0f, 1.0f, ui::color::kWinText, title);
-    const ui::UiImage* cl = app.uiSkin().get("sys_close_off.bmp");
-    const ui::UiImage* clOn = app.uiSkin().get("sys_close_on.bmp");
-    if (cl && cl->valid())
-        return ui::imageButton(sb, app.input(), bx + w - static_cast<float>(cl->w) - 4.0f,
-                               by + 3.0f, cl, clOn, clOn);
-    return false;
+    // Aqua gel title bar + red gel close button, drawn (S. 18.12: classic RO in HD, Mac Aqua look) instead of the
+    // titlebar_mid.bmp tiles; the window's ui::frameBody() call then adds the body, shadow and outline.
+    return ui::titleBar(app.sprites(), app.font(), app.input(), bx, by, w, kSkinTitleH, title);
 }
 
 // A full window drawn with the SAME skinned titlebar as the inventory (S.: "заголовок как в
@@ -2262,19 +2252,8 @@ bool skinTitlebar(Application& app, float bx, float by, float w, const std::stri
 // missing. Returns the content-top y. Used by popupWindow and the standalone dialogs.
 float skinWindow(Application& app, float x, float y, float w, float h, const std::string& title,
                  u32 accent = ui::color::kBorderFocus) {
-    SpriteBatch& sb = app.sprites();
-    const ui::UiImage* tbmid = app.uiSkin().get("titlebar_mid.bmp");
-    if (!tbmid || !tbmid->valid())
-        return ui::window(sb, app.font(), x, y, w, h, title, accent);
-    ui::panel(sb, x, y, w, h, ui::color::kWinBody);
-    const float mw = static_cast<float>(tbmid->w), barH = static_cast<float>(tbmid->h);
-    for (float tx = x; tx < x + w; tx += mw)
-        ui::imageScaled(sb, *tbmid, tx, y, std::min(mw, x + w - tx), barH);
-    ui::panel(sb, x, y + barH - 2.0f, w, 2.0f, accent);
-    ui::border(sb, x, y, w, h, ui::color::kWinBorder);
-    if (!title.empty())
-        app.font().draw(sb, x + 8.0f, y + 3.0f, 1.0f, ui::color::kWinText, title);
-    return y + barH + 6.0f;
+    (void)accent;  // one Aqua chrome for every window (S. 18.12)
+    return ui::frameTitled(app.sprites(), app.font(), x, y, w, h, kSkinTitleH, title);
 }
 
 // roBrowser inventory tab bucket for an ItemType: 0 = Usable (heal/usable/usable_skill/
@@ -15216,10 +15195,9 @@ void GameScene::drawBasicInfo(Application& app) {
         const float tw =
             std::max({font.width(name, 1.1f), font.width(lv, sc), font.width(hpsp, sc)});
         const float w = tw + 16.0f, h = 56.0f;
-        ui::panel(sb, px, py, w, h, ui::color::kWinBody);                  // body
-        ui::panel(sb, px, py, w, 18.0f, ui::color::kWinTitle);            // title strip (the name)
-        ui::panel(sb, px, py + 16.0f, w, 2.0f, ui::color::kWinAccent);    // accent underline
-        ui::border(sb, px, py, w, h, ui::color::kWinBorder);             // frame, like the windows
+        ui::frame(sb, px, py, w, h);                  // body
+        ui::style::windowTopGel(sb, px, py, w, 18.0f, 7.0f, ui::color::kWinTitle);  // Aqua title strip (the name)
+        ui::panel(sb, px + 1.0f, py + 17.0f, w - 2.0f, 1.0f, ui::rgba(0x8E, 0x9A, 0xAE, 170));
         font.draw(sb, px + 8.0f, py + 3.0f, 1.1f, ui::color::kWinText, name);
         font.draw(sb, px + 8.0f, py + 23.0f, sc, ui::color::kWinTextDim, lv);
         font.draw(sb, px + 8.0f, py + 39.0f, sc, ui::color::kWinText, hpsp);
@@ -22560,8 +22538,7 @@ void GameScene::render(Application& app) {
         wp.x = std::clamp(wp.x, 0.0f, std::max(0.0f, static_cast<float>(uiW) - w));
         wp.y = std::clamp(wp.y, 0.0f, std::max(0.0f, static_cast<float>(uiH) - kSkinTitleH));
         const bool closed = skinTitlebar(app, wp.x, wp.y, w, title);
-        const ui::UiImage* cl = app.uiSkin().get("sys_close_off.bmp");
-        const float clW = (cl && cl->valid() ? static_cast<float>(cl->w) : 11.0f) + 8.0f;
+        const float clW = kSkinTitleH + 6.0f;  // the gel close button (ui::titleBar) + its margin
         if (draggingWin_ < 0 && uin.mousePressed && !closed &&
             uin.hit(wp.x, wp.y, w - clW, kSkinTitleH)) {
             draggingWin_ = id;
@@ -23538,7 +23515,7 @@ void GameScene::render(Application& app) {
             for (auto& [cls, rep] : kinds) {
                 if (ty + rh > fy + fh) break;  // simple clip (no scroll yet)
                 const bool on = autoMobOff_.find(cls) == autoMobOff_.end();
-                ui::panel(sb, fx + 8.0f, ty + 2.0f, 14.0f, 14.0f, ui::rgba(250, 250, 252, 255));
+                ui::panel(sb, fx + 8.0f, ty + 2.0f, 14.0f, 14.0f, ui::color::kWinField);
                 ui::border(sb, fx + 8.0f, ty + 2.0f, 14.0f, 14.0f, ui::rgba(90, 90, 100, 255));
                 if (on) font.draw(sb, fx + 9.0f, ty, 1.1f, ui::rgba(40, 160, 40, 255), "v");
                 const char* sp = actorSpriteName(cls);
@@ -23547,7 +23524,7 @@ void GameScene::render(Application& app) {
                 const auto rit = actors_.find(rep);
                 if (rit != actors_.end() && rit->second.info.level > 0)
                     nm += " (" + std::to_string(rit->second.info.level) + " lvl)";
-                font.draw(sb, fx + 28.0f, ty + 2.0f, 1.0f, ui::rgba(30, 30, 42, 255), nm);
+                font.draw(sb, fx + 28.0f, ty + 2.0f, 1.0f, ui::color::kWinText, nm);
                 if (uin.mousePressed && uin.hit(fx + 4.0f, ty, fw - 8.0f, rh)) {
                     if (on) autoMobOff_.insert(cls);
                     else autoMobOff_.erase(cls);
@@ -23590,7 +23567,7 @@ void GameScene::render(Application& app) {
                 saveHotbar(app);
             }
             const float bx = fx + 8.0f, by = wty + 120.0f, bw = fw - 16.0f, bh = 30.0f;
-            ui::panel(sb, bx, by, bw, bh, ui::rgba(248, 248, 252, 255));
+            ui::panel(sb, bx, by, bw, bh, ui::color::kWinField);
             rect[0] = bx;
             rect[1] = by;
             rect[2] = bw;
@@ -24328,7 +24305,7 @@ void GameScene::render(Application& app) {
             const float okw = 72.0f, fy = by + bh - 38.0f;
             const float fx = bx + pad, fw = bw - pad * 2.0f - okw - 8.0f;
             const bool entered = dialogInput_.update(app.input(), true);
-            ui::panel(sb, fx, fy, fw, 26.0f, ui::rgba(252, 252, 254, 255));
+            ui::panel(sb, fx, fy, fw, 26.0f, ui::color::kWinField);
             ui::border(sb, fx, fy, fw, 26.0f, ui::rgba(120, 124, 140, 255));
             dialogInput_.drawInField(sb, font, fx + 5.0f, fy + 1.0f, 24.0f, true, time_);
             const bool ok =
@@ -24622,7 +24599,7 @@ void GameScene::render(Application& app) {
             // "Sell all" toggle (sell only, S.): whole stack goes to the cart with no qty dialog.
             if (!buy) {
                 const float chx = bx + pad, chy = by + bh - 58.0f;
-                ui::panel(sb, chx, chy, 16.0f, 16.0f, ui::rgba(245, 245, 250, 255));
+                ui::panel(sb, chx, chy, 16.0f, 16.0f, ui::color::kWinField);
                 ui::border(sb, chx, chy, 16.0f, 16.0f, ui::rgba(90, 90, 100, 255));
                 if (sellAll_) font.draw(sb, chx + 2.0f, chy - 2.0f, 1.2f, ui::rgba(40, 160, 40, 255), "v");
                 font.draw(sb, chx + 22.0f, chy + 1.0f, 1.0f, ui::color::kWinText,
@@ -24697,7 +24674,7 @@ void GameScene::render(Application& app) {
         ScopedLayer layerPopup7(*this, sb, uin, 100 + (POPUP_VENDING), false);
         popupWindow(POPUP_VENDING, bx, by, bw, bh, tr("win.vending"));
         ui::panel(sb, bx + 3.0f, by + ui::kTitleBarH, bw - 6.0f, bh - ui::kTitleBarH - 3.0f,
-                  ui::rgba(248, 248, 252, 255));  // white backing (S.: "белую подложку")
+                  ui::color::kWinField);  // white backing (S.: "белую подложку")
         winBlock(bx, by, bw, bh);  // swallow world input under the window
         const float lpx = bx + pad, rpx = bx + pad + paneW + gap;
         const float listTop = by + headH, listH = static_cast<float>(visRows) * rh;
@@ -24863,7 +24840,7 @@ void GameScene::render(Application& app) {
         winBlock(bx, by, bw, bh);
         font.draw(sb, bx + pad, by + ui::kTitleBarH + 3.0f, 1.1f, ui::color::kWinTextDim, tr("vend.name"));
         const float nfx = bx + pad + 44.0f, nfy = by + ui::kTitleBarH, nfw = bw - pad * 2.0f - 44.0f;
-        ui::panel(sb, nfx, nfy, nfw, 22.0f, ui::rgba(252, 252, 254, 255));
+        ui::panel(sb, nfx, nfy, nfw, 22.0f, ui::color::kWinField);
         ui::border(sb, nfx, nfy, nfw, 22.0f, ui::rgba(120, 124, 140, 255));
         vendNameField_.update(app.input(), !vendAddOpen_);  // typeable while no add modal is up
         vendNameField_.drawInField(sb, font, nfx + 5.0f, nfy, 22.0f, !vendAddOpen_, time_);
@@ -24999,14 +24976,13 @@ void GameScene::render(Application& app) {
             const float dw = 250.0f, dh = 128.0f;
             const float dx = (fW - dw) * 0.5f, dy = (fH - dh) * 0.5f;
             const auto& din = app.input();
-            ui::panel(sb, dx - 2.0f, dy - 2.0f, dw + 4.0f, dh + 4.0f, ui::rgba(20, 20, 26, 240));
-            ui::panel(sb, dx, dy, dw, dh, ui::color::kWinBody);
+            ui::frame(sb, dx, dy, dw, dh);
             u16 anid = 0;
             if (auto c = cart_.find(vendAddIdx_); c != cart_.end()) anid = c->second.nameid;
             font.draw(sb, dx + 10.0f, dy + 8.0f, 1.2f, ui::color::kWinText, app.itemDb().name(anid));
             font.draw(sb, dx + 10.0f, dy + 37.0f, 1.0f, ui::color::kWinTextDim, tr("qty.label"));
             const float qfx = dx + 74.0f, qfy = dy + 34.0f, qfw = dw - 84.0f;
-            ui::panel(sb, qfx, qfy, qfw, 22.0f, ui::rgba(252, 252, 254, 255));
+            ui::panel(sb, qfx, qfy, qfw, 22.0f, ui::color::kWinField);
             ui::border(sb, qfx, qfy, qfw, 22.0f, ui::rgba(120, 124, 140, 255));
             if (din.keyTab) vendAddPriceFocus_ = !vendAddPriceFocus_;  // Tab: quantity <-> price (S. 15.12)
             if (din.mousePressed && din.hit(qfx, qfy, qfw, 22.0f)) vendAddPriceFocus_ = false;
@@ -25014,7 +24990,7 @@ void GameScene::render(Application& app) {
             vendAddQtyField_.drawInField(sb, font, qfx + 5.0f, qfy, 22.0f, !vendAddPriceFocus_, time_);
             font.draw(sb, dx + 10.0f, dy + 65.0f, 1.0f, ui::color::kWinTextDim, tr("qty.price"));
             const float pfx = dx + 74.0f, pfy = dy + 62.0f, pfw = dw - 84.0f;
-            ui::panel(sb, pfx, pfy, pfw, 22.0f, ui::rgba(252, 252, 254, 255));
+            ui::panel(sb, pfx, pfy, pfw, 22.0f, ui::color::kWinField);
             ui::border(sb, pfx, pfy, pfw, 22.0f, ui::rgba(120, 124, 140, 255));
             if (din.mousePressed && din.hit(pfx, pfy, pfw, 22.0f)) vendAddPriceFocus_ = true;
             vendAddPriceField_.update(din, vendAddPriceFocus_);
@@ -25174,7 +25150,7 @@ void GameScene::render(Application& app) {
             winRect_[WIN_INVENTORY][2] = bw; winRect_[WIN_INVENTORY][3] = bh; winShown_[WIN_INVENTORY] = true;
             ScopedLayer deafInv(*this, sb, uin, WIN_INVENTORY, false);
             const bool invClosed = winTitlebar(WIN_INVENTORY, bw, tr("win.inventory"));
-            ui::panel(sb, bx, by + kSkinTitleH, bw, bh - kSkinTitleH, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             invRect_[0] = bx; invRect_[1] = by; invRect_[2] = bw; invRect_[3] = bh;  // for drop targeting
             const float cy = by + kSkinTitleH;
@@ -25351,7 +25327,7 @@ void GameScene::render(Application& app) {
             winRect_[WIN_STORAGE][2] = bw; winRect_[WIN_STORAGE][3] = bh; winShown_[WIN_STORAGE] = true;
             ScopedLayer deafStorage(*this, sb, uin, WIN_STORAGE, false);
             const bool stClosed = winTitlebar(WIN_STORAGE, bw, tr("win.storage"));
-            ui::panel(sb, bx, by + kSkinTitleH, bw, bh - kSkinTitleH, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             storageRect_[0] = bx; storageRect_[1] = by; storageRect_[2] = bw; storageRect_[3] = bh;
             const float cy = by + kSkinTitleH;
@@ -25488,7 +25464,7 @@ void GameScene::render(Application& app) {
             winRect_[WIN_CART][2] = bw; winRect_[WIN_CART][3] = bh; winShown_[WIN_CART] = true;
             ScopedLayer deafCart(*this, sb, uin, WIN_CART, false);
             const bool ctClosed = winTitlebar(WIN_CART, bw, tr("win.cart"));
-            ui::panel(sb, bx, by + kSkinTitleH, bw, bh - kSkinTitleH, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             cartRect_[0] = bx; cartRect_[1] = by; cartRect_[2] = bw; cartRect_[3] = bh;
             const float cy = by + kSkinTitleH;
@@ -25570,8 +25546,7 @@ void GameScene::render(Application& app) {
 
         // Status window: the six base stats with their next-point cost, derived combat
         // stats, level/zeny/weight — from ZC_STATUS (0x00bd) + the ZC_PAR_CHANGE updates.
-        // Status window — uaRO-HD "style A": a procedural dark translucent rounded panel with a soft
-        // drop shadow + thin gold edge ring (ui::style), drawn by us (no statwin_bg bitmap). Shows the
+        // Status window — drawn by us (no statwin_bg bitmap), in the Aqua window chrome (ui::frameTitled). Shows the
         // six base stats with +point buttons and the derived combat stats. Ported from the uaRO Graphics
         // driver's stat_window (github.com/kwebmn/ragnarok-graphics); pilot of the interface-design port.
         if (statusOpen_) {
@@ -25600,17 +25575,14 @@ void GameScene::render(Application& app) {
             winShown_[WIN_STATUS] = true;
             ScopedLayer deafStatus(*this, sb, uin, WIN_STATUS, false);
 
-            // Panel chrome (shadow + ground + gold ring).
-            st::windowFrame(sb, bx, wy, W, H, st::kWindowRadius, S);
-            // Title + close.
-            font.draw(sb, bx + P, wy + 6.0f * S, 0.95f * S, st::kGold2, tr("win.stats"));
+            // Aqua chrome (S. 18.12): gel title band with the title + the red gel close button, white body.
+            ui::frameTitled(sb, font, bx, wy, W, H, titleH, std::string());
+            font.draw(sb, bx + P, wy + (titleH - 8.0f * 0.95f * S) * 0.5f - 1.0f, 0.95f * S, ui::color::kWinText,
+                      tr("win.stats"));
             const float clSz = 16.0f * S;
-            const float clX = bx + W - clSz - 8.0f * S, clY = wy + 5.0f * S;
+            const float clX = bx + W - clSz - 8.0f * S, clY = wy + (titleH - clSz) * 0.5f;
             const bool clHov = uin.hit(clX, clY, clSz, clSz);
-            st::roundedFill(sb, clX, clY, clSz, clSz, 4.0f * S,
-                            clHov ? st::withOpacity(st::kDanger, 0.90f)
-                                  : st::withOpacity(st::kTile, 0.90f));
-            font.draw(sb, clX + 4.5f * S, clY + 2.0f * S, 0.70f * S, st::kText, "x");
+            ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
             bool closeIt = false;
             if (clHov && uin.mousePressed) { ui::markButtonClicked(); closeIt = true; }
             // Drag by the title band (minus the close button).
@@ -25623,7 +25595,7 @@ void GameScene::render(Application& app) {
             winBlock(bx, wy, W, H);
 
             // Character name under the title.
-            font.draw(sb, bx + P, wy + titleH + 2.0f * S, 0.80f * S, st::kText, app.session().charName);
+            font.draw(sb, bx + P, wy + titleH + 2.0f * S, 0.80f * S, ui::color::kWinText, app.session().charName);
 
             const float tl = 0.72f * S;  // label font
             const float tv = 0.78f * S;  // value font
@@ -25645,20 +25617,20 @@ void GameScene::render(Application& app) {
                                  cstat_.needInt, cstat_.needDex, cstat_.needLuk};
             for (int i = 0; i < 6; ++i) {
                 const float y = statsTop + static_cast<float>(i) * rowH;
-                L(bx + P, y, st::kMuted, tl, sn[i]);
-                L(bx + 48.0f * S, y, st::kText, tv, std::to_string(base[i]));
+                L(bx + P, y, ui::color::kWinTextDim, tl, sn[i]);
+                L(bx + 48.0f * S, y, ui::color::kWinText, tv, std::to_string(base[i]));
                 if (bonus[i] != 0)
-                    L(bx + 74.0f * S, y, bonus[i] > 0 ? st::kHp : st::kDanger, tl,
+                    L(bx + 74.0f * S, y, bonus[i] > 0 ? ui::rgba(40, 150, 60, 255) : st::kDanger, tl,
                       (bonus[i] > 0 ? "+" : "") + std::to_string(bonus[i]));
-                if (need[i] > 0) R(bx + 132.0f * S, y, st::kFaint, tl, std::to_string(need[i]));
+                if (need[i] > 0) R(bx + 132.0f * S, y, ui::color::kWinTextDim, tl, std::to_string(need[i]));
                 // +point button only when the player can afford THIS stat's next point.
                 if (need[i] > 0 && cstat_.statusPoint >= need[i]) {
                     const float pbs = 13.0f * S, pbx = bx + 100.0f * S, pby = y - 1.0f * S;
                     const bool phov = uin.hit(pbx, pby, pbs, pbs);
                     st::roundedFill(sb, pbx, pby, pbs, pbs, 3.0f * S,
-                                    phov ? st::withOpacity(st::kGold2, 1.0f)
-                                         : st::withOpacity(st::kGold, 0.95f));
-                    font.draw(sb, pbx + 3.5f * S, pby + 1.5f * S, 0.70f * S, st::kOnGold, "+");
+                                    phov ? ui::color::kWinButtonHi : ui::color::kAqua);
+                    font.draw(sb, pbx + 3.5f * S, pby + 1.5f * S, 0.70f * S,
+                              phov ? ui::color::kWinText : ui::color::kWhite, "+");
                     if (phov && uin.mousePressed) {
                         ui::markButtonClicked();
                         const int reps = uin.shift ? 10 : 1;  // Shift = +10 (server clamps to pool)
@@ -25668,8 +25640,8 @@ void GameScene::render(Application& app) {
                 } else if (need[i] > 0) {
                     // Not affordable: a grey "+" that says what is missing under the mouse (uaRO-HD 3.0.24).
                     const float pbs = 13.0f * S, pbx = bx + 100.0f * S, pby = y - 1.0f * S;
-                    st::roundedFill(sb, pbx, pby, pbs, pbs, 3.0f * S, st::withOpacity(st::kFaint, 0.45f));
-                    font.draw(sb, pbx + 3.5f * S, pby + 1.5f * S, 0.70f * S, st::kText, "+");
+                    st::roundedFill(sb, pbx, pby, pbs, pbs, 3.0f * S, ui::rgba(0xD8, 0xDC, 0xE4, 255));
+                    font.draw(sb, pbx + 3.5f * S, pby + 1.5f * S, 0.70f * S, ui::color::kWinText, "+");
                     if (uin.hit(pbx, pby, pbs, pbs)) {
                         const std::string tip = "Needs " + std::to_string(need[i]) + " points, you have " +
                                                 std::to_string(cstat_.statusPoint);
@@ -25689,8 +25661,8 @@ void GameScene::render(Application& app) {
                 std::to_string(cstat_.crit)};
             for (int j = 0; j < 4; ++j) {
                 const float y = statsTop + static_cast<float>(j) * rowH;
-                L(bx + 150.0f * S, y, st::kMuted, tl, bn[j]);
-                R(bx + 214.0f * S, y, st::kText, tv, bv[j]);
+                L(bx + 150.0f * S, y, ui::color::kWinTextDim, tl, bn[j]);
+                R(bx + 214.0f * S, y, ui::color::kWinText, tv, bv[j]);
             }
 
             // Right column: DEF / MDEF / FLEE / ASPD / free Points.
@@ -25703,8 +25675,8 @@ void GameScene::render(Application& app) {
                 std::to_string(cstat_.statusPoint)};
             for (int k = 0; k < 5; ++k) {
                 const float y = statsTop + static_cast<float>(k) * rowH;
-                L(bx + 224.0f * S, y, st::kMuted, tl, cn[k]);
-                R(bx + 308.0f * S, y, k == 4 ? st::kGold2 : st::kText, tv, cv[k]);
+                L(bx + 224.0f * S, y, ui::color::kWinTextDim, tl, cn[k]);
+                R(bx + 308.0f * S, y, k == 4 ? ui::color::kWinAccent : ui::color::kWinText, tv, cv[k]);
             }
 
             if (closeIt) statusOpen_ = false;
@@ -25738,38 +25710,34 @@ void GameScene::render(Application& app) {
                 winRect_[WIN_EQUIP][0] = bx; winRect_[WIN_EQUIP][1] = wy; winRect_[WIN_EQUIP][2] = EW;
                 winRect_[WIN_EQUIP][3] = kSkinTitleH + EBH; winShown_[WIN_EQUIP] = true;
                 ScopedLayer deafEquip(*this, sb, uin, WIN_EQUIP, false);
-                // uaRO-HD "style A" chrome instead of the equipwin_bg bitmap + skin titlebar: a dark
-                // translucent rounded panel with shadow + gold ring, our own gold title + close, and a
-                // rounded slot plate behind each slot. All slot geometry + drag/drop below is unchanged.
-                namespace stq = ui::style;
+                // Drawn chrome instead of the equipwin_bg bitmap + skin titlebar, and a rounded slot plate
+                // behind each slot. All slot geometry + drag/drop below is unchanged.
                 const float by = wy + kSkinTitleH;  // content sits below the title band
-                stq::windowFrame(sb, bx, wy, EW, kSkinTitleH + EBH, stq::kWindowRadius, S);
-                font.draw(sb, bx + 12.0f * S, wy + 6.0f * S, 0.95f * S, stq::kGold2, tr("win.equip"));
+                // Aqua chrome (S. 18.12): gel title band + white pinstriped body, title text inside the band.
+                ui::frameTitled(sb, font, bx, wy, EW, kSkinTitleH + EBH, 18.0f, tr("win.equip"));
                 {
-                    const float clSz = 16.0f * S, clX = bx + EW - clSz - 8.0f * S, clY = wy + 5.0f * S;
+                    const float clSz = 16.0f, clX = bx + EW - clSz - 5.0f, clY = wy + 1.0f;
                     const bool clHov = uin.hit(clX, clY, clSz, clSz);
-                    stq::roundedFill(sb, clX, clY, clSz, clSz, 4.0f * S,
-                                     clHov ? stq::withOpacity(stq::kDanger, 0.90f)
-                                           : stq::withOpacity(stq::kTile, 0.90f));
-                    font.draw(sb, clX + 4.5f * S, clY + 2.0f * S, 0.70f * S, stq::kText, "x");
+                    ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
                     // Sets 1 2 3: click = wear, Shift+click = save what is worn now (S. 2026-11-23, from uaRO HD)
                     bool setHit = false;
                     for (int n = 0; n < 3; ++n) {
-                        const float sx0 = clX - (3 - n) * (clSz + 4.0f * S) - 6.0f * S;
+                        const float sx0 = clX - (3 - n) * (clSz + 4.0f) - 6.0f;
                         const bool h = uin.hit(sx0, clY, clSz, clSz);
                         const bool has = !eqSets_[n].empty();
-                        stq::roundedFill(sb, sx0, clY, clSz, clSz, 4.0f * S,
-                                         h ? stq::withOpacity(stq::kGold, 0.85f)
-                                           : stq::withOpacity(stq::kTile, has ? 0.95f : 0.45f));
-                        font.draw(sb, sx0 + 4.5f * S, clY + 2.0f * S, 0.70f * S, has ? stq::kGold2 : stq::kText,
-                                  std::to_string(n + 1));
+                        ui::style::gel(sb, sx0, clY, clSz, clSz, clSz * 0.5f,
+                                       h ? ui::color::kWinButtonHi : has ? ui::color::kAqua : ui::color::kWinButton);
+                        ui::style::roundedRing(sb, sx0, clY, clSz, clSz, clSz * 0.5f, 1.0f, ui::color::kWinRing);
+                        const std::string num = std::to_string(n + 1);
+                        font.draw(sb, sx0 + (clSz - font.width(num, 0.8f)) * 0.5f, clY + 2.0f, 0.8f,
+                                  has && !h ? ui::color::kWhite : ui::color::kWinText, num);
                         if (h) {
                             setHit = true;
                             const std::string tip = has ? "Set " + std::to_string(n + 1) + ": click to wear, Shift+click to save"
                                                         : "Set " + std::to_string(n + 1) + ": Shift+click to save what you wear";
                             const float tw = font.width(tip, 0.9f) + 12.0f;
                             ui::panel(sb, sx0, clY - 22.0f, tw, 18.0f, ui::rgba(0, 0, 0, 210));
-                            font.draw(sb, sx0 + 6.0f, clY - 20.0f, 0.9f, ui::color::kWinText, tip);
+                            font.draw(sb, sx0 + 6.0f, clY - 20.0f, 0.9f, ui::rgba(245, 245, 250, 255), tip);
                             if (uin.mousePressed) {
                                 ui::markButtonClicked();
                                 if (uin.shift) eqSetSave(app, n);
@@ -25817,13 +25785,15 @@ void GameScene::render(Application& app) {
                 // garment,acc} R{head_mid,armor,shield,shoes,acc}.
                 static const float slotUp[10] = {-10.0f, -12.0f, -12.0f, -12.0f, -24.0f,
                                                  -10.0f, -12.0f, -12.0f, -26.0f, -24.0f};
-                // Style-A slot plates: a dark rounded inset tile behind every slot (worn or empty), so the
-                // slots read on the translucent panel without the old bitmap's ovals.
+                // Slot plates: a rounded inset tile behind every slot (worn or empty), so the slots read
+                // without the old bitmap's ovals.
                 for (const auto& s : kSlots) {
                     const float pr = by + rowY[s.row] * S + slotUp[&s - &kSlots[0]];
                     const float ps = 34.0f;
-                    stq::roundedFill(sb, bx + s.cx * S - ps * 0.5f, pr - ps * 0.5f, ps, ps, 7.0f,
-                                     stq::withOpacity(stq::kTile, 0.85f));
+                    ui::style::roundedFill(sb, bx + s.cx * S - ps * 0.5f, pr - ps * 0.5f, ps, ps, 7.0f,
+                                           ui::color::kWinContent);
+                    ui::style::roundedRing(sb, bx + s.cx * S - ps * 0.5f, pr - ps * 0.5f, ps, ps, 7.0f, 1.0f,
+                                           ui::color::kWinBorder);
                 }
                 // Truncate a label so a long name can't spill into the centre preview.
                 // Label font is 1.5x SMALLER than the window scale (S.: "шрифт меньше в 1.5 раза, чтобы
@@ -25862,10 +25832,10 @@ void GameScene::render(Application& app) {
                     const std::string lbl = fitLabel(full, 64.0f * S);
                     const float ly = ry - 5.0f * S;  // label rides with the icon (rowExtra applied via ry)
                     if (s.cx < 140.0f)
-                        font.draw(sb, bx + 38.0f * S, ly, lblScale, stq::kText, lbl);
+                        font.draw(sb, bx + 38.0f * S, ly, lblScale, ui::color::kWinText, lbl);
                     else
                         font.draw(sb, bx + 242.0f * S - font.width(lbl, lblScale), ly, lblScale,
-                                  stq::kText, lbl);
+                                  ui::color::kWinText, lbl);
                     if (app.input().hit(ix, iy, isz, isz)) {
                         hov = full;  // full (untruncated) name + refine on hover, shown below
                         if (app.input().rightDown) {  // RMB -> item info window + inserted cards (S.)
@@ -25921,11 +25891,11 @@ void GameScene::render(Application& app) {
                         const net::InvItem& arw = ai->second;
                         // The ammo row sits below the panel, on bare screen -> give it its own style-A
                         // ground so it doesn't float without a background (S.).
-                        stq::hudPanel(sb, bx, extraY - 2.0f * S, EW, 28.0f * S, stq::kCardRadius, S);
+                        ui::frame(sb, bx, extraY - 2.0f * S, EW, 28.0f * S);
                         winBlock(bx, extraY - 2.0f * S, EW, 28.0f * S);
                         if (const ui::UiImage* ic = itemIcon(app, arw.nameid))
                             ui::imageScaled(sb, *ic, bx + 8.0f * S, extraY, 22.0f * S, 22.0f * S);
-                        font.draw(sb, bx + 34.0f * S, extraY + 4.0f * S, lblScale, stq::kText,
+                        font.draw(sb, bx + 34.0f * S, extraY + 4.0f * S, lblScale, ui::color::kWinText,
                                   fitLabel(app.itemDb().name(arw.nameid) + " x" +
                                                std::to_string(arw.amount), 120.0f * S));
                         if (ui::button(sb, font, app.input(), bx + 174.0f * S, extraY, 96.0f * S, 22.0f * S,
@@ -26049,7 +26019,7 @@ void GameScene::render(Application& app) {
             winRect_[WIN_SKILLS][2] = bw; winRect_[WIN_SKILLS][3] = bh; winShown_[WIN_SKILLS] = true;
             ScopedLayer deafSkills(*this, sb, uin, WIN_SKILLS, false);
             if (winTitlebar(WIN_SKILLS, bw, tr("win.skill"))) skillsOpen_ = false;
-            ui::panel(sb, bx, by + kSkinTitleH, bw, bh - kSkinTitleH, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             const float cy = by + kSkinTitleH;  // content sits below the skinned titlebar
             const float listBot = by + bh - 12.0f;
@@ -26163,8 +26133,7 @@ void GameScene::render(Application& app) {
             const float fH = static_cast<float>(uiH);
             const float ww = 200.0f, wh = 210.0f;
             const float wx = (fW - ww) * 0.5f, wy = (fH - wh) * 0.5f;
-            ui::panel(sb, wx, wy, ww, wh, ui::color::kWinBody);
-            ui::border(sb, wx, wy, ww, wh, ui::color::kWinBorder);
+            ui::frame(sb, wx, wy, ww, wh);
             font.draw(sb, wx + (ww - font.width(std::string("Taming"), 1.3f)) * 0.5f, wy + 8.0f, 1.3f,
                       ui::color::kWinText, std::string("Taming"));
             // The reels: loop the slotmachine.spr while spinning; hold once the result is in.
@@ -26627,16 +26596,16 @@ void GameScene::render(Application& app) {
                 const float mh = headH + static_cast<float>(kMenuN) * rh + 4.0f;
                 const float mx = std::clamp(charMenuX_, 2.0f, static_cast<float>(uiW) - mw - 2.0f);
                 const float my = std::clamp(charMenuY_, 2.0f, static_cast<float>(uiH) - mh - 2.0f);
-                ui::panel(sb, mx, my, mw, mh, ui::rgba(248, 248, 250, 250));
+                ui::frame(sb, mx, my, mw, mh);
                 ui::border(sb, mx, my, mw, mh, ui::rgba(55, 55, 70, 255));
-                font.draw(sb, mx + 8.0f, my + 4.0f, 1.05f, ui::rgba(40, 40, 70, 255), tname);
+                font.draw(sb, mx + 8.0f, my + 4.0f, 1.05f, ui::color::kWinAccent, tname);
                 sb.draw(mx + 4.0f, my + headH - 1.0f, mw - 8.0f, 1.0f, ui::rgba(0, 0, 0, 45));
                 int clicked = -1;
                 for (int i = 0; i < kMenuN; ++i) {
                     const float ry = my + headH + static_cast<float>(i) * rh;
                     const bool hov = uin.hit(mx, ry, mw, rh);
                     if (hov) ui::panel(sb, mx + 2.0f, ry, mw - 4.0f, rh, ui::rgba(80, 130, 220, 60));
-                    font.draw(sb, mx + 12.0f, ry + 4.0f, 1.0f, ui::rgba(30, 30, 45, 255), kItems[i]);
+                    font.draw(sb, mx + 12.0f, ry + 4.0f, 1.0f, ui::color::kWinText, kItems[i]);
                     if (hov && uin.mousePressed) clicked = i;
                 }
                 uiBlockRects_.push_back({mx, my, mw, mh});
@@ -26724,8 +26693,7 @@ void GameScene::render(Application& app) {
             const int rows = nDest + 1;  // + Cancel
             const float bh = 30.0f + static_cast<float>(rows) * rowH + 8.0f;
             const float bx = (fW - bw) * 0.5f, by = 100.0f;
-            ui::panel(sb, bx, by, bw, bh, ui::color::kWinBody);
-            ui::border(sb, bx, by, bw, bh, ui::color::kBorder);
+            ui::frame(sb, bx, by, bw, bh);
             winBlock(bx, by, bw, bh);
             std::string wtitle = tr("win.warp");
             if (wtitle == "win.warp") wtitle = "Warp";  // fallback if the lang table lacks the key
@@ -26754,11 +26722,11 @@ void GameScene::render(Application& app) {
                 if (hov) warpSel_ = ri;  // mouse hover also moves the focus so the two stay in sync
                 const bool focus = (ri == warpSel_);
                 // Light-blue button rows (S.: the default kButton dark-blue was too dark here).
-                const u32 rowBg = (hov || focus) ? ui::rgba(200, 228, 255, 255)   // hover/focus: lighter
-                                                  : ui::rgba(170, 210, 245, 255);  // normal: light blue
+                const u32 rowBg = (hov || focus) ? ui::color::kWinSelectStrong   // hover/focus: lighter
+                                                  : ui::color::kWinSelect;  // normal: light blue
                 ui::panel(sb, bx + 6.0f, ry, bw - 12.0f, rowH - 2.0f, rowBg);
                 if (focus) ui::border(sb, bx + 6.0f, ry, bw - 12.0f, rowH - 2.0f, ui::color::kBorder);
-                font.draw(sb, bx + 14.0f, ry + 4.0f, 1.0f, ui::rgba(20, 40, 70, 255), label);  // dark text on light bg
+                font.draw(sb, bx + 14.0f, ry + 4.0f, 1.0f, ui::color::kWinText, label);
                 if (hov && uin.mousePressed) {
                     conn_.send(net::buildSelectWarpPoint(warpSkillId_, sendMap));
                     warpOpen_ = false;
@@ -26788,8 +26756,7 @@ void GameScene::render(Application& app) {
             const float footH = 30.0f;
             const float bh = 30.0f + listH + 6.0f + footH + 8.0f;
             const float bx = (fW - bw) * 0.5f, by = 96.0f;
-            ui::panel(sb, bx, by, bw, bh, ui::color::kWinBody);
-            ui::border(sb, bx, by, bw, bh, ui::color::kBorder);
+            ui::frame(sb, bx, by, bw, bh);
             winBlock(bx, by, bw, bh);
             // Titlebar with a Close (X) box on the right (S.: "кнопка закрытия окна").
             std::string ctitle = tr("win.cardinsert");
@@ -26839,7 +26806,7 @@ void GameScene::render(Application& app) {
                 const bool hov = uin.hit(bx + 6.0f, ry, bw - 12.0f, rowH - 2.0f);
                 if (hov) cardSel_ = r;
                 const bool focus = (r == cardSel_);
-                const u32 rowBg = (hov || focus) ? ui::rgba(200, 228, 255, 255) : ui::rgba(170, 210, 245, 255);
+                const u32 rowBg = (hov || focus) ? ui::color::kWinSelectStrong : ui::color::kWinSelect;
                 ui::panel(sb, bx + 6.0f, ry, bw - 12.0f, rowH - 2.0f, rowBg);
                 if (focus) ui::border(sb, bx + 6.0f, ry, bw - 12.0f, rowH - 2.0f, ui::color::kBorder);
                 if (const ui::UiImage* ic = itemIcon(app, it.nameid))
@@ -26847,7 +26814,7 @@ void GameScene::render(Application& app) {
                 std::string nm = app.itemDb().name(it.nameid);
                 if (nm.empty()) nm = "item#" + std::to_string(it.nameid);
                 if (it.refine > 0) nm = "+" + std::to_string(it.refine) + " " + nm;
-                font.draw(sb, bx + 8.0f + rowH, ry + 5.0f, 1.0f, ui::rgba(20, 40, 70, 255), nm);
+                font.draw(sb, bx + 8.0f + rowH, ry + 5.0f, 1.0f, ui::color::kWinText, nm);
                 if (hov && uin.mousePressed) insertRow(r);
                 ry += rowH;
             }
@@ -26858,11 +26825,11 @@ void GameScene::render(Application& app) {
                 const bool hov = uin.hit(fx, fy, halfW, footH);
                 if (hov) cardSel_ = navIdx;
                 const bool focus = (cardSel_ == navIdx);
-                const u32 bg = (hov || focus) ? ui::rgba(210, 210, 210, 255) : ui::rgba(180, 180, 180, 255);
+                const u32 bg = (hov || focus) ? ui::color::kWinButtonHi : ui::color::kWinButton;
                 ui::panel(sb, fx, fy, halfW, footH, bg);
                 if (focus) ui::border(sb, fx, fy, halfW, footH, ui::color::kBorder);
                 font.draw(sb, fx + halfW * 0.5f - font.width(label, 1.0f) * 0.5f, fy + 8.0f, 1.0f,
-                          ui::rgba(20, 20, 20, 255), label);
+                          ui::color::kWinText, label);
                 if (hov && uin.mousePressed) return true;
                 return false;
             };
@@ -26906,7 +26873,7 @@ void GameScene::render(Application& app) {
                 conn_.send(net::buildCraftReply(craftList_.kind, net::CraftItem{}));
                 craftOpen_ = false;
             }
-            ui::panel(sb, bx, by + kSkinTitleH, bw, bh - kSkinTitleH, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             const float listTop = by + kSkinTitleH + 5.0f;
             const int maxScroll = std::max(0, total - visRows);
@@ -26920,7 +26887,7 @@ void GameScene::render(Application& app) {
                 const float ry = listTop + static_cast<float>(r) * rowH;
                 const bool hov = uin.hit(bx + 6.0f, ry, bw - 24.0f, rowH - 2.0f);
                 ui::panel(sb, bx + 6.0f, ry, bw - 24.0f, rowH - 2.0f,
-                          hov ? ui::rgba(210, 214, 222, 255) : ui::color::kWinButton);  // S.: white rows, not blue
+                          hov ? ui::color::kWinButtonHi : ui::color::kWinButton);  // S.: white rows, not blue
                 std::string nm = app.itemDb().name(ci.nameid);
                 if (nm.empty()) nm = "#" + std::to_string(ci.nameid);
                 font.draw(sb, bx + 12.0f, ry + 4.0f, 0.95f, ui::color::kWinText, nm);
@@ -27009,7 +26976,7 @@ void GameScene::render(Application& app) {
             winRect_[WIN_QUEST][2] = bw; winRect_[WIN_QUEST][3] = bh; winShown_[WIN_QUEST] = true;
             ScopedLayer deafQuest(*this, sb, uin, WIN_QUEST, false);
             if (winTitlebar(WIN_QUEST, bw, tr("win.quest"))) questOpen_ = false;
-            ui::panel(sb, bx, by + kSkinTitleH, bw, bh - kSkinTitleH, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             const float cx = bx + 10.0f;
             const float listTop = by + kSkinTitleH + 6.0f, listBot = by + bh - 6.0f;
@@ -27115,7 +27082,7 @@ void GameScene::render(Application& app) {
             winRect_[WIN_REF][2] = bw; winRect_[WIN_REF][3] = bh; winShown_[WIN_REF] = true;
             ScopedLayer deafRef(*this, sb, uin, WIN_REF, false);
             if (winTitlebar(WIN_REF, bw, "Reference")) { refOpen_ = false; refSearchFocused_ = false; }
-            ui::panel(sb, bx, by + kSkinTitleH, bw, bh - kSkinTitleH, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             float ty = by + kSkinTitleH + 6.0f;
             // tabs + search
@@ -27725,7 +27692,7 @@ void GameScene::render(Application& app) {
             if (winTitlebar(WIN_FRIENDS, fw, title)) friendsOpen_ = false;
             // Body fill starts BELOW the skin titlebar -- filling from `by` painted over the blue cap +
             // close X so the window looked title-less (S.: "нету синей шапки и крестика как у других окон").
-            ui::panel(sb, bx, by + kSkinTitleH, fw, 202.0f, ui::color::kWinBody);
+            ui::frameBody(sb, bx, by, fw, 202.0f + kSkinTitleH, kSkinTitleH);
             // Tabs (Friend / Party) along the top, like the guild window (S.: закладки вместо радио).
             const float tabY = by + kSkinTitleH + 2.0f, tabH = 18.0f, tabW = (fw - 12.0f) * 0.5f;
             static const std::string kFTabs[2] = {tr("win.friend"), tr("win.party")};
@@ -27743,7 +27710,7 @@ void GameScene::render(Application& app) {
                 }
             }
             const float cx = bx + 6.0f, cy = tabY + tabH + 3.0f;
-            ui::panel(sb, cx, cy, fw - 12.0f, listH, ui::rgba(248, 248, 252, 255));
+            ui::panel(sb, cx, cy, fw - 12.0f, listH, ui::color::kWinField);
             ui::border(sb, cx, cy, fw - 12.0f, listH, ui::rgba(120, 120, 130, 255), 1.0f);
             if (friendTab_ == 0) {
                 const int n = static_cast<int>(friends_.size());
@@ -27756,7 +27723,7 @@ void GameScene::render(Application& app) {
                     const net::FriendInfo& f = friends_[static_cast<usize>(idx)];
                     const float ry = cy + static_cast<float>(i) * rowH;
                     if (idx == friendSel_)
-                        ui::panel(sb, cx, ry, fw - 12.0f, rowH, ui::rgba(180, 205, 255, 255));
+                        ui::panel(sb, cx, ry, fw - 12.0f, rowH, ui::color::kWinSelect);
                     ui::panel(sb, cx + 4.0f, ry + 5.0f, 8.0f, 8.0f,
                               f.online ? ui::rgba(60, 200, 80, 255) : ui::rgba(210, 60, 60, 255));
                     font.draw(sb, cx + 18.0f, ry + 3.0f, 1.0f, ui::color::kWinText, f.name);
@@ -27780,7 +27747,7 @@ void GameScene::render(Application& app) {
                         const net::PartyMember& m = party_[static_cast<usize>(idx)];
                         const float ry = cy + static_cast<float>(i) * rowH;
                         if (idx == friendSel_)
-                            ui::panel(sb, cx, ry, fw - 12.0f, rowH, ui::rgba(180, 205, 255, 255));
+                            ui::panel(sb, cx, ry, fw - 12.0f, rowH, ui::color::kWinSelect);
                         ui::panel(sb, cx + 4.0f, ry + 5.0f, 8.0f, 8.0f,
                                   m.online ? ui::rgba(60, 200, 80, 255) : ui::rgba(210, 60, 60, 255));
                         std::string label = (m.leader ? "* " : "") + m.name;
@@ -28007,7 +27974,7 @@ void GameScene::render(Application& app) {
             const float chatW = rw - memW - 18.0f, chatX = bx + 8.0f;
             const float listTop = rcy + 4.0f, listH = rh - (listTop - by) - 32.0f;
             // Chat area (left): the last lines of the chat log.
-            ui::panel(sb, chatX, listTop, chatW, listH, ui::rgba(252, 252, 254, 255));
+            ui::panel(sb, chatX, listTop, chatW, listH, ui::color::kWinField);
             ui::border(sb, chatX, listTop, chatW, listH, ui::rgba(120, 120, 130, 255), 1.0f);
             const int lines = static_cast<int>(listH / 14.0f);
             const int total = static_cast<int>(roomChat_.size());
@@ -28018,7 +27985,7 @@ void GameScene::render(Application& app) {
             }
             // Member list (right).
             const float memX = chatX + chatW + 6.0f;
-            ui::panel(sb, memX, listTop, memW, listH, ui::rgba(248, 248, 252, 255));
+            ui::panel(sb, memX, listTop, memW, listH, ui::color::kWinField);
             ui::border(sb, memX, listTop, memW, listH, ui::rgba(120, 120, 130, 255), 1.0f);
             for (usize i = 0; i < roomMembers_.size() && i < 10; ++i)
                 font.draw(sb, memX + 4.0f, listTop + 4.0f + static_cast<float>(i) * 14.0f, 0.85f,
@@ -28310,8 +28277,7 @@ void GameScene::render(Application& app) {
                 const float mw = 250.0f, mh = 104.0f;
                 const float mx = (static_cast<float>(uiW) - mw) * 0.5f;
                 const float my = (static_cast<float>(uiH) - mh) * 0.5f;
-                ui::panel(sb, mx, my, mw, mh, ui::color::kWinBody);
-                ui::border(sb, mx, my, mw, mh, ui::color::kBorder);
+                ui::frame(sb, mx, my, mw, mh);
                 font.draw(sb, mx + 12.0f, my + 10.0f, 1.1f, ui::color::kWinText, "Rename homunculus");
                 homunRenameField_.draw(sb, font, mx + 12.0f, my + 34.0f, mw - 24.0f, 20.0f, true, time_, "name");
                 homunRenameField_.update(uin, true);
@@ -28335,8 +28301,7 @@ void GameScene::render(Application& app) {
                 const float mw = 260.0f, mh = 96.0f;
                 const float mx = (static_cast<float>(uiW) - mw) * 0.5f;
                 const float my = (static_cast<float>(uiH) - mh) * 0.5f;
-                ui::panel(sb, mx, my, mw, mh, ui::color::kWinBody);
-                ui::border(sb, mx, my, mw, mh, ui::color::kBorder);
+                ui::frame(sb, mx, my, mw, mh);
                 font.draw(sb, mx + 12.0f, my + 12.0f, 1.05f, ui::color::kWinText, "Delete homunculus permanently?");
                 const float rby = my + mh - 30.0f;
                 if (ui::button(sb, font, uin, mx + 12.0f, rby, 112.0f, 22.0f, "Delete", 1.0f)) {
@@ -28503,7 +28468,7 @@ void GameScene::render(Application& app) {
             ScopedLayer deafGuild(*this, sb, uin, WIN_GUILD, false);  // top window captures clicks (S.: не проваливать)
             const std::string gtitle = guildInfo_.name.empty() ? std::string("Guild") : guildInfo_.name;
             if (winTitlebar(WIN_GUILD, gw, gtitle)) guildOpen_ = false;
-            ui::panel(sb, bx, by, gw, gh, ui::color::kWinBody);  // window background fill (S.)
+            ui::frameBody(sb, bx, by, gw, gh, kSkinTitleH);  // window background (S.), style A
             winBlock(bx, by, gw, gh);  // block world clicks/hover under the whole window (S.)
             const float cx = bx + 8.0f, tabY = by + kSkinTitleH + 2.0f;
             const std::string kGTabs[6] = {tr("guild.tab_info"), tr("guild.tab_members"), tr("guild.tab_position"),
@@ -28526,7 +28491,7 @@ void GameScene::render(Application& app) {
             }
             const float panelY = tabY + tabH + 2.0f;
             const float panelH = gh - (panelY - by) - 36.0f;
-            ui::panel(sb, cx, panelY, gw - 16.0f, panelH, ui::rgba(248, 248, 252, 255));
+            ui::panel(sb, cx, panelY, gw - 16.0f, panelH, ui::color::kWinField);
             ui::border(sb, cx, panelY, gw - 16.0f, panelH, ui::rgba(110, 110, 125, 255), 1.0f);
             const float px = cx + 8.0f;
             // Vertical scrollbar on the panel's right edge for a scrollable tab (S.: "нужен скролл бар").
@@ -28611,7 +28576,7 @@ void GameScene::render(Application& app) {
                         ScopedLayer layerPicker(*this, sb, uin, kLayerModal, true);  // [layers] a picker: over every window, owns the mouse
                         const float dx = ebx - 150.0f, dy = panelY + 50.0f, dwid = 170.0f;
                         const int nf = std::max(1, static_cast<int>(emblemFiles_.size()));
-                        ui::panel(sb, dx, dy, dwid, static_cast<float>(nf) * 18.0f, ui::rgba(248, 248, 250, 255));
+                        ui::panel(sb, dx, dy, dwid, static_cast<float>(nf) * 18.0f, ui::color::kWinField);
                         ui::border(sb, dx, dy, dwid, static_cast<float>(nf) * 18.0f, ui::rgba(110, 110, 125, 255), 1.0f);
                         if (emblemFiles_.empty()) {
                             font.draw(sb, dx + 4.0f, dy + 4.0f, 0.8f, ui::color::kWinTextDim, "(no .bmp in Emblem/)");
@@ -28619,7 +28584,7 @@ void GameScene::render(Application& app) {
                             for (usize fi = 0; fi < emblemFiles_.size(); ++fi) {
                                 const float oy = dy + static_cast<float>(fi) * 18.0f;
                                 const bool ov = uin.hit(dx, oy, dwid, 18.0f);
-                                if (ov) ui::panel(sb, dx, oy, dwid, 18.0f, ui::rgba(200, 220, 255, 255));
+                                if (ov) ui::panel(sb, dx, oy, dwid, 18.0f, ui::color::kWinSelect);
                                 font.draw(sb, dx + 4.0f, oy + 3.0f, 0.85f, ui::color::kWinText, emblemFiles_[fi]);
                                 if (ov && uin.mousePressed) {
                                     const std::filesystem::path fp =
@@ -29042,12 +29007,12 @@ void GameScene::render(Application& app) {
             popupWindow(POPUP_EXCHANGE, bx, by, bw, bh, tr("trade.with") + tradeWith_);
             winBlock(bx, by, bw, bh);
             const float lpx = bx + pad, rpx = bx + pad + paneW + gap, listTop = by + headH;
-            ui::panel(sb, lpx, listTop, paneW, listH, ui::rgba(248, 248, 252, 255));
+            ui::panel(sb, lpx, listTop, paneW, listH, ui::color::kWinField);
             tradeRect_[0] = lpx;  // my-offer pane = the drag-n-drop zone (S.)
             tradeRect_[1] = listTop;
             tradeRect_[2] = paneW;
             tradeRect_[3] = listH;
-            ui::panel(sb, rpx, listTop, paneW, listH, ui::rgba(248, 248, 252, 255));
+            ui::panel(sb, rpx, listTop, paneW, listH, ui::color::kWinField);
             // A grey divider down the middle between the two offers (S.: вертикальная серая полоса).
             sb.draw(lpx + paneW + gap * 0.5f - 1.0f, listTop, 2.0f, listH, ui::rgba(110, 110, 122, 220));
             auto drawOffer = [&](float px, int row, u16 nameid, u32 amount, u8 refine, const u16* cards) {
@@ -29064,7 +29029,7 @@ void GameScene::render(Application& app) {
                 std::string nm = (refine > 0 ? "+" + std::to_string(refine) + " " : "") +
                                  app.itemDb().name(nameid);
                 if (amount > 1) nm += " x" + std::to_string(amount);
-                font.draw(sb, px + 24.0f, ry + 4.0f, 0.9f, ui::rgba(30, 30, 42, 255), nm);
+                font.draw(sb, px + 24.0f, ry + 4.0f, 0.9f, ui::color::kWinText, nm);
             };
             for (usize i = 0; i < tradeMine_.size() && i < static_cast<usize>(rows); ++i)
                 drawOffer(lpx, static_cast<int>(i), tradeMine_[i].nameid, tradeMine_[i].amount,
@@ -29153,8 +29118,7 @@ void GameScene::render(Application& app) {
             const float dh = ui::kTitleBarH + static_cast<float>(vis) * rowH + 10.0f;
             const float dx = (static_cast<float>(uiW) - dw) * 0.5f;
             const float dy = (static_cast<float>(uiH) - dh) * 0.5f;
-            ui::panel(sb, dx - 2.0f, dy - 2.0f, dw + 4.0f, dh + 4.0f, ui::rgba(20, 20, 26, 245));
-            ui::panel(sb, dx, dy, dw, dh, ui::color::kWinBody);
+            ui::frame(sb, dx, dy, dw, dh);
             font.draw(sb, dx + 8.0f, dy + 6.0f, 1.1f, ui::color::kWinText, tr("identify.title"));
             if (ui::button(sb, font, uin, dx + dw - 26.0f, dy + 4.0f, 22.0f, 20.0f, "X", 1.1f)) {
                 identifyOpen_ = false;
@@ -29202,8 +29166,7 @@ void GameScene::render(Application& app) {
         if (din.escape || (din.mousePressed && !inside && !din.mouseDoubleClick)) {
             dropDialogOpen_ = false;  // click outside / Esc cancels
         } else {
-            ui::panel(sb, dx - 2.0f, dy - 2.0f, dw + 4.0f, dh + 4.0f, ui::rgba(20, 20, 26, 240));
-            ui::panel(sb, dx, dy, dw, dh, ui::color::kWinBody);
+            ui::frame(sb, dx, dy, dw, dh);
             // the item comes from the container the action moves it OUT of (storage/cart actions named the
             // inventory item with the same index before)
             const auto& from = (dropAction_ == 2 || dropAction_ == 11) ? storage_
@@ -29267,7 +29230,7 @@ void GameScene::render(Application& app) {
             // White input box (S.: "поле чёрное, не видно цифр... должно быть белое"): drawInField
             // paints dark kFieldText, so the box must be light — a dark box hid the digits. A grey
             // frame sets it apart from the near-white window body.
-            ui::panel(sb, qfx, qfy, qfw, 24.0f, ui::rgba(252, 252, 254, 255));
+            ui::panel(sb, qfx, qfy, qfw, 24.0f, ui::color::kWinField);
             ui::border(sb, qfx, qfy, qfw, 24.0f, ui::rgba(120, 124, 140, 255));
             dropQtyField_.drawInField(sb, font, qfx + 5.0f, qfy, 24.0f, true, time_);
             float maxY = dy + 62.0f;
@@ -29558,8 +29521,7 @@ void GameScene::render(Application& app) {
         if (autoRel && time_ >= autoRelogAt_) relogin(true);
         const float dx = (static_cast<float>(uiW) - dw) * 0.5f;
         const float dy = (static_cast<float>(uiH) - dh) * 0.5f;
-        ui::panel(sb, dx - 2.0f, dy - 2.0f, dw + 4.0f, dh + 4.0f, ui::rgba(20, 20, 26, 245));
-        ui::panel(sb, dx, dy, dw, dh, ui::color::kWinBody);
+        ui::frame(sb, dx, dy, dw, dh);
         const char* title = "Connection lost";
         font.draw(sb, dx + (dw - font.width(title, 1.3f)) * 0.5f, dy + 14.0f, 1.3f, ui::color::kError, title);
         font.draw(sb, dx + (dw - font.width(status_, 1.0f)) * 0.5f, dy + 46.0f, 1.0f,
@@ -30318,13 +30280,13 @@ void GameScene::drawMvpTimers(Application& app) {
     if (shown.size() > 8) shown.resize(8);
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
-    constexpr float kMvpFont = 0.775f;  // 12.4 px (S. 16.12: 2 pt smaller than 0.9 = 14.4 px)
+    constexpr float kMvpFont = 0.9f;  // 12.4 px on screen: Font draws every size 2 px smaller (S. 16.12 + 18.12)
     const float rowH = 14.0f, w = 230.0f, h = 22.0f + rowH * static_cast<float>(shown.size());
     const float x = (mmSize_ > 0.0f ? mmX_ + mmSize_ : static_cast<float>(lastViewW_) / app.uiScale()) - w;
     const float y = (mmSize_ > 0.0f ? std::max(mmY_ + mmSize_, statusBottom_) + 6.0f : 200.0f);
     ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 200));
     const u32 yellow = ui::rgba(255, 225, 60, 255);  // S. 2026-11-24: the timers in yellow
-    font.draw(sb, x + 6.0f, y + 3.0f, 0.825f, yellow, "MVP timers");
+    font.draw(sb, x + 6.0f, y + 3.0f, 0.95f, yellow, "MVP timers");
     const InputState& in = app.input();
     if (ui::button(sb, font, in, x + w - 20.0f, y + 2.0f, 16.0f, 16.0f, "x", 0.9f)) mvpHidden_ = true;
     float ry = y + 20.0f;

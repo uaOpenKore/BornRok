@@ -33,28 +33,48 @@ constexpr u32 kButtonHi = rgba(72, 116, 184, 255);
 constexpr u32 kError = rgba(232, 96, 96, 255);
 constexpr u32 kOk = rgba(120, 210, 130, 255);
 constexpr u32 kSelect = rgba(58, 96, 150, 255);
-constexpr u32 kFieldText = rgba(30, 32, 42, 255);  // dark text on the skin's light fields
-constexpr u32 kSkinText = rgba(40, 44, 70, 255);   // labels/values over the light skin
+constexpr u32 kFieldText = rgba(30, 32, 42, 255);  // dark text typed into the white fields
+constexpr u32 kSkinText = rgba(40, 44, 70, 255);   // labels/values over the light login / char-select bitmap skins
+constexpr u32 kSkinFieldText = rgba(30, 32, 42, 255);  // typed text in the login skin's light fields
 constexpr u32 kWhite = rgba(255, 255, 255, 255);
 
-// Classic-RO light window theme — matches roBrowser's in-game windows (NpcBox, NpcMenu,
-// NpcStore, Escape): a near-white body, a pale sage frame, dark text and a light-blue
-// selection. Used by window()/button() and the in-game dialog/shop/menu/death panels so
-// they read like the reference instead of the old dark slabs. (The HUD over the 3D world
-// keeps the light kText/kOk/... above, which stay legible against the map.)
-constexpr u32 kWinBody = rgba(247, 248, 250, 255);          // near-white window body
-constexpr u32 kWinTitle = rgba(228, 232, 240, 255);         // title-bar strip (light)
-constexpr u32 kWinBorder = rgba(193, 198, 194, 255);        // #c1c6c2 pale sage frame
-constexpr u32 kWinText = rgba(40, 44, 54, 255);             // dark body text
-constexpr u32 kWinTextDim = rgba(120, 126, 138, 255);       // dim body text
-constexpr u32 kWinContent = rgba(239, 244, 240, 255);       // #eff4f0 content panel
-constexpr u32 kWinSelect = rgba(205, 224, 255, 255);        // #cde0ff menu selection
-constexpr u32 kWinSelectStrong = rgba(115, 156, 238, 255);  // #739cee list selection
-constexpr u32 kWinAccent = rgba(88, 112, 158, 255);         // #58709e titles/values accent
-constexpr u32 kZeny = rgba(36, 88, 214, 255);               // vivid blue for zeny amounts (S.: броский)
-constexpr u32 kWinButton = rgba(224, 228, 236, 255);        // light button face
-constexpr u32 kWinButtonHi = rgba(208, 222, 246, 255);      // hovered button face
+// Window theme = classic RO in HD, styled after Mac OS X Aqua of the 2000s (S. 18.12: "Классический RO, но в
+// HD ... иммитация маковской аквы"): white bodies with faint pinstripes, rounded corners and a soft shadow, a
+// glossy blue-grey gel title bar with dark text, gel pill buttons, white fields, light-blue selection. The
+// colour names are the light classic-RO roBrowser palette the windows already used; ui::frame / titleBar /
+// button add the Aqua shapes on top (UiStyle gel / nine-slice masks).
+constexpr u32 kWinBody = rgba(250, 250, 252, 252);         // window body (near-white)
+constexpr u32 kWinTitle = rgba(0xD2, 0xDB, 0xE8, 255);     // gel title-bar tint (light blue-grey)
+constexpr u32 kWinBorder = rgba(193, 198, 194, 255);       // #c1c6c2 inner dividers / slot + list outlines
+constexpr u32 kWinRing = rgba(0x8E, 0x9A, 0xAE, 235);      // the window outline (blue-grey)
+constexpr u32 kWinText = rgba(40, 44, 54, 255);            // dark body text
+constexpr u32 kWinTextDim = rgba(120, 126, 138, 255);      // dim body text
+constexpr u32 kWinContent = rgba(239, 244, 240, 255);      // #eff4f0 content panel
+constexpr u32 kWinField = rgba(255, 255, 255, 255);        // text fields and list wells (white)
+constexpr u32 kWinRowHover = rgba(0x38, 0x75, 0xD7, 28);   // hovered list row (faint Aqua blue)
+constexpr u32 kWinSelect = rgba(205, 224, 255, 255);       // #cde0ff menu selection
+constexpr u32 kWinSelectStrong = rgba(115, 156, 238, 255); // #739cee list selection
+constexpr u32 kWinAccent = rgba(88, 112, 158, 255);        // #58709e titles/values accent
+constexpr u32 kZeny = rgba(36, 88, 214, 255);              // vivid blue for zeny amounts (S.: броский)
+constexpr u32 kWinButton = rgba(0xE9, 0xED, 0xF3, 255);    // gel button tint (light grey, "graphite")
+constexpr u32 kWinButtonHi = rgba(0xC6, 0xDC, 0xFA, 255);  // hovered button tint (pale Aqua blue)
+constexpr u32 kAqua = rgba(0x5E, 0x9E, 0xF2, 255);         // Aqua blue: a pressed button, the default button
+constexpr u32 kAquaClose = rgba(0xF2, 0x6B, 0x5F, 255);    // the red gel close button
 } // namespace color
+
+// A whole Aqua window frame (soft shadow + white rounded pinstriped body + blue-grey outline).
+void frame(SpriteBatch& sb, float x, float y, float w, float h);
+// An Aqua title bar `th` tall at the top of a window whose height is not known yet: glossy gel bar (top corners
+// rounded) + dark title + a red gel close button. Returns true when it is clicked. Pair it with frameBody()
+// once the height is known. closeX = false draws no close button.
+bool titleBar(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w, float th,
+              const std::string& title, bool closeX = true);
+void frameBody(SpriteBatch& sb, float x, float y, float w, float h, float th);
+// A whole window with its title bar (frame + gel title + title text), no close button. Returns the content top.
+float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, float h, float th,
+                  const std::string& title);
+// The red gel close button (an "x" appears on hover, like Aqua's). Returns true on click.
+bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size);
 
 // Filled rectangle.
 void panel(SpriteBatch& sb, float x, float y, float w, float h, u32 abgr);
@@ -157,10 +177,10 @@ struct TextField {
     void draw(SpriteBatch& sb, const Font& font, float x, float y, float w, float h, bool focused,
               double time, const std::string& placeholder = "") const;
 
-    // Draw only the text + caret (no box) inside a field whose background is baked
-    // into a skin window. Text is dark to read on the light field graphic.
+    // Draw only the text + caret (no box) inside a field box the caller drew. Light text for the dark
+    // style-A fields; the login skin's light bitmap fields pass color::kSkinFieldText.
     void drawInField(SpriteBatch& sb, const Font& font, float x, float y, float h, bool focused,
-                     double time) const;
+                     double time, u32 textColor = color::kFieldText) const;
 
     // Where the text was last drawn (set by draw / drawInField): a left click there moves the caret to the
     // nearest letter in the next update() (S. 15.12).

@@ -118,6 +118,14 @@ private:
     static constexpr float kBakePx = 16.0f;    // px the atlas is rasterized at (== render so a
                                                // point-sampled glyph is 1:1 at scale 1 — crisp, no clip)
     static constexpr float kRenderPx = 16.0f;  // on-screen px the bake maps to at scale 1
+    // Every TrueType size is drawn 2 px smaller than its nominal scale (S. 18.12: "весь шрифт уменьшить на 2 пт",
+    // like the MVP timers): scale 1.0 = 14 px, 1.5 = 22 px. Tiny scales shrink by 20% instead so they stay legible.
+    // Applied in the leaf metric/draw paths only, so width()/lineHeight() and draw() always agree.
+    static constexpr float kShrinkPx = 2.0f;
+    static float textScale(float s) {
+        constexpr float d = kShrinkPx / kRenderPx;
+        return s > d * 5.0f ? s - d : s * 0.8f;
+    }
 };
 
 } // namespace uaro

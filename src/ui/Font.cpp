@@ -537,7 +537,7 @@ hb_script_t scriptForCp(int cp) {
 // its glyphs. Falls back to the per-codepoint path when no shaping face covers the run.
 void Font::drawShaped(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
                       const std::string& text) const {
-    const float f = (kRenderPx / kBakePx) * scale;
+    const float f = (kRenderPx / kBakePx) * textScale(scale);
     const float ps = sb.pixelScale() > 0.01f ? sb.pixelScale() : 1.0f;  // physical px per logical unit
     const int px = static_cast<int>(std::lround(kBakePx * f * ps));      // the font's pixel height on screen
     const float lineStep = bakeLineAdvPx_ * f;
@@ -613,7 +613,7 @@ void Font::drawShaped(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
 }
 
 float Font::widthShaped(const std::string& text, float scale) const {
-    const float f = (kRenderPx / kBakePx) * scale;
+    const float f = (kRenderPx / kBakePx) * textScale(scale);
     float maxw = 0;
     std::size_t start = 0;
     while (true) {
@@ -759,12 +759,12 @@ void Font::shutdown() {
 }
 
 float Font::lineHeight(float scale) const {
-    if (ttf_) return bakeLineAdvPx_ * (kRenderPx / kBakePx) * scale;
+    if (ttf_) return bakeLineAdvPx_ * (kRenderPx / kBakePx) * textScale(scale);
     return (8.0f + 1.0f) * scale;  // bitmap: 7px glyph + descender + 1px leading
 }
 
 float Font::advance(float scale) const {
-    if (ttf_) return bakeSpaceAdvPx_ * (kRenderPx / kBakePx) * scale;
+    if (ttf_) return bakeSpaceAdvPx_ * (kRenderPx / kBakePx) * textScale(scale);
     return (5.0f + 1.0f) * scale;  // bitmap: 5px glyph + 1px tracking
 }
 
@@ -820,7 +820,7 @@ float Font::widthLtr(const std::string& text, float scale) const {
 #ifdef CLIENT_WITH_HARFBUZZ
     if (hasComplexScript(text)) return widthShaped(text, scale);
 #endif
-    const float f = (kRenderPx / kBakePx) * scale;
+    const float f = (kRenderPx / kBakePx) * textScale(scale);
     float w = 0, maxw = 0;
     std::size_t i = 0;
     while (i < text.size()) {
@@ -866,7 +866,7 @@ void Font::drawLtr(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
     if (hasComplexScript(text)) { drawShaped(sb, x, y, scale, abgr, text); return; }
 #endif
 
-    const float f = (kRenderPx / kBakePx) * scale;
+    const float f = (kRenderPx / kBakePx) * textScale(scale);
     const float lineStep = bakeLineAdvPx_ * f;
     const float ps = sb.pixelScale() > 0.01f ? sb.pixelScale() : 1.0f;     // physical px per logical unit
     const int px = static_cast<int>(std::lround(kBakePx * f * ps));         // the font's pixel height on screen

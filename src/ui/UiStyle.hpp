@@ -68,23 +68,35 @@ constexpr u32 withOpacity(u32 color, float opacity) {
 }
 
 // --- Primitives -----------------------------------------------------------------------------------
+// All sizes are in logical UI units; the masks are nine-slices baked per corner size in physical pixels,
+// so any window size is free and corners stay crisp at every UI scale.
 
-// Draw a style-A WINDOW frame at (x,y,w,h): a soft drop shadow, then the dark translucent rounded
-// ground, then the thin gold edge ring. `radius` and `scale` scale the corner + shadow/ring metrics
-// (pass the window's render scale so a 1.5x window keeps proportionate corners). `ground`/`opacity`
-// default to the navy ground at window opacity. This is the reusable chrome every redesigned window
-// sits in; draw the title + content on top afterwards.
+// A whole style-A WINDOW: soft drop shadow, dark translucent rounded ground, thin gold edge ring.
 void windowFrame(SpriteBatch& sb, float x, float y, float w, float h, float radius = kWindowRadius,
-                 float scale = 1.0f, u32 ground = kGround, float opacity = kWindowOpacity);
-
-// Draw a style-A HUD panel frame: the same rounded translucent ground but with NO drop shadow and a
-// faint white hairline edge instead of the gold ring (uaRO-HD gives shadows to windows only). Used
-// for always-on HUD grounds (character block, buffs, hotbar, ...).
+                 u32 ground = kGround, float opacity = kWindowOpacity);
+// The same window drawn in two calls, for windows whose title bar is drawn before their height is known:
+// windowTop paints the ground of the top `th` rows (rounded top corners); windowBody then adds the shadow,
+// the ground BELOW th, the gold ring around all of it and a faint gold hairline under the title.
+void windowTop(SpriteBatch& sb, float x, float y, float w, float th, float radius = kWindowRadius,
+               u32 ground = kGround, float opacity = kWindowOpacity);
+void windowBody(SpriteBatch& sb, float x, float y, float w, float h, float th, float radius = kWindowRadius,
+                u32 ground = kGround, float opacity = kWindowOpacity,
+                u32 ring = rgb(0xE6, 0xCB, 0x8A, 217), u32 hairline = rgb(0xC9, 0xA5, 0x5B, 89));
+// Mac OS X Aqua (2000s) "gel": a rounded control with a vertical shade (lit top, darker middle, soft glow at
+// the bottom) multiplied by `tint`, plus a white glass highlight over the top half at `gloss` (0..1).
+void gel(SpriteBatch& sb, float x, float y, float w, float h, float radius, u32 tint, float gloss = 0.6f);
+// An Aqua title bar: the gel over the top `th` rows of a window, only the top corners rounded.
+void windowTopGel(SpriteBatch& sb, float x, float y, float w, float th, float radius, u32 tint, float gloss = 0.5f);
+// Aqua pinstripes: a 1px line every 2px over (x,y,w,h) in `color` (use a very low alpha).
+void pinstripe(SpriteBatch& sb, float x, float y, float w, float h, u32 color);
+// A HUD panel: rounded translucent ground with a faint white hairline, no shadow (uaRO-HD: shadows are
+// for windows only).
 void hudPanel(SpriteBatch& sb, float x, float y, float w, float h, float radius = kCardRadius,
-              float scale = 1.0f, u32 ground = kGround, float opacity = kPanelOpacity);
-
-// Draw a plain tinted rounded rect (no shadow, no ring): inset tiles, chips, bar tracks/fills.
+              u32 ground = kGround, float opacity = kPanelOpacity);
+// Building blocks: a tinted rounded rect, a rounded ring `width` thick, a window's soft drop shadow.
 void roundedFill(SpriteBatch& sb, float x, float y, float w, float h, float radius, u32 color);
+void roundedRing(SpriteBatch& sb, float x, float y, float w, float h, float radius, float width, u32 color);
+void shadow(SpriteBatch& sb, float x, float y, float w, float h, float radius = kWindowRadius);
 
 }  // namespace style
 }  // namespace ui

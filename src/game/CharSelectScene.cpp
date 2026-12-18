@@ -809,8 +809,7 @@ void CharSelectScene::renderFlat(Application& app, const Layout& L) {
         in.mouseY = static_cast<int>(in.mouseY / app.uiScale());
     }
 
-    ui::panel(sb, L.wx, L.wy, L.winW, L.winH, ui::color::kWinBody);
-    ui::border(sb, L.wx, L.wy, L.winW, L.winH, ui::color::kWinBorder);
+    ui::frame(sb, L.wx, L.wy, L.winW, L.winH);
     const float titleS = 2.0f * L.txt;
     font.draw(sb, L.wx + (L.winW - font.width(tr("charselect.title"), titleS)) * 0.5f, L.wy + 10 * L.txt,
               titleS, ui::color::kWinText, tr("charselect.title"));
@@ -856,8 +855,7 @@ void CharSelectScene::renderDeleteDialog(Application& app) {
     const DelDialog d = delDialog(W, H);
 
     sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
-    ui::panel(sb, d.x, d.y, d.w, d.h, ui::color::kWinBody);
-    ui::border(sb, d.x, d.y, d.w, d.h, ui::color::kWinBorder);
+    ui::frame(sb, d.x, d.y, d.w, d.h);
 
     const std::string nm = (delIdx_ >= 0 && delIdx_ < static_cast<int>(chars_.size()))
                                ? chars_[delIdx_].name
@@ -953,8 +951,7 @@ void CharSelectScene::renderCreateDialog(Application& app) {
     const MakeDialog d = makeDialog(W, H);
 
     sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
-    ui::panel(sb, d.x, d.y, d.w, d.h, ui::color::kWinBody);
-    ui::border(sb, d.x, d.y, d.w, d.h, ui::color::kWinBorder);
+    ui::frame(sb, d.x, d.y, d.w, d.h);
     font.draw(sb, d.x + 16.0f, d.y + 14.0f, 1.5f, ui::color::kWinText, tr("charselect.create_title"));
     font.draw(sb, d.fieldX, d.fieldY - 15.0f, 1.0f, ui::color::kWinTextDim,
               "Name (slot " + std::to_string(makeSlot_) + ")");
@@ -1042,8 +1039,7 @@ void CharSelectScene::renderLangNotice(Application& app) {
     const NoticeDialog d = noticeDialog(font, W, H);
 
     sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
-    ui::panel(sb, d.x, d.y, d.w, d.h, ui::color::kWinBody);
-    ui::border(sb, d.x, d.y, d.w, d.h, ui::color::kWinBorder);
+    ui::frame(sb, d.x, d.y, d.w, d.h);
     const std::string title = tr("charselect.lang_title");
     font.draw(sb, d.x + (d.w - font.width(title, 1.5f)) * 0.5f, d.y + 16.0f, 1.5f, ui::color::kWinText,
               title);

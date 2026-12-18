@@ -2,11 +2,13 @@
 
 #include "core/TextCaret.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "core/text/Bidi.hpp"
 #include "render/SpriteBatch.hpp"
 #include "ui/Font.hpp"
+#include "ui/UiStyle.hpp"
 
 namespace uaro::ui {
 
@@ -21,28 +23,95 @@ void border(SpriteBatch& sb, float x, float y, float w, float h, u32 abgr, float
     sb.draw(x + w - t, y, t, h, abgr);      // right
 }
 
+namespace {
+constexpr float kAquaRadius = 7.0f;
+constexpr u32 kPinstripe = rgba(0x9A, 0xA6, 0xB8, 14);  // Aqua pinstripes: barely there
+constexpr u32 kTitleLine = rgba(0x8E, 0x9A, 0xAE, 170); // the line under a title bar
+}  // namespace
+
+void frame(SpriteBatch& sb, float x, float y, float w, float h) {
+    style::shadow(sb, x, y, w, h, kAquaRadius);
+    style::roundedFill(sb, x, y, w, h, kAquaRadius, color::kWinBody);
+    if (w > 2.0f * kAquaRadius) style::pinstripe(sb, x + 2.0f, y + kAquaRadius, w - 4.0f, h - 2.0f * kAquaRadius, kPinstripe);
+    style::roundedRing(sb, x, y, w, h, kAquaRadius, 1.0f, color::kWinRing);
+}
+
+void frameBody(SpriteBatch& sb, float x, float y, float w, float h, float th) {
+    style::windowBody(sb, x, y, w, h, th, kAquaRadius, color::kWinBody, 1.0f, color::kWinRing, kTitleLine);
+    if (h > th + kAquaRadius) style::pinstripe(sb, x + 2.0f, y + th + 1.0f, w - 4.0f, h - th - kAquaRadius, kPinstripe);
+}
+
+float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, float h, float th,
+                  const std::string& title) {
+    style::windowTopGel(sb, x, y, w, th, kAquaRadius, color::kWinTitle);
+    if (!title.empty()) {
+        const float sc = th >= 22.0f ? 1.1f : 1.0f;
+        font.draw(sb, x + 10.0f, y + (th - 8.0f * sc) * 0.5f - 1.0f, sc, color::kWinText, title);
+    }
+    frameBody(sb, x, y, w, h, th);
+    return y + th + 6.0f;
+}
+
+bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size) {
+    const bool hov = in.hit(x, y, size, size);
+    const float d = std::max(8.0f, size - 4.0f);  // the gel ball, centred in the hit box
+    const float bx = x + (size - d) * 0.5f, by = y + (size - d) * 0.5f;
+    style::gel(sb, bx, by, d, d, d * 0.5f, hov && in.mouseDown ? rgba(0xC8, 0x48, 0x3E, 255) : color::kAquaClose, 0.7f);
+    style::roundedRing(sb, bx, by, d, d, d * 0.5f, 1.0f, rgba(0x9E, 0x3A, 0x30, 200));
+    if (hov) {
+        const char* glyph = "\xC3\x97";  // U+00D7 multiplication sign
+        const float sc = d / 14.0f;
+        font.draw(sb, bx + (d - font.width(glyph, sc)) * 0.5f, by + (d - 8.0f * sc) * 0.5f - 1.0f, sc,
+                  rgba(0x5A, 0x14, 0x10, 255), glyph);
+    }
+    bool clicked = hov && in.mousePressed;
+    if (nav().enabled) {
+        Nav& n = nav();
+        n.widgets.push_back({x, y, size, size});
+        if (n.fx >= 0.0f && n.contains({x, y, size, size})) {
+            border(sb, x - 4.0f, y - 4.0f, size + 8.0f, size + 8.0f, rgba(255, 0, 255, 255));
+            if (n.confirm) clicked = true;
+        }
+    }
+    if (clicked) markButtonClicked();
+    return clicked;
+}
+
+bool titleBar(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w, float th,
+              const std::string& title, bool closeX) {
+    style::windowTopGel(sb, x, y, w, th, kAquaRadius, color::kWinTitle);
+    if (!title.empty()) {
+        const float sc = th >= 22.0f ? 1.1f : 1.0f;
+        font.draw(sb, x + 10.0f, y + (th - 8.0f * sc) * 0.5f - 1.0f, sc, color::kWinText, title);
+    }
+    if (!closeX) return false;
+    const float cs = th - 2.0f;
+    return closeButton(sb, font, in, x + w - cs - 5.0f, y + 1.0f, cs);
+}
+
 float window(SpriteBatch& sb, const Font& font, float x, float y, float w, float h,
              const std::string& title, u32 accent) {
-    panel(sb, x, y, w, h, color::kWinBody);                  // near-white body
-    panel(sb, x, y, w, kTitleBarH, color::kWinTitle);        // light title bar
-    panel(sb, x, y + kTitleBarH - 2.0f, w, 2.0f, accent);    // accent underline
-    border(sb, x, y, w, h, color::kWinBorder);               // pale sage frame
-    if (!title.empty())
-        font.draw(sb, x + 10.0f, y + 6.0f, 1.5f, color::kWinText, title);
+    (void)accent;  // one Aqua chrome for every window (the death window keeps its red text)
+    frameTitled(sb, font, x, y, w, h, kTitleBarH, title);
     return y + kTitleBarH + 8.0f;  // where the content area begins
 }
 
 bool button(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w,
             float h, const std::string& label, float textScale, bool enabled) {
     const bool hovered = enabled && in.hit(x, y, w, h);
-    const u32 fill = !enabled ? color::kWinBody : (hovered ? color::kWinButtonHi : color::kWinButton);
-    panel(sb, x, y, w, h, fill);
-    border(sb, x, y, w, h, color::kWinBorder);
+    const bool down = hovered && in.mouseDown;
+    const u32 tint = !enabled ? rgba(0xF2, 0xF3, 0xF6, 255)
+                   : down ? color::kAqua
+                   : hovered ? color::kWinButtonHi : color::kWinButton;
+    const float r = std::min(h * 0.5f, 9.0f);  // Aqua pill
+    style::gel(sb, x, y, w, h, r, tint, enabled ? 0.65f : 0.3f);
+    style::roundedRing(sb, x, y, w, h, r, 1.0f,
+                       down ? rgba(0x2E, 0x5E, 0xB0, 230) : rgba(0x8E, 0x9A, 0xAE, enabled ? 220 : 110));
 
     const float tw = font.width(label, textScale);
     const float th = 8.0f * textScale;
     font.draw(sb, x + (w - tw) * 0.5f, y + (h - th) * 0.5f, textScale,
-              enabled ? color::kWinText : color::kWinTextDim, label);
+              !enabled ? color::kWinTextDim : down ? color::kWhite : color::kWinText, label);
 
     // Gamepad focus navigation (#102/#115): register this button and, if the focus point is on it,
     // draw a magenta ring (4px gap) and let a confirm pulse activate it.
@@ -378,8 +447,11 @@ bool TextField::update(const InputState& in, bool focused) {
 
 void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float w, float h,
                      bool focused, double time, const std::string& placeholder) const {
-    panel(sb, x, y, w, h, color::kField);
-    border(sb, x, y, w, h, focused ? color::kBorderFocus : color::kBorder);
+    // Aqua text field: white well, a faint inner shadow along the top, blue focus ring
+    style::roundedFill(sb, x, y, w, h, 3.0f, color::kWinField);
+    sb.draw(x + 2.0f, y + 1.0f, w - 4.0f, 1.0f, rgba(0, 0, 0, 30));
+    style::roundedRing(sb, x, y, w, h, 3.0f, 1.0f, rgba(0x8E, 0x9A, 0xAE, 220));
+    if (focused) style::roundedRing(sb, x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, 5.0f, 2.0f, rgba(0x6C, 0xA6, 0xF0, 200));
 
     const float scale = fontScale;  // per-field (default 2.0; chat fields use a smaller size, S.)
     const float pad = 6.0f;
@@ -388,20 +460,20 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
     std::string shown = password ? std::string(value.size(), '*') : value;
     hitFont = &font; hitX = x + pad; hitY = y; hitW = w - pad; hitH = h; hitScale = scale;
     if (value.empty() && !placeholder.empty()) {
-        font.draw(sb, x + pad, ty, scale, color::kTextDim, placeholder);
+        font.draw(sb, x + pad, ty, scale, color::kWinTextDim, placeholder);
     } else {
-        font.draw(sb, x + pad, ty, scale, color::kText, shown);
+        font.draw(sb, x + pad, ty, scale, color::kFieldText, shown);
     }
 
     if (focused && std::fmod(time, 1.0) < 0.5) {  // blinking caret
         const usize c = caret < shown.size() ? caret : shown.size();
         const float cx = x + pad + caretOffsetX(font, shown, c, scale);
-        sb.draw(cx, ty, 2.0f, 8.0f * scale, color::kText);
+        sb.draw(cx, ty, 2.0f, 8.0f * scale, color::kFieldText);
     }
 }
 
 void TextField::drawInField(SpriteBatch& sb, const Font& font, float x, float y, float h,
-                            bool focused, double time) const {
+                            bool focused, double time, u32 textColor) const {
     // Smaller (was 1.5) and nudged up: the wider/taller mono font overflowed the input box and
     // sat low (S.: login fields "уменьшить и приподнять на 4 пх").
     const float scale = 1.25f;
@@ -409,11 +481,11 @@ void TextField::drawInField(SpriteBatch& sb, const Font& font, float x, float y,
     const std::string shown = password ? std::string(value.size(), '*') : value;
     // The box is drawn by the caller, its width unknown here: the text plus a margin takes clicks.
     hitFont = &font; hitX = x; hitY = y; hitW = font.width(shown, scale) + 40.0f; hitH = h; hitScale = scale;
-    font.draw(sb, x, ty, scale, color::kFieldText, shown);
+    font.draw(sb, x, ty, scale, textColor, shown);
     if (focused && std::fmod(time, 1.0) < 0.5) {
         const usize c = caret < shown.size() ? caret : shown.size();
         const float cx = x + caretOffsetX(font, shown, c, scale);
-        sb.draw(cx, ty - 1, 2.0f, 8.0f * scale + 2, color::kFieldText);
+        sb.draw(cx, ty - 1, 2.0f, 8.0f * scale + 2, textColor);
     }
 }
 

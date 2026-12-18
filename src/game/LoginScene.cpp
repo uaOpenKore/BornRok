@@ -386,8 +386,8 @@ void LoginScene::renderSkinned(Application& app, const Layout& L) {
     // Login state
     if (const ui::UiImage* w = img("win_login.bmp"))
         ui::imageScaled(sb, *w, L.lx, L.ly, L.winW, L.winH);
-    user_.drawInField(sb, font, L.idX + 4 * L.txt, L.idY, L.idH, focus_ == 0, time_);
-    pass_.drawInField(sb, font, L.pwX + 4 * L.txt, L.pwY, L.pwH, focus_ == 1, time_);
+    user_.drawInField(sb, font, L.idX + 4 * L.txt, L.idY, L.idH, focus_ == 0, time_, ui::color::kSkinFieldText);
+    pass_.drawInField(sb, font, L.pwX + 4 * L.txt, L.pwY, L.pwH, focus_ == 1, time_, ui::color::kSkinFieldText);
     ui::imageButtonScaled(sb, in, L.loginBtnX, L.loginBtnY, L.btnW, L.btnH, img("btn_connect.bmp"),
                           img("btn_connect_a.bmp"), img("btn_connect_b.bmp"));
     ui::imageButtonScaled(sb, in, L.backBtnX, L.backBtnY, L.btnW, L.btnH,
@@ -428,8 +428,7 @@ void LoginScene::renderFlat(Application& app, const Layout& L) {
     const auto& conns = app.clientInfo().connections;
 
     if (uiState_ == UiState::Service) {
-        ui::panel(sb, L.sx, L.sy, L.winW, L.winH, ui::color::kWinBody);
-        ui::border(sb, L.sx, L.sy, L.winW, L.winH, ui::color::kWinBorder);
+        ui::frame(sb, L.sx, L.sy, L.winW, L.winH);
         font.draw(sb, L.sx + 8 * L.txt, L.sy + 6 * L.txt, 1.5f * L.txt, ui::color::kWinText,
                   tr("login.service_select"));
         for (usize i = 0; i < conns.size(); ++i) {
@@ -442,8 +441,7 @@ void LoginScene::renderFlat(Application& app, const Layout& L) {
         ui::button(sb, font, in, L.svcExitX, L.svcExitY, L.btnW, L.btnH, tr("menu.exit"), L.txt);
         return;
     }
-    ui::panel(sb, L.lx, L.ly, L.winW, L.winH, ui::color::kWinBody);
-    ui::border(sb, L.lx, L.ly, L.winW, L.winH, ui::color::kWinBorder);
+    ui::frame(sb, L.lx, L.ly, L.winW, L.winH);
     font.draw(sb, L.lx + 12 * L.txt, L.idY - 16 * L.txt, 1.5f * L.txt, ui::color::kWinTextDim,
               tr("login.account"));
     user_.draw(sb, font, L.idX, L.idY, L.idW, L.idH, focus_ == 0, time_, "account");

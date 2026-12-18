@@ -25382,7 +25382,7 @@ void GameScene::render(Application& app) {
             // Footer (uaRO-HD 3.0.24): put every Etc item from the bag in, or take everything on this tab out.
             {
                 const float fy = by + bh - footH + 2.0f, fbw = (bw - 18.0f) * 0.5f;
-                if (ui::button(sb, font, uin, bx + 6.0f, fy, fbw, 22.0f, "Store all Etc", 1.1f)) {
+                if (ui::button(sb, font, uin, bx + 6.0f, fy, fbw, 22.0f, tr("qty.store_etc"), std::min(1.1f, (fbw - 8.0f) / std::max(1.0f, font.width(tr("qty.store_etc"), 1.0f))))) {
                     std::vector<const net::InvItem*> etc;
                     buildItemView(inventory_, 2, "", 0, /*skipEquipped*/ true, app.itemDb(), etc);
                     if (!favLoaded_) favLoad();
@@ -25390,7 +25390,7 @@ void GameScene::render(Application& app) {
                         if (it->amount > 0 && it->equipPos == 0 && !favItems_.count(it->nameid))
                             conn_.send(net::buildStorageStore(it->index, it->amount));
                 }
-                if (ui::button(sb, font, uin, bx + 12.0f + fbw, fy, fbw, 22.0f, "Take all (this tab)", 1.1f))
+                if (ui::button(sb, font, uin, bx + 12.0f + fbw, fy, fbw, 22.0f, tr("qty.take_all"), std::min(1.1f, (fbw - 8.0f) / std::max(1.0f, font.width(tr("qty.take_all"), 1.0f)))))
                     for (const net::InvItem* it : view)
                         if (it->amount > 0) conn_.send(net::buildStorageRetrieve(it->index, it->amount));
             }
@@ -29204,24 +29204,24 @@ void GameScene::render(Application& app) {
                 (void)i;
                 if (iv.index == dropIndex_) { it = &iv; break; }
             }
-            const std::string nm = it ? app.itemDb().name(it->nameid) : std::string("item");
+            const std::string nm = it ? app.itemDb().name(it->nameid) : tr("qty.item");
             // The quantity dialog is SHARED by many actions -- title it by dropAction_ so it doesn't
             // always read "Drop" for a buy / storage move / Auto HP-SP threshold (S.: "окно с надписью ДРОП").
             std::string dTitle;
             switch (dropAction_) {
-                case 1:  dTitle = "Store " + nm; break;
-                case 2:  dTitle = "Retrieve " + nm; break;
-                case 3:  dTitle = "Quantity: " + nm; break;   // shop buy/sell
-                case 4:  dTitle = "Quantity: " + nm; break;   // vending
-                case 5:  dTitle = "To cart: " + nm; break;
-                case 6:  dTitle = "From cart: " + nm; break;
-                case 7:  dTitle = "Trade: " + nm; break;
-                case 8:  dTitle = "Trade zeny"; break;
-                case 9:  dTitle = "Auto HP: use below %"; break;
-                case 10: dTitle = "Auto SP: use below %"; break;
-                case 11: dTitle = "To cart: " + nm; break;     // storage -> cart
-                case 12: dTitle = "Store " + nm; break;        // cart -> storage
-                default: dTitle = "Drop " + nm; break;         // bag -> map
+                case 1:  dTitle = tr("qty.store") + ": " + nm; break;
+                case 2:  dTitle = tr("qty.retrieve") + ": " + nm; break;
+                case 3:  dTitle = tr("qty.quantity") + ": " + nm; break;   // shop buy/sell
+                case 4:  dTitle = tr("qty.quantity") + ": " + nm; break;   // vending
+                case 5:  dTitle = tr("qty.to_cart") + ": " + nm; break;
+                case 6:  dTitle = tr("qty.from_cart") + ": " + nm; break;
+                case 7:  dTitle = tr("qty.trade") + ": " + nm; break;
+                case 8:  dTitle = tr("qty.trade_zeny"); break;
+                case 9:  dTitle = tr("qty.auto_hp"); break;
+                case 10: dTitle = tr("qty.auto_sp"); break;
+                case 11: dTitle = tr("qty.to_cart") + ": " + nm; break;     // storage -> cart
+                case 12: dTitle = tr("qty.store") + ": " + nm; break;        // cart -> storage
+                default: dTitle = tr("qty.drop") + ": " + nm; break;         // bag -> map
             }
             popupWindow(POPUP_QTY, dx, dy, dw, dh, dTitle);
             if (ui::closeButton(sb, font, din, dx + dw - kSkinTitleH - 2.0f, dy + 1.0f, kSkinTitleH - 2.0f))
@@ -29267,10 +29267,10 @@ void GameScene::render(Application& app) {
             if (qtyPicks) {
                 const float bwq = (dw - 20.0f - 3.0f * 6.0f) / 4.0f;
                 const int picks[4] = {1, std::min(10, dropMax_), std::max(1, dropMax_ / 2), dropMax_};
-                const char* labels[4] = {"1", "10", "Half", "All"};
+                const std::string labels[4] = {"1", "10", tr("qty.half"), tr("qty.all")};
                 for (int k = 0; k < 4; ++k)
                     if (ui::button(sb, font, din, dx + 10.0f + static_cast<float>(k) * (bwq + 6.0f), dy + 62.0f, bwq,
-                                   22.0f, labels[k], 1.2f)) {
+                                   22.0f, labels[k], std::min(1.2f, (bwq - 6.0f) / std::max(1.0f, font.width(labels[k], 1.0f))))) {
                         q = picks[k];
                         dropQtyField_.value = std::to_string(q);
                         dropQtyField_.caret = dropQtyField_.value.size();
@@ -29278,7 +29278,7 @@ void GameScene::render(Application& app) {
                     }
                 maxY = dy + 88.0f;
             }
-            font.draw(sb, dx + 10.0f, maxY, 1.0f, ui::color::kWinTextDim, "max " + std::to_string(dropMax_));
+            font.draw(sb, dx + 10.0f, maxY, 1.0f, ui::color::kWinTextDim, tr("qty.max") + " " + std::to_string(dropMax_));
             if (app.gamepadMode() && din.pad.north) dropDialogOpen_ = false;  // Y cancels
             const bool ok = ui::button(sb, font, din, dx + (dw - 64.0f) * 0.5f, dy + dh - 28.0f, 64.0f,
                                        22.0f, tr("common.ok"), 1.5f) ||

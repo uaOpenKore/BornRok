@@ -1386,7 +1386,8 @@ void Application::drawPerfOverlay() {
     const float w = font_.width(perfOverlayText_, scale) + 8.0f, h = font_.lineHeight(scale) + 4.0f;
     sprites_.begin(W, H, RenderDevice::kUiView + 1, W, H);
     sprites_.draw(2.0f, 2.0f, w, h, ui::rgba(0, 0, 0, 150));
-    font_.draw(sprites_, 6.0f, 4.0f, scale, ui::rgba(120, 255, 120, 255), perfOverlayText_);
+    // caps centred in the strip (S. 18.12: «текст отцентровать по высоте»)
+    font_.draw(sprites_, 6.0f, 2.0f + (h - 8.0f * scale) * 0.5f, scale, ui::rgba(120, 255, 120, 255), perfOverlayText_);
     sprites_.end();
 }
 

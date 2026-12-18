@@ -15098,7 +15098,9 @@ void GameScene::drawBasicInfo(Application& app) {
         auto barVal = [&](float by, int cur, int mx, u32 c) {
             fill(110.0f, by + 1.0f, 84.0f, 8.0f, cur, mx, c);
             const std::string s = std::to_string(cur) + " / " + std::to_string(mx);
-            font.draw(sb, px + 110.0f + (84.0f - font.width(s, 0.8f)) * 0.5f, py + by + 1.0f, 0.8f,
+            // inside its bar both ways (S. 18.12: «цифры выскакивают с полосок»): fit the width, centre the caps
+            const float vs = std::min(0.8f, 80.0f / std::max(1.0f, font.width(s, 1.0f)));
+            font.draw(sb, px + 110.0f + (84.0f - font.width(s, vs)) * 0.5f, py + by + 1.0f + (8.0f - 8.0f * vs) * 0.5f, vs,
                       ui::color::kWinText, s);
         };
         font.draw(sb, px + 92.0f, py + 21.0f, 0.9f, ui::color::kWinText, "HP");
@@ -15191,7 +15193,8 @@ void GameScene::drawBasicInfo(Application& app) {
             const float fr = mx > 0 ? std::clamp(static_cast<float>(cur) / static_cast<float>(mx), 0.0f, 1.0f) : 0.0f;
             if (fr > 0.0f) ui::style::roundedFill(sb, bx, by, std::max(6.0f, bw * fr), bh, 3.0f, c);
             const std::string v = std::to_string(cur) + " / " + std::to_string(mx);
-            font.draw(sb, bx + (bw - font.width(v, 0.85f)) * 0.5f, by + 2.0f, 0.85f, ui::color::kWinText, v);
+            const float vs = std::min(0.85f, (bw - 6.0f) / std::max(1.0f, font.width(v, 1.0f)));  // inside the bar (S. 18.12)
+            font.draw(sb, bx + (bw - font.width(v, vs)) * 0.5f, by + (bh - 8.0f * vs) * 0.5f, vs, ui::color::kWinText, v);
         };
         const u32 hpCol = (playerMaxHp_ > 0 && playerHp_ * 100 < playerMaxHp_ * 40) ? ui::rgba(220, 70, 70, 220)
                                                                                      : ui::rgba(110, 200, 110, 220);

@@ -1514,6 +1514,10 @@ private:
     bool refOpen_ = false;
     int refTab_ = 0;               // 0 monsters, 1 items, 2 locations, 3 elements, 4 world map
     std::string refMap_;           // selected location (tab 2)
+    // the card's picture (S. 19.12): the selected monster's sprite, the locations' minimaps
+    std::unique_ptr<CharacterActor> refMobActor_;
+    u32 refMobActorId_ = 0;
+    AsyncUiImages<std::string> refMapImgs_;
     float orbitPendAz_ = 0.0f, orbitPendPitch_ = 0.0f;  // RMB orbit not yet applied (smooth mouse turn)
     float zoomPend_ = 0.0f;  // smooth camera: zoom still to go
     float orbitMaxPitch_ = 0.5236f;                     // the tilt limit of the last drag (30 deg)

@@ -2671,6 +2671,8 @@ void GameScene::onExit(Application& app) {
     mapStrFx_.clear();
     itemIcons_.clear();        // free cached shop icons
     itemCollections_.clear();  // free cached collection art
+    refMapImgs_.clear();       // the reference window's location pictures
+    refMobActor_.reset(), refMobActorId_ = 0;
     for (auto& [guildId, img] : guildEmblems_) img.tex.destroy();  // free cached guild emblems
     guildEmblems_.clear();
     statusIcons_.clear();  // free cached status-effect icons
@@ -27497,7 +27499,44 @@ void GameScene::render(Application& app) {
             const float cardTop = listTop, cardBot = listBot;
             constexpr u32 kRefLink = ui::rgba(30, 95, 215, 255);  // link text on the light window body
             std::vector<std::pair<int, u32>> links;  // (tab, id) per clickable line
+            // the picture at the card's top right (S. 19.12): the monster's sprite, the item's collection art, the
+            // location's minimap; it stays put while the card scrolls, the lines beside it shrink to pass it
+            const float picBox = std::min(150.0f, cardW * 0.35f);
+            const float picX = cardX + cardW - picBox, picY = cardTop + (refTab_ == 1 ? 26.0f : 0.0f);  // under 'Description'
+            bool picShown = false;
+            if (refTab_ == 0 && refSel_ != 0) {
+                if (refMobActorId_ != refSel_) {
+                    refMobActorId_ = refSel_;
+                    refMobActor_ = std::make_unique<CharacterActor>();
+                    if (const std::string& sn = app.grfData().npcSpriteName(refSel_); !sn.empty())
+                        refMobActor_->loadActorAsync(app.vfs(), sn, static_cast<int>(refSel_));
+                }
+                if (refMobActor_ && refMobActor_->ready()) {
+                    sb.draw(picX, picY, picBox, picBox, ui::rgba(0, 0, 0, 30));
+                    picShown = refMobActor_->renderFit(sb, picX + 4.0f, picY + 4.0f, picBox - 8.0f, picBox - 8.0f, 2.0f);
+                }
+            } else if ((refTab_ == 1 && refSel_ != 0) || (refTab_ == 2 && !refMap_.empty())) {
+                // data/texture/<유저인터페이스>/map/<map>.bmp for a location, as the minimap reads it
+                static const std::string kRefMapDir =
+                    "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
+                const ui::UiImage* pic = refTab_ == 1 ? itemCollection(app, refSel_)
+                                                      : refMapImgs_.get(app.vfs(), refMap_, [&] {
+                                                            return std::vector<std::string>{kRefMapDir + refMap_ + ".bmp"};
+                                                        }, /*magenta=*/true);
+                if (pic && pic->valid() && pic->w > 0 && pic->h > 0) {
+                    const float k = std::min({picBox / static_cast<float>(pic->w), picBox / static_cast<float>(pic->h), 2.0f});
+                    const float pw = static_cast<float>(pic->w) * k, ph = static_cast<float>(pic->h) * k;
+                    ui::imageScaled(sb, *pic, picX + (picBox - pw) * 0.5f, picY, pw, ph);
+                    picShown = true;
+                }
+            }
+            const float picBot = picShown ? picY + picBox + 4.0f : cardTop;
             auto line = [&](const std::string& s, u32 col, float sc = 1.0f, int linkTab = -1, u32 linkId = 0) {
+                // beside the picture: a line too long for the room left shrinks to fit
+                if (cy2 < picBot && cy2 + 16.0f * sc > picY) {
+                    const float room = picX - cardX - 8.0f, tw0 = font.width(s, sc);
+                    if (tw0 > room && room > 40.0f) sc *= room / tw0;
+                }
                 if (cy2 >= cardTop - 2.0f && cy2 + 16.0f <= cardBot) {
                     const bool hov = linkTab >= 0 && uin.hit(cardX, cy2, cardW, 16.0f);
                     // a link is blue, so it does not pass for plain text (S. 07.12); hovered: yellow

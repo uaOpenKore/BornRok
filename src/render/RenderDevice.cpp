@@ -815,8 +815,9 @@ void RenderDevice::gpuStats(double& gpuMs, double& vramMb) const {
     if (!st) return;
     if (st->gpuTimerFreq > 0 && st->gpuTimeEnd > st->gpuTimeBegin)
         gpuMs = static_cast<double>(st->gpuTimeEnd - st->gpuTimeBegin) * 1000.0 / static_cast<double>(st->gpuTimerFreq);
-    const double tex = st->textureMemoryUsed > 0 ? static_cast<double>(st->textureMemoryUsed) : 0.0;
-    const double rt = st->rtMemoryUsed > 0 ? static_cast<double>(st->rtMemoryUsed) : 0.0;
+    const i64 texB = bgfxc::textureMemory(*st), rtB = bgfxc::renderTargetMemory(*st);
+    const double tex = texB > 0 ? static_cast<double>(texB) : 0.0;
+    const double rt = rtB > 0 ? static_cast<double>(rtB) : 0.0;
     if (tex + rt > 0.0) vramMb = (tex + rt) / 1048576.0;
 }
 
@@ -833,8 +834,9 @@ std::string RenderDevice::statsLine() const {
                   "draws %u, tris %uk, textures %u (%.0f MB), targets %.0f MB, cpu submit %.1f ms, "
                   "wait render %.1f ms, wait submit %.1f ms, gpu %.1f ms",
                   st->numDraw, tris / 1000u, st->numTextures,
-                  st->textureMemoryUsed > 0 ? static_cast<double>(st->textureMemoryUsed) / 1048576.0 : -1.0,
-                  st->rtMemoryUsed > 0 ? static_cast<double>(st->rtMemoryUsed) / 1048576.0 : -1.0,
+                  bgfxc::textureMemory(*st) > 0 ? static_cast<double>(bgfxc::textureMemory(*st)) / 1048576.0 : -1.0,
+                  bgfxc::renderTargetMemory(*st) > 0 ? static_cast<double>(bgfxc::renderTargetMemory(*st)) / 1048576.0
+                                                     : -1.0,
                   ms(st->cpuTimeEnd - st->cpuTimeBegin, st->cpuTimerFreq), ms(st->waitRender, st->cpuTimerFreq),
                   ms(st->waitSubmit, st->cpuTimerFreq), ms(st->gpuTimeEnd - st->gpuTimeBegin, st->gpuTimerFreq));
     std::string line = buf;

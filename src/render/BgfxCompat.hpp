@@ -83,4 +83,24 @@ inline void blitWhole(bgfx::ViewId view, bgfx::TextureHandle dst, bgfx::TextureH
 #endif
 }
 
+// Memory our textures / render targets hold, in bytes (<= 0: not known). bgfx 1.178 dropped
+// Stats::textureMemoryUsed / rtMemoryUsed for gpuMemoryUsedByType[MemoryType::*]: the same estimate on
+// D3D/GL, the renderer's own allocations on Vulkan (freed blocks move to MemoryType::Internal, so it
+// still comes down when maps are freed).
+inline int64_t textureMemory(const bgfx::Stats& st) {
+#if BGFX_API_VERSION >= 178
+    return st.gpuMemoryUsedByType[bgfx::MemoryType::Texture];
+#else
+    return st.textureMemoryUsed;
+#endif
+}
+
+inline int64_t renderTargetMemory(const bgfx::Stats& st) {
+#if BGFX_API_VERSION >= 178
+    return st.gpuMemoryUsedByType[bgfx::MemoryType::RenderTarget];
+#else
+    return st.rtMemoryUsed;
+#endif
+}
+
 }  // namespace uaro::bgfxc

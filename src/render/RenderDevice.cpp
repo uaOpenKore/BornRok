@@ -201,10 +201,10 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
         init.type = kTypes[cfg.renderer];
     }
 #if defined(_WIN32)
-    // Windows "Auto" = Vulkan (S. 17.12: "Vulkan по умолчанию на Windows -- ДА"); a machine where it does not
-    // start falls back to bgfx's own pick (DX11) just below.
-    else if (cfg.renderer == 0 && rendererAvailable(3))
-        init.type = bgfx::RendererType::Vulkan;
+    // Windows "Auto" = Direct3D 11 again (S. 18.12: the picture breaks on Vulkan on older cards, GTX 1060; Vulkan
+    // stays a choice in Settings > Graphics). A machine where it does not start falls back to bgfx's pick below.
+    else if (cfg.renderer == 0 && rendererAvailable(1))
+        init.type = bgfx::RendererType::Direct3D11;
 #endif
 #endif
     glNoMsaa_ = init.type == bgfx::RendererType::OpenGL;

@@ -12,11 +12,23 @@
 
 namespace uaro::ui {
 
+// S. 18.12 ("рамки квадратные ... всё скруглить"): every box from 10 px up is drawn with rounded corners --
+// panels, outlines, tabs, slots, rows. Thin lines and bars (either side under 10 px) stay square, so dividers,
+// HP/SP/cast bars and underlines are unchanged.
+static float boxRadius(float w, float h) {
+    if (w < 10.0f || h < 10.0f) return 0.0f;
+    return std::min(4.0f, std::min(w, h) * 0.25f);
+}
+
 void panel(SpriteBatch& sb, float x, float y, float w, float h, u32 abgr) {
-    sb.draw(x, y, w, h, abgr);
+    const float r = boxRadius(w, h);
+    if (r > 0.0f) style::roundedFill(sb, x, y, w, h, r, abgr);
+    else sb.draw(x, y, w, h, abgr);
 }
 
 void border(SpriteBatch& sb, float x, float y, float w, float h, u32 abgr, float t) {
+    const float r = boxRadius(w, h);
+    if (r > 0.0f) { style::roundedRing(sb, x, y, w, h, r, t, abgr); return; }
     sb.draw(x, y, w, t, abgr);              // top
     sb.draw(x, y + h - t, w, t, abgr);      // bottom
     sb.draw(x, y, t, h, abgr);              // left
@@ -24,46 +36,56 @@ void border(SpriteBatch& sb, float x, float y, float w, float h, u32 abgr, float
 }
 
 namespace {
-constexpr float kAquaRadius = 7.0f;
-constexpr u32 kPinstripe = rgba(0x9A, 0xA6, 0xB8, 14);  // Aqua pinstripes: barely there
-constexpr u32 kTitleLine = rgba(0x8E, 0x9A, 0xAE, 170); // the line under a title bar
+constexpr float kAquaRadius = 7.0f;                       // window corner radius
+constexpr u32 kTitleLine = rgba(0x82, 0x94, 0xC8, 200);  // the line under a title bar
+// Ramps sampled from the classic skin (top -> bottom).
+constexpr u32 kRoTitle[] = {rgba(0xB3, 0xC1, 0xDD), rgba(0xAB, 0xBC, 0xE0), rgba(0xB8, 0xCA, 0xF1),
+                            rgba(0xC8, 0xDD, 0xF8), rgba(0xD2, 0xEA, 0xFC)};                          // titlebar_mid
+constexpr u32 kRoBtn[] = {rgba(0xFF, 0xFF, 0xFF), rgba(0xF2, 0xF2, 0xF2), rgba(0xE4, 0xE4, 0xE6),
+                          rgba(0xD8, 0xD8, 0xDC)};                                                    // mesbtn
+constexpr u32 kRoBtnHi[] = {rgba(0xFF, 0xFF, 0xFF), rgba(0xE6, 0xF3, 0xFC), rgba(0xD3, 0xEB, 0xF8),
+                            rgba(0xC0, 0xDC, 0xF6)};                                                  // sys_close_on
+constexpr u32 kRoBtnBlue[] = {rgba(0x9C, 0xB3, 0xE3), rgba(0x82, 0x9F, 0xDC), rgba(0x67, 0x8B, 0xD4),
+                              rgba(0x53, 0x75, 0xC0)};                                                // dialog_btn0
+constexpr u32 kRoClose[] = {rgba(0xDF, 0xE7, 0xF6), rgba(0xC3, 0xCF, 0xE8), rgba(0xB7, 0xC8, 0xEB)}; // sys_close_off
 }  // namespace
 
 void frame(SpriteBatch& sb, float x, float y, float w, float h) {
     style::shadow(sb, x, y, w, h, kAquaRadius);
     style::roundedFill(sb, x, y, w, h, kAquaRadius, color::kWinBody);
-    if (w > 2.0f * kAquaRadius) style::pinstripe(sb, x + 2.0f, y + kAquaRadius, w - 4.0f, h - 2.0f * kAquaRadius, kPinstripe);
     style::roundedRing(sb, x, y, w, h, kAquaRadius, 1.0f, color::kWinRing);
 }
 
 void frameBody(SpriteBatch& sb, float x, float y, float w, float h, float th) {
     style::windowBody(sb, x, y, w, h, th, kAquaRadius, color::kWinBody, 1.0f, color::kWinRing, kTitleLine);
-    if (h > th + kAquaRadius) style::pinstripe(sb, x + 2.0f, y + th + 1.0f, w - 4.0f, h - th - kAquaRadius, kPinstripe);
 }
 
-float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, float h, float th,
-                  const std::string& title) {
-    style::windowTopGel(sb, x, y, w, th, kAquaRadius, color::kWinTitle);
+static void roTitle(SpriteBatch& sb, const Font& font, float x, float y, float w, float th, const std::string& title) {
+    style::gradient(sb, x, y, w, th, kAquaRadius, kRoTitle, 5, /*topOnly=*/true);
     if (!title.empty()) {
         const float sc = th >= 22.0f ? 1.1f : 1.0f;
         font.draw(sb, x + 10.0f, y + (th - 8.0f * sc) * 0.5f - 1.0f, sc, color::kWinText, title);
     }
+}
+
+float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, float h, float th,
+                  const std::string& title) {
+    roTitle(sb, font, x, y, w, th, title);
     frameBody(sb, x, y, w, h, th);
     return y + th + 6.0f;
 }
 
 bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size) {
     const bool hov = in.hit(x, y, size, size);
-    const float d = std::max(8.0f, size - 4.0f);  // the gel ball, centred in the hit box
+    const float d = std::max(9.0f, size - 4.0f);  // the RO close box, centred in the hit box
     const float bx = x + (size - d) * 0.5f, by = y + (size - d) * 0.5f;
-    style::gel(sb, bx, by, d, d, d * 0.5f, hov && in.mouseDown ? rgba(0xC8, 0x48, 0x3E, 255) : color::kAquaClose, 0.7f);
-    style::roundedRing(sb, bx, by, d, d, d * 0.5f, 1.0f, rgba(0x9E, 0x3A, 0x30, 200));
-    if (hov) {
-        const char* glyph = "\xC3\x97";  // U+00D7 multiplication sign
-        const float sc = d / 14.0f;
-        font.draw(sb, bx + (d - font.width(glyph, sc)) * 0.5f, by + (d - 8.0f * sc) * 0.5f - 1.0f, sc,
-                  rgba(0x5A, 0x14, 0x10, 255), glyph);
-    }
+    if (hov) style::gradient(sb, bx, by, d, d, 2.5f, kRoBtnHi, 4);
+    else style::gradient(sb, bx, by, d, d, 2.5f, kRoClose, 3);
+    style::roundedRing(sb, bx, by, d, d, 2.5f, 1.0f, rgba(0x29, 0x43, 0x79, 230));
+    const char* glyph = "\xC3\x97";  // U+00D7 multiplication sign
+    const float sc = d / 13.0f;
+    font.draw(sb, bx + (d - font.width(glyph, sc)) * 0.5f, by + (d - 8.0f * sc) * 0.5f - 1.0f, sc,
+              color::kAquaClose, glyph);
     bool clicked = hov && in.mousePressed;
     if (nav().enabled) {
         Nav& n = nav();
@@ -79,34 +101,35 @@ bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float 
 
 bool titleBar(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w, float th,
               const std::string& title, bool closeX) {
-    style::windowTopGel(sb, x, y, w, th, kAquaRadius, color::kWinTitle);
-    if (!title.empty()) {
-        const float sc = th >= 22.0f ? 1.1f : 1.0f;
-        font.draw(sb, x + 10.0f, y + (th - 8.0f * sc) * 0.5f - 1.0f, sc, color::kWinText, title);
-    }
+    roTitle(sb, font, x, y, w, th, title);
     if (!closeX) return false;
     const float cs = th - 2.0f;
-    return closeButton(sb, font, in, x + w - cs - 5.0f, y + 1.0f, cs);
+    return closeButton(sb, font, in, x + w - cs - 4.0f, y + 1.0f, cs);
 }
 
 float window(SpriteBatch& sb, const Font& font, float x, float y, float w, float h,
              const std::string& title, u32 accent) {
-    (void)accent;  // one Aqua chrome for every window (the death window keeps its red text)
+    (void)accent;  // one chrome for every window (the death window keeps its red text)
     frameTitled(sb, font, x, y, w, h, kTitleBarH, title);
     return y + kTitleBarH + 8.0f;  // where the content area begins
+}
+
+void bevel(SpriteBatch& sb, float x, float y, float w, float h, int kind) {
+    const float r = std::min(h * 0.5f, 5.0f);
+    if (kind == 2) style::gradient(sb, x, y, w, h, r, kRoBtnBlue, 4);
+    else if (kind == 1) style::gradient(sb, x, y, w, h, r, kRoBtnHi, 4);
+    else if (kind == 3) style::gradient(sb, x, y, w, h, r, kRoBtn, 4, false, rgba(0xF4, 0xF4, 0xF6, 255));
+    else style::gradient(sb, x, y, w, h, r, kRoBtn, 4);
+    style::roundedRing(sb, x, y, w, h, r, 1.0f,
+                       kind == 2 ? rgba(0x2E, 0x4B, 0x9B, 230) : kind == 1 ? rgba(0x7F, 0x9F, 0xD8, 230)
+                       : kind == 3 ? rgba(0xA9, 0xAD, 0xB8, 110) : rgba(0xA9, 0xAD, 0xB8, 230));
 }
 
 bool button(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w,
             float h, const std::string& label, float textScale, bool enabled) {
     const bool hovered = enabled && in.hit(x, y, w, h);
     const bool down = hovered && in.mouseDown;
-    const u32 tint = !enabled ? rgba(0xF2, 0xF3, 0xF6, 255)
-                   : down ? color::kAqua
-                   : hovered ? color::kWinButtonHi : color::kWinButton;
-    const float r = std::min(h * 0.5f, 9.0f);  // Aqua pill
-    style::gel(sb, x, y, w, h, r, tint, enabled ? 0.65f : 0.3f);
-    style::roundedRing(sb, x, y, w, h, r, 1.0f,
-                       down ? rgba(0x2E, 0x5E, 0xB0, 230) : rgba(0x8E, 0x9A, 0xAE, enabled ? 220 : 110));
+    bevel(sb, x, y, w, h, !enabled ? 3 : down ? 2 : hovered ? 1 : 0);
 
     const float tw = font.width(label, textScale);
     const float th = 8.0f * textScale;
@@ -447,13 +470,15 @@ bool TextField::update(const InputState& in, bool focused) {
 
 void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float w, float h,
                      bool focused, double time, const std::string& placeholder) const {
-    // Aqua text field: white well, a faint inner shadow along the top, blue focus ring
+    // text field: white well, a faint inner shadow along the top, RO-blue outline when focused
     style::roundedFill(sb, x, y, w, h, 3.0f, color::kWinField);
     sb.draw(x + 2.0f, y + 1.0f, w - 4.0f, 1.0f, rgba(0, 0, 0, 30));
-    style::roundedRing(sb, x, y, w, h, 3.0f, 1.0f, rgba(0x8E, 0x9A, 0xAE, 220));
-    if (focused) style::roundedRing(sb, x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, 5.0f, 2.0f, rgba(0x6C, 0xA6, 0xF0, 200));
+    style::roundedRing(sb, x, y, w, h, 3.0f, focused ? 1.5f : 1.0f,
+                       focused ? rgba(0x67, 0x8B, 0xD4, 255) : rgba(0xA9, 0xAD, 0xB8, 230));
 
-    const float scale = fontScale;  // per-field (default 2.0; chat fields use a smaller size, S.)
+    // per-field size (default 2.0; chat fields smaller, S.), but never taller than the box allows (S. 18.12:
+    // "в некоторых полях ввода шрифт крупный остался") -- about 70% of the field height in pixels
+    const float scale = std::min(fontScale, (h * 0.7f + 3.0f) / 16.0f);  // Font draws 16*scale-3 px
     const float pad = 6.0f;
     const float ty = y + (h - 8.0f * scale) * 0.5f;
 

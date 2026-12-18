@@ -38,34 +38,34 @@ constexpr u32 kSkinText = rgba(40, 44, 70, 255);   // labels/values over the lig
 constexpr u32 kSkinFieldText = rgba(30, 32, 42, 255);  // typed text in the login skin's light fields
 constexpr u32 kWhite = rgba(255, 255, 255, 255);
 
-// Window theme = classic RO in HD, styled after Mac OS X Aqua of the 2000s (S. 18.12: "Классический RO, но в
-// HD ... иммитация маковской аквы"): white bodies with faint pinstripes, rounded corners and a soft shadow, a
-// glossy blue-grey gel title bar with dark text, gel pill buttons, white fields, light-blue selection. The
-// colour names are the light classic-RO roBrowser palette the windows already used; ui::frame / titleBar /
-// button add the Aqua shapes on top (UiStyle gel / nine-slice masks).
+// Window theme = classic RO in HD (S. 18.12: light windows like the original client, cleaner and sharper;
+// then "всё в ро-шные цвета, а не маковские"): white bodies with rounded corners and a soft shadow, the RO
+// blue title-bar ramp, light-grey buttons, the RO dialog-button blue for pressed / primary, light-blue
+// selection. Colours sampled from the classic skin (basic_interface titlebar_mid / mesbtn / sys_close /
+// dialog_btn); ui::frame / titleBar / button draw the shapes (UiStyle nine-slice + gradient ramps).
 constexpr u32 kWinBody = rgba(250, 250, 252, 252);         // window body (near-white)
-constexpr u32 kWinTitle = rgba(0xD2, 0xDB, 0xE8, 255);     // gel title-bar tint (light blue-grey)
+constexpr u32 kWinTitle = rgba(0xB8, 0xCA, 0xEE, 255);     // RO title bar (the middle of its ramp)
 constexpr u32 kWinBorder = rgba(193, 198, 194, 255);       // #c1c6c2 inner dividers / slot + list outlines
-constexpr u32 kWinRing = rgba(0x8E, 0x9A, 0xAE, 235);      // the window outline (blue-grey)
+constexpr u32 kWinRing = rgba(0x82, 0x94, 0xC8, 255);      // the window outline (RO title-bar edge #8294c8)
 constexpr u32 kWinText = rgba(40, 44, 54, 255);            // dark body text
 constexpr u32 kWinTextDim = rgba(120, 126, 138, 255);      // dim body text
 constexpr u32 kWinContent = rgba(239, 244, 240, 255);      // #eff4f0 content panel
 constexpr u32 kWinField = rgba(255, 255, 255, 255);        // text fields and list wells (white)
-constexpr u32 kWinRowHover = rgba(0x38, 0x75, 0xD7, 28);   // hovered list row (faint Aqua blue)
+constexpr u32 kWinRowHover = rgba(0x67, 0x8B, 0xD4, 28);   // hovered list row (faint RO blue)
 constexpr u32 kWinSelect = rgba(205, 224, 255, 255);       // #cde0ff menu selection
 constexpr u32 kWinSelectStrong = rgba(115, 156, 238, 255); // #739cee list selection
 constexpr u32 kWinAccent = rgba(88, 112, 158, 255);        // #58709e titles/values accent
 constexpr u32 kZeny = rgba(36, 88, 214, 255);              // vivid blue for zeny amounts (S.: броский)
-constexpr u32 kWinButton = rgba(0xE9, 0xED, 0xF3, 255);    // gel button tint (light grey, "graphite")
-constexpr u32 kWinButtonHi = rgba(0xC6, 0xDC, 0xFA, 255);  // hovered button tint (pale Aqua blue)
-constexpr u32 kAqua = rgba(0x5E, 0x9E, 0xF2, 255);         // Aqua blue: a pressed button, the default button
-constexpr u32 kAquaClose = rgba(0xF2, 0x6B, 0x5F, 255);    // the red gel close button
+constexpr u32 kWinButton = rgba(0xEC, 0xEC, 0xEC, 255);    // button face (RO mesbtn light grey)
+constexpr u32 kWinButtonHi = rgba(0xD3, 0xEB, 0xF8, 255);  // hovered button face (RO sys_close_on light blue)
+constexpr u32 kAqua = rgba(0x67, 0x8B, 0xD4, 255);         // RO dialog-button blue: pressed / primary / set
+constexpr u32 kAquaClose = rgba(0x09, 0x23, 0x5A, 255);    // the RO close x (dark navy)
 } // namespace color
 
-// A whole Aqua window frame (soft shadow + white rounded pinstriped body + blue-grey outline).
+// A whole window frame (soft shadow + white rounded body + the RO blue-grey outline).
 void frame(SpriteBatch& sb, float x, float y, float w, float h);
-// An Aqua title bar `th` tall at the top of a window whose height is not known yet: glossy gel bar (top corners
-// rounded) + dark title + a red gel close button. Returns true when it is clicked. Pair it with frameBody()
+// A title bar `th` tall at the top of a window whose height is not known yet: the RO blue ramp (top corners
+// rounded) + dark title + the RO close box. Returns true when it is clicked. Pair it with frameBody()
 // once the height is known. closeX = false draws no close button.
 bool titleBar(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w, float th,
               const std::string& title, bool closeX = true);
@@ -73,8 +73,12 @@ void frameBody(SpriteBatch& sb, float x, float y, float w, float h, float th);
 // A whole window with its title bar (frame + gel title + title text), no close button. Returns the content top.
 float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, float h, float th,
                   const std::string& title);
-// The red gel close button (an "x" appears on hover, like Aqua's). Returns true on click.
+// The RO close box (light-blue ramp, dark x; lighter on hover). Returns true on click.
 bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size);
+
+// An RO button face at (x,y,w,h): kind 0 normal (light grey), 1 hovered (light blue), 2 pressed / primary
+// (the RO dialog-button blue -- draw white text on it), 3 disabled.
+void bevel(SpriteBatch& sb, float x, float y, float w, float h, int kind);
 
 // Filled rectangle.
 void panel(SpriteBatch& sb, float x, float y, float w, float h, u32 abgr);

@@ -82,13 +82,11 @@ void windowTop(SpriteBatch& sb, float x, float y, float w, float th, float radiu
 void windowBody(SpriteBatch& sb, float x, float y, float w, float h, float th, float radius = kWindowRadius,
                 u32 ground = kGround, float opacity = kWindowOpacity,
                 u32 ring = rgb(0xE6, 0xCB, 0x8A, 217), u32 hairline = rgb(0xC9, 0xA5, 0x5B, 89));
-// Mac OS X Aqua (2000s) "gel": a rounded control with a vertical shade (lit top, darker middle, soft glow at
-// the bottom) multiplied by `tint`, plus a white glass highlight over the top half at `gloss` (0..1).
-void gel(SpriteBatch& sb, float x, float y, float w, float h, float radius, u32 tint, float gloss = 0.6f);
-// An Aqua title bar: the gel over the top `th` rows of a window, only the top corners rounded.
-void windowTopGel(SpriteBatch& sb, float x, float y, float w, float th, float radius, u32 tint, float gloss = 0.5f);
-// Aqua pinstripes: a 1px line every 2px over (x,y,w,h) in `color` (use a very low alpha).
-void pinstripe(SpriteBatch& sb, float x, float y, float w, float h, u32 color);
+// A rounded box filled with a vertical colour ramp through `n` stops (top -> bottom), e.g. the RO title bar /
+// button colours sampled from the classic skin. topOnly = only the top corners rounded (a window title bar).
+// `tint` multiplies the ramp (white = the stops as given).
+void gradient(SpriteBatch& sb, float x, float y, float w, float h, float radius, const u32* stops, int n,
+              bool topOnly = false, u32 tint = kWhite);
 // A HUD panel: rounded translucent ground with a faint white hairline, no shadow (uaRO-HD: shadows are
 // for windows only).
 void hudPanel(SpriteBatch& sb, float x, float y, float w, float h, float radius = kCardRadius,

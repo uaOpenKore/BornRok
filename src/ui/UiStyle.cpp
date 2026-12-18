@@ -117,51 +117,11 @@ void drawNine(SpriteBatch& sb, const Nine& n, float x, float y, float w, float h
 
 float pxScale(const SpriteBatch& sb) { return sb.pixelScale() > 0.01f ? sb.pixelScale() : 1.0f; }
 
-// Aqua "gel" (Mac OS X 2000s): a three-slice texture (2c+1) wide x H tall, H = the control's physical
-// height, baked in full RGBA. RGB = a vertical shade (lit top, darker middle, a soft glow back up at the
-// bottom) that the tint multiplies; alpha = the rounded-rect coverage. A second texture of the same shape
-// holds the white glass highlight over the top half. Cached per (radius, height) -- controls come in a
-// handful of heights, so only a few textures ever exist.
+// A three-slice texture (2c+1) wide x H tall, H = the control's physical height, baked in full RGBA.
 struct Gel {
     Texture body, gloss;
     int c = 0, H = 0;
 };
-const Gel& gelTex(float r, int H, bool topOnly = false) {
-    static std::map<std::array<int, 3>, Gel> m;
-    Gel& g = m[{q(r), H, topOnly ? 1 : 0}];
-    if (g.body.valid()) return g;
-    g.c = static_cast<int>(std::ceil(r)) + 1;
-    g.H = H;
-    const int W = 2 * g.c + 1;
-    const float hw = W * 0.5f, hh = H * 0.5f;
-    const float rr = std::fmin(r, std::fmin(hw, hh));
-    std::vector<u8> body(static_cast<usize>(W) * H * 4u), gloss(static_cast<usize>(W) * H * 4u);
-    const float gh = H * 0.5f;  // the glass highlight covers the top half, inset 1px
-    for (int y = 0; y < H; ++y) {
-        const float t = (y + 0.5f) / static_cast<float>(H);
-        // shade: 1.0 at the top -> 0.80 at 55% -> 0.97 at the bottom (the Aqua under-glow)
-        const float shade = t < 0.55f ? 1.0f - 0.20f * (t / 0.55f) : 0.80f + 0.17f * ((t - 0.55f) / 0.45f);
-        for (int x = 0; x < W; ++x) {
-            const float fx = x + 0.5f, fy = y + 0.5f;
-            // topOnly (a window title bar): the box runs on below the texture, so only the top corners round
-            const float cov = topOnly ? clamp01(0.5f - sdRoundRect(fx, fy, hw, static_cast<float>(H), hw,
-                                                                    static_cast<float>(H), std::fmin(r, hw)))
-                                      : clamp01(0.5f - sdRoundRect(fx, fy, hw, hh, hw, hh, rr));
-            u8* p = &body[(static_cast<usize>(y) * W + x) * 4u];
-            p[0] = p[1] = p[2] = static_cast<u8>(clamp01(shade) * 255.0f + 0.5f);
-            p[3] = static_cast<u8>(cov * 255.0f + 0.5f);
-            const float gr = std::fmax(rr - 1.0f, 0.5f);
-            const float gcov = clamp01(0.5f - sdRoundRect(fx, fy, hw, 1.0f + gh * 0.5f, hw - 1.5f, gh * 0.5f, gr));
-            const float galpha = gcov * (0.85f - 0.55f * clamp01((fy - 1.0f) / gh));
-            u8* q2 = &gloss[(static_cast<usize>(y) * W + x) * 4u];
-            q2[0] = q2[1] = q2[2] = 255;
-            q2[3] = static_cast<u8>(clamp01(galpha) * 255.0f + 0.5f);
-        }
-    }
-    g.body.create(static_cast<u16>(W), static_cast<u16>(H), body.data(), /*smooth=*/true);
-    g.gloss.create(static_cast<u16>(W), static_cast<u16>(H), gloss.data(), /*smooth=*/true);
-    return g;
-}
 
 // Stretch a three-slice (2c+1) x H texture over (x,y,w,h): the caps keep their width, the middle column stretches.
 void drawThree(SpriteBatch& sb, const Texture& t, int c, float x, float y, float w, float h, u32 color, float ps) {
@@ -174,22 +134,56 @@ void drawThree(SpriteBatch& sb, const Texture& t, int c, float x, float y, float
     sb.draw(x + w - cw, y, cw, h, (c + 1.0f) / W, 0.0f, 1.0f, 1.0f, color, t);
 }
 
+// A vertical colour ramp through `n` stops (top -> bottom), alpha = rounded-rect coverage; three-slice like
+// the gel. Cached per (radius, height, topOnly, stops).
+const Gel& gradTex(float r, int H, bool topOnly, const u32* stops, int n) {
+    static std::map<std::array<unsigned long long, 4>, Gel> m;
+    unsigned long long hs = 1469598103934665603ull;
+    for (int i = 0; i < n; ++i) hs = (hs ^ stops[i]) * 1099511628211ull;
+    Gel& g = m[{static_cast<unsigned long long>(q(r)), static_cast<unsigned long long>(H), topOnly ? 1ull : 0ull, hs}];
+    if (g.body.valid()) return g;
+    g.c = static_cast<int>(std::ceil(r)) + 1;
+    g.H = H;
+    const int W = 2 * g.c + 1;
+    const float hw = W * 0.5f, hh = H * 0.5f;
+    const float rr = std::fmin(r, std::fmin(hw, hh));
+    std::vector<u8> px(static_cast<usize>(W) * H * 4u);
+    for (int y = 0; y < H; ++y) {
+        const float t = n > 1 ? (y + 0.5f) / static_cast<float>(H) * static_cast<float>(n - 1) : 0.0f;
+        const int i0 = std::min(n - 1, static_cast<int>(t)), i1 = std::min(n - 1, i0 + 1);
+        const float f = t - static_cast<float>(i0);
+        u8 rgbv[3];
+        for (int k = 0; k < 3; ++k) {
+            const float a = static_cast<float>((stops[i0] >> (8 * k)) & 0xFF), b = static_cast<float>((stops[i1] >> (8 * k)) & 0xFF);
+            rgbv[k] = static_cast<u8>(a + (b - a) * f + 0.5f);
+        }
+        for (int x = 0; x < W; ++x) {
+            const float fx = x + 0.5f, fy = y + 0.5f;
+            const float cov = topOnly ? clamp01(0.5f - sdRoundRect(fx, fy, hw, static_cast<float>(H), hw,
+                                                                   static_cast<float>(H), std::fmin(r, hw)))
+                                      : clamp01(0.5f - sdRoundRect(fx, fy, hw, hh, hw, hh, rr));
+            u8* p = &px[(static_cast<usize>(y) * W + x) * 4u];
+            p[0] = rgbv[0]; p[1] = rgbv[1]; p[2] = rgbv[2];
+            p[3] = static_cast<u8>(cov * 255.0f + 0.5f);
+        }
+    }
+    g.body.create(static_cast<u16>(W), static_cast<u16>(H), px.data(), /*smooth=*/true);
+    return g;
+}
+
 }  // namespace
 
-void gel(SpriteBatch& sb, float x, float y, float w, float h, float radius, u32 tint, float gloss) {
-    if (w <= 0.0f || h <= 0.0f) return;
+void gradient(SpriteBatch& sb, float x, float y, float w, float h, float radius, const u32* stops, int n,
+              bool topOnly, u32 tint) {
+    if (w <= 0.0f || h <= 0.0f || n <= 0) return;
     const float ps = pxScale(sb);
     const int H = std::max(2, static_cast<int>(std::lround(h * ps)));
-    const Gel& g = gelTex(radius * ps, H);
-    if (!g.body.valid()) { roundedFill(sb, x, y, w, h, radius, tint); return; }
+    const Gel& g = gradTex(radius * ps, H, topOnly, stops, n);
+    if (!g.body.valid()) { roundedFill(sb, x, y, w, h, radius, stops[n / 2]); return; }
     drawThree(sb, g.body, g.c, x, y, w, h, tint, ps);
-    if (gloss > 0.0f && g.gloss.valid())
-        drawThree(sb, g.gloss, g.c, x, y, w, h, withOpacity(kWhite, gloss), ps);
 }
 
-void pinstripe(SpriteBatch& sb, float x, float y, float w, float h, u32 color) {
-    for (float ly = y + 1.0f; ly < y + h; ly += 2.0f) sb.draw(x, ly, w, 1.0f, color);
-}
+
 
 void roundedFill(SpriteBatch& sb, float x, float y, float w, float h, float radius, u32 color) {
     const float ps = pxScale(sb);
@@ -232,15 +226,6 @@ void windowBody(SpriteBatch& sb, float x, float y, float w, float h, float th, f
         sb.draw(x + 1.0f, y + th - 1.0f, w - 2.0f, 1.0f, hairline);  // line under the title
 }
 
-void windowTopGel(SpriteBatch& sb, float x, float y, float w, float th, float radius, u32 tint, float gloss) {
-    if (w <= 0.0f || th <= 0.0f) return;
-    const float ps = pxScale(sb);
-    const int H = std::max(2, static_cast<int>(std::lround(th * ps)));
-    const Gel& g = gelTex(radius * ps, H, /*topOnly=*/true);
-    if (!g.body.valid()) { sb.draw(x, y, w, th, tint); return; }
-    drawThree(sb, g.body, g.c, x, y, w, th, tint, ps);
-    if (gloss > 0.0f && g.gloss.valid()) drawThree(sb, g.gloss, g.c, x, y, w, th, withOpacity(kWhite, gloss), ps);
-}
 
 void hudPanel(SpriteBatch& sb, float x, float y, float w, float h, float radius, u32 ground, float opacity) {
     roundedFill(sb, x, y, w, h, radius, withOpacity(ground, opacity));

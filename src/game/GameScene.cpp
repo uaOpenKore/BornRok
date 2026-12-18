@@ -2241,7 +2241,7 @@ constexpr float kMobSink = 0.05f;
 // false (draws nothing) if the titlebar skin isn't loaded, so callers fall back.
 constexpr float kSkinTitleH = 17.0f;  // titlebar_mid height
 bool skinTitlebar(Application& app, float bx, float by, float w, const std::string& title) {
-    // Aqua gel title bar + red gel close button, drawn (S. 18.12: classic RO in HD, Mac Aqua look) instead of the
+    // The RO title-bar ramp + close box, drawn (S. 18.12: classic RO in HD, RO colours) instead of the
     // titlebar_mid.bmp tiles; the window's ui::frameBody() call then adds the body, shadow and outline.
     return ui::titleBar(app.sprites(), app.font(), app.input(), bx, by, w, kSkinTitleH, title);
 }
@@ -2252,7 +2252,7 @@ bool skinTitlebar(Application& app, float bx, float by, float w, const std::stri
 // missing. Returns the content-top y. Used by popupWindow and the standalone dialogs.
 float skinWindow(Application& app, float x, float y, float w, float h, const std::string& title,
                  u32 accent = ui::color::kBorderFocus) {
-    (void)accent;  // one Aqua chrome for every window (S. 18.12)
+    (void)accent;  // one chrome for every window (S. 18.12)
     return ui::frameTitled(app.sprites(), app.font(), x, y, w, h, kSkinTitleH, title);
 }
 
@@ -15196,8 +15196,8 @@ void GameScene::drawBasicInfo(Application& app) {
             std::max({font.width(name, 1.1f), font.width(lv, sc), font.width(hpsp, sc)});
         const float w = tw + 16.0f, h = 56.0f;
         ui::frame(sb, px, py, w, h);                  // body
-        ui::style::windowTopGel(sb, px, py, w, 18.0f, 7.0f, ui::color::kWinTitle);  // Aqua title strip (the name)
-        ui::panel(sb, px + 1.0f, py + 17.0f, w - 2.0f, 1.0f, ui::rgba(0x8E, 0x9A, 0xAE, 170));
+        ui::style::roundedFill(sb, px, py, w, 18.0f, 4.0f, ui::color::kWinTitle);  // title strip (the name), RO blue
+        ui::panel(sb, px + 1.0f, py + 17.0f, w - 2.0f, 1.0f, ui::rgba(0x82, 0x94, 0xC8, 200));
         font.draw(sb, px + 8.0f, py + 3.0f, 1.1f, ui::color::kWinText, name);
         font.draw(sb, px + 8.0f, py + 23.0f, sc, ui::color::kWinTextDim, lv);
         font.draw(sb, px + 8.0f, py + 39.0f, sc, ui::color::kWinText, hpsp);
@@ -22538,7 +22538,7 @@ void GameScene::render(Application& app) {
         wp.x = std::clamp(wp.x, 0.0f, std::max(0.0f, static_cast<float>(uiW) - w));
         wp.y = std::clamp(wp.y, 0.0f, std::max(0.0f, static_cast<float>(uiH) - kSkinTitleH));
         const bool closed = skinTitlebar(app, wp.x, wp.y, w, title);
-        const float clW = kSkinTitleH + 6.0f;  // the gel close button (ui::titleBar) + its margin
+        const float clW = kSkinTitleH + 6.0f;  // the close box (ui::titleBar) + its margin
         if (draggingWin_ < 0 && uin.mousePressed && !closed &&
             uin.hit(wp.x, wp.y, w - clW, kSkinTitleH)) {
             draggingWin_ = id;
@@ -25546,7 +25546,7 @@ void GameScene::render(Application& app) {
 
         // Status window: the six base stats with their next-point cost, derived combat
         // stats, level/zeny/weight — from ZC_STATUS (0x00bd) + the ZC_PAR_CHANGE updates.
-        // Status window — drawn by us (no statwin_bg bitmap), in the Aqua window chrome (ui::frameTitled). Shows the
+        // Status window — drawn by us (no statwin_bg bitmap), in the RO-in-HD window chrome (ui::frameTitled). Shows the
         // six base stats with +point buttons and the derived combat stats. Ported from the uaRO Graphics
         // driver's stat_window (github.com/kwebmn/ragnarok-graphics); pilot of the interface-design port.
         if (statusOpen_) {
@@ -25575,7 +25575,7 @@ void GameScene::render(Application& app) {
             winShown_[WIN_STATUS] = true;
             ScopedLayer deafStatus(*this, sb, uin, WIN_STATUS, false);
 
-            // Aqua chrome (S. 18.12): gel title band with the title + the red gel close button, white body.
+            // RO-in-HD chrome (S. 18.12): blue title band with the title + the close box, white body.
             ui::frameTitled(sb, font, bx, wy, W, H, titleH, std::string());
             font.draw(sb, bx + P, wy + (titleH - 8.0f * 0.95f * S) * 0.5f - 1.0f, 0.95f * S, ui::color::kWinText,
                       tr("win.stats"));
@@ -25713,7 +25713,7 @@ void GameScene::render(Application& app) {
                 // Drawn chrome instead of the equipwin_bg bitmap + skin titlebar, and a rounded slot plate
                 // behind each slot. All slot geometry + drag/drop below is unchanged.
                 const float by = wy + kSkinTitleH;  // content sits below the title band
-                // Aqua chrome (S. 18.12): gel title band + white pinstriped body, title text inside the band.
+                // RO-in-HD chrome (S. 18.12): blue title band + white rounded body, title text inside the band.
                 ui::frameTitled(sb, font, bx, wy, EW, kSkinTitleH + EBH, 18.0f, tr("win.equip"));
                 {
                     const float clSz = 16.0f, clX = bx + EW - clSz - 5.0f, clY = wy + 1.0f;
@@ -25725,9 +25725,7 @@ void GameScene::render(Application& app) {
                         const float sx0 = clX - (3 - n) * (clSz + 4.0f) - 6.0f;
                         const bool h = uin.hit(sx0, clY, clSz, clSz);
                         const bool has = !eqSets_[n].empty();
-                        ui::style::gel(sb, sx0, clY, clSz, clSz, clSz * 0.5f,
-                                       h ? ui::color::kWinButtonHi : has ? ui::color::kAqua : ui::color::kWinButton);
-                        ui::style::roundedRing(sb, sx0, clY, clSz, clSz, clSz * 0.5f, 1.0f, ui::color::kWinRing);
+                        ui::bevel(sb, sx0, clY, clSz, clSz, h ? 1 : has ? 2 : 0);
                         const std::string num = std::to_string(n + 1);
                         font.draw(sb, sx0 + (clSz - font.width(num, 0.8f)) * 0.5f, clY + 2.0f, 0.8f,
                                   has && !h ? ui::color::kWhite : ui::color::kWinText, num);
@@ -30280,7 +30278,7 @@ void GameScene::drawMvpTimers(Application& app) {
     if (shown.size() > 8) shown.resize(8);
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
-    constexpr float kMvpFont = 0.9f;  // 12.4 px on screen: Font draws every size 2 px smaller (S. 16.12 + 18.12)
+    constexpr float kMvpFont = 0.9f;  // 11.4 px on screen: Font draws every size 3 px smaller (S. 16.12 + 18.12)
     const float rowH = 14.0f, w = 230.0f, h = 22.0f + rowH * static_cast<float>(shown.size());
     const float x = (mmSize_ > 0.0f ? mmX_ + mmSize_ : static_cast<float>(lastViewW_) / app.uiScale()) - w;
     const float y = (mmSize_ > 0.0f ? std::max(mmY_ + mmSize_, statusBottom_) + 6.0f : 200.0f);

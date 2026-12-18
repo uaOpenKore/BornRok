@@ -23700,7 +23700,7 @@ void GameScene::render(Application& app) {
             const float srX = cbx + 50.0f, srW = cbw - 50.0f - padW - 4.0f;  // the search field (S. 2026-11-23)
             chatSearch_.maxLen = 32;
             chatSearch_.draw(sb, font, srX, gripY, srW, gripH, chatSearchFocused_, time_,
-                             chatSearchFocused_ ? "" : "search...");
+                             chatSearchFocused_ ? std::string() : tr("chat.search"));
             // Move: grab the strip (minus the resize pad and the search field) and follow the cursor.
             if (draggingWin_ < 0 && resizingWin_ < 0 && !chatResizing_ && uin.mousePressed &&
                 uin.hit(cbx - 2.0f, gripY, cbw + 4.0f - padW, gripH) && !uin.hit(srX, gripY, srW, gripH)) {

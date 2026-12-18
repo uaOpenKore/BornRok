@@ -76,13 +76,17 @@ float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, 
 }
 
 bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size) {
+    return glyphButton(sb, font, in, x, y, size, "\xC3\x97");  // U+00D7 multiplication sign
+}
+
+bool glyphButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size,
+                 const char* glyph) {
     const bool hov = in.hit(x, y, size, size);
     const float d = std::max(9.0f, size - 4.0f);  // the RO close box, centred in the hit box
     const float bx = x + (size - d) * 0.5f, by = y + (size - d) * 0.5f;
     if (hov) style::gradient(sb, bx, by, d, d, 2.5f, kRoBtnHi, 4);
     else style::gradient(sb, bx, by, d, d, 2.5f, kRoClose, 3);
     style::roundedRing(sb, bx, by, d, d, 2.5f, 1.0f, rgba(0x29, 0x43, 0x79, 230));
-    const char* glyph = "\xC3\x97";  // U+00D7 multiplication sign
     const float sc = d / 13.0f;
     font.draw(sb, bx + (d - font.width(glyph, sc)) * 0.5f, by + (d - 8.0f * sc) * 0.5f - 1.0f, sc,
               color::kAquaClose, glyph);

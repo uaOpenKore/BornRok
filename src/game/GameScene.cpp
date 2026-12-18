@@ -2239,6 +2239,9 @@ constexpr float kMobSink = 0.05f;
 // top, draw the window name on the left and a close button on the right. Returns true if
 // close was clicked. The window's content should be drawn kSkinTitleH below `by`. Returns
 // false (draws nothing) if the titlebar skin isn't loaded, so callers fall back.
+// Chat text outline, 2 px (S. 18.12: «черный контур увеличить на 1пх»): the 1 px ring + the 2 px cross.
+constexpr std::pair<float, float> kChatOutline[] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1},
+                                                    {1, 1}, {-2, 0}, {2, 0}, {0, -2}, {0, 2}};
 constexpr float kSkinTitleH = 17.0f;  // titlebar_mid height
 bool skinTitlebar(Application& app, float bx, float by, float w, const std::string& title) {
     // The RO title-bar ramp + close box, drawn (S. 18.12: classic RO in HD, RO colours) instead of the
@@ -14939,16 +14942,19 @@ void GameScene::drawMinimap(Application& app) {
     mmDrawn_ = true;
     {  // left of the minimap: the world map and the Reference (S. 2026-12-02: "кнопки для входа в карту и справочник")
         const InputState& in = app.input();
-        const float bw2 = 46.0f, bh2 = 22.0f, bx2 = x - 3.0f - bw2 - 4.0f;
-        if (ui::button(sb, font, in, bx2, y, bw2, bh2, "World", 0.85f, true)) {
+        const std::string lw = tr("hud.world"), li = tr("hud.info");  // S. 18.12: «без перевода - нужно перевести!»
+        const float bw2 = std::max(46.0f, std::max(font.width(lw, 0.85f), font.width(li, 0.85f)) + 12.0f), bh2 = 22.0f,
+                    bx2 = x - 3.0f - bw2 - 4.0f;
+        if (ui::button(sb, font, in, bx2, y, bw2, bh2, lw, 0.85f, true)) {
             if (refOpen_ && refTab_ == 4) refOpen_ = false;
             else { refOpen_ = true; refTab_ = 4; }
         }
-        if (ui::button(sb, font, in, bx2, y + bh2 + 4.0f, bw2, bh2, "Info", 0.85f, true)) {
+        if (ui::button(sb, font, in, bx2, y + bh2 + 4.0f, bw2, bh2, li, 0.85f, true)) {
             if (refOpen_ && refTab_ != 4) refOpen_ = false;
             else { refOpen_ = true; if (refTab_ == 4) refTab_ = 0; }
         }
-        const char* tip = in.hit(bx2, y, bw2, bh2) ? "World map" : in.hit(bx2, y + bh2 + 4.0f, bw2, bh2) ? "Reference (Ctrl+F)" : nullptr;
+        const std::string tipW = tr("hud.world_tip"), tipI = tr("hud.info_tip");
+        const char* tip = in.hit(bx2, y, bw2, bh2) ? tipW.c_str() : in.hit(bx2, y + bh2 + 4.0f, bw2, bh2) ? tipI.c_str() : nullptr;
         if (tip) {
             const float tw = font.width(tip, 0.9f) + 10.0f;
             ui::panel(sb, bx2 - tw - 4.0f, in.mouseY - 9.0f, tw, 18.0f, ui::rgba(0, 0, 0, 220));
@@ -15075,6 +15081,8 @@ void GameScene::drawBasicInfo(Application& app) {
         const float w = static_cast<float>(bg->w), h = static_cast<float>(bg->h);
         ui::image(sb, *bg, px, py);
         font.draw(sb, px + 20.0f, py + 3.0f, 1.0f, ui::color::kWinText, tr("info.basic"));
+        // collapse by mouse (S. 18.12), the same as Alt+V
+        if (ui::glyphButton(sb, font, app.input(), px + w - 18.0f, py + 1.0f, 16.0f, "\xE2\x80\x93")) basicInfoState_ = 1;
         auto fill = [&](float bx, float by, float bw, float bh, i32 cur, i32 mx, u32 c) {
             const float fr = mx > 0 ? std::clamp(static_cast<float>(cur) / static_cast<float>(mx),
                                                  0.0f, 1.0f)
@@ -15166,60 +15174,28 @@ void GameScene::drawBasicInfo(Application& app) {
     }
 
     if (basicInfoState_ != 2) {
-        if (bg && bg->valid()) {
-            // Option 1 (S.): the collapsed panel is the basewin SKIN cropped to its top-left info
-            // strip -- name + HP/SP -- with the EXP/weight/zeny/button rows below it hidden.
-            const float cw = std::min(200.0f, static_cast<float>(bg->w));
-            const float ch = std::min(58.0f, static_cast<float>(bg->h));
-            sb.draw(px, py, cw, ch, 0.0f, 0.0f, cw / static_cast<float>(bg->w),
-                    ch / static_cast<float>(bg->h), ui::rgba(255, 255, 255, 255), bg->tex);
-            font.draw(sb, px + 20.0f, py + 3.0f, 1.0f, ui::color::kWinText, tr("info.basic"));
-            auto fill = [&](float bx, float by, float bw, float bh, i32 cur, i32 mx, u32 c) {
-                const float fr = mx > 0 ? std::clamp(static_cast<float>(cur) / static_cast<float>(mx),
-                                                     0.0f, 1.0f)
-                                        : 0.0f;
-                sb.draw(px + bx, py + by, bw * fr, bh, c);
-            };
-            auto barVal = [&](float by, int cur, int mx, u32 c) {
-                fill(110.0f, by + 1.0f, 84.0f, 8.0f, cur, mx, c);
-                const std::string s = std::to_string(cur) + " / " + std::to_string(mx);
-                font.draw(sb, px + 110.0f + (84.0f - font.width(s, 0.8f)) * 0.5f, py + by + 1.0f,
-                          0.8f, ui::color::kWinText, s);
-            };
-            font.draw(sb, px + 14.0f, py + 21.0f, 1.1f, ui::color::kWinText, name);
-            font.draw(sb, px + 14.0f, py + 37.0f, 1.0f, ui::color::kWinAccent, job);
-            font.draw(sb, px + 92.0f, py + 21.0f, 0.9f, ui::color::kWinText, "HP");
-            const u32 hpCol = (playerMaxHp_ > 0 && playerHp_ * 100 < playerMaxHp_ * 40)
-                                  ? ui::rgba(220, 70, 70, 220)
-                                  : ui::rgba(110, 200, 110, 220);
-            barVal(21.0f, playerHp_, playerMaxHp_, hpCol);
-            font.draw(sb, px + 92.0f, py + 41.0f, 0.9f, ui::color::kWinText, "SP");
-            barVal(41.0f, playerSp_, playerMaxSp_, ui::rgba(95, 155, 230, 220));
-            uiBlockRects_.push_back({px, py, cw, ch});
-            return;
-        }
-        // No skin in the GRF: a readable light card fallback (titled body + accent + frame), SIZED
-        // to its widest line so the exp% / zeny never clip off the right edge (S.: "тексты не влазят").
-        const int bp = nextBaseExp_ > 0
-                           ? static_cast<int>(10000.0 * static_cast<double>(baseExp_) / nextBaseExp_)
-                           : 0;
-        const std::string pct = std::to_string(bp / 100) + "." + (bp % 100 < 10 ? "0" : "") +
-                                std::to_string(bp % 100) + "%";
-        const std::string lv = "Base " + std::to_string(baseLevel_) + "   " + job + "   Job " +
-                               std::to_string(jobLevel_) + "   " + pct;
-        const std::string hpsp = "HP " + std::to_string(playerHp_) + "/" +
-                                 std::to_string(playerMaxHp_) + "   SP " + std::to_string(playerSp_) +
-                                 "/" + std::to_string(playerMaxSp_) + "   " + std::to_string(zeny_) + " Z";
-        const float sc = 0.9f;
-        const float tw =
-            std::max({font.width(name, 1.1f), font.width(lv, sc), font.width(hpsp, sc)});
-        const float w = tw + 16.0f, h = 56.0f;
-        ui::frame(sb, px, py, w, h);                  // body
-        ui::style::roundedFill(sb, px, py, w, 18.0f, 4.0f, ui::color::kWinTitle);  // title strip (the name), RO blue
-        ui::panel(sb, px + 1.0f, py + 17.0f, w - 2.0f, 1.0f, ui::rgba(0x82, 0x94, 0xC8, 200));
-        font.draw(sb, px + 8.0f, py + 3.0f, 1.1f, ui::color::kWinText, name);
-        font.draw(sb, px + 8.0f, py + 23.0f, sc, ui::color::kWinTextDim, lv);
-        font.draw(sb, px + 8.0f, py + 39.0f, sc, ui::color::kWinText, hpsp);
+        // Collapsed (S. 18.12): no name / job -- the HP and SP bars run the whole width (handier, more telling),
+        // and a title-bar button expands it again by mouse (Alt+V still toggles).
+        const float w = bg && bg->valid() ? std::min(200.0f, static_cast<float>(bg->w)) : 200.0f;
+        const float th = 17.0f, h = th + 38.0f;
+        ui::frame(sb, px, py, w, h);
+        ui::style::roundedFill(sb, px, py, w, th + 1.0f, 4.0f, ui::color::kWinTitle);
+        ui::panel(sb, px + 1.0f, py + th, w - 2.0f, 1.0f, ui::rgba(0x82, 0x94, 0xC8, 200));
+        font.draw(sb, px + 8.0f, py + 3.0f, 1.0f, ui::color::kWinText, tr("info.basic"));
+        if (ui::glyphButton(sb, font, app.input(), px + w - th - 1.0f, py + 1.0f, th - 1.0f, "+")) basicInfoState_ = 2;
+        auto bar = [&](float by, const char* lbl, i32 cur, i32 mx, u32 c) {
+            const float bx = px + 26.0f, bw = w - 32.0f, bh = 13.0f;
+            font.draw(sb, px + 7.0f, by + 2.0f, 0.9f, ui::color::kWinText, lbl);
+            ui::style::roundedFill(sb, bx, by, bw, bh, 3.0f, ui::rgba(0, 0, 0, 45));
+            const float fr = mx > 0 ? std::clamp(static_cast<float>(cur) / static_cast<float>(mx), 0.0f, 1.0f) : 0.0f;
+            if (fr > 0.0f) ui::style::roundedFill(sb, bx, by, std::max(6.0f, bw * fr), bh, 3.0f, c);
+            const std::string v = std::to_string(cur) + " / " + std::to_string(mx);
+            font.draw(sb, bx + (bw - font.width(v, 0.85f)) * 0.5f, by + 2.0f, 0.85f, ui::color::kWinText, v);
+        };
+        const u32 hpCol = (playerMaxHp_ > 0 && playerHp_ * 100 < playerMaxHp_ * 40) ? ui::rgba(220, 70, 70, 220)
+                                                                                     : ui::rgba(110, 200, 110, 220);
+        bar(py + th + 5.0f, "HP", playerHp_, playerMaxHp_, hpCol);
+        bar(py + th + 21.0f, "SP", playerSp_, playerMaxSp_, ui::rgba(95, 155, 230, 220));
         uiBlockRects_.push_back({px, py, w, h});
         return;
     }
@@ -22754,13 +22730,15 @@ void GameScene::render(Application& app) {
             // edge so the text is not cramped (S.). White подложка with dark text + a dark
             // frame for contrast on it (S.: backdrop white, not black; was white-on-black).
             v.lines = vendTitleLines(title);
-            v.lineStep = font.lineHeight(v.vsc);
+            // the text block hugs the capitals (S. 18.12: «лишняя пустота под текстом»): draw() puts the cap top at y,
+            // so a line is ~8 px x scale of capitals + descenders; lines 1.55 caps apart, 5 px under the last baseline
+            v.lineStep = 8.0f * v.vsc * 1.55f;
             float tw = 0.0f;
             for (const auto& ln : v.lines) tw = std::max(tw, font.width(ln, v.vsc));
             v.bx0 = v.ax - tw * 0.5f - 9.0f;
             v.by0 = v.ay - 5.0f;
             v.bw0 = tw + 18.0f;
-            v.bh0 = static_cast<float>(v.lines.size() - 1) * v.lineStep + 28.0f;
+            v.bh0 = static_cast<float>(v.lines.size() - 1) * v.lineStep + 8.0f * v.vsc + 10.0f;
             plaques.push_back(std::move(v));
         }
         std::sort(plaques.begin(), plaques.end(), [](const VendPlaque& a, const VendPlaque& b) { return a.depth > b.depth; });
@@ -23368,7 +23346,7 @@ void GameScene::render(Application& app) {
     // Auto-attack panel (#76): a bottom-right column -- Auto HP / Auto SP / Filter / AutoAttack (top
     // to bottom). AutoAttack toggles the nearest-mob attack; the other three open their windows (WIP).
     if (!dead_ && !menuOpen_ && !dialogOpen_ && shopMode_ == ShopMode::None) {
-        const float pw = 116.0f, ph = 44.0f, pgap = 3.0f;  // -1/3 height (S.: pickup/auto hp/sp/filter ниже)
+        const float pw = 81.0f, ph = 44.0f, pgap = 3.0f;  // 116 -> 81: 30 % narrower (S. 18.12)  // -1/3 height (S.: pickup/auto hp/sp/filter ниже)
         const float px2 = static_cast<float>(uiW) - pw - 8.0f;
         float py2 = static_cast<float>(uiH) - 8.0f - ph;  // bottom button, then stack upward
         // NB: ui::button's last arg is `enabled`, not a toggle highlight -- passing the on-state there
@@ -23376,7 +23354,8 @@ void GameScene::render(Application& app) {
         // off by default, could never be turned on, and PickUp -- never a toggle -- was always grey;
         // S.: "кнопки серые, не нажимаются"). Always enable; show the active state as a green border.
         auto pbtn = [&](const std::string& label, bool on) -> bool {
-            const bool c = ui::button(sb, font, uin, px2, py2, pw, ph, label, 1.0f, /*enabled=*/true);
+            const float ls = std::min(1.0f, (pw - 8.0f) / std::max(1.0f, font.width(label, 1.0f)));  // fit the narrower column
+            const bool c = ui::button(sb, font, uin, px2, py2, pw, ph, label, ls, /*enabled=*/true);
             if (on) ui::border(sb, px2, py2, pw, ph, ui::rgba(80, 200, 80, 255));  // active = green frame
             uiBlockRects_.push_back({px2, py2, pw, ph});
             py2 -= ph + pgap;
@@ -23388,7 +23367,8 @@ void GameScene::render(Application& app) {
             const bool c = ui::button(sb, font, uin, px2, py2, pw, ph, "", 1.0f, /*enabled=*/true);
             if (on) ui::border(sb, px2, py2, pw, ph, ui::rgba(80, 200, 80, 255));
             const float th = 8.0f;
-            font.draw(sb, px2 + (pw - font.width(l1, 1.0f)) * 0.5f, py2 + ph * 0.5f - th - 1.0f, 1.0f,
+            const float s1 = std::min(1.0f, (pw - 8.0f) / std::max(1.0f, font.width(l1, 1.0f)));
+            font.draw(sb, px2 + (pw - font.width(l1, s1)) * 0.5f, py2 + ph * 0.5f - th - 1.0f, s1,
                       ui::color::kWinText, l1);
             font.draw(sb, px2 + (pw - font.width(l2, 1.0f)) * 0.5f, py2 + ph * 0.5f + 1.0f, 1.0f,
                       on ? ui::rgba(80, 200, 80, 255) : ui::rgba(205, 95, 95, 255), l2);
@@ -23561,13 +23541,14 @@ void GameScene::render(Application& app) {
                 rect[2] = 0.0f;  // closed -> no drop target
                 return;
             }
-            const float fw = 184.0f, fh = ui::kTitleBarH + 160.0f;
-            float fx = static_cast<float>(uiW) - fw - 132.0f;  // default spot; popupWindow makes it movable
+            // S. 18.12: lower and narrower (big gaps between the buttons): 32 px buttons, 4 px gaps, 6 icons wide
+            const float fw = 170.0f, fh = ui::kTitleBarH + 112.0f;
+            float fx = static_cast<float>(uiW) - fw - 97.0f;  // left of the (81 px) right column; movable
             ScopedLayer layerPopup4(*this, sb, uin, 100 + (popupId), false);
             const float wty = popupWindow(popupId, fx, wy, fw, fh, title);
             const std::string tl = std::string("Use below ") + std::to_string(pct) + "%";
             // "Use below %" is now 3x taller (S.) -- the main, easy-to-tap control of the window.
-            if (ui::button(sb, font, uin, fx + 8.0f, wty + 2.0f, fw - 16.0f, 54.0f, tl, 0.95f) &&
+            if (ui::button(sb, font, uin, fx + 8.0f, wty + 2.0f, fw - 16.0f, 32.0f, tl, 0.95f) &&
                 !dropDialogOpen_) {
                 dropDialogOpen_ = true;
                 dropAction_ = qtyAction;
@@ -23580,12 +23561,12 @@ void GameScene::render(Application& app) {
             }
             // Clear the whole basket in one click, also 3x taller (S.: "добавить кнопки очистить
             // списки" + "клеар лист кнопку нужно сделать в 3 раза выше").
-            if (ui::button(sb, font, uin, fx + 8.0f, wty + 60.0f, fw - 16.0f, 54.0f, tr("auto.clear"), 0.95f) &&
+            if (ui::button(sb, font, uin, fx + 8.0f, wty + 38.0f, fw - 16.0f, 32.0f, tr("auto.clear"), 0.95f) &&
                 !items.empty()) {
                 items.clear();
                 saveHotbar(app);
             }
-            const float bx = fx + 8.0f, by = wty + 120.0f, bw = fw - 16.0f, bh = 30.0f;
+            const float bx = fx + 8.0f, by = wty + 76.0f, bw = fw - 16.0f, bh = 30.0f;
             ui::panel(sb, bx, by, bw, bh, ui::color::kWinField);
             rect[0] = bx;
             rect[1] = by;
@@ -23593,7 +23574,7 @@ void GameScene::render(Application& app) {
             rect[3] = bh;
             int rm = -1;
             for (usize i = 0; i < items.size() && i < 6; ++i) {
-                const float ix = bx + 2.0f + static_cast<float>(i) * 27.0f;
+                const float ix = bx + 2.0f + static_cast<float>(i) * 25.0f;  // 6 fit the narrower basket
                 if (const ui::UiImage* ic = itemIcon(app, items[i]))
                     ui::imageScaled(sb, *ic, ix, by + 3.0f, 24.0f, 24.0f);
                 if (uin.rightDown && uin.hit(ix, by + 3.0f, 24.0f, 24.0f)) rm = static_cast<int>(i);
@@ -23608,7 +23589,7 @@ void GameScene::render(Application& app) {
         potWindow(POPUP_POT_HP, autoHpOpen_, tr("auto.hp"), autoHpItems_, autoHpPct_, autoHpRect_, 9,
                   static_cast<float>(uiH) - 250.0f);
         potWindow(POPUP_POT_SP, autoSpOpen_, tr("auto.sp"), autoSpItems_, autoSpPct_, autoSpRect_, 10,
-                  static_cast<float>(uiH) - 470.0f);  // taller windows now (3x Use-below + 3x Clear): keep clear of Auto HP
+                  static_cast<float>(uiH) - 400.0f);  // above Auto HP (the windows are lower now) (3x Use-below + 3x Clear): keep clear of Auto HP
     }
     // Connection status only (connecting / errors). The dev map-name / pos / actors / "In game"
     // readout is removed — it was clutter on the HUD (S.: "эти надписи нужно убрать").
@@ -23694,10 +23675,7 @@ void GameScene::render(Application& app) {
                                             static_cast<u8>((it->color >> 8) & 0xFF),
                                             static_cast<u8>((it->color >> 16) & 0xFF), a);
                     const u32 oc = ui::rgba(0, 0, 0, static_cast<u8>(f * 235.0f + 0.5f));  // outline
-                    font.draw(sb, tx - 1.0f, ty, sc, oc, it->text);
-                    font.draw(sb, tx + 1.0f, ty, sc, oc, it->text);
-                    font.draw(sb, tx, ty - 1.0f, sc, oc, it->text);
-                    font.draw(sb, tx, ty + 1.0f, sc, oc, it->text);
+                    for (const auto& [ox, oy] : kChatOutline) font.draw(sb, tx + ox, ty + oy, sc, oc, it->text);
                     font.draw(sb, tx, ty, sc, tc, it->text);
                 }
             }
@@ -23711,7 +23689,7 @@ void GameScene::render(Application& app) {
             // its right end (S.: "окно чата не двигается, и должна быть возможность менять размер").
             const float gripH = 14.0f, gripY = areaY - gripH, padW = 16.0f;
             ui::panel(sb, cbx - 2.0f, gripY, cbw + 4.0f, gripH, ui::rgba(40, 44, 58, 190));
-            font.draw(sb, cbx + 2.0f, gripY + 1.0f, 0.95f, ui::color::kWinText, tr("common.chat"));
+            font.draw(sb, cbx + 2.0f, gripY + 1.0f, 0.95f, ui::color::kWhite, tr("common.chat"));  // on the dark grip (S. 18.12: grey on grey)
             const float srX = cbx + 50.0f, srW = cbw - 50.0f - padW - 4.0f;  // the search field (S. 2026-11-23)
             chatSearch_.maxLen = 32;
             chatSearch_.draw(sb, font, srX, gripY, srW, gripH, chatSearchFocused_, time_,
@@ -23836,10 +23814,7 @@ void GameScene::render(Application& app) {
             // Coloured text with a black outline so it reads over any backdrop (S.: контрастная обводка).
             auto drawOutlined = [&](float x, float y, const std::string& s, u32 c) {
                 const u32 o = ui::rgba(0, 0, 0, 235);
-                font.draw(sb, x - 1.0f, y, sc, o, s);
-                font.draw(sb, x + 1.0f, y, sc, o, s);
-                font.draw(sb, x, y - 1.0f, sc, o, s);
-                font.draw(sb, x, y + 1.0f, sc, o, s);
+                for (const auto& [ox, oy] : kChatOutline) font.draw(sb, x + ox, y + oy, sc, o, s);
                 font.draw(sb, x, y, sc, c, s);
             };
             // A dark game colour (the server's red "The deal has been canceled.", dark blue) reads badly on the
@@ -25185,8 +25160,14 @@ void GameScene::render(Application& app) {
                 invFilter_.update(uin, invFilterFocus_);
                 invFilter_.draw(sb, font, ffx, ffy, ffw, ffh, invFilterFocus_, time_, tr("inv.filter"));
                 const std::string sortLbl = invSort_ == 0 ? tr("inv.sort.group") : tr("inv.sort.alpha");
-                if (ui::button(sb, font, uin, bx + bw - sortW - pad, ffy, sortW, ffh, sortLbl, 1.1f))
-                    invSort_ ^= 1;
+                // the label 2 px larger than the button's own cap gives it (S. 18.12): drawn over an empty button
+                const bool sortHit = ui::button(sb, font, uin, bx + bw - sortW - pad, ffy, sortW, ffh, "", 1.0f);
+                {
+                    const float ss = std::min(0.9f, (sortW - 8.0f) / std::max(1.0f, font.width(sortLbl, 1.0f)));
+                    font.draw(sb, bx + bw - sortW - pad + (sortW - font.width(sortLbl, ss)) * 0.5f,
+                              ffy + (ffh - 8.0f * ss) * 0.5f, ss, ui::color::kWinText, sortLbl);
+                }
+                if (sortHit) invSort_ ^= 1;
             }
             // Item-type tabs (Usable / Equip / Etc) + Favorites (uaRO-HD 3.0.24).
             const std::string invTabs[4] = {tr("inv.usable"), tr("inv.equip"), tr("inv.etc"), "Favorites"};
@@ -25362,8 +25343,14 @@ void GameScene::render(Application& app) {
                 storageFilter_.update(uin, storageFilterFocus_);
                 storageFilter_.draw(sb, font, ffx, ffy, ffw, ffh, storageFilterFocus_, time_, tr("inv.filter"));
                 const std::string sortLbl = storageSort_ == 0 ? tr("inv.sort.group") : tr("inv.sort.alpha");
-                if (ui::button(sb, font, uin, bx + bw - sortW - pad, ffy, sortW, ffh, sortLbl, 1.1f))
-                    storageSort_ ^= 1;
+                // the label 2 px larger than the button's own cap gives it (S. 18.12): drawn over an empty button
+                const bool sortHit = ui::button(sb, font, uin, bx + bw - sortW - pad, ffy, sortW, ffh, "", 1.0f);
+                {
+                    const float ss = std::min(0.9f, (sortW - 8.0f) / std::max(1.0f, font.width(sortLbl, 1.0f)));
+                    font.draw(sb, bx + bw - sortW - pad + (sortW - font.width(sortLbl, ss)) * 0.5f,
+                              ffy + (ffh - 8.0f * ss) * 0.5f, ss, ui::color::kWinText, sortLbl);
+                }
+                if (sortHit) storageSort_ ^= 1;
             }
             const float tabY = cy + filterH + 2.0f;
             // Capacity (used / total slots), right-aligned over the tab row.
@@ -25577,7 +25564,7 @@ void GameScene::render(Application& app) {
 #endif
             const float W = 320.0f * S;
             const float P = 12.0f * S;
-            const float titleH = 24.0f * S;
+            const float titleH = kSkinTitleH;  // the same title bar as every window (S. 18.12)
             const float rowH = 17.0f * S;
             const float nameH = 20.0f * S;
             const float H = titleH + 4.0f * S + nameH + 6.0f * rowH + 12.0f * S;
@@ -25595,18 +25582,16 @@ void GameScene::render(Application& app) {
             ScopedLayer deafStatus(*this, sb, uin, WIN_STATUS, false);
 
             // RO-in-HD chrome (S. 18.12): blue title band with the title + the close box, white body.
-            ui::frameTitled(sb, font, bx, wy, W, H, titleH, std::string());
-            font.draw(sb, bx + P, wy + (titleH - 8.0f * 0.95f * S) * 0.5f - 1.0f, 0.95f * S, ui::color::kWinText,
-                      tr("win.stats"));
-            const float clSz = 16.0f * S;
-            const float clX = bx + W - clSz - 8.0f * S, clY = wy + (titleH - clSz) * 0.5f;
+            ui::frameTitled(sb, font, bx, wy, W, H, titleH, tr("win.stats"));
+            const float clSz = titleH - 2.0f;  // as ui::titleBar's close box
+            const float clX = bx + W - clSz - 4.0f, clY = wy + 1.0f;
             const bool clHov = uin.hit(clX, clY, clSz, clSz);
             ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
             bool closeIt = false;
             if (clHov && uin.mousePressed) { ui::markButtonClicked(); closeIt = true; }
             // Drag by the title band (minus the close button).
             if (draggingWin_ < 0 && uin.mousePressed && !closeIt &&
-                uin.hit(bx, wy, W - clSz - 12.0f * S, titleH)) {
+                uin.hit(bx, wy, W - clSz - 8.0f, titleH)) {
                 draggingWin_ = WIN_STATUS;
                 dragGrabX_ = static_cast<float>(uin.mouseX) - wp.x;
                 dragGrabY_ = static_cast<float>(uin.mouseY) - wp.y;
@@ -27701,7 +27686,8 @@ void GameScene::render(Application& app) {
             if (winTitlebar(WIN_FRIENDS, fw, title)) friendsOpen_ = false;
             // Body fill starts BELOW the skin titlebar -- filling from `by` painted over the blue cap +
             // close X so the window looked title-less (S.: "нету синей шапки и крестика как у других окон").
-            ui::frameBody(sb, bx, by, fw, 202.0f + kSkinTitleH, kSkinTitleH);
+            // the body covers the real height: tabs + list + tool row (toolY + 30 below), no grey outer frame (S. 18.12)
+            ui::frameBody(sb, bx, by, fw, kSkinTitleH + 2.0f + 18.0f + 3.0f + listH + 5.0f + 30.0f, kSkinTitleH);
             // Tabs (Friend / Party) along the top, like the guild window (S.: закладки вместо радио).
             const float tabY = by + kSkinTitleH + 2.0f, tabH = 18.0f, tabW = (fw - 12.0f) * 0.5f;
             static const std::string kFTabs[2] = {tr("win.friend"), tr("win.party")};
@@ -27848,7 +27834,6 @@ void GameScene::render(Application& app) {
             const float fhTotal = (toolY + 30.0f) - by;
             winRect_[WIN_FRIENDS][0] = bx; winRect_[WIN_FRIENDS][1] = by;  // [layers] its z-order bounds
             winRect_[WIN_FRIENDS][2] = fw; winRect_[WIN_FRIENDS][3] = fhTotal; winShown_[WIN_FRIENDS] = true;
-            ui::border(sb, bx, by, fw, fhTotal, ui::rgba(80, 80, 95, 255), 2.0f);  // outer window frame (S.)
             winBlock(bx, by, fw, fhTotal);
             // Bottom-edge resize: drag the grip to add/remove visible rows, like the inventory (S.).
             {
@@ -28489,7 +28474,12 @@ void GameScene::render(Application& app) {
                 ui::panel(sb, tx, tabY, tabW - 2.0f, tabH,
                           sel ? ui::rgba(238, 238, 248, 255) : ui::rgba(198, 198, 210, 255));
                 ui::border(sb, tx, tabY, tabW - 2.0f, tabH, ui::rgba(110, 110, 125, 255), 1.0f);
-                font.draw(sb, tx + 4.0f, tabY + 5.0f, 0.8f, ui::color::kWinText, kGTabs[i]);
+                {  // centred both ways, 1 px larger (S. 18.12); shrunk only if a translation would not fit
+                    const float ts = std::min(0.8f + 1.0f / (16.0f * Font::kSizeFactor),
+                                              (tabW - 6.0f) / std::max(1.0f, font.width(kGTabs[i], 1.0f)));
+                    font.draw(sb, tx + (tabW - 2.0f - font.width(kGTabs[i], ts)) * 0.5f, tabY + (tabH - 8.0f * ts) * 0.5f,
+                              ts, ui::color::kWinText, kGTabs[i]);
+                }
                 if (uin.mousePressed && uin.hit(tx, tabY, tabW - 2.0f, tabH)) {
                     guildTab_ = i;
                     guildScroll_ = 0;
@@ -28943,7 +28933,6 @@ void GameScene::render(Application& app) {
                 conn_.send(net::buildGuildLeave(guildId_, app.session().accountId, app.session().charId));
             if (ui::button(sb, font, uin, bx + gw - 98.0f, by + gh - 30.0f, 90.0f, 24.0f, tr("win.close"), 1.1f))
                 guildOpen_ = false;
-            ui::border(sb, bx, by, gw, gh, ui::rgba(80, 80, 95, 255), 2.0f);  // outer window frame (S.)
             winBlock(bx, by, gw, gh);
         }
         // Buying store window (Alt+B, #69): a friendly form over the server's @buystore / @buymarket /

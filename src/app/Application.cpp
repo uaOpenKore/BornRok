@@ -457,21 +457,21 @@ int Application::run(const AppConfig& cfg) {
             {
                 std::string be = render_.rendererName();
                 if (be.rfind("Direct3D ", 0) == 0) be = "DX" + be.substr(9);
-                t += be + "  ";
+                t += be + "    ";  // wider gaps (S. 18.12)
             }
             add("FPS %.0f", fps);
-            if (cpu >= 0.0 && ovCpu0 >= 0.0) add("  CPU %.0f%%", (cpu - ovCpu0) / (ovSec * ovCores) * 100.0);
+            if (cpu >= 0.0 && ovCpu0 >= 0.0) add("    CPU %.0f%%", (cpu - ovCpu0) / (ovSec * ovCores) * 100.0);
             if (cpuT >= 0.0) add(" %.0f\xC2\xB0" "C", cpuT);
-            if (rss >= 0) add("  RAM %.1f GB", static_cast<double>(rss) / 1073741824.0);
-            if (gpuMs >= 0.0) add("  GPU %.0f%%", std::min(100.0, gpuMs * fps / 10.0));
+            if (rss >= 0) add("    RAM %.1f GB", static_cast<double>(rss) / 1073741824.0);
+            if (gpuMs >= 0.0) add("    GPU %.0f%%", std::min(100.0, gpuMs * fps / 10.0));
             if (gpuT >= 0.0) add(" %.0f\xC2\xB0" "C", gpuT);
-            if (vramMb >= 0.0) add("  VRAM %.1f GB", vramMb / 1024.0);
+            if (vramMb >= 0.0) add("    VRAM %.1f GB", vramMb / 1024.0);
             {   // network: map-server round trip + traffic down/up (S. 2026-11-23)
                 const u64 rx = net::g_netBytesRecv.load(), tx = net::g_netBytesSent.load();
                 if (ovRx0 != ~0ull) {
                     const int ping = net::g_netPingMs.load();
-                    if (ping >= 0) add("  PING %.0f ms", ping);
-                    add("  NET %.1f", (rx - ovRx0) / 1024.0 / ovSec);
+                    if (ping >= 0) add("    PING %.0f ms", ping);
+                    add("    NET %.1f", (rx - ovRx0) / 1024.0 / ovSec);
                     add("/%.1f KB/s", (tx - ovTx0) / 1024.0 / ovSec);
                 }
                 ovRx0 = rx;
@@ -1382,7 +1382,7 @@ void Application::setLastLogin(const std::string& login) {
 void Application::drawPerfOverlay() {
     if (perfOverlayText_.empty() || !sprites_.ready()) return;
     const int W = render_.width(), H = render_.height();
-    const float scale = std::max(1.0f, uiScale_);
+    const float scale = std::max(1.0f, uiScale_) + 2.0f / (16.0f * Font::kSizeFactor);  // 2 px larger (S. 18.12)
     const float w = font_.width(perfOverlayText_, scale) + 8.0f, h = font_.lineHeight(scale) + 4.0f;
     sprites_.begin(W, H, RenderDevice::kUiView + 1, W, H);
     sprites_.draw(2.0f, 2.0f, w, h, ui::rgba(0, 0, 0, 150));

@@ -75,6 +75,9 @@ float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, 
                   const std::string& title);
 // The RO close box (light-blue ramp, dark x; lighter on hover). Returns true on click.
 bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size);
+// The same RO title-bar box with another glyph (e.g. "\xE2\x80\x93" collapse, "+" expand).
+bool glyphButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size,
+                 const char* glyph);
 
 // An RO button face at (x,y,w,h): kind 0 normal (light grey), 1 hovered (light blue), 2 pressed / primary
 // (the RO dialog-button blue -- draw white text on it), 3 disabled.

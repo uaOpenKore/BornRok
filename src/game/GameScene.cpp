@@ -25554,7 +25554,7 @@ void GameScene::render(Application& app) {
 #if defined(__ANDROID__)
             const float S = 2.0f;   // bigger on phones for readability (S.)
 #else
-            const float S = 1.0f;  // S. 18.12: same size as the other windows (was 1.5 since the Nov pilot)
+            const float S = 1.5f;
 #endif
             const float W = 320.0f * S;
             const float P = 12.0f * S;
@@ -25577,8 +25577,9 @@ void GameScene::render(Application& app) {
 
             // RO-in-HD chrome (S. 18.12): blue title band with the title + the close box, white body.
             ui::frameTitled(sb, font, bx, wy, W, H, titleH, std::string());
-            font.draw(sb, bx + P, wy + (titleH - 8.0f) * 0.5f - 1.0f, 1.0f, ui::color::kWinText, tr("win.stats"));
-            const float clSz = 16.0f;
+            font.draw(sb, bx + P, wy + (titleH - 8.0f * 0.95f * S) * 0.5f - 1.0f, 0.95f * S, ui::color::kWinText,
+                      tr("win.stats"));
+            const float clSz = 16.0f * S;
             const float clX = bx + W - clSz - 8.0f * S, clY = wy + (titleH - clSz) * 0.5f;
             const bool clHov = uin.hit(clX, clY, clSz, clSz);
             ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
@@ -25697,7 +25698,7 @@ void GameScene::render(Application& app) {
                 // глобально"). Every layout literal below is measured in the 280x130 skin space and
                 // multiplied by S, so the backing, ovals, icons, labels, preview and extra rows all grow
                 // together. EW/EBH are the scaled backing size.
-                constexpr float S = 1.25f;  // S. 18.12: smaller (was 1.5)
+                constexpr float S = 1.5f;
                 const float EW = 280.0f * S;
                 const float EBH = static_cast<float>(eqBg->h) * S;
                 winPlace(WIN_EQUIP, (fW - EW) * 0.5f, 72.0f);

@@ -129,10 +129,13 @@ bool button(SpriteBatch& sb, const Font& font, const InputState& in, float x, fl
             float h, const std::string& label, float textScale, bool enabled) {
     const bool hovered = enabled && in.hit(x, y, w, h);
     const bool down = hovered && in.mouseDown;
-    bevel(sb, x, y, w, h, !enabled ? 3 : down ? 2 : hovered ? 1 : 0);
-
     // a label never taller than ~60% of the button (S. 18.12: big 2.0 labels in small buttons)
     textScale = std::min(textScale, h * 0.6f / (16.0f * Font::kSizeFactor));
+    // The face hugs its label (S. 18.12: "большие пустоты -- поля большие от текста до краёв"): at most the
+    // text height + 5 px above and below, centred in the laid-out box; the click area stays the full box.
+    const float textPx = 16.0f * Font::kSizeFactor * textScale;
+    const float fh = std::min(h, std::max(14.0f, textPx + 10.0f));
+    bevel(sb, x, y + (h - fh) * 0.5f, w, fh, !enabled ? 3 : down ? 2 : hovered ? 1 : 0);
     const float tw = font.width(label, textScale);
     const float th = 8.0f * textScale;
     font.draw(sb, x + (w - tw) * 0.5f, y + (h - th) * 0.5f, textScale,
@@ -472,7 +475,14 @@ bool TextField::update(const InputState& in, bool focused) {
 
 void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float w, float h,
                      bool focused, double time, const std::string& placeholder) const {
-    // text field: white well, a faint inner shadow along the top, RO-blue outline when focused
+    // text field: white well, a faint inner shadow along the top, RO-blue outline when focused. The well hugs
+    // the text (S. 18.12: smaller gaps from the text to the edges): text height + 4 px above and below.
+    {
+        const float sc = std::min(fontScale, h * 0.7f / (16.0f * Font::kSizeFactor));
+        const float fh = std::min(h, std::max(14.0f, 16.0f * Font::kSizeFactor * sc + 8.0f));
+        y += (h - fh) * 0.5f;
+        h = fh;
+    }
     style::roundedFill(sb, x, y, w, h, 3.0f, color::kWinField);
     sb.draw(x + 2.0f, y + 1.0f, w - 4.0f, 1.0f, rgba(0, 0, 0, 30));
     style::roundedRing(sb, x, y, w, h, 3.0f, focused ? 1.5f : 1.0f,

@@ -1,5 +1,5 @@
 // Auto-generated from the server's warp portals (tools/gen_warp_links.py) -- do not edit.
-// 3518 portals on 543 maps, sorted by map then cell.
+// 3519 portals on 543 maps, sorted by map then cell.
 #include "world/WarpLinks.hpp"
 
 #include <algorithm>
@@ -715,6 +715,7 @@ static const WarpLink kWarpLinks[] = {
     {"gef_dun01", 115, 240, "gef_dun00", 107, 165},
     {"gef_dun01", 197, 38, "gef_dun02", 106, 132},
     {"gef_dun02", 106, 134, "gef_dun01", 197, 40},
+    {"gef_dun02", 215, 67, "gef_dun03", 203, 200},
     {"gef_dun03", 203, 204, "gef_dun02", 215, 63},
     {"gef_fild00", 40, 199, "geffen", 213, 119},
     {"gef_fild00", 267, 382, "mjolnir_06", 265, 32},

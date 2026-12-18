@@ -27038,13 +27038,18 @@ void GameScene::render(Application& app) {
             static std::size_t nMob = 0, nItem = 0;
             static const ref::Mob* kM = ref::mobs(nMob);
             static const ref::Item* kI = ref::items(nItem);
-            static const char* const kRace[10] = {"Formless", "Undead", "Brute", "Plant", "Insect", "Fish", "Demon",
-                                                  "Demi-Human", "Angel", "Dragon"};
-            static const char* const kSize[3] = {"Small", "Medium", "Large"};
-            static const char* const kEle[10] = {"Neutral", "Water", "Earth", "Fire", "Wind", "Poison", "Holy",
-                                                 "Shadow", "Ghost", "Undead"};
-            static const char* const kType[13] = {"Healing", "?", "Usable", "Etc", "Weapon", "Armor", "Card",
-                                                  "Pet Egg", "Pet Armor", "?", "Ammo", "Delayed Use", "?"};
+            // every label from the texts (S. 18.12: «справочник - все надписи на английском»)
+            auto T = [&](const char* k) { return tr(std::string("ref.") + k); };
+            std::string kRace[10], kSize[3], kEle[10], kType[13];
+            for (int k = 0; k < 10; ++k) kRace[k] = T(("race" + std::to_string(k)).c_str());
+            for (int k = 0; k < 3; ++k) kSize[k] = T(("size" + std::to_string(k)).c_str());
+            for (int k = 0; k < 10; ++k) kEle[k] = T(("ele" + std::to_string(k)).c_str());
+            for (int k = 0; k < 13; ++k)
+                kType[k] = (k == 1 || k == 9 || k == 12) ? std::string("?") : T(("type" + std::to_string(k)).c_str());
+            auto fmt1 = [](std::string f, const std::string& v) {  // "{}" -> v
+                const auto at = f.find("{}");
+                return at == std::string::npos ? f + " " + v : f.replace(at, 2, v);
+            };
             auto findMob = [&](u32 id) -> const ref::Mob* {
                 const ref::Mob* e = kM + nMob;
                 const ref::Mob* it = std::lower_bound(kM, e, id, [](const ref::Mob& m, u32 v) { return m.id < v; });
@@ -27077,25 +27082,26 @@ void GameScene::render(Application& app) {
             winRect_[WIN_REF][0] = bx; winRect_[WIN_REF][1] = by;
             winRect_[WIN_REF][2] = bw; winRect_[WIN_REF][3] = bh; winShown_[WIN_REF] = true;
             ScopedLayer deafRef(*this, sb, uin, WIN_REF, false);
-            if (winTitlebar(WIN_REF, bw, "Reference")) { refOpen_ = false; refSearchFocused_ = false; }
+            if (winTitlebar(WIN_REF, bw, T("title"))) { refOpen_ = false; refSearchFocused_ = false; }
             ui::frameBody(sb, bx, by, bw, bh, kSkinTitleH);
             winBlock(bx, by, bw, bh);
             float ty = by + kSkinTitleH + 6.0f;
             // tabs + search
-            static const char* const kTabs[5] = {"Monsters", "Items", "Locations", "Elements", "World map"};
+            const std::string kTabs[5] = {T("tab_mobs"), T("tab_items"), T("tab_maps"), T("tab_ele"), T("tab_world")};
             for (int t = 0; t < 5; ++t) {
                 const float tx = bx + 8.0f + t * 78.0f;
-                if (ui::button(sb, font, uin, tx, ty, 74.0f, 24.0f, kTabs[t], 0.95f, true) && refTab_ != t) {
+                const float tsc = std::min(0.95f, 66.0f / std::max(1.0f, font.width(kTabs[t], 1.0f)));  // a long translation fits
+                if (ui::button(sb, font, uin, tx, ty, 74.0f, 24.0f, kTabs[t], tsc, true) && refTab_ != t) {
                     refTab_ = t; refScroll_ = 0.0f; refSel_ = 0;
                     if (t == 2 && refMap_.empty()) refMap_ = mapBase_;
                 }
-                if (refTab_ == t) sb.draw(tx, ty + 23.0f, 74.0f, 2.0f, ui::rgba(243, 198, 83, 255));
+                if (refTab_ == t) sb.draw(tx, ty + 23.0f, 74.0f, 2.0f, ui::rgba(0, 110, 70, 255));  // emerald (S. 18.12)
             }
             const float sx0 = bx + 402.0f, sw0 = bw - 410.0f;
             if (uin.mousePressed) refSearchFocused_ = uin.hit(sx0, ty, sw0, 24.0f);
             refSearch_.maxLen = 30;
             refSearch_.draw(sb, font, sx0, ty, sw0, 24.0f, refSearchFocused_, time_,
-                            refSearchFocused_ ? "" : "search by name or id...");
+                            refSearchFocused_ ? std::string() : T("search"));
             ty += 32.0f;
             const float listX = bx + 8.0f, listW = 220.0f, listTop = ty, listBot = by + bh - 8.0f, rowH = 18.0f;
             const float cardX = listX + listW + 10.0f, cardW = bw - (cardX - bx) - 10.0f;
@@ -27128,7 +27134,7 @@ void GameScene::render(Application& app) {
                 return any ? out : std::string();
             }();
             const std::string q = lowerA(cyr.empty() ? refSearch_.value : cyr);
-            if (!cyr.empty()) font.draw(sb, bx + 120.0f, by + 5.0f, 0.85f, ui::rgba(243, 198, 83, 255), "Cyrillic layout - searching \"" + q + "\"");
+            if (!cyr.empty()) font.draw(sb, bx + 120.0f, by + 5.0f, 0.85f, ui::rgba(0, 110, 70, 255), T("cyr") + " \"" + q + "\"");
             const u32 qid = static_cast<u32>(std::strtoul(refSearch_.value.c_str(), nullptr, 10));
             std::vector<u32> rows;
             static std::size_t nNpc = 0, nWarp = 0;
@@ -27178,11 +27184,11 @@ void GameScene::render(Application& app) {
                 const u32 id = rows[static_cast<usize>(i)];
                 std::string lbl;
                 if (refTab_ == 0) { const ref::Mob* m = findMob(id); lbl = "Lv." + std::to_string(m->lv) + "  " + m->name; }
-                else if (refTab_ == 2) lbl = kMaps[id] + (kMaps[id] == mapBase_ ? "  (here)" : "");
+                else if (refTab_ == 2) lbl = kMaps[id] + (kMaps[id] == mapBase_ ? "  (" + T("here") + ")" : std::string());
                 else lbl = itemLabel(id);
                 const bool hov = uin.hit(listX, ry, listW, rowH);
                 const bool sel = refTab_ == 2 ? kMaps[id] == refMap_ : id == refSel_;
-                if (sel) ui::panel(sb, listX + 1.0f, ry, listW - 2.0f, rowH, ui::rgba(243, 198, 83, 70));
+                if (sel) ui::panel(sb, listX + 1.0f, ry, listW - 2.0f, rowH, ui::rgba(0, 140, 90, 50));
                 else if (hov) ui::panel(sb, listX + 1.0f, ry, listW - 2.0f, rowH, ui::rgba(255, 255, 255, 25));
                 font.draw(sb, listX + 5.0f, ry + 2.0f, 0.95f, ui::color::kWinText, lbl);
                 if (hov && uin.mousePressed) {
@@ -27190,7 +27196,7 @@ void GameScene::render(Application& app) {
                     refCardScroll_ = 0.0f;
                 }
             }
-            if (rows.empty() && refTab_ != 3 && refTab_ != 4) font.draw(sb, listX + 6.0f, listTop + 6.0f, 1.0f, ui::color::kWinTextDim, "Nothing found");
+            if (rows.empty() && refTab_ != 3 && refTab_ != 4) font.draw(sb, listX + 6.0f, listTop + 6.0f, 1.0f, ui::color::kWinTextDim, T("nothing_found"));
             // the card
             float cy2 = listTop - refCardScroll_;
             const float cardTop = listTop, cardBot = listBot;
@@ -27200,19 +27206,19 @@ void GameScene::render(Application& app) {
                 if (cy2 >= cardTop - 2.0f && cy2 + 16.0f <= cardBot) {
                     const bool hov = linkTab >= 0 && uin.hit(cardX, cy2, cardW, 16.0f);
                     // a link is blue, so it does not pass for plain text (S. 07.12); hovered: yellow
-                    font.draw(sb, cardX, cy2, sc, hov ? ui::rgba(255, 230, 120, 255) : linkTab >= 0 ? kRefLink : col, s);
+                    font.draw(sb, cardX, cy2, sc, hov ? ui::rgba(0, 150, 95, 255) : linkTab >= 0 ? kRefLink : col, s);
                     if (hov && uin.mousePressed) links.push_back({linkTab, linkId});
                 }
                 cy2 += 16.0f * sc + 2.0f;
             };
-            const u32 tc = ui::color::kWinText, dim = ui::color::kWinTextDim, gold = ui::rgba(243, 198, 83, 255);
+            const u32 tc = ui::color::kWinText, dim = ui::color::kWinTextDim, gold = ui::rgba(0, 110, 70, 255);  // emerald, dark green (S. 18.12: gold read badly)
             // Text drawn over the world map image / its black tooltips: the window's dark body text was
             // unreadable there (S.: "темносерые надписи на черном фоне не читаются").
             const u32 kOnDark = ui::rgba(235, 238, 245, 255);
             if (refTab_ == 2) {
                 // ---- a location: the way from here, monsters, NPCs, warps
                 const std::string& mp = refMap_;
-                line(mp.empty() ? "Pick a map on the left." : mp, gold, 1.3f);
+                line(mp.empty() ? T("pick_map") : mp, gold, 1.3f);
                 if (!mp.empty()) {
                     // the route from the map we stand on: breadth-first over the warps
                     if (!mapBase_.empty() && mp != mapBase_) {
@@ -27229,17 +27235,17 @@ void GameScene::render(Application& app) {
                         if (from.count(mp)) {
                             std::vector<std::string> path;
                             for (std::string at = mp; !at.empty(); at = from[at]) path.push_back(at);
-                            std::string r = "Route: ";
+                            std::string r = T("route") + ": ";
                             for (auto it2 = path.rbegin(); it2 != path.rend(); ++it2) r += (it2 == path.rbegin() ? "" : " > ") + *it2;
-                            line(r + "   (" + std::to_string(path.size() - 1) + " warps)", tc);
+                            line(r + "   (" + std::to_string(path.size() - 1) + " " + T("warps") + ")", tc);
                         } else {
-                            line("No walking route from " + mapBase_ + " (Kafra / NPC teleport only)", dim);
+                            line(fmt1(T("no_route"), mapBase_), dim);
                         }
                     }
                     // S. 2026-12-05: the exits right under the route (they were last, under the long NPC lists),
                     // each a link to that location's card, with what lies there (monster levels / a town)
                     cy2 += 6.0f;
-                    line("Exits (click: that location)", gold);
+                    line(T("exits"), gold);
                     std::vector<std::string> tos;
                     for (std::size_t i = 0; i < nWarp; ++i)
                         if (mp == kW[i].map && mp != kW[i].to && std::find(tos.begin(), tos.end(), kW[i].to) == tos.end()) {
@@ -27253,19 +27259,19 @@ void GameScene::render(Application& app) {
                                         hi = std::max(hi, lv);
                                     }
                             std::string s = "  > " + std::string(kW[i].to);
-                            if (hi) s += "   monsters Lv." + std::to_string(lo) + (hi != lo ? "-" + std::to_string(hi) : std::string());
+                            if (hi) s += "   " + T("mobs_lv") + std::to_string(lo) + (hi != lo ? "-" + std::to_string(hi) : std::string());
                             s += "   (at " + std::to_string(kW[i].x) + ", " + std::to_string(kW[i].y) + ")";
                             const float yb = cy2;
                             const bool hv = yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f);
-                            line(s, hv ? ui::rgba(255, 230, 120, 255) : kRefLink);
+                            line(s, hv ? ui::rgba(0, 150, 95, 255) : kRefLink);
                             if (hv && uin.mousePressed) {
                                 refMap_ = kW[i].to;
                                 refCardScroll_ = 0.0f;
                             }
                         }
-                    if (tos.empty()) line("  none", dim);
+                    if (tos.empty()) line("  " + T("none"), dim);
                     cy2 += 6.0f;
-                    line("Monsters (click: the monster)", gold);
+                    line(T("mobs_click"), gold);
                     bool anyM = false;
                     for (std::size_t i = 0; i < nMob; ++i)
                         for (int k = 0; k < kM[i].spawnN; ++k) {
@@ -27276,18 +27282,18 @@ void GameScene::render(Application& app) {
                             if (kM[i].mvp) s += "  [MVP]";
                             line(s, kM[i].mvp ? gold : tc, 1.0f, 0, kM[i].id);
                         }
-                    if (!anyM) line("  none", dim);
+                    if (!anyM) line("  " + T("none"), dim);
                     cy2 += 6.0f;
-                    line("NPCs", gold);
+                    line(T("npcs"), gold);
                     bool anyN = false;
                     for (std::size_t i = 0; i < nNpc; ++i)
                         if (mp == kN[i].map) {
                             anyN = true;
                             line("  " + std::string(kN[i].name) + "  (" + std::to_string(kN[i].x) + ", " + std::to_string(kN[i].y) + ")" +
-                                     (kN[i].kind == 1 ? "  shop" : ""),
+                                     (kN[i].kind == 1 ? "  " + T("shop") : std::string()),
                                  kN[i].kind == 1 ? ui::rgba(150, 220, 150, 255) : tc);
                         }
-                    if (!anyN) line("  none", dim);
+                    if (!anyN) line("  " + T("none"), dim);
                 }
             } else if (refTab_ == 4) {
                 // ---- the world map (uaRO-HD's «Карта мира»): the game's worldmap.jpg with the box of every map the
@@ -27427,7 +27433,7 @@ void GameScene::render(Application& app) {
                 else if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
                 else ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
                 if (worldSheetFuture_.valid())
-                    font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, kOnDark, "Building the world map from the minimaps...");
+                    font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, kOnDark, T("building"));
                 const auto& lubAreas = app.grfData().worldMap();
                 std::vector<GrfData::WorldArea> sheetAreas;
                 if (sheet) {  // the sheet's boxes, with the lub's title / monster level where it knows the map
@@ -27525,9 +27531,9 @@ void GameScene::render(Application& app) {
                     }
                     if (hovD) {
                         hovA = nullptr;  // the marker wins over the box under it
-                        const std::string tip = hovD->to + (hovD->to.find("fild") != std::string::npos ? " - field" : " - dungeon") + ", monsters Lv." + std::to_string(hovD->lo) +
+                        const std::string tip = hovD->to + (hovD->to.find("fild") != std::string::npos ? " - " + T("field") : " - " + T("dungeon")) + ", " + T("mobs_lv") + std::to_string(hovD->lo) +
                                                 (hovD->hi != hovD->lo ? "-" + std::to_string(hovD->hi) : std::string()) +
-                                                "  (entrance on " + hovD->from + ")" + (hovD->to == mapBase_ ? "  - you are here" : "");
+                                                "  (" + T("entrance_on") + " " + hovD->from + ")" + (hovD->to == mapBase_ ? "  - " + T("you_here") : std::string());
                         const float tw2 = font.width(tip, 1.0f) + 12.0f;
                         const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
                         ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
@@ -27538,28 +27544,37 @@ void GameScene::render(Application& app) {
                 if (const auto it = std::find_if(areas.begin(), areas.end(), [&](const auto& a) { return a.map == mapBase_; });
                     it == areas.end() && !mapBase_.empty() &&
                     std::none_of(dunMarks.begin(), dunMarks.end(), [&](const DunMark& d) { return d.to == mapBase_; }))
-                    font.draw(sb, mx + 6.0f, my + mh - 18.0f, 0.9f, kOnDark, mapBase_ + " is not on this map (a dungeon or an inside)");
+                    font.draw(sb, mx + 6.0f, my + mh - 18.0f, 0.9f, kOnDark, fmt1(T("not_here"), mapBase_));
                 if (hovA) {
                     const std::string tip = hovA->map + (hovA->title.empty() ? std::string() : " - " + hovA->title) +
-                                            (hovA->level.empty() ? std::string("  (town)") : "  monsters Lv." + hovA->level) +
-                                            (hovA->map == mapBase_ ? "  - you are here" : "");
+                                            (hovA->level.empty() ? "  (" + T("town") + ")" : "  " + T("mobs_lv") + hovA->level) +
+                                            (hovA->map == mapBase_ ? "  - " + T("you_here") : std::string());
                     const float tw2 = font.width(tip, 1.0f) + 12.0f;
                     const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
                     ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
                     font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, tip);
                     if (uin.mousePressed) { refTab_ = 2; refMap_ = hovA->map; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
                 }
-                if (areas.empty()) font.draw(sb, mx + 6.0f, my + 6.0f, 1.0f, kOnDark, "No world map data (worldviewdata_table.lub) in the game files.");
+                if (areas.empty()) font.draw(sb, mx + 6.0f, my + 6.0f, 1.0f, kOnDark, T("no_worldmap"));
             } else if (refTab_ == 3) {
                 // ---- the element table: attack element (rows) on a defense element of the chosen level (columns)
-                line("Damage % by element (attack: rows, target: columns)", gold, 1.1f);
+                line(T("dmg_table"), gold, 1.1f);
                 for (int lv = 1; lv <= 4; ++lv) {
                     const float lx = cardX + 300.0f + (lv - 1) * 34.0f;
                     if (ui::button(sb, font, uin, lx, cardTop, 30.0f, 20.0f, ("Lv" + std::to_string(lv)).c_str(), 0.85f, true)) refEleLv_ = lv;
                     if (refEleLv_ == lv) sb.draw(lx, cardTop + 19.0f, 30.0f, 2.0f, gold);
                 }
                 cy2 += 6.0f;
-                static const char* const kE3[10] = {"Neu", "Wat", "Ear", "Fir", "Win", "Poi", "Hol", "Sha", "Gho", "Und"};
+                std::string kE3[10];  // column heads: the element names cut to 3 letters (whole codepoints)
+                for (int k = 0; k < 10; ++k) {
+                    const std::string& e = kEle[k];
+                    std::size_t at = 0;
+                    for (int c = 0; c < 3 && at < e.size(); ++c) {
+                        ++at;
+                        while (at < e.size() && (static_cast<unsigned char>(e[at]) & 0xC0) == 0x80) ++at;
+                    }
+                    kE3[k] = e.substr(0, at);
+                }
                 const float cw0 = 34.0f, ch0 = 20.0f, gx0 = cardX + 36.0f;
                 for (int d = 0; d < 10; ++d) font.draw(sb, gx0 + d * cw0 + 4.0f, cy2, 0.85f, dim, kE3[d]);
                 cy2 += ch0;
@@ -27579,39 +27594,39 @@ void GameScene::render(Application& app) {
                 cy2 += 6.0f;
                 line("Red: more damage, blue: less, 0 or below: none / heals.", dim);
             } else if (refSel_ == 0) {
-                line(refTab_ == 0 ? "Pick a monster on the left." : "Pick an item on the left.", dim);
-                line("Ctrl+F opens this window. Search by name or by id.", dim);
+                line(refTab_ == 0 ? T("pick_mob") : T("pick_item"), dim);
+                line(T("hint"), dim);
             } else if (refTab_ == 0) {
                 if (const ref::Mob* m = findMob(refSel_)) {
                     line(std::string(m->name) + (m->mvp ? "   [MVP]" : ""), gold, 1.3f);
-                    line("ID " + std::to_string(m->id) + "   Level " + std::to_string(m->lv), dim);
-                    line("HP " + std::to_string(m->hp) + "   Base exp " + std::to_string(m->exp) + "   Job exp " + std::to_string(m->jexp), tc);
+                    line("ID " + std::to_string(m->id) + "   " + T("level") + " " + std::to_string(m->lv), dim);
+                    line("HP " + std::to_string(m->hp) + "   " + T("base_exp") + " " + std::to_string(m->exp) + "   " + T("job_exp") + " " + std::to_string(m->jexp), tc);
                     line("ATK " + std::to_string(m->atk1) + "-" + std::to_string(m->atk2) + "   DEF " + std::to_string(m->def) +
                          "   MDEF " + std::to_string(m->mdef), tc);
                     const int ele = m->ele % 20, elv = m->ele / 20;
-                    line(std::string("Race ") + (m->race < 10 ? kRace[m->race] : "?") + "   Size " + (m->size < 3 ? kSize[m->size] : "?") +
-                         "   Element " + (ele < 10 ? kEle[ele] : "?") + " " + std::to_string(elv), tc);
+                    line(T("race") + " " + (m->race < 10 ? kRace[m->race] : "?") + "   " + T("size") + " " + (m->size < 3 ? kSize[m->size] : "?") +
+                         "   " + T("element") + " " + (ele < 10 ? kEle[ele] : "?") + " " + std::to_string(elv), tc);
                     cy2 += 6.0f;
-                    line("Drops (click: the item)", gold);
+                    line(T("drops"), gold);
                     const ref::Drop* d = ref::drops() + m->drop0;
-                    if (m->dropN == 0) line("  nothing", dim);
+                    if (m->dropN == 0) line("  " + T("nothing"), dim);
                     for (int k = 0; k < m->dropN; ++k) {
                         char pc[32];
                         std::snprintf(pc, sizeof(pc), "%.2f%%", d[k].rate / 100.0);
                         line(std::string("  ") + itemLabel(d[k].item) + "  " + pc +
-                                 (d[k].kind == 1 ? "  (card)" : d[k].kind == 2 ? "  (MVP reward)" : ""),
+                                 (d[k].kind == 1 ? "  (" + T("card") + ")" : d[k].kind == 2 ? "  (" + T("mvp_reward") + ")" : std::string()),
                              d[k].kind == 1 ? ui::rgba(150, 200, 255, 255) : tc, 1.0f, 1, d[k].item);
                     }
                     cy2 += 6.0f;
-                    line("Where", gold);
+                    line(T("where"), gold);
                     const ref::Spawn* sp = ref::spawns() + m->spawn0;
-                    if (m->spawnN == 0) line("  not spawned on the maps (quests, summons, events)", dim);
+                    if (m->spawnN == 0) line("  " + T("not_spawned_long"), dim);
                     for (int k = 0; k < m->spawnN; ++k) {
                         std::string s = std::string("  ") + sp[k].map + "  x" + std::to_string(sp[k].count);
-                        if (sp[k].delayMs >= 60000) s += "   respawn " + std::to_string(sp[k].delayMs / 60000) + " min";
+                        if (sp[k].delayMs >= 60000) s += "   " + T("respawn") + " " + std::to_string(sp[k].delayMs / 60000) + " " + T("min");
                         const float yb = cy2;
                         const bool hv = yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f);
-                        line(s, hv ? ui::rgba(255, 230, 120, 255) : kRefLink);
+                        line(s, hv ? ui::rgba(0, 150, 95, 255) : kRefLink);
                         if (hv && uin.mousePressed) {
                             refTab_ = 2;  // the location: route, NPCs
                             refMap_ = sp[k].map;
@@ -27625,24 +27640,24 @@ void GameScene::render(Application& app) {
                 if (it) {
                     if (itemLabel(refSel_) != it->name) line(it->name, dim);
                     line("ID " + std::to_string(it->id) + "   " + (it->type < 13 ? kType[it->type] : "?"), dim);
-                    std::string s = "Buy " + std::to_string(it->buy) + " z   Sell " + std::to_string(it->sell ? it->sell : it->buy / 2) +
-                                    " z   Weight " + std::to_string(it->weight / 10) + "." + std::to_string(it->weight % 10);
+                    std::string s = T("buy") + " " + std::to_string(it->buy) + " z   " + T("sell") + " " + std::to_string(it->sell ? it->sell : it->buy / 2) +
+                                    " z   " + T("weight") + " " + std::to_string(it->weight / 10) + "." + std::to_string(it->weight % 10);
                     line(s, tc);
                     std::string s2;
                     if (it->atk) s2 += "ATK " + std::to_string(it->atk) + "   ";
                     if (it->def) s2 += "DEF " + std::to_string(it->def) + "   ";
-                    if (it->slots) s2 += "Slots " + std::to_string(it->slots) + "   ";
-                    if (it->elv) s2 += "Required level " + std::to_string(it->elv);
+                    if (it->slots) s2 += T("slots") + " " + std::to_string(it->slots) + "   ";
+                    if (it->elv) s2 += T("req_level") + " " + std::to_string(it->elv);
                     if (!s2.empty()) line(s2, tc);
                     if (it->effect && it->effect[0]) line(it->effect, ui::rgba(150, 220, 150, 255));
                 }
-                if (refSel_ < 65536 && ui::button(sb, font, uin, cardX + cardW - 110.0f, cardTop, 110.0f, 22.0f, "Description", 1.0f)) {
+                if (refSel_ < 65536 && ui::button(sb, font, uin, cardX + cardW - 110.0f, cardTop, 110.0f, 22.0f, T("description"), 1.0f)) {
                     descItemId_ = static_cast<u16>(refSel_);
                     descRefine_ = -1;
                     for (int k = 0; k < 4; ++k) descCards_[k] = 0;
                 }
                 cy2 += 6.0f;
-                line("Dropped by (click: the monster)", gold);
+                line(T("dropped_by"), gold);
                 struct By { const ref::Mob* m; int rate; int kind; };
                 std::vector<By> by;
                 for (std::size_t i = 0; i < nMob; ++i) {
@@ -27651,12 +27666,12 @@ void GameScene::render(Application& app) {
                         if (d[k].item == refSel_) by.push_back({&kM[i], d[k].rate, d[k].kind});
                 }
                 std::sort(by.begin(), by.end(), [](const By& a, const By& b) { return a.rate > b.rate; });
-                if (by.empty()) line("  no monster", dim);
+                if (by.empty()) line("  " + T("no_mob"), dim);
                 for (const By& b : by) {
                     char pc[32];
                     std::snprintf(pc, sizeof(pc), "%.2f%%", b.rate / 100.0);
                     line("  " + std::string(b.m->name) + " (Lv." + std::to_string(b.m->lv) + ")  " + pc +
-                             (b.kind == 2 ? "  (MVP reward)" : "") + (b.m->spawnN ? "" : "  - not spawned"),
+                             (b.kind == 2 ? "  (" + T("mvp_reward") + ")" : std::string()) + (b.m->spawnN ? std::string() : "  - " + T("not_spawned")),
                          b.m->spawnN ? tc : dim, 1.0f, 0, b.m->id);
                 }
             }

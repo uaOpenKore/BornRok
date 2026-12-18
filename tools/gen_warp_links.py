@@ -13,7 +13,10 @@ WARP = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+)(?:,\d+)?\t+warp\t+
 
 # A warp made as a script (S. 17.12: pay_dun03 -> pay_dun04 is "script payd04r 45,2,2,{ ... warp "pay_dun04",x,y }",
 # a random spot of four): an OnTouch script with the warp sprite (45) whose warps all go to one map.
-SCRIPT45 = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+),\d+\t+script\t+[^\t]+\t+45,\d+,\d+,\{")
+SCRIPT45 = re.compile(r"^([A-Za-z0-9_@\-]+)(?:\.gat)?,(\d+),(\d+),\d+\t+script\t+[^\t]+\t+(45|111),(?:\d+,\d+,)?\{")
+# ...and a clicked hidden NPC (sprite 111) whose warps all go to one OTHER map (S. 18.12: the mosk_dun01/02/03
+# milestones, "Step forward." -> warp "mosk_dun02",165,30 -- the only way between those dungeons, so without them
+# the client never put them side by side). Same-map 111 jumps (castle switches) are left out.
 SWARP = re.compile(r'warp\s+"([A-Za-z0-9_@\-]+)(?:\.gat)?"\s*,\s*(\d+)\s*,\s*(\d+)')
 
 seen, links = set(), set()
@@ -53,12 +56,12 @@ def load_npc(path):
             continue
         if script is not None:  # inside a touch-warp script: its warp "map",x,y lines, to its closing brace
             for w in SWARP.finditer(s):
-                script[3].append((w.group(1).lower(), int(w.group(2)), int(w.group(3))))
+                script[4].append((w.group(1).lower(), int(w.group(2)), int(w.group(3))))
             if s.startswith("}"):
-                fm, x, y, dests = script
+                fm, x, y, sprite, dests = script
                 maps = {d[0] for d in dests}
                 # one map only (a random spot on it, as pay_dun03 -> pay_dun04); not a menu of places
-                if len(maps) == 1 and not maps & {"savepoint", "random"}:
+                if len(maps) == 1 and not maps & {"savepoint", "random"} and (sprite == "45" or fm not in maps):
                     to, tx, ty = dests[0]
                     links.add((fm, x, y, to, tx, ty))
                 script = None
@@ -70,7 +73,7 @@ def load_npc(path):
             continue
         m = SCRIPT45.match(s)
         if m and not s.rstrip().endswith("}"):
-            script = (m.group(1).lower(), int(m.group(2)), int(m.group(3)), [])
+            script = (m.group(1).lower(), int(m.group(2)), int(m.group(3)), m.group(4), [])
 
 load_conf("npc/scripts_main.conf")
 rows = sorted(links)

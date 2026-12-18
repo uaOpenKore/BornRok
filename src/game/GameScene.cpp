@@ -29116,11 +29116,11 @@ void GameScene::render(Application& app) {
             const int vis = static_cast<int>(std::min<usize>(rows.size(), 12));
             const float rowH = 30.0f, dw = 262.0f;
             const float dh = kSkinTitleH + static_cast<float>(vis) * rowH + 10.0f;
-            const float dx = (static_cast<float>(uiW) - dw) * 0.5f;
-            const float dy = (static_cast<float>(uiH) - dh) * 0.5f;
-            // the window look every window has (S. 18.12): RO title bar with its close box + light body
-            ui::frameBody(sb, dx, dy, dw, dh, kSkinTitleH);
-            if (ui::titleBar(sb, font, uin, dx, dy, dw, kSkinTitleH, tr("identify.title"), true)) {
+            float dx = (static_cast<float>(uiW) - dw) * 0.5f;
+            float dy = (static_cast<float>(uiH) - dh) * 0.5f;
+            // one window class with all the others (S. 18.12): a movable popupWindow + the title-bar close box
+            popupWindow(POPUP_IDENTIFY, dx, dy, dw, dh, tr("identify.title"));
+            if (ui::closeButton(sb, font, uin, dx + dw - kSkinTitleH - 2.0f, dy + 1.0f, kSkinTitleH - 2.0f)) {
                 identifyOpen_ = false;
                 identifyList_.clear();
             }
@@ -29150,13 +29150,19 @@ void GameScene::render(Application& app) {
         // HP/SP percent do not.
         const bool qtyPicks = dropAction_ != 8 && dropAction_ != 9 && dropAction_ != 10;
         const float dw = 210.0f, dh = qtyPicks ? 132.0f : 104.0f;
-        const float dx = (static_cast<float>(uiW) - dw) * 0.5f;
+        float dx = (static_cast<float>(uiW) - dw) * 0.5f;
 #if defined(__ANDROID__)
-        const float dy = 24.0f;  // top of screen: the soft keyboard rises from the bottom and would
-                                 // cover a centred dialog while you type the amount. (S.)
+        float dy = 24.0f;  // top of screen: the soft keyboard rises from the bottom and would
+                           // cover a centred dialog while you type the amount. (S.)
 #else
-        const float dy = (static_cast<float>(uiH) - dh) * 0.5f;
+        float dy = (static_cast<float>(uiH) - dh) * 0.5f;
 #endif
+        // one window class with all the others (S. 18.12): a popupWindow -- movable by its title bar, the
+        // position kept; the click-outside test below uses where it is now
+        if (const auto pq = popupPos_.find(POPUP_QTY); pq != popupPos_.end() && pq->second.placed) {
+            dx = std::clamp(pq->second.x, 0.0f, static_cast<float>(uiW) - dw);
+            dy = std::clamp(pq->second.y, 0.0f, static_cast<float>(uiH) - dh);
+        }
         const auto& din = app.input();
         const bool inside = din.hit(dx, dy, dw, dh);
         // Close on Esc or a single click outside. NOT on the double-click that opened it: that
@@ -29166,8 +29172,6 @@ void GameScene::render(Application& app) {
         if (din.escape || (din.mousePressed && !inside && !din.mouseDoubleClick)) {
             dropDialogOpen_ = false;  // click outside / Esc cancels
         } else {
-            // the window look every window has (S. 18.12): RO title bar + light body; title + close drawn below
-            ui::frameBody(sb, dx, dy, dw, dh, kSkinTitleH);
             // the item comes from the container the action moves it OUT of (storage/cart actions named the
             // inventory item with the same index before)
             const auto& from = (dropAction_ == 2 || dropAction_ == 11) ? storage_
@@ -29196,7 +29200,9 @@ void GameScene::render(Application& app) {
                 case 12: dTitle = "Store " + nm; break;        // cart -> storage
                 default: dTitle = "Drop " + nm; break;         // bag -> map
             }
-            if (ui::titleBar(sb, font, din, dx, dy, dw, kSkinTitleH, dTitle, true)) dropDialogOpen_ = false;
+            popupWindow(POPUP_QTY, dx, dy, dw, dh, dTitle);
+            if (ui::closeButton(sb, font, din, dx + dw - kSkinTitleH - 2.0f, dy + 1.0f, kSkinTitleH - 2.0f))
+                dropDialogOpen_ = false;
             // Quantity: a typeable field (S.: a real input, not "1/17"), with [-]/[+] either side
             // and the wheel. Keep only digits; the field, buttons and wheel stay in sync; clamp to
             // [1, max] (an empty field means "still typing" and drops 1 if OK'd as-is).

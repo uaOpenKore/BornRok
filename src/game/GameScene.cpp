@@ -28256,11 +28256,14 @@ void GameScene::render(Application& app) {
             for (int t = 0; t < 2; ++t) {
                 const float tx = bx + 6.0f + static_cast<float>(t) * tabW;
                 const bool sel = friendTab_ == t;
-                ui::panel(sb, tx, tabY, tabW - 2.0f, tabH,
-                          sel ? ui::rgba(238, 238, 248, 255) : ui::rgba(198, 198, 210, 255));
-                ui::border(sb, tx, tabY, tabW - 2.0f, tabH, ui::rgba(110, 110, 125, 255), 1.0f);
-                font.draw(sb, tx + (tabW - 2.0f - font.width(kFTabs[t], 1.0f)) * 0.5f, tabY + 4.0f, 1.0f,
-                          ui::color::kWinText, kFTabs[t]);
+                // the inventory's tab look (S. 19.12): flat button / selected fill, dim text unless selected
+                ui::panel(sb, tx, tabY, tabW - 2.0f, tabH, sel ? ui::color::kWinSelect : ui::color::kWinButton);
+                {
+                    const float ts = std::min(1.2f, (tabW - 8.0f) / std::max(1.0f, font.width(kFTabs[t], 1.0f)));
+                    font.draw(sb, tx + (tabW - 2.0f - font.width(kFTabs[t], ts)) * 0.5f,
+                              tabY + (tabH - font.lineHeight(ts)) * 0.5f, ts,
+                              sel ? ui::color::kWinText : ui::color::kWinTextDim, kFTabs[t]);
+                }
                 if (uin.mousePressed && uin.hit(tx, tabY, tabW - 2.0f, tabH)) {
                     friendTab_ = t;
                     friendSel_ = -1;

@@ -1429,6 +1429,7 @@ private:
     bool padHotbar_ = false;         // hotbar drawn as the 2x8 gamepad layout this frame (hit-test must match)
     bool touchHotbar_ = false;       // touch: same compact 2x8 grid, 1.5x, no button glyphs (hit-test must match)
     bool padHideCursor_ = false;     // hide the RO cursor + hovered-cell highlight (gamepad, not mouse mode)
+    bool padMouseSeen_ = false;  // the mouse was used after the pad: the cursor shows in gamepad mode too
     u8 camTurnDir_ = 0;              // camera's target octant: turns advance it NOW; the sprite trails (S.)
     bool camTurnInit_ = false;      // camTurnDir_ seeded to auth_.dir
     double spriteTurnAt_ = 0.0;     // when the sprite (auth_.dir) next steps toward camTurnDir_ (0 = idle)

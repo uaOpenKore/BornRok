@@ -1308,10 +1308,10 @@ int Application::pickAutoRenderer() {
         stdfs::remove(marker, ec);
     }
 #if defined(_WIN32)
-    // D3D11, Vulkan, D3D12, OpenGL. S. 2026-11-30 evening: back to D3D11 first -- it loads the GPU less, and
-    // the first frame after a map load stalls 0.3 s on D3D11 vs ~1 s on Vulkan (pipeline creation). (Vulkan was
-    // first from 0.0.135 to 0.0.152.) A crashed backend is still skipped via autobad.
-    static const int kOrder[] = {1, 3, 2, 4};
+    // Vulkan, D3D11, OpenGL, D3D12 last. S. 17.12/18.12: Vulkan is the Windows default (this list still put D3D11
+    // first, so RenderDevice's Vulkan-for-Auto never ran); 19.12: NVIDIA (GTX 1060, RTX 3060) draws the map as
+    // exploded triangles on both D3D11 and D3D12, fine on Vulkan. A crashed backend is still skipped via autobad.
+    static const int kOrder[] = {3, 1, 4, 2};
 #elif defined(__APPLE__)
     static const int kOrder[] = {5};           // Metal
 #else

@@ -17234,7 +17234,19 @@ void GameScene::update(Application& app, double dt) {
     // Hide the RO cursor AND the hovered-cell highlight in gamepad mode unless the Mouse overlay (L3)
     // or touchpad drives it (S.: "курсор скрыл, но подсветка клетки осталась"). Computed here so both
     // the ground overlays (drawn early) and the cursor sprite (drawn last) read the same state.
-    padHideCursor_ = app.gamepadMode() && !padMouseMode_ && !in.pad.touchActive && !anyGameWindowOpen();
+    // The mouse used (moved / clicked / wheel) while in gamepad mode shows the cursor again, until the pad is
+    // used (S. 19.12: an RTX 3060 PC with a Trust pad plugged in had no cursor at all, yet the mouse clicked).
+    {
+        const InputState::Gamepad& gp = in.pad;
+        const bool padUsed = std::abs(gp.lx) + std::abs(gp.ly) + std::abs(gp.rx) + std::abs(gp.ry) > 0.0f || gp.south ||
+                             gp.east || gp.west || gp.north || gp.dpadUp || gp.dpadDown || gp.dpadLeft || gp.dpadRight ||
+                             gp.l1 || gp.r1 || gp.l2 || gp.r2 || gp.start || gp.back;
+        if (in.mouseDX != 0 || in.mouseDY != 0 || in.mousePressed || in.rightDown || in.wheel != 0.0f)
+            padMouseSeen_ = true;
+        else if (padUsed)
+            padMouseSeen_ = false;
+    }
+    padHideCursor_ = app.gamepadMode() && !padMouseMode_ && !padMouseSeen_ && !in.pad.touchActive && !anyGameWindowOpen();
 
     // Gamepad on-screen keyboard: while a chat field is focused the pad types into it. Injected
     // keystrokes (in.text / keyBackspace / keyEnter) alias through `in` into the field updates below.

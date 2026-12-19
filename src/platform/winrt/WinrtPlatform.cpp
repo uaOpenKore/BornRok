@@ -406,6 +406,7 @@ void Window::pixelSize(int& w, int& h) const {
 }
 
 void Window::setFullscreen(bool /*on*/) { /* UWP apps are always full-screen on Xbox — no-op. */ }
+int Window::askChoice(const char*, const char*, const std::vector<std::string>&, int) { return -1; }
 
 void Window::setTextInput(bool on) {
     if (on == textInputOn_) return;

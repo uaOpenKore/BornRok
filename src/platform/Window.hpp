@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 #include "core/Types.hpp"
 
@@ -35,6 +36,9 @@ public:
     NativeWindow native() const;
     void pixelSize(int& w, int& h) const;
     void setFullscreen(bool on);  // borderless-desktop fullscreen toggle (#104)
+    // A native modal box with one button per label (before the renderer starts). Returns the pressed index,
+    // -1 when closed / unsupported. defaultIdx answers Enter and Esc.
+    int askChoice(const char* title, const char* text, const std::vector<std::string>& labels, int defaultIdx);
     // Start/stop SDL text input -> on mobile this raises/hides the native OS keyboard. Driven by the
     // focused text field (#102). No-op if unchanged. Tracked so we don't re-trigger the keyboard.
     void setTextInput(bool on);

@@ -486,6 +486,7 @@ private:
     // before the device starts (readEarlyConfig); a change applies on the next start.
     int renderer_ = 0;
     int rendererStarted_ = 0;  // the code the device was started with
+    int rendererAsked_ = -1;   // picked in the start-up box (S. 19.12), -1 = not asked
     void readEarlyConfig();
     // "Auto" renderer (S. 2026-11-23): Vulkan first, then the next best; a backend whose run did not end cleanly
     // (crash) is marked in autobad and skipped from then on. Returns the RenderConfig::renderer code to start.

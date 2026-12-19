@@ -190,6 +190,30 @@ void Window::setFullscreen(bool on) {
     if (handle_) SDL_SetWindowFullscreen(static_cast<SDL_Window*>(handle_), on);  // SDL3: bool arg (#104)
 }
 
+int Window::askChoice(const char* title, const char* text, const std::vector<std::string>& labels, int defaultIdx) {
+    std::vector<SDL_MessageBoxButtonData> btn(labels.size());
+    for (size_t i = 0; i < labels.size(); ++i) {
+        btn[i].buttonID = static_cast<int>(i);
+        btn[i].text = labels[i].c_str();
+        btn[i].flags = static_cast<int>(i) == defaultIdx
+                           ? (SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT)
+                           : 0;
+    }
+    SDL_MessageBoxData box{};
+    box.flags = SDL_MESSAGEBOX_INFORMATION | SDL_MESSAGEBOX_BUTTONS_LEFT_TO_RIGHT;
+    box.window = static_cast<SDL_Window*>(handle_);
+    box.title = title;
+    box.message = text;
+    box.numbuttons = static_cast<int>(btn.size());
+    box.buttons = btn.data();
+    int hit = -1;
+    if (!SDL_ShowMessageBox(&box, &hit)) {
+        log::warn("askChoice: no message box ({})", SDL_GetError());
+        return -1;
+    }
+    return hit;
+}
+
 // ---------------------------------------------------------------------------
 // Platform
 // ---------------------------------------------------------------------------

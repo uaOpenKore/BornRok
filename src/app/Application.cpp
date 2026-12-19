@@ -109,6 +109,31 @@ int Application::run(const AppConfig& cfg) {
     platform_.window().pixelSize(pw, ph);
 
     readEarlyConfig();
+#if !defined(CLIENT_CONSOLE) && !defined(CLIENT_UWP) && !defined(__ANDROID__) && \
+    !(defined(__APPLE__) && TARGET_OS_IPHONE)
+    // S. 19.12: every start asks which renderer to run with (the ones this build/OS has + Auto); Enter/Esc = the
+    // saved choice. Kept in game.cfg after loadConfig (it would read the old value back).
+    {
+        std::vector<int> codes{0};
+        for (int c : {3, 1, 2, 4, 5})
+            if (RenderDevice::rendererAvailable(c)) codes.push_back(c);
+        if (codes.size() > 2) {
+            std::vector<std::string> labels;
+            int def = 0;
+            for (size_t i = 0; i < codes.size(); ++i) {
+                labels.emplace_back(RenderDevice::rendererLabel(codes[i]));
+                if (codes[i] == renderer_) def = static_cast<int>(i);
+            }
+            const int hit = platform_.window().askChoice(
+                "BornRok", "Choose the graphics renderer.\nAuto picks the best one for this PC.", labels, def);
+            if (hit >= 0 && hit < static_cast<int>(codes.size())) {
+                renderer_ = codes[static_cast<size_t>(hit)];
+                rendererAsked_ = renderer_;
+                log::info("render: chosen at start: {}", RenderDevice::rendererLabel(renderer_));
+            }
+        }
+    }
+#endif
     RenderConfig rc;
     rendererStarted_ = renderer_;
     rc.renderer = renderer_ == 0 ? pickAutoRenderer() : renderer_;
@@ -1018,6 +1043,10 @@ void Application::loadConfig() {
     applyVideo();
     loadLanguage();
     configLoaded_ = true;
+    if (rendererAsked_ >= 0 && renderer_ != rendererAsked_) {  // the start-up choice, over game.cfg's old one
+        renderer_ = rendererAsked_;
+        saveConfig();
+    }
     applyDyeGuide();  // sprquality is known only now (the first content mount ran before this)
 }
 

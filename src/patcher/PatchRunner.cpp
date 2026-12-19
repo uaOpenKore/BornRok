@@ -356,9 +356,12 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         // 5b. Server fallback.
         if (!ok) {
             const std::string url = serverFileUrl(usedUrl, e.serverPath);
+            if (!e.mirror.empty())
+                log::info("patcher: {} not from Google Drive ({}) -> our server {}", e.dest, why, url);
             pr.source = hostOf(usedUrl);
             report(pr);
             fetchVerify([&](bool rs) { return net::downloadToFile(url, part, progressCb, rs); });
+            if (!ok) why += " [server " + url + "]";
         }
         if (!ok) {  // couldn't get a good copy -> skip; a partial .part (if any) is kept for resume
             ++pr.failed;

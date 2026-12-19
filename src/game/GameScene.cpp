@@ -5566,6 +5566,7 @@ void GameScene::pumpStream(Application& app) {
                     vendingQty_.assign(vendingItems_.size(), 0);
                     vendingScroll_ = 0;
                     vendingOpen_ = true;
+                    vendConfirmOpen_ = false;
                 }
                 break;
             }
@@ -5573,8 +5574,16 @@ void GameScene::pumpStream(Application& app) {
                 u16 vi = 0, va = 0;
                 u8 res = 0;
                 if (net::decodeVendingResult(rx.data(), rx.size(), vi, va, res) != 0 && res != 0) {
-                    shopMsg_ = "Vending purchase failed.";
+                    // vending.c: 1 zeny, 2 weight, 4 not that many any more (sold out / too far / zeny overflow);
+                    // with the item's name, in the chat (the window is closed by now; rbl #1669, S. 19.12)
+                    std::string item;
+                    for (const net::VendItem& v : vendingItems_)
+                        if (v.index == vi) item = app.itemDb().name(v.nameid);
+                    const std::string why = res == 1 ? tr("shop.fail_zeny") : res == 2 ? tr("shop.fail_weight")
+                                            : res == 4 ? tr("vend.fail_stock") : tr("shop.fail_buy");
+                    shopMsg_ = item.empty() ? why : item + ": " + why;
                     shopMsgUntil_ = time_ + 3.0;
+                    chatLog_.push_back({shopMsg_, kChatError});
                 }
                 break;
             }
@@ -9226,8 +9235,17 @@ void GameScene::pumpStream(Application& app) {
             case net::PKT_ZC_PC_SELL_RESULT: {
                 u8 code = 0;
                 if (net::decodeShopResult(rx.data(), rx.size(), code) != 0) {
-                    shopMsg_ = (code == 0) ? "Transaction complete" : "Transaction failed";
+                    // the server's reason (npc_buylist: 1 zeny, 2 weight, 3 no room / a bad line; a sale: 1 failed),
+                    // in the chat too: the shop window is closed by now (rbl #1668, S. 19.12 «патчи бери»)
+                    const bool sell = rx.size() >= 2 && (rx[0] | (rx[1] << 8)) == 0x00cb;
+                    shopMsg_ = code == 0 ? tr(sell ? "shop.sold_ok" : "shop.bought_ok")
+                               : sell    ? tr("shop.fail_sell")
+                               : code == 1 ? tr("shop.fail_zeny")
+                               : code == 2 ? tr("shop.fail_weight")
+                               : code == 3 ? tr("shop.fail_room")
+                                           : tr("shop.fail_buy");
                     shopMsgUntil_ = time_ + 3.0;
+                    if (code != 0) chatLog_.push_back({shopMsg_, kChatError});
                 }
                 break;
             }
@@ -10713,6 +10731,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     tradeMine_.clear();
     tradeTheirs_.clear();
     vendingOpen_ = false;  // a warp closes any open vending window
+    vendConfirmOpen_ = false;
     vendingItems_.clear();
     vendingQty_.clear();
     vendSetupOpen_ = false;  // and the open-my-shop setup
@@ -25082,13 +25101,33 @@ void GameScene::render(Application& app) {
         }
         if (ui::button(sb, font, uin, bx + bw - 200.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.buy"), 1.5f, !tooHeavy) &&
             !tooHeavy) {
-            std::vector<net::VendBuyEntry> order;
-            for (int i = 0; i < static_cast<int>(vendingQty_.size()) && i < n; ++i)
-                if (vendingQty_[i] > 0)
-                    order.push_back({static_cast<u16>(vendingQty_[i]), vendingItems_[i].index});
-            if (!order.empty()) conn_.send(net::buildVendingPurchase(vendingVendorAid_, order));
-            vendingQty_.assign(vendingQty_.size(), 0);  // clear the cart; bought items arrive via 0xa0
-            if (cartCount > 0) vendingOpen_ = false;  // close after a purchase (S.)
+            // the total asked first, as the client's "Confirm Deal" (rbl #1669, S. 19.12); an empty cart: nothing
+            if (cartCount > 0) vendConfirmOpen_ = true, vendConfirmTotal_ = total;
+        }
+        if (vendConfirmOpen_) {
+            ScopedLayer layerModal(*this, sb, uin, kLayerModal, true);
+            const float dw = 300.0f, dh = 130.0f;
+            const float dx = (static_cast<float>(uiW) - dw) * 0.5f, dy = (static_cast<float>(uiH) - dh) * 0.5f;
+            const auto& din = app.input();
+            ui::frame(sb, dx, dy, dw, dh);
+            font.draw(sb, dx + 12.0f, dy + 10.0f, 1.2f, ui::color::kWinText, tr("vend.confirm_title"));
+            font.draw(sb, dx + 12.0f, dy + 38.0f, 1.0f, ui::color::kWinTextDim, tr("vend.confirm_total"));
+            font.draw(sb, dx + 12.0f, dy + 58.0f, 1.3f, ui::color::kZeny, std::to_string(vendConfirmTotal_) + " Zeny");
+            const bool okb = ui::button(sb, font, din, dx + dw - 170.0f, dy + dh - 32.0f, 76.0f, 24.0f, tr("common.buy"), 1.3f) || din.keyEnter;
+            const bool cancelb = ui::button(sb, font, din, dx + dw - 88.0f, dy + dh - 32.0f, 76.0f, 24.0f, tr("common.cancel_lc"), 1.3f);
+            if (okb) {
+                std::vector<net::VendBuyEntry> order;
+                for (int i = 0; i < static_cast<int>(vendingQty_.size()) && i < n; ++i)
+                    if (vendingQty_[i] > 0)
+                        order.push_back({static_cast<u16>(vendingQty_[i]), vendingItems_[i].index});
+                if (!order.empty()) conn_.send(net::buildVendingPurchase(vendingVendorAid_, order));
+                vendingQty_.assign(vendingQty_.size(), 0);  // clear the cart; bought items arrive via 0xa0
+                vendConfirmOpen_ = false;
+                vendingOpen_ = false;  // close after a purchase (S.)
+            } else if (cancelb) {
+                vendConfirmOpen_ = false;  // back to the shop, the cart kept
+            }
+            uiBlockRects_.push_back({dx - 2.0f, dy - 2.0f, dw + 4.0f, dh + 4.0f});
         }
         if (ui::button(sb, font, uin, bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.cancel_lc"), 1.5f))
             vendingOpen_ = false;

@@ -2059,6 +2059,8 @@ private:
     // CZ_REQ_BUY_FROMMC (0x130); the server replies with the wares (0x133). Same staging
     // window as the NPC buy side, but items are bought via 0x134 keyed by the vendor's AID.
     bool vendingOpen_ = false;
+    bool vendConfirmOpen_ = false;  // the vendor's "Confirm Deal" over the window (rbl #1669)
+    long vendConfirmTotal_ = 0;
     u32 vendingVendorAid_ = 0;                 // whose shop is open (echoed in the purchase)
     std::vector<net::VendItem> vendingItems_;  // the vendor's wares (ZC_..._FROMMC 0x133)
     std::vector<int> vendingQty_;              // chosen quantity per row (parallel to vendingItems_)

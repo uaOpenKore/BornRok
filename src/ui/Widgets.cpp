@@ -428,10 +428,23 @@ bool TextField::update(const InputState& in, bool focused) {
     if (!focused) return false;
     text_input_wanted() = true;  // a field is being edited -> raise the OS keyboard on touch devices
     if (caret > value.size()) caret = value.size();
+    if (allSelected) {
+        const bool typed = std::any_of(in.text.begin(), in.text.end(),
+                                       [](char ch) { return static_cast<unsigned char>(ch) >= 0x20 && ch != 0x7F; });
+        if (typed || in.keyBackspace || in.keyDelete) {
+            value.clear();
+            caret = 0;
+            allSelected = false;
+            if (!typed) return in.keyEnter;  // Backspace / Delete only cleared the selection
+        } else if (in.keyLeft || in.keyRight || in.keyHome || in.keyEnd) {
+            allSelected = false;
+        }
+    }
     // A left click on the text puts the caret at the nearest letter (S. 15.12), from the last drawn layout.
     if (in.mousePressed && hitFont && hitW > 0.0f) {
         const float mx = static_cast<float>(in.mouseX), my = static_cast<float>(in.mouseY);
         if (mx >= hitX - 6.0f && mx < hitX + hitW && my >= hitY && my < hitY + hitH) {
+            allSelected = false;  // a click on the text places the caret
             const std::string shown = password ? std::string(value.size(), '*') : value;
             caret = caretNearestX(shown, mx - hitX,
                                   [&](usize i) { return caretOffsetX(*hitFont, shown, i, hitScale); });
@@ -515,6 +528,9 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
     if (value.empty() && !placeholder.empty()) {
         font.draw(sb, x + pad, ty, scale, color::kWinTextDim, placeholder);
     } else {
+        if (focused && allSelected && !shown.empty())  // selection highlight behind the text
+            sb.draw(x + pad - 1.0f, ty - 2.0f, font.width(shown, scale) + 2.0f, 8.0f * scale + 4.0f,
+                    rgba(0x67, 0x8B, 0xD4, 110));
         font.draw(sb, x + pad, ty, scale, color::kFieldText, shown);
     }
 
@@ -534,6 +550,8 @@ void TextField::drawInField(SpriteBatch& sb, const Font& font, float x, float y,
     const std::string shown = password ? std::string(value.size(), '*') : value;
     // The box is drawn by the caller, its width unknown here: the text plus a margin takes clicks.
     hitFont = &font; hitX = x; hitY = y; hitW = font.width(shown, scale) + 40.0f; hitH = h; hitScale = scale;
+    if (focused && allSelected && !shown.empty())  // selection highlight behind the text
+        sb.draw(x - 1.0f, ty - 2.0f, font.width(shown, scale) + 2.0f, 8.0f * scale + 4.0f, rgba(0x67, 0x8B, 0xD4, 110));
     font.draw(sb, x, ty, scale, textColor, shown);
     if (focused && std::fmod(time, 1.0) < 0.5) {
         const usize c = caret < shown.size() ? caret : shown.size();

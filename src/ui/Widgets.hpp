@@ -173,6 +173,9 @@ struct TextField {
     std::string value;
     bool password = false;
     usize caret = 0;
+    // The whole text selected (a quantity box opens so): typing / Backspace / Delete replace it, a caret move or a
+    // click drops the selection (S. 19.12).
+    bool allSelected = false;
     usize maxLen = 23;  // RO account/password fields are capped at 23 chars
     bool asciiOnly = false;  // reject non-ASCII (Cyrillic/other scripts): login + char-name fields (S.)
     bool alnumOnly = false;  // reject anything but [A-Za-z0-9]: character name = English letters/digits ONLY (S.)

@@ -18761,6 +18761,7 @@ void GameScene::update(Application& app, double dt) {
                         dropQty_ = maxn;
                         dropQtyField_.value = std::to_string(maxn);  // typeable, default = stack
                         dropQtyField_.caret = dropQtyField_.value.size();
+                        dropQtyField_.allSelected = true;
                         dropQtyField_.maxLen = 6;
                     };
                     int hr = 0, hc = 0;
@@ -23879,6 +23880,7 @@ void GameScene::render(Application& app) {
                 dropQty_ = pct;
                 dropQtyField_.value = std::to_string(pct);
                 dropQtyField_.caret = dropQtyField_.value.size();
+                dropQtyField_.allSelected = true;
                 dropQtyField_.maxLen = 3;
             }
             // Clear the whole basket in one click, also 3x taller (S.: "добавить кнопки очистить
@@ -24845,6 +24847,7 @@ void GameScene::render(Application& app) {
                         dropQty_ = buy ? 1 : owned;  // default: all owned (sell), 1 (buy)
                         dropQtyField_.value = std::to_string(dropQty_);
                         dropQtyField_.caret = dropQtyField_.value.size();
+                        dropQtyField_.allSelected = true;
                         dropQtyField_.maxLen = 6;
                     }
                 }
@@ -24909,6 +24912,7 @@ void GameScene::render(Application& app) {
                             dropQty_ = buy ? 1 : owned;
                             dropQtyField_.value = std::to_string(dropQty_);
                             dropQtyField_.caret = dropQtyField_.value.size();
+                            dropQtyField_.allSelected = true;
                             dropQtyField_.maxLen = 6;
                         }
                     }
@@ -25049,6 +25053,7 @@ void GameScene::render(Application& app) {
                     dropQty_ = 1;
                     dropQtyField_.value = std::to_string(dropQty_);
                     dropQtyField_.caret = dropQtyField_.value.size();
+                    dropQtyField_.allSelected = true;
                     dropQtyField_.maxLen = 6;
                 }
             }
@@ -25104,6 +25109,7 @@ void GameScene::render(Application& app) {
                         dropQty_ = 1;
                         dropQtyField_.value = std::to_string(dropQty_);
                         dropQtyField_.caret = dropQtyField_.value.size();
+                        dropQtyField_.allSelected = true;
                         dropQtyField_.maxLen = 6;
                     }
                 }
@@ -25600,6 +25606,7 @@ void GameScene::render(Application& app) {
                             dropQty_ = 1;
                             dropQtyField_.value = "1";
                             dropQtyField_.caret = 1;
+                            dropQtyField_.allSelected = true;
                             dropQtyField_.maxLen = 6;
                         } else {  // single item -> straight into my offer (optimistic; 0xea fail pops it)
                             conn_.send(net::buildTradeAdd(it.index, 1));
@@ -29648,6 +29655,7 @@ void GameScene::render(Application& app) {
                 dropQty_ = static_cast<int>(tradeMyZeny_);
                 dropQtyField_.value = std::to_string(dropQty_);
                 dropQtyField_.caret = dropQtyField_.value.size();
+                dropQtyField_.allSelected = true;
                 dropQtyField_.maxLen = 10;
             }
             font.draw(sb, rpx + 2.0f, zy + 3.0f, 0.9f, ui::color::kZeny,
@@ -29816,6 +29824,7 @@ void GameScene::render(Application& app) {
             if (changed) {
                 dropQtyField_.value = (q == 0) ? std::string() : std::to_string(q);
                 dropQtyField_.caret = dropQtyField_.value.size();
+                dropQtyField_.allSelected = false;
             }
             dropQty_ = (q < 1) ? 1 : q;  // OK drops at least 1
             const float qfx = dx + 44.0f, qfy = dy + 34.0f, qfw = dw - 88.0f;
@@ -29836,6 +29845,7 @@ void GameScene::render(Application& app) {
                         q = picks[k];
                         dropQtyField_.value = std::to_string(q);
                         dropQtyField_.caret = dropQtyField_.value.size();
+                        dropQtyField_.allSelected = false;
                         dropQty_ = std::max(1, q);
                     }
                 maxY = dy + 88.0f;

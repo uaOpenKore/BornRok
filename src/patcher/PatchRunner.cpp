@@ -341,8 +341,22 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         // if that yields the wrong hash (stale partial, or a server that ignored the Range and
         // re-sent the whole body appended), we wipe it and re-download once from scratch. On a
         // network drop the partial is KEPT so the NEXT patcher run resumes instead of restarting.
-        auto fetchVerify = [&](auto&& download) {
+        auto fetchVerify = [&](auto&& download, bool restartOnRange) {
             net::HttpResult r = download(true);  // resume if a .part survived a prior run
+            if (!r.ok && fs::exists(part)) {
+                // The resume was refused: a .part already complete (the server answers 416 to a range at its end)
+                // or bytes the server cannot continue (S. 19.12: "Requested range was not delivered by the server"
+                // on texture.zip / the dye guide every start). A complete one is used as it is; else, on our
+                // server, start the file over once.
+                if (auto h = Sha512::hashFileHex(part); h && *h == e.sha512) { ok = true; return; }
+                const bool rangeErr = r.status == 416 || r.error.find("ange") != std::string::npos;
+                if (restartOnRange && rangeErr) {
+                    log::info("patcher: {}: the partial download cannot be resumed ({}), starting it over", e.dest,
+                              r.error);
+                    fs::remove(part, ec);
+                    r = download(false);
+                }
+            }
             if (r.ok) {
                 if (auto h = Sha512::hashFileHex(part); h && *h == e.sha512) { ok = true; return; }
                 why = "sha512 mismatch after resume; re-downloading full";
@@ -363,7 +377,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         if (!e.mirror.empty()) {
             pr.source = "Google Drive";
             report(pr);
-            fetchVerify([&](bool rs) { return net::downloadGDrive(e.mirror, part, progressCb, rs); });
+            fetchVerify([&](bool rs) { return net::downloadGDrive(e.mirror, part, progressCb, rs); }, false);
         }
         // 5b. Server fallback.
         if (!ok) {
@@ -372,7 +386,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
                 log::info("patcher: {} not from Google Drive ({}) -> our server {}", e.dest, why, url);
             pr.source = hostOf(url);
             report(pr);
-            fetchVerify([&](bool rs) { return net::downloadToFile(url, part, progressCb, rs); });
+            fetchVerify([&](bool rs) { return net::downloadToFile(url, part, progressCb, rs); }, true);
             if (!ok) why += " [server " + url + "]";
         }
         if (!ok) {  // couldn't get a good copy -> skip; a partial .part (if any) is kept for resume

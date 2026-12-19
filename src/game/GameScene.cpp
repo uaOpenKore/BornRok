@@ -27833,12 +27833,74 @@ void GameScene::render(Application& app) {
                 }
                 const auto& areas = sheet ? sheetAreas : lubAreas;
                 const std::unordered_set<std::string> have(kMaps.begin(), kMaps.end());
+                // the search lights the maps a matching monster lives on too (S. 19.12), not only the maps' names
+                static std::string mobMapsFor;
+                static std::unordered_set<std::string> mobMaps;
+                if (mobMapsFor != q) {
+                    mobMapsFor = q;
+                    mobMaps.clear();
+                    if (q.size() >= 2 || qid)
+                        for (std::size_t i = 0; i < nMob; ++i) {
+                            if (!(qid && kM[i].id == qid) && lowerA(kM[i].name).find(q) == std::string::npos) continue;
+                            for (int k = 0; k < kM[i].spawnN; ++k) mobMaps.insert(ref::spawns()[kM[i].spawn0 + k].map);
+                        }
+                }
+                const auto matches = [&](const std::string& map) {
+                    return !q.empty() && (lowerA(map).find(q) != std::string::npos || mobMaps.count(map));
+                };
+                // the hovered map's tooltip: its line, then every monster on it as a table -- name, level, how many
+                // (S. 19.12); a monster the search matches in gold
+                const auto mapTip = [&](const std::string& head, const std::string& map) {
+                    struct Row { const ref::Mob* m; int n; };
+                    std::vector<Row> rowsT;
+                    for (std::size_t i = 0; i < nMob; ++i)
+                        for (int k = 0; k < kM[i].spawnN; ++k) {
+                            const ref::Spawn& sp = ref::spawns()[kM[i].spawn0 + k];
+                            if (map != sp.map) continue;
+                            auto it = std::find_if(rowsT.begin(), rowsT.end(), [&](const Row& rr) { return rr.m == &kM[i]; });
+                            if (it == rowsT.end()) rowsT.push_back({&kM[i], static_cast<int>(sp.count)});
+                            else it->n += static_cast<int>(sp.count);
+                        }
+                    std::sort(rowsT.begin(), rowsT.end(), [](const Row& a, const Row& b) {
+                        return a.m->lv != b.m->lv ? a.m->lv < b.m->lv : std::strcmp(a.m->name, b.m->name) < 0;
+                    });
+                    constexpr float ts = 0.9f, rh = 15.0f;
+                    const std::string hLv = T("level"), hN = T("count");
+                    float nameW = font.width(T("monster"), ts);
+                    for (const Row& rr : rowsT) nameW = std::max(nameW, font.width(rr.m->name, ts) + (rr.m->mvp ? font.width("  [MVP]", ts) : 0.0f));
+                    const float lvW = std::max(font.width(hLv, ts), font.width("999", ts)), nW = std::max(font.width(hN, ts), font.width("x999", ts));
+                    const float tableW = nameW + 14.0f + lvW + 14.0f + nW;
+                    const float tw2 = std::max(font.width(head, 1.0f), tableW) + 12.0f;
+                    const float th2 = 20.0f + (rowsT.empty() ? 0.0f : 4.0f + rh * static_cast<float>(rowsT.size() + 1));
+                    const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f);
+                    const float ty2 = std::max(by + 4.0f, std::min(uin.mouseY + 16.0f, by + bh - th2 - 4.0f));
+                    ui::panel(sb, tx2, ty2, tw2, th2, ui::rgba(0, 0, 0, 225));
+                    font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, head);
+                    if (rowsT.empty()) return;
+                    const float c1 = tx2 + 6.0f, c2 = c1 + nameW + 14.0f, c3 = c2 + lvW + 14.0f;
+                    float yy = ty2 + 22.0f;
+                    const u32 hdr = ui::rgba(150, 160, 175, 255);
+                    font.draw(sb, c1, yy, ts, hdr, T("monster"));
+                    font.draw(sb, c2 + lvW - font.width(hLv, ts), yy, ts, hdr, hLv);
+                    font.draw(sb, c3 + nW - font.width(hN, ts), yy, ts, hdr, hN);
+                    sb.draw(c1, yy + rh - 2.0f, tableW, 1.0f, ui::rgba(255, 255, 255, 50));
+                    yy += rh;
+                    for (const Row& rr : rowsT) {
+                        const bool hit = !q.empty() && ((qid && rr.m->id == qid) || lowerA(rr.m->name).find(q) != std::string::npos);
+                        const u32 c = hit ? ui::rgba(243, 198, 83, 255) : rr.m->mvp ? ui::rgba(255, 140, 120, 255) : kOnDark;
+                        font.draw(sb, c1, yy, ts, c, std::string(rr.m->name) + (rr.m->mvp ? "  [MVP]" : ""));
+                        const std::string lv = std::to_string(rr.m->lv), nn = "x" + std::to_string(rr.n);
+                        font.draw(sb, c2 + lvW - font.width(lv, ts), yy, ts, c, lv);
+                        font.draw(sb, c3 + nW - font.width(nn, ts), yy, ts, c, nn);
+                        yy += rh;
+                    }
+                };
                 const GrfData::WorldArea* hovA = nullptr;
                 for (const auto& a : areas) {
                     if (!sheet && !have.count(a.map)) continue;  // a map the world shows but this server has not
                     const float x1 = mx + a.x1 * sc, y1 = my + a.y1 * sc, w1 = (a.x2 - a.x1) * sc, h1 = (a.y2 - a.y1) * sc;
                     const bool here = a.map == mapBase_;
-                    const bool found = !q.empty() && lowerA(a.map).find(q) != std::string::npos;
+                    const bool found = matches(a.map);
                     const bool hv = uin.hit(x1, y1, w1, h1);
                     if (hv) hovA = &a;
                     const u32 col = here ? ui::rgba(80, 230, 90, 255) : found ? ui::rgba(243, 198, 83, 255)
@@ -27905,7 +27967,7 @@ void GameScene::render(Application& app) {
                     for (const DunMark& d : dunMarks) {
                         const float x1 = mx + d.sx * sc - ms * 0.5f, y1 = my + d.sy * sc - ms * 0.5f;
                         const bool here = d.to == mapBase_;
-                        const bool found = !q.empty() && lowerA(d.to).find(q) != std::string::npos;
+                        const bool found = matches(d.to);
                         const bool hv = uin.hit(x1 - 1.0f, y1 - 1.0f, ms + 2.0f, ms + 2.0f);
                         if (hv) hovD = &d;
                         const u32 fill = here ? ui::rgba(80, 230, 90, 255) : found ? ui::rgba(243, 198, 83, 255)
@@ -27918,10 +27980,7 @@ void GameScene::render(Application& app) {
                         const std::string tip = hovD->to + (hovD->to.find("fild") != std::string::npos ? " - " + T("field") : " - " + T("dungeon")) + ", " + T("mobs_lv") + std::to_string(hovD->lo) +
                                                 (hovD->hi != hovD->lo ? "-" + std::to_string(hovD->hi) : std::string()) +
                                                 "  (" + T("entrance_on") + " " + hovD->from + ")" + (hovD->to == mapBase_ ? "  - " + T("you_here") : std::string());
-                        const float tw2 = font.width(tip, 1.0f) + 12.0f;
-                        const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
-                        ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
-                        font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, tip);
+                        mapTip(tip, hovD->to);
                         if (uin.mousePressed) { refTab_ = 2; refMap_ = hovD->to; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
                     }
                 }
@@ -27933,10 +27992,7 @@ void GameScene::render(Application& app) {
                     const std::string tip = hovA->map + (hovA->title.empty() ? std::string() : " - " + hovA->title) +
                                             (hovA->level.empty() ? "  (" + T("town") + ")" : "  " + T("mobs_lv") + hovA->level) +
                                             (hovA->map == mapBase_ ? "  - " + T("you_here") : std::string());
-                    const float tw2 = font.width(tip, 1.0f) + 12.0f;
-                    const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f), ty2 = uin.mouseY + 16.0f;
-                    ui::panel(sb, tx2, ty2, tw2, 20.0f, ui::rgba(0, 0, 0, 220));
-                    font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, tip);
+                    mapTip(tip, hovA->map);
                     if (uin.mousePressed) { refTab_ = 2; refMap_ = hovA->map; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
                 }
                 if (areas.empty()) font.draw(sb, mx + 6.0f, my + 6.0f, 1.0f, kOnDark, T("no_worldmap"));

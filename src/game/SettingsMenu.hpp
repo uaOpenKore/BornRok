@@ -797,7 +797,7 @@ public:
                 if (selOpen_ < 0 &&
                     ui::button(sb, font, uin, cx + cw - 110.0f, ry, 110.0f, 24.0f,
                                app.gamepadMode() ? tr("set.gamepad") : tr("set.keyboard"), 1.1f))
-                    app.setGamepadMode(!app.gamepadMode());
+                    app.setControlModeUser(!app.gamepadMode());  // kept in game.cfg (S. 19.12)
             }
             // "Quality content" (#71 rework): Texture + Sprite each toggle 1k/4k. Replaces the old
             // "Use content" source switcher. A change applies on the NEXT client start

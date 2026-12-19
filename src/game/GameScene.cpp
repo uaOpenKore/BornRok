@@ -17432,7 +17432,9 @@ void GameScene::update(Application& app, double dt) {
     // connect raises the "switch to gamepad?" prompt; the last disconnect drops the mode (S.: manual
     // switch via menu, auto-off only when all pads gone). Everything below gates on app.gamepadMode().
     if (in.pad.connected && !padPrevConn_) {
-        if (time_ < 2.0 || app.gamepadMode()) app.setGamepadMode(true);  // present at startup -> auto-on
+        if (app.controlModeUser() == 0) {
+            // the player chose Keyboard in Settings: a pad does not switch it (S. 19.12)
+        } else if (time_ < 2.0 || app.gamepadMode()) app.setGamepadMode(true);  // present at startup -> auto-on
         else padPromptOpen_ = true;                                      // connected mid-session -> ask
     } else if (!in.pad.connected && padPrevConn_) {
         app.setGamepadMode(false);  // last pad gone -> back to keyboard/mouse

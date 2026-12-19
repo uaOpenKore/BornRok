@@ -710,7 +710,9 @@ void Application::applyDyeGuide(bool detect) {
     // ставит нужные параметры"): the novice body is a .spr in a 1k pack, WebP frames in the 2k one (there is no
     // 4k sprite pack).
     // Not when the player has just picked a quality in the settings: that choice is what the patcher fetches.
-    if (detect) {
+    // Only while the player never picked one: a hand-set quality stays (S. 19.12 «если вручную ставишь, то они
+    // сбиваться не должны» -- the 1k pack on disk turned a chosen 2k back into 1k on every start).
+    if (detect && spriteQuality_.empty()) {
         const std::string nov = "data/sprite/\xc0\xce\xb0\xa3\xc1\xb7/\xb8\xf6\xc5\xeb/\xb3\xb2/"
                                 "\xc3\xca\xba\xb8\xc0\xda_\xb3\xb2";  // 인간족/몸통/남/초보자_남
         std::string onDisk;
@@ -839,6 +841,8 @@ void Application::loadConfig() {
             else if (key == "objfilter") objFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "gamemode") { gameMode_ = std::clamp(static_cast<int>(v), 0, 2); gamemodeInCfg = true; }
             else if (key == "cameralock") cameraLock_ = (v != 0.0f);
+            else if (key == "cameralockuser") cameraLockUser_ = (v != 0.0f);
+            else if (key == "controlmode") controlUser_ = std::clamp(static_cast<int>(std::lround(v)), -1, 1);
             else if (key == "brightness") brightness_ = std::clamp(v, 0.0f, 1.0f);
             else if (key == "contrast") contrast_ = std::clamp(v, 0.0f, 1.0f);
             else if (key == "hdr") hdr_ = (v != 0.0f);
@@ -1035,6 +1039,7 @@ void Application::loadLanguage() {
 
 void Application::setGeneral(const std::string& language, int gameMode, bool cameraLock) {
     gameMode_ = std::clamp(gameMode, 0, 2);
+    if (cameraLock != cameraLock_) cameraLockUser_ = true;  // a hand-made choice (S. 19.12)
     cameraLock_ = cameraLock;
     if (!language.empty() && language != language_) {
         language_ = language;
@@ -1103,6 +1108,8 @@ void Application::saveConfig() const {
         << "objfilter " << objFilter_ << "\n"
         << "gamemode " << gameMode_ << "\n"
         << "cameralock " << (cameraLock_ ? 1 : 0) << "\n"
+        << "cameralockuser " << (cameraLockUser_ ? 1 : 0) << "\n"
+        << "controlmode " << controlUser_ << "\n"
         << "brightness " << brightness_ << "\n"
         << "contrast " << contrast_ << "\n"
         << "hdr " << (hdr_ ? 1 : 0) << "\n"

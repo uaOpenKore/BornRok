@@ -214,7 +214,12 @@ public:
     // Entering gamepad mode defaults the follow-cam ON (S.: "камера лок должна включаться с режимом
     // геймпад"), but only on the off->on EDGE so the per-frame re-assert doesn't override a Back-button
     // toggle mid-session. cameraLockActive() no longer force-includes gamepadMode_ for the same reason.
-    void setGamepadMode(bool on) { if (on && !gamepadMode_) cameraLock_ = true; gamepadMode_ = on; }
+    // Entering pad mode turns the follow-cam on -- unless the player set the camera lock by hand (S. 19.12:
+    // «если вручную ставишь, то они сбиваться не должны»).
+    void setGamepadMode(bool on) { if (on && !gamepadMode_ && !cameraLockUser_) cameraLock_ = true; gamepadMode_ = on; }
+    // The Keyboard/Gamepad choice made in Settings: kept in game.cfg, a pad at startup no longer overrides it.
+    void setControlModeUser(bool pad) { controlUser_ = pad ? 1 : 0; setGamepadMode(pad); saveConfig(); }
+    int controlModeUser() const { return controlUser_; }  // -1 never chosen (auto), 0 keyboard, 1 gamepad
 
     // Gamepad stick-axis inversion (GamePad Setup, #102/#115): some pads (notably in DirectInput mode)
     // report a stick axis flipped (S.: Vader 5 Pro left-stick X reversed). Applied to the pad axes each
@@ -383,7 +388,7 @@ public:
     int gameMode() const { return gameMode_; }
     bool touchMode() const { return gameMode_ == 1; }  // touchscreen control scheme (#102/#114)
     bool cameraLock() const { return cameraLock_; }
-    void setCameraLock(bool on) { cameraLock_ = on; saveConfig(); }  // Back-button toggle (gamepad) + persist
+    void setCameraLock(bool on) { cameraLock_ = on; cameraLockUser_ = true; saveConfig(); }  // Back-button toggle (gamepad) + persist
     // Camera Lock is on whenever explicitly enabled, OR the game mode is GamePad (UI layout), OR the
     // gamepad CONTROL mode is active (S.: Camera Lock must turn on together with gamepad mode). Drives
     // the close, low, behind-the-character follow-cam.
@@ -445,6 +450,8 @@ private:
     std::string language_ = "en";  // UI language ISO code; loads texts/<code>.cfg (#104 i18n)
     int gameMode_ = 0;                   // 0 = Kbd+Mouse, 1 = TouchScreen, 2 = GamePad
     bool cameraLock_ = false;            // behind-the-character follow-cam (Settings) (#104)
+    bool cameraLockUser_ = false;        // set by hand: pad mode no longer forces it on (S. 19.12)
+    int controlUser_ = -1;               // Keyboard/Gamepad chosen in Settings (-1 = auto by the pad)
     float brightness_ = 0.5f, contrast_ = 0.5f;  // video grade, 0.5 = neutral (S.)
     bool hdr_ = false;                           // HDR offscreen + ACES tonemap (#111)
     int godrayMode_ = kPcMacDefaults ? 2 : 0;                         // volumetric light: 0 off, 1 glow, 2 rays (#117)

@@ -363,6 +363,7 @@ elseif(CLIENT_CONSOLE_NATIVE)
 else()
   add_library(client_platform STATIC
     platform/sdl/SdlPlatform.cpp
+    platform/sdl/SysInfo.cpp       # OS / CPU / GPU driver / display facts for the log (S. 19.12)
     platform/ConsoleServices.cpp   # console-port prep: lifecycle/save/user, desktop = file-backed no-op
   )
   target_include_directories(client_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -373,6 +374,7 @@ add_library(uaro::platform ALIAS client_platform)
 # render: bgfx implementation of the render abstraction
 add_library(client_render STATIC
   render/RenderDevice.cpp
+  render/VulkanProbe.cpp   # Vulkan driver version for the log (S. 19.12)
   render/SpriteBatch.cpp
   render/EmbeddedShaders.cpp
   render/SharedTextures.cpp

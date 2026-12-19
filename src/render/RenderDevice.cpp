@@ -17,6 +17,7 @@
 
 #include "core/Log.hpp"
 #include "render/Shader.hpp"
+#include "render/VulkanProbe.hpp"
 
 namespace uaro {
 
@@ -259,6 +260,7 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
     bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
 
     logRenderCaps();  // backend / GPU / limits / format support -- the render diagnostics (S.)
+    if (bgfx::getRendererType() == bgfx::RendererType::Vulkan) vkprobe::logDrivers();  // driver version (S. 19.12)
     return true;
 }
 

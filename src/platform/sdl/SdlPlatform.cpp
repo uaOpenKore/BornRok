@@ -14,6 +14,7 @@
 #include "core/Log.hpp"
 #include "platform/FileSystem.hpp"
 #include "platform/Platform.hpp"
+#include "platform/sdl/SysInfo.hpp"
 
 namespace uaro {
 
@@ -151,6 +152,7 @@ bool Window::open(const WindowConfig& cfg) {
         return false;
     }
     handle_ = win;
+    sysinfo::logWindow(win);
 #if !defined(__ANDROID__)
     // Desktop: text input is always on (text events flow; hotkeys use keydown). On Android we leave it
     // OFF and let the focused text field raise the OS keyboard (Application drives setTextInput).
@@ -204,6 +206,7 @@ bool Platform::init() {
     inited_ = true;
     log::info("SDL initialised (video driver: {})",
               SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?");
+    sysinfo::logSystem();  // OS, CPU, RAM, GPUs + drivers, displays (S. 19.12)
     return true;
 }
 

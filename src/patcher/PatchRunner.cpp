@@ -198,6 +198,13 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         }
         log::warn("patcher: mirror is not a valid downloads.list, skipping: {} ({})", url, r.error);
     }
+    // The server fallback for the files (5b) is built from a NON-Drive mirror: when the list came from Drive,
+    // usedUrl gave https://drive.google.com/root/data.zip -> 404 and our server was never asked (S. 19.12).
+    // The last https mirror wins over an http one.
+    std::string serverBase = gdriveFileId(usedUrl).empty() ? usedUrl : std::string();
+    if (serverBase.empty())
+        for (const std::string& url : cfg.manifestUrls)
+            if (gdriveFileId(url).empty() && (serverBase.empty() || url.rfind("https://", 0) == 0)) serverBase = url;
     if (usedUrl.empty()) {  // no mirror reachable -> proceed to the game
         pr.phase = PatchProgress::Phase::NoManifest;
         report(pr);
@@ -355,10 +362,10 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         }
         // 5b. Server fallback.
         if (!ok) {
-            const std::string url = serverFileUrl(usedUrl, e.serverPath);
+            const std::string url = serverFileUrl(serverBase.empty() ? usedUrl : serverBase, e.serverPath);
             if (!e.mirror.empty())
                 log::info("patcher: {} not from Google Drive ({}) -> our server {}", e.dest, why, url);
-            pr.source = hostOf(usedUrl);
+            pr.source = hostOf(url);
             report(pr);
             fetchVerify([&](bool rs) { return net::downloadToFile(url, part, progressCb, rs); });
             if (!ok) why += " [server " + url + "]";

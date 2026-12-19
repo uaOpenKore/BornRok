@@ -18791,6 +18791,11 @@ void GameScene::update(Application& app, double dt) {
                         }
                         multiSel_.clear();
                         multiSrc_ = 0;
+                    } else if (dragSrc_ == 1 && equipOpen_ && over(equipRect_) && (tgt == 0 || clickWin_ == WIN_EQUIP)) {
+                        // bag -> equip window: wear it. Tested before the quick-slots: the window is drawn over
+                        // the hotbar (both default to the top centre), so a drop on the window bound the item to
+                        // the slot under it instead of wearing it (S. 19.12).
+                        if (dragEquipMask_ != 0) conn_.send(net::buildWearEquip(dragIndex_, dragEquipMask_));
                     } else if ((dragSrc_ == 1 || dragSrc_ == 5) &&
                         hotbarSlotAt(in.mouseX, in.mouseY, hr, hc)) {
                         // Drop a bag item (dragSrc_ 1) or a skill (5) onto a quick-slot to bind it.
@@ -18799,9 +18804,6 @@ void GameScene::update(Application& app, double dt) {
                         else
                             hotbar_[hr][hc] = {2, dragNameid_, 0};
                         saveHotbar(app);  // a slot binding changed -> persist the layout
-                    } else if (dragSrc_ == 1 && over(equipRect_)) {
-                        if (dragEquipMask_ != 0)  // bag -> equip window: wear it
-                            conn_.send(net::buildWearEquip(dragIndex_, dragEquipMask_));
                     } else if (dragSrc_ == 2 && tgt == 1) {
                         conn_.send(net::buildTakeoffEquip(dragIndex_));  // worn -> bag: take off
                     } else if (dragSrc_ == 1 && tgt == 3) {  // bag -> storage: store it

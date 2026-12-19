@@ -58,8 +58,11 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
 
     if (healFiller) {
         m.rim = gnd_rim(m.gnd, m.gat ? &*m.gat : nullptr);  // before healing: it reads the filler's pictures
-        if (const usize n = heal_gnd_filler(m.gnd, kOpenEdge))
-            log::info("map '{}': {} edge filler / open margin cells healed to the nearest ground (seamless warps)", mapName, n);
+        // No more healing of the filler / open margin cells to the nearest ground (S. 19.12 «в горизонтальной плоскости
+        // не нужно делать нашу генеративное заполнение», «с пирсов на море текстуры лезут»): it laid flat terraces of
+        // the nearest ground over the sea by Alberta's piers and over cliff tops; the rim cut at a seam drops those
+        // cells on a side with a neighbour anyway, the rest stay as the makers left them. heal_gnd_filler kept.
+        (void)kOpenEdge;
         m.cubesLoaded = m.gnd.cubes();
         m.surfacesLoaded = m.gnd.surfaces().size();
         m.gndLoaded = std::make_shared<const Gnd>(m.gnd);

@@ -140,9 +140,9 @@ HttpResult downloadToFile(const std::string& url, const std::string& destPath,
     std::fclose(f);
     const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     // Full patcher trace (S. 19.12 «сделай логирование патчера полноценное»): every request, its result and speed.
-    log::info("patcher: GET {}{} -> {} HTTP {}, {} bytes in {:.1f} s ({:.2f} MB/s){}", url,
+    log::info("patcher: GET {}{} -> {}HTTP {}, {} bytes in {:.1f} s ({:.2f} MB/s){}", url,
               resumeFrom > 0 ? " from byte " + std::to_string(resumeFrom) : std::string(),
-              r.ok ? "ok" : r.error, r.status, static_cast<long long>(got), sec,
+              r.ok ? std::string("ok ") : (r.error.rfind("HTTP", 0) == 0 ? std::string() : r.error + ", "), r.status, static_cast<long long>(got), sec,
               sec > 0 ? static_cast<double>(got) / 1048576.0 / sec : 0.0,
               effUrl != url ? " (via " + effUrl.substr(0, effUrl.find('?')) + ")" : std::string());
     // Keep the partial when resuming (a later call finishes it); only wipe on a fresh failure.

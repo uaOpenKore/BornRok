@@ -23972,7 +23972,11 @@ void GameScene::render(Application& app) {
                     const u32 tc = ui::rgba(static_cast<u8>(it->color & 0xFF),
                                             static_cast<u8>((it->color >> 8) & 0xFF),
                                             static_cast<u8>((it->color >> 16) & 0xFF), a);
-                    const u32 oc = ui::rgba(0, 0, 0, static_cast<u8>(f * 255.0f + 0.5f));  // outline, opaque
+                    // the outline fades with the text: its 24 passes overlap (~8 deep at a pixel), so each pass at the
+                    // plain fade alpha stayed nearly black while the letters faded out -- a fading line turned into
+                    // a black smear (S. 19.12 screenshot); per pass 1-(1-f)^(1/8) gives the whole outline f
+                    const float fo = 1.0f - std::pow(1.0f - f, 1.0f / 8.0f);
+                    const u32 oc = ui::rgba(0, 0, 0, static_cast<u8>(fo * 255.0f + 0.5f));
                     for (const auto& [ox, oy] : kChatOutline) font.draw(sb, tx + ox, ty + oy, sc, oc, it->text);
                     font.draw(sb, tx, ty, sc, tc, it->text);
                 }

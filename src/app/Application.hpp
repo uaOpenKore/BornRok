@@ -483,6 +483,7 @@ private:
     // "Auto" renderer (S. 2026-11-23): Vulkan first, then the next best; a backend whose run did not end cleanly
     // (crash) is marked in autobad and skipped from then on. Returns the RenderConfig::renderer code to start.
     int pickAutoRenderer();
+    bool bgMarkerGone_ = false;  // Android: the Auto renderer marker removed on the first backgrounding
     int autoBad_ = 0;  // bit per renderer code: crashed under Auto
     // the sprite quality of the pack on disk (detect) + the 1k dye guide for 2k/4k sprites (or none)
     void applyDyeGuide(bool detect = true);

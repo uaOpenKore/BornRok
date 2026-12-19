@@ -337,6 +337,15 @@ int Application::run(const AppConfig& cfg) {
         // screen after minimise -> restore on Android (S. 2026-08-06). Never taken on desktop.
         if (lifecycle_ == AppLifecycle::Suspended || input_.appSuspended) {
             if (quitRequested_ || lifecycle_ == AppLifecycle::QuitRequested) break;
+#if defined(__ANDROID__)
+            // Android kills a backgrounded app without a clean exit (swiped away): that is no renderer crash, so
+            // the Auto renderer's run marker goes as soon as the app is in the background
+            if (!bgMarkerGone_) {
+                bgMarkerGone_ = true;
+                std::error_code ec;
+                std::filesystem::remove(gameCfgPath().parent_path() / "render_session.txt", ec);
+            }
+#endif
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             continue;
         }
@@ -1280,9 +1289,9 @@ void Application::readEarlyConfig() {
 }
 
 int Application::pickAutoRenderer() {
-#if defined(CLIENT_CONSOLE) || defined(CLIENT_UWP) || defined(__ANDROID__) || \
-    (defined(__linux__) && !defined(__x86_64__))
-    return 0;  // consoles / Xbox / Android / ARM Linux (Switch L4T): bgfx's own pick, as before
+#if defined(CLIENT_CONSOLE) || defined(CLIENT_UWP) || \
+    (defined(__linux__) && !defined(__x86_64__) && !defined(__ANDROID__))
+    return 0;  // consoles / Xbox / ARM Linux (Switch L4T): bgfx's own pick, as before
 #else
     namespace stdfs = std::filesystem;
     std::error_code ec;
@@ -1306,7 +1315,8 @@ int Application::pickAutoRenderer() {
 #elif defined(__APPLE__)
     static const int kOrder[] = {5};           // Metal
 #else
-    static const int kOrder[] = {3, 4};        // Vulkan, OpenGL
+    // Vulkan, OpenGL (Android: Vulkan, then OpenGL ES -- S. 19.12; a phone whose Vulkan crashed once stays on GLES)
+    static const int kOrder[] = {3, 4};
 #endif
     int pick = 0;
     for (int c : kOrder)

@@ -1,0 +1,14 @@
+--- a/bgfx/src/renderer_vk.cpp	2026-12-19 10:54:38.436070824 +0200
++++ b/bgfx/src/renderer_vk.cpp	2026-12-19 10:54:38.444070712 +0200
+@@ -2046,7 +2046,10 @@
+ 				if (vkGetPhysicalDeviceProperties2KHR) {
+ 					VkPhysicalDeviceProperties2KHR pdp2;
+ 					pdp2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+-					pdp2.pNext = &m_deviceShadingRateImageProperties;
++					pdp2.pNext = s_extension[Extension::KHR_fragment_shading_rate].m_supported
++						? &m_deviceShadingRateImageProperties
++						: NULL
++						;
+ 
+ 					vkGetPhysicalDeviceProperties2KHR(m_physicalDevice, &pdp2);
+ 					m_deviceProperties = pdp2.properties;

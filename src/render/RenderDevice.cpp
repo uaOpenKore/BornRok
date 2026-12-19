@@ -26,6 +26,14 @@ namespace {
 // Android: budget GLES drivers (e.g. ZTE 8050) crash with a null deref inside
 // bgfx::gl::RendererContextGL::submit on the MSAA resolve/blit after the world renders (S. log), and
 // MSAA is barely visible on a phone screen anyway.
+// The settings' "OpenGL" choice (code 4): GLES on Android (bgfx has no desktop GL there), so Vulkan / OpenGL ES can
+// be picked on a phone (S. 19.12 «давай добавим вулкан для андроида»)
+#if defined(__ANDROID__)
+constexpr bgfx::RendererType::Enum kGlType = bgfx::RendererType::OpenGLES;
+#else
+constexpr bgfx::RendererType::Enum kGlType = bgfx::RendererType::OpenGL;
+#endif
+
 u32 msaaResetFlag(int samples) {
 #if defined(__ANDROID__)
     (void)samples;
@@ -197,7 +205,7 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
     if (cfg.renderer > 0 && rendererAvailable(cfg.renderer)) {  // the player's choice (Settings > Graphics)
         static const bgfx::RendererType::Enum kTypes[6] = {
             bgfx::RendererType::Count, bgfx::RendererType::Direct3D11, bgfx::RendererType::Direct3D12,
-            bgfx::RendererType::Vulkan, bgfx::RendererType::OpenGL, bgfx::RendererType::Metal};
+            bgfx::RendererType::Vulkan, kGlType, bgfx::RendererType::Metal};
         init.type = kTypes[cfg.renderer];
     }
 #if defined(_WIN32)
@@ -1108,7 +1116,7 @@ const char* RenderDevice::rendererName() const {
 bool RenderDevice::rendererAvailable(int code) {
     static const bgfx::RendererType::Enum kTypes[6] = {
         bgfx::RendererType::Count, bgfx::RendererType::Direct3D11, bgfx::RendererType::Direct3D12,
-        bgfx::RendererType::Vulkan, bgfx::RendererType::OpenGL, bgfx::RendererType::Metal};
+        bgfx::RendererType::Vulkan, kGlType, bgfx::RendererType::Metal};
     if (code == 0) return true;
     if (code < 0 || code > 5) return false;
     bgfx::RendererType::Enum list[bgfx::RendererType::Count];
@@ -1119,7 +1127,11 @@ bool RenderDevice::rendererAvailable(int code) {
 }
 
 const char* RenderDevice::rendererLabel(int code) {
+#if defined(__ANDROID__)
+    static const char* const kNames[6] = {"Auto", "D3D11", "D3D12", "Vulkan", "OpenGL ES", "Metal"};
+#else
     static const char* const kNames[6] = {"Auto", "D3D11", "D3D12", "Vulkan", "OpenGL", "Metal"};
+#endif
     return (code >= 0 && code <= 5) ? kNames[code] : "Auto";
 }
 

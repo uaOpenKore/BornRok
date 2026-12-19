@@ -295,8 +295,13 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         // (sprite.zip) and a 2k/4k client keeps the 1k pack as the dye guide (sprite_1k.dyeguide). Switching
         // sprite quality would otherwise download a 1.6 GB pack that is already here (S.). Adopt it instead.
         if (e.category != PatchCat::Platform) {
+            // ... including a file fetched EARLIER IN THIS RUN: texture.orig / the dye guide come first, and at 1k
+            // texture.zip / sprite.zip are the same file -- with only last run's records they were downloaded twice
+            // (S. 19.12 «по 2 раза перекачивает один и тот же файл»).
+            LocalFileMap known = oldCache;
+            for (const auto& [k, v] : newCache) known[k] = v;
             const std::string src = findLocalCopy(
-                contentCacheDir_, fs::path(e.dest).filename().string(), e.sha512, oldCache,
+                contentCacheDir_, fs::path(e.dest).filename().string(), e.sha512, known,
                 [](const std::string& p) { return Sha512::hashFileHex(p); });
             if (!src.empty() && adoptLocalCopy(src, dest)) {
                 log::info("patcher: {} taken from the local {} (same sha512, no download)", e.dest,

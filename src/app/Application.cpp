@@ -109,8 +109,8 @@ int Application::run(const AppConfig& cfg) {
     platform_.window().pixelSize(pw, ph);
 
     readEarlyConfig();
-#if !defined(CLIENT_CONSOLE) && !defined(CLIENT_UWP) && !defined(__ANDROID__) && \
-    !(defined(__APPLE__) && TARGET_OS_IPHONE)
+#if !defined(CLIENT_CONSOLE) && !defined(CLIENT_UWP) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
+    // Android too: Vulkan / OpenGL ES (S. 19.12; SDL shows it as an Android dialog).
     // S. 19.12: every start asks which renderer to run with (the ones this build/OS has + Auto); Enter/Esc = the
     // saved choice. Kept in game.cfg after loadConfig (it would read the old value back).
     {

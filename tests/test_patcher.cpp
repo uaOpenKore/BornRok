@@ -180,8 +180,8 @@ TEST_CASE(manifest_select_desktop_mixed_quality) {
     ContentSelection sel{"win-x64", false, false, "4k", "1k"};
     auto got = PatchManifest::selectForContent(all, sel);
     // root + win-x64 platform + 2 events + 4k texture + 1k sprite + 1k texture as texture.orig (no orig/ line)
-    // = 7; linux binary + the 4k sprite pack excluded.
-    CHECK(got.size() == 7);
+    // + 1k sprite as the dye guide (always, S. 19.12) = 8; linux binary + the 4k sprite pack excluded.
+    CHECK(got.size() == 8);
     int tex = 0, spr = 0, evt = 0, plat = 0, root = 0;
     for (auto& e : got) {
         if (e.kind == "texture") { ++tex; CHECK(e.quality == "4k"); }
@@ -216,16 +216,17 @@ TEST_CASE(manifest_select_mobile_skips_platform_keeps_content) {
     auto all = PatchManifest::parse(txt);
     ContentSelection sel{"android-arm", /*bundled*/ false, /*skipPlatformBinary*/ true, "1k", "1k"};
     auto got = PatchManifest::selectForContent(all, sel);
-    // root + 1k texture + 1k sprite + 1 event = 4; the android platform binary is NOT included.
-    CHECK(got.size() == 4);
+    // root + 1k texture + 1k sprite + 1 event + the same 1k packs as texture.orig / the dye guide (S. 19.12: 1k
+    // always lands there; texture.zip / sprite.zip are then taken from them) = 6; no android platform binary.
+    CHECK(got.size() == 6);
     int plat = 0, root = 0, evt = 0, q = 0;
     for (auto& e : got) {
         if (e.category == PatchCat::Platform) ++plat;
         if (e.category == PatchCat::Root) ++root;
         if (e.category == PatchCat::Events) ++evt;
-        if (e.category == PatchCat::Quality) { ++q; CHECK(e.quality == "1k"); }
+        if (e.category == PatchCat::Quality) { ++q; CHECK(e.quality == "1k" || e.quality == "orig"); }
     }
-    CHECK(plat == 0); CHECK(root == 1); CHECK(evt == 1); CHECK(q == 2);
+    CHECK(plat == 0); CHECK(root == 1); CHECK(evt == 1); CHECK(q == 4);
 }
 
 TEST_CASE(content_quality_mobile_store) {
@@ -255,11 +256,7 @@ TEST_CASE(platform_osrelease_parse) {
 TEST_CASE(manifest_orig_textures_above_1k) {
     const std::string txt = "orig/texture_orig.zip ee mo\n4k/texture.zip aa m\n1k/texture.zip cc m\n";
     auto all = PatchManifest::parse(txt);
-    {  // 1k textures are the originals: no second copy
-        ContentSelection s1{"win-x64", false, false, "1k", "1k"};
-        for (auto& e : PatchManifest::selectForContent(all, s1)) CHECK(e.dest != kOrigTexturesDest);
-    }
-    for (const char* q : {"4k"}) {
+    for (const char* q : {"1k", "4k"}) {  // texture.orig at every quality (S. 19.12)
         ContentSelection sel{"win-x64", false, false, q, "1k"};
         int orig = 0;
         for (auto& e : PatchManifest::selectForContent(all, sel))
@@ -304,8 +301,17 @@ TEST_CASE(manifest_orig_falls_back_to_1k_textures) {
         }
         CHECK(io >= 0 && it > io);
     }
-    ContentSelection s1{"win-x64", false, false, "1k", "1k"};
-    for (auto& e : PatchManifest::selectForContent(all, s1)) CHECK(e.dest != kOrigTexturesDest);
+    {  // 1k too (S. 19.12 «текстуры 1к -- в texture.orig»): texture.orig first, texture.zip (same sha) after it
+        ContentSelection s1{"win-x64", false, false, "1k", "1k"};
+        auto got = PatchManifest::selectForContent(all, s1);
+        int io = -1, it = -1;
+        for (int i = 0; i < static_cast<int>(got.size()); ++i) {
+            if (got[i].dest == kOrigTexturesDest) io = i;
+            else if (got[i].kind == "texture") it = i;
+        }
+        CHECK(io >= 0 && it > io);
+        CHECK(got[io].sha512 == got[it].sha512);
+    }
     ContentSelection sb{"", true, false, "4k", "1k"};
     for (auto& e : PatchManifest::selectForContent(all, sb)) CHECK(e.dest != kOrigTexturesDest);
 }
@@ -332,18 +338,25 @@ TEST_CASE(manifest_select_2k_sprite_adds_1k_dyeguide_first) {
     CHECK(got[guide].serverPath == "1k/sprite.zip");
     CHECK(got[guide].kind == "sprite-dyeguide");
     CHECK(got[spr].quality == "2k");
-    CHECK(got.size() == 4);  // data + 1k texture + 2k sprite + guide
+    CHECK(got.size() == 5);  // data + 1k texture + its texture.orig (S. 19.12) + 2k sprite + guide
 }
 
-TEST_CASE(manifest_select_dyeguide_only_when_needed) {
-    // 1k sprites: the pack itself has the .spr -> no guide.
+TEST_CASE(manifest_select_dyeguide_always) {
+    // S. 19.12 «спрайты 1к должны качаться в файл sprite_1k.dyeguide»: the 1k pack is the guide at every quality,
+    // before the sprite pack (at 1k sprite.zip has the same sha512 and is taken from it).
     const std::string txt = "2k/sprite.zip bb m\n1k/sprite.zip dd m\n4k/sprite.zip dd m\n";
     auto all = PatchManifest::parse(txt);
-    ContentSelection s1{"win-x64", false, false, "1k", "1k"};
-    for (auto& e : PatchManifest::selectForContent(all, s1)) CHECK(e.dest != kDyeGuideDest);
-    // 4k pack == the 1k file (same sha512, 4k not generated yet) -> it has the .spr -> no guide.
-    ContentSelection s4{"win-x64", false, false, "1k", "4k"};
-    for (auto& e : PatchManifest::selectForContent(all, s4)) CHECK(e.dest != kDyeGuideDest);
+    for (const char* q : {"1k", "2k", "4k"}) {
+        ContentSelection sq{"win-x64", false, false, "1k", q};
+        auto got = PatchManifest::selectForContent(all, sq);
+        int guide = -1, spr = -1;
+        for (int i = 0; i < static_cast<int>(got.size()); ++i) {
+            if (got[i].dest == kDyeGuideDest) guide = i;
+            else if (got[i].kind == "sprite") spr = i;
+        }
+        CHECK(guide >= 0 && spr > guide);
+        CHECK(got[guide].sha512 == "dd");
+    }
     // A manifest without a 1k sprite row -> nothing to guide with.
     auto only2k = PatchManifest::parse("2k/sprite.zip bb m\n");
     ContentSelection s2{"win-x64", false, false, "1k", "2k"};

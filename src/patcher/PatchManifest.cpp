@@ -140,15 +140,16 @@ std::vector<PatchEntry> PatchManifest::selectForContent(const std::vector<PatchE
                 if (sel.bundled) break;
                 if (e.kind == "texture" && e.quality == sel.textureQuality) out.push_back(e);
                 else if (e.kind == "sprite" && e.quality == sel.spriteQuality) out.push_back(e);
-                // the originals give the WebP textures their alpha; 1k textures ARE the originals
-                else if (e.kind == "texture-orig" && sel.textureQuality != "1k") out.push_back(e);
+                // the originals (texture.orig) at every quality (S. 19.12: «текстуры 1к -- в texture.orig»)
+                else if (e.kind == "texture-orig") out.push_back(e);
                 break;
         }
     }
-    // Textures above 1k with no orig/ line in the manifest (the live downloads.list 18.12 has none): the 1k
-    // texture pack IS the originals, so it comes along as texture.orig (S. 18.12: "патчер не докачал пакет
-    // текстур 1к, для 4к текстур, он должен был скачаться в texture.orig").
-    if (!sel.bundled && sel.textureQuality != "1k" &&
+    // The 1k texture pack IS the originals: it is always fetched as texture.orig, at 1k too (S. 18.12 / 19.12:
+    // «текстуры 1к -- в texture.orig»), right before the chosen pack. At 1k the chosen texture.zip then has the
+    // same sha512 and the runner takes it from texture.orig (a hard link): one download, one copy on disk, and
+    // a switch 1k <-> 4k never fetches the 1k pack again.
+    if (!sel.bundled &&
         std::none_of(out.begin(), out.end(), [](const PatchEntry& e) { return e.kind == "texture-orig"; })) {
         for (const PatchEntry& e : all)
             if (e.category == PatchCat::Quality && e.kind == "texture" && e.quality == "1k") {
@@ -164,15 +165,16 @@ std::vector<PatchEntry> PatchManifest::selectForContent(const std::vector<PatchE
                 break;
             }
     }
-    // Sprites above 1k are WebP: the 1k pack comes along as the dye guide, under its own name, right before
-    // the sprite pack so the patcher can adopt a local 1k sprite.zip as the guide before 2k replaces it.
-    if (!sel.bundled && sel.spriteQuality != "1k") {
+    // The 1k sprite pack is always fetched as the dye guide (sprite_1k.dyeguide; S. 19.12 «спрайты 1к должны
+    // качаться в файл sprite_1k.dyeguide»), right before the sprite pack: 2k/4k dye from it, and at 1k
+    // sprite.zip is taken from it (same sha512, a hard link) -- one download whatever the quality.
+    if (!sel.bundled) {
         const PatchEntry* oneK = nullptr;
         for (const PatchEntry& e : all)
             if (e.category == PatchCat::Quality && e.kind == "sprite" && e.quality == "1k") oneK = &e;
         auto chosen = std::find_if(out.begin(), out.end(),
                                    [](const PatchEntry& e) { return e.kind == "sprite"; });
-        if (oneK && chosen != out.end() && chosen->sha512 != oneK->sha512) {
+        if (oneK && chosen != out.end()) {
             PatchEntry guide = *oneK;
             guide.dest = kDyeGuideDest;
             guide.kind = "sprite-dyeguide";

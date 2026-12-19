@@ -112,13 +112,32 @@ bool PatchRunner::applyFile(const std::string& part, const std::string& dest) {
         // (ec ignored: if dest didn't exist, nothing to move.)
     } else {
         fs::remove(dest, ec);                // so rename succeeds on Windows when dest exists
+        if (ec && fs::exists(dest)) {
+            // Windows will not delete a pack the running client has open (the VFS maps it), but it renames it.
+            // Move it aside (removed on the next run) -- NEVER copy over it: it may be a hard link shared with
+            // another name (a 1k texture.zip adopted as texture.orig), and writing into it rewrote both
+            // (S. 19.12: texture.orig = the 4k pack, 2.75 GB, same time as texture.zip).
+            ec.clear();
+            const std::string aside = dest + ".old";
+            fs::remove(aside, ec);
+            ec.clear();
+            fs::rename(dest, aside, ec);
+            if (ec) {
+                log::warn("patcher: {} is in use and cannot be moved aside ({}) -- kept, retried next run", dest,
+                          ec.message());
+                return false;
+            }
+        }
+        ec.clear();
     }
     fs::create_directories(fs::path(dest).parent_path(), ec);
+    ec.clear();
     fs::rename(part, dest, ec);
-    if (ec) {  // cross-device or locked: fall back to copy
+    if (ec && !fs::exists(dest)) {  // cross-device: copy into a NEW file (dest is gone, so no shared inode)
         ec.clear();
-        fs::copy_file(part, dest, fs::copy_options::overwrite_existing, ec);
-        fs::remove(part, ec);
+        fs::copy_file(part, dest, fs::copy_options::none, ec);
+        std::error_code ec2;
+        fs::remove(part, ec2);
     }
     return !ec;
 }
@@ -131,6 +150,14 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
 
     // Clean a leftover self-update backup from a previous run.
     if (!selfExe_.empty()) fs::remove(selfExe_ + ".old", ec);
+    // ... and the packs moved aside while the client had them open (applyFile)
+    if (!contentCacheDir_.empty())
+        for (fs::directory_iterator it(contentCacheDir_, ec), end; !ec && it != end; it.increment(ec))
+            if (it->path().extension() == ".old") {
+                std::error_code rm;
+                fs::remove(it->path(), rm);
+            }
+    ec.clear();
     selfUpdated_ = false;
 
     // --- 1. config ---

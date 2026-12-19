@@ -666,6 +666,9 @@ void Application::reloadExternalData() {
     // then reload the cached tables that were read at startup so the login screen and in-game UI
     // see the new content without a restart (S.: "перезагрузка всех внешних файлов").
     vfs_.clear();
+    // the patcher may have replaced texture.orig / the dye guide under the same name: open them again
+    origTexturesApplied_.clear();
+    dyeGuideDone_ = false;
     mountGameData();
     reloadClientInfo();
     uiSkin_.init(vfs_);

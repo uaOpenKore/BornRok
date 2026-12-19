@@ -27474,6 +27474,16 @@ void GameScene::render(Application& app) {
             if (uin.hit(listX, listTop, listW, listBot - listTop) && uin.wheel != 0.0f)
                 refScroll_ = std::clamp(refScroll_ - uin.wheel * rowH * 3.0f, 0.0f, maxLS);
             refScroll_ = std::clamp(refScroll_, 0.0f, maxLS);
+            if (maxLS > 0.0f) {  // the list's scrollbar (S. 19.12)
+                const float tx = listX + listW - 9.0f, trY = listTop + 2.0f, trH = listBot - listTop - 4.0f;
+                const float th = std::max(20.0f, trH * trH / (trH + maxLS));
+                refListSb_ = static_cast<int>(refScroll_);
+                auto thumbY = [&] { return trY + (trH - th) * static_cast<float>(refListSb_) / maxLS; };
+                scrollbarInput(uin, uin.hit(tx, trY, 8.0f, trH), trY, trH, thumbY(), th, refListSb_, static_cast<int>(maxLS));
+                if (sbDrag_ == &refListSb_) refScroll_ = static_cast<float>(refListSb_);
+                ui::panel(sb, tx, trY, 7.0f, trH, ui::rgba(0, 0, 0, 30));
+                ui::panel(sb, tx, thumbY(), 7.0f, th, ui::rgba(0x82, 0x94, 0xC8, 220));
+            }
             const int first = static_cast<int>(refScroll_ / rowH);
             for (int i = first; i < static_cast<int>(rows.size()); ++i) {
                 const float ry = listTop + 2.0f + i * rowH - refScroll_;
@@ -27501,8 +27511,9 @@ void GameScene::render(Application& app) {
             std::vector<std::pair<int, u32>> links;  // (tab, id) per clickable line
             // the picture at the card's top right (S. 19.12): the monster's sprite, the item's collection art, the
             // location's minimap; it stays put while the card scrolls, the lines beside it shrink to pass it
-            const float picBox = std::min(150.0f, cardW * 0.35f);
-            const float picX = cardX + cardW - picBox, picY = cardTop + (refTab_ == 1 ? 26.0f : 0.0f);  // under 'Description'
+            // a location's minimap twice the size (S. 19.12); left of the card's scrollbar
+            const float picBox = refTab_ == 2 ? std::min(300.0f, cardW * 0.45f) : std::min(150.0f, cardW * 0.35f);
+            const float picX = cardX + cardW - 14.0f - picBox, picY = cardTop;
             bool picShown = false;
             if (refTab_ == 0 && refSel_ != 0) {
                 if (refMobActorId_ != refSel_) {
@@ -27893,12 +27904,15 @@ void GameScene::render(Application& app) {
             } else if (refTab_ == 3) {
                 // ---- the element table: attack element (rows) on a defense element of the chosen level (columns)
                 line(T("dmg_table"), gold, 1.1f);
+                // the level buttons on a row of their own under the title (S. 19.12: they ran over its text)
                 for (int lv = 1; lv <= 4; ++lv) {
-                    const float lx = cardX + 300.0f + (lv - 1) * 34.0f;
-                    if (ui::button(sb, font, uin, lx, cardTop, 30.0f, 20.0f, ("Lv" + std::to_string(lv)).c_str(), 0.85f, true)) refEleLv_ = lv;
-                    if (refEleLv_ == lv) sb.draw(lx, cardTop + 19.0f, 30.0f, 2.0f, gold);
+                    const float lx = cardX + (lv - 1) * 34.0f;
+                    if (cy2 >= cardTop - 2.0f && cy2 + 22.0f <= cardBot) {
+                        if (ui::button(sb, font, uin, lx, cy2, 30.0f, 20.0f, ("Lv" + std::to_string(lv)).c_str(), 0.85f, true)) refEleLv_ = lv;
+                        if (refEleLv_ == lv) sb.draw(lx, cy2 + 19.0f, 30.0f, 2.0f, gold);
+                    }
                 }
-                cy2 += 6.0f;
+                cy2 += 22.0f + 6.0f;
                 std::string kE3[10];  // column heads: the element names cut to 3 letters (whole codepoints)
                 for (int k = 0; k < 10; ++k) {
                     const std::string& e = kEle[k];
@@ -27926,7 +27940,7 @@ void GameScene::render(Application& app) {
                     cy2 += ch0;
                 }
                 cy2 += 6.0f;
-                line("Red: more damage, blue: less, 0 or below: none / heals.", dim);
+                line(T("ele_legend"), dim);
             } else if (refSel_ == 0) {
                 line(refTab_ == 0 ? T("pick_mob") : T("pick_item"), dim);
                 line(T("hint"), dim);
@@ -27985,11 +27999,6 @@ void GameScene::render(Application& app) {
                     if (!s2.empty()) line(s2, tc);
                     if (it->effect && it->effect[0]) line(it->effect, ui::rgba(150, 220, 150, 255));
                 }
-                if (refSel_ < 65536 && ui::button(sb, font, uin, cardX + cardW - 110.0f, cardTop, 110.0f, 22.0f, T("description"), 1.0f)) {
-                    descItemId_ = static_cast<u16>(refSel_);
-                    descRefine_ = -1;
-                    for (int k = 0; k < 4; ++k) descCards_[k] = 0;
-                }
                 cy2 += 6.0f;
                 line(T("dropped_by"), gold);
                 struct By { const ref::Mob* m; int rate; int kind; };
@@ -28014,6 +28023,16 @@ void GameScene::render(Application& app) {
             if (uin.hit(cardX, cardTop, cardW, cardBot - cardTop) && uin.wheel != 0.0f)
                 refCardScroll_ = std::clamp(refCardScroll_ - uin.wheel * 40.0f, 0.0f, maxCS);
             refCardScroll_ = std::clamp(refCardScroll_, 0.0f, maxCS);
+            if (maxCS > 0.0f) {  // the card's scrollbar (S. 19.12)
+                const float tx = cardX + cardW - 8.0f, trY = cardTop, trH = cardBot - cardTop;
+                const float th = std::max(20.0f, trH * trH / (trH + maxCS));
+                refCardSb_ = static_cast<int>(refCardScroll_);
+                auto thumbY = [&] { return trY + (trH - th) * static_cast<float>(refCardSb_) / maxCS; };
+                scrollbarInput(uin, uin.hit(tx, trY, 8.0f, trH), trY, trH, thumbY(), th, refCardSb_, static_cast<int>(maxCS));
+                if (sbDrag_ == &refCardSb_) refCardScroll_ = static_cast<float>(refCardSb_);
+                ui::panel(sb, tx, trY, 7.0f, trH, ui::rgba(0, 0, 0, 30));
+                ui::panel(sb, tx, thumbY(), 7.0f, th, ui::rgba(0x82, 0x94, 0xC8, 220));
+            }
             if (!links.empty()) {
                 refTab_ = links.front().first;
                 refSel_ = links.front().second;

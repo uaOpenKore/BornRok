@@ -1517,6 +1517,7 @@ private:
     // the card's picture (S. 19.12): the selected monster's sprite, the locations' minimaps
     std::unique_ptr<CharacterActor> refMobActor_;
     u32 refMobActorId_ = 0;
+    int refListSb_ = 0, refCardSb_ = 0;  // the list / card scroll as the scrollbar drag drives it
     AsyncUiImages<std::string> refMapImgs_;
     float orbitPendAz_ = 0.0f, orbitPendPitch_ = 0.0f;  // RMB orbit not yet applied (smooth mouse turn)
     float zoomPend_ = 0.0f;  // smooth camera: zoom still to go

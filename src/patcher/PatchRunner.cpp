@@ -192,6 +192,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         // downloading (S.: "делает проверку а потом сразу done"). Now we fall through to the working
         // https://patcher.bornrok.com mirror, which serves the real list.
         if (r.ok && !PatchManifest::parse(body).empty()) {
+            log::info("patcher: downloads.list from {} ({} bytes)", url, body.size());
             manifestText = std::move(body);
             usedUrl = url;
             break;
@@ -206,6 +207,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         for (const std::string& url : cfg.manifestUrls)
             if (gdriveFileId(url).empty() && (serverBase.empty() || url.rfind("https://", 0) == 0)) serverBase = url;
     if (usedUrl.empty()) {  // no mirror reachable -> proceed to the game
+        log::warn("patcher: no mirror gave a downloads.list -- nothing checked");
         pr.phase = PatchProgress::Phase::NoManifest;
         report(pr);
         sum.skipped = true;
@@ -247,6 +249,9 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
     sel.spriteQuality = resolveQuality(spriteQuality_, contentPlat, /*isSprite=*/true);  // sprites default 1k (S.)
     const auto entries = PatchManifest::selectForContent(PatchManifest::parse(manifestText), sel);
     pr.total = static_cast<int>(entries.size());
+    log::info("patcher: {} file(s) for {} / {} (textures {}, sprites {}{}), server fallback {}", entries.size(), platform,
+              contentPlat, sel.textureQuality, sel.spriteQuality, sel.bundled ? ", bundled" : "",
+              serverBase.empty() ? usedUrl : serverBase);
 
     // Verify cache: trust (size,mtime,sha) records to skip re-hashing unchanged files.
     const std::string cachePath = (fs::path(patcherDir_) / "verify.cache").string();
@@ -282,15 +287,20 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
             if (it != oldCache.end() && it->second.size == curSize &&
                 it->second.mtime == curMtime && it->second.sha == e.sha512) {
                 newCache[e.dest] = it->second;  // still good; carry the record forward
+                log::info("patcher: [{}/{}] {} up to date (size+mtime cached)", idx, pr.total, e.dest);
                 continue;
             }
             // Cache miss/stale -> hash to be sure; on match, remember for next time.
             if (auto local = Sha512::hashFileHex(dest); local && *local == e.sha512) {
                 newCache[e.dest] = VerifyRec{curSize, curMtime, e.sha512};
+                log::info("patcher: [{}/{}] {} up to date (sha512 checked)", idx, pr.total, e.dest);
                 continue;  // already up to date
             }
         }
 
+        log::info("patcher: [{}/{}] {} -> {} needs a download ({}), sha512 {}...", idx, pr.total, e.serverPath,
+                  fs::path(dest).filename().string(), haveStat ? "local copy differs" : "missing",
+                  e.sha512.substr(0, 16));
         // The file may already be on disk under another name: the quality packs share one local name
         // (sprite.zip) and a 2k/4k client keeps the 1k pack as the dye guide (sprite_1k.dyeguide). Switching
         // sprite quality would otherwise download a 1.6 GB pack that is already here (S.). Adopt it instead.
@@ -360,11 +370,13 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
             if (r.ok) {
                 if (auto h = Sha512::hashFileHex(part); h && *h == e.sha512) { ok = true; return; }
                 why = "sha512 mismatch after resume; re-downloading full";
+                log::warn("patcher: {}: sha512 mismatch after the download, fetching it once more from zero", e.dest);
                 fs::remove(part, ec);        // discard the bad partial, fetch fresh once
                 r = download(false);
                 if (r.ok) {
                     if (auto h2 = Sha512::hashFileHex(part); h2 && *h2 == e.sha512) { ok = true; return; }
                     why = "sha512 mismatch";
+                    log::warn("patcher: {}: sha512 mismatch again", e.dest);
                     fs::remove(part, ec);    // complete but wrong -> not worth resuming
                 } else {
                     why = "download: " + r.error;  // resume=false already removed the .part
@@ -377,6 +389,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         if (!e.mirror.empty()) {
             pr.source = "Google Drive";
             report(pr);
+            log::info("patcher: {} from Google Drive {}", e.dest, e.mirror);
             fetchVerify([&](bool rs) { return net::downloadGDrive(e.mirror, part, progressCb, rs); }, false);
         }
         // 5b. Server fallback.
@@ -387,7 +400,10 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
             pr.source = hostOf(url);
             report(pr);
             fetchVerify([&](bool rs) { return net::downloadToFile(url, part, progressCb, rs); }, true);
+            if (ok) log::info("patcher: {} downloaded from our server, sha512 ok", e.dest);
             if (!ok) why += " [server " + url + "]";
+        } else {
+            log::info("patcher: {} downloaded from Google Drive, sha512 ok", e.dest);
         }
         if (!ok) {  // couldn't get a good copy -> skip; a partial .part (if any) is kept for resume
             ++pr.failed;
@@ -399,6 +415,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         pr.phase = PatchProgress::Phase::Applying;
         report(pr);
         if (applyFile(part, dest)) {
+            log::info("patcher: {} updated", dest);
             ++pr.updated;
             ++sum.updated;
             // Freshly written -> record its size+mtime so next start trusts it without hashing.
@@ -417,6 +434,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
     writeFile(listPath, manifestText);
     writeFile(cachePath, serializeVerifyCache(newCache));
 
+    log::info("patcher: done -- {} file(s), {} updated, {} failed", entries.size(), sum.updated, sum.failed);
     sum.patched = sum.updated > 0;
     pr.phase = PatchProgress::Phase::Done;
     report(pr);

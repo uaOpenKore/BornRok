@@ -7,6 +7,7 @@
 #include "world/WorldPlace.hpp"
 #include "world/WarpLinks.hpp"
 #include "render/BgfxCompat.hpp"
+#include "resource/TexDiskCache.hpp"
 #include "resource/EmbeddedReference.hpp"
 #include "resource/EmbeddedSkillTree.hpp"
 #include "game/OnlineMark.hpp"
@@ -27798,6 +27799,24 @@ void GameScene::render(Application& app) {
                         WorldSheetBuild out;
                         out.w = static_cast<int>(shW * d);
                         out.h = static_cast<int>(shH * d);
+                        // the built sheet kept in the disk texture cache (S. 19.12 «на карту мира тоже нужно сделать
+                        // кеширование»): keyed by every minimap's bytes and the layout, so a changed pack builds anew
+                        std::vector<u64> parts;
+                        parts.reserve(nTile * 2 + 2);
+                        for (std::size_t t = 0; t < nTile; ++t) {
+                            parts.push_back(files[t].empty() ? 0 : texcache::keyOf('w', files[t].data(), files[t].size(), t));
+                            parts.push_back((static_cast<u64>(static_cast<u32>(tiles[t].l * 8.0f)) << 32) ^
+                                            static_cast<u32>(tiles[t].t * 8.0f) ^ (static_cast<u64>(static_cast<u32>(tiles[t].w)) << 48));
+                        }
+                        parts.push_back(static_cast<u64>(out.w) << 32 | static_cast<u32>(out.h));
+                        const u64 sheetKey = texcache::keyOf('W', reinterpret_cast<const u8*>(parts.data()), parts.size() * sizeof(u64), 1);
+                        if (auto hit = texcache::global().get(sheetKey);
+                            hit && hit->w == out.w && hit->h == out.h && hit->rgba.size() == static_cast<std::size_t>(out.w) * out.h * 4) {
+                            out.px = std::move(hit->rgba);
+                            out.got = static_cast<int>(hit->keyed);
+                            out.cached = true;
+                            return out;
+                        }
                         struct Small { int x = 0, y = 0, w = 0, h = 0; std::vector<u8> rgba; };  // one tile, box-filtered
                         std::vector<Small> small(nTile);
                         std::atomic<std::size_t> next{0};
@@ -27862,6 +27881,12 @@ void GameScene::render(Application& app) {
                                 }
                             }
                         }
+                        texcache::Entry e;
+                        e.w = static_cast<u16>(out.w);
+                        e.h = static_cast<u16>(out.h);
+                        e.keyed = static_cast<u32>(out.got);
+                        e.rgba = out.px;
+                        texcache::global().put(sheetKey, e);
                         return out;
                     });
                 }
@@ -27870,7 +27895,8 @@ void GameScene::render(Application& app) {
                     worldSheetImg_.w = built.w;
                     worldSheetImg_.h = built.h;
                     worldSheetImg_.tex.create(static_cast<u16>(built.w), static_cast<u16>(built.h), built.px.data(), true);
-                    log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps", nTile, built.got);
+                    log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps{}", nTile, built.got,
+                              built.cached ? " (from the disk cache)" : "");
                 }
                 const bool sheet = nTile && worldSheetImg_.valid();
                 const float baseW = sheet ? static_cast<float>(shW) : 1280.0f, baseH = sheet ? static_cast<float>(shH) : 1024.0f;

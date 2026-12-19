@@ -42,7 +42,7 @@ public:
     // pack's 1.47M entries; the full index would cost hundreds of MB).
     bool open(const std::string& path, std::function<bool(const std::string&)> keep);
     void close();
-    bool isOpen() const { return stream_.is_open(); }
+    bool isOpen() const { return stream_.is_open() || pf_.isOpen(); }
 
     const std::map<std::string, ZipEntry>& entries() const { return entries_; }
     bool contains(const std::string& vpath) const;

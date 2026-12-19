@@ -131,6 +131,10 @@ bool ZipArchive::openImpl(const std::string& path) {
         close();
         return false;
     }
+    // Reads go through pf_ (Windows: FILE_SHARE_DELETE). The std::ifstream denies delete/rename on Windows, so
+    // keeping it open locked the pack against the patcher (S. 19.12: "texture.orig is in use and cannot be moved
+    // aside"). It stays only as the fallback when pf_ could not open.
+    if (pf_.isOpen()) stream_.close();
     return true;
 }
 
@@ -284,7 +288,7 @@ const ZipEntry* ZipArchive::find(const std::string& vpath) const {
 
 std::optional<std::vector<u8>> ZipArchive::read(const std::string& vpath) {
     const ZipEntry* ent = find(vpath);
-    if (ent == nullptr || !stream_.is_open()) return std::nullopt;
+    if (ent == nullptr || (!pf_.isOpen() && !stream_.is_open())) return std::nullopt;
     if (ent->method != 0 && ent->method != 8) {
         log::error("ZIP: {} unsupported compression method {}", ent->name, ent->method);
         return std::nullopt;

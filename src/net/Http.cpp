@@ -162,6 +162,13 @@ HttpResult downloadGDrive(const std::string& mirrorUrl, const std::string& destP
     // Re-fetch the interstitial page into memory to read the confirm token.
     std::string page;
     fetchToString(gdriveDirectUrl(id), page);
+    // Drive's daily per-file download cap: no confirm form, the retry below would only 404 (S. 19.12 log:
+    // "HTTP 404" on 7 packs). Say what it is; the patcher retries on a later start.
+    if (sniff.find("Quota exceeded") != std::string::npos || page.find("Quota exceeded") != std::string::npos) {
+        std::remove(destPath.c_str());
+        log::warn("patcher: Google Drive quota exceeded for {} (too many downloads of this file today)", id);
+        return {false, 0, "Google Drive quota exceeded for this file, try again later"};
+    }
     const std::string confirm = formField(page, "confirm");
     const std::string uuid = formField(page, "uuid");
     std::string url = "https://drive.usercontent.google.com/download?id=" + id + "&export=download";

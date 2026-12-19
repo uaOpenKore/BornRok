@@ -18063,7 +18063,14 @@ void GameScene::update(Application& app, double dt) {
     // ctrl+shift.
     if (worldInput && in.middlePressed && !pointerOverUi_ && app.partyMarks()) sendPartyMark(app, in);
     if (worldInput) {
-        if (in.wheel != 0.0f && !pointerOverUi_) {  // only zoom when NOT over a window — a window
+        bool overChatLog = false;  // the chat's wheel test runs further down; this zoom reads it first (S. 19.12)
+        if (in.wheel != 0.0f && !chatCollapsed_ && !menuOpen_ && !dialogOpen_ && !dead_) {
+            float fbx, fby, fbw, fbh;
+            chatBarRect(chatH, fbx, fby, fbw, fbh);
+            const float regH = static_cast<float>(chatVisLines_) * 15.0f + 4.0f;  // as the chat block below
+            overChatLog = in.hit(fbx - 2.0f, fby - regH - 2.0f, fbw + 4.0f, regH + 2.0f + fbh);
+        }
+        if (in.wheel != 0.0f && !pointerOverUi_ && !overChatLog) {  // only zoom when NOT over a window — a window
             camAnim_ = false;  // consumes the wheel to scroll its list (S.: "скрол не должен зумать")
             if (app.smoothCamera())  // uaRO-HD smooth camera: the zoom eases there (below)
                 zoomPend_ = std::clamp(zoom_ + zoomPend_ - in.wheel * 0.15f, 0.125f, 4.0f) - zoom_;

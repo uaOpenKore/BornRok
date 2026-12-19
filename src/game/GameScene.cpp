@@ -27552,7 +27552,9 @@ void GameScene::render(Application& app) {
             // location's minimap; it stays put while the card scrolls, the lines beside it shrink to pass it
             // a location's minimap twice the size (S. 19.12); left of the card's scrollbar
             const float picBox = refTab_ == 2 ? std::min(300.0f, cardW * 0.45f) : std::min(150.0f, cardW * 0.35f);
-            const float picX = cardX + cardW - 14.0f - picBox, picY = cardTop;
+            const float picX = cardX + cardW - 14.0f - picBox;
+            float picY = cardTop;
+            if (refTab_ != 2) refColEnd_ = 0.0f;
             bool picShown = false;
             if (refTab_ == 0 && refSel_ != 0) {
                 if (refMobActorId_ != refSel_) {
@@ -27565,14 +27567,71 @@ void GameScene::render(Application& app) {
                     sb.draw(picX, picY, picBox, picBox, ui::rgba(0, 0, 0, 30));
                     picShown = refMobActor_->renderFit(sb, picX + 4.0f, picY + 4.0f, picBox - 8.0f, picBox - 8.0f, 2.0f);
                 }
-            } else if ((refTab_ == 1 && refSel_ != 0) || (refTab_ == 2 && !refMap_.empty())) {
-                // data/texture/<유저인터페이스>/map/<map>.bmp for a location, as the minimap reads it
+            } else if (refTab_ == 2 && !refMap_.empty()) {
+                // a location: its minimap, then "Neighbours:" -- each neighbour's name and a 150 px minimap, in a
+                // column under it (S. 19.12); the column scrolls with the card, cut at its edges
                 static const std::string kRefMapDir =
                     "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
-                const ui::UiImage* pic = refTab_ == 1 ? itemCollection(app, refSel_)
-                                                      : refMapImgs_.get(app.vfs(), refMap_, [&] {
-                                                            return std::vector<std::string>{kRefMapDir + refMap_ + ".bmp"};
-                                                        }, /*magenta=*/true);
+                auto mapPic = [&](const std::string& m) {
+                    return refMapImgs_.get(app.vfs(), m, [&] { return std::vector<std::string>{kRefMapDir + m + ".bmp"}; },
+                                           /*magenta=*/true);
+                };
+                auto clipImg = [&](const ui::UiImage& img, float x, float y, float w, float h) {
+                    const float y0 = std::max(y, cardTop), y1 = std::min(y + h, cardBot);
+                    if (y1 <= y0 || h <= 0.0f) return;
+                    sb.draw(x, y0, w, y1 - y0, 0.0f, (y0 - y) / h, 1.0f, (y1 - y) / h, ui::color::kWhite, img.tex);
+                };
+                float colY = cardTop - refCardScroll_;
+                picY = colY;
+                if (const ui::UiImage* pic = mapPic(refMap_); pic && pic->valid() && pic->w > 0 && pic->h > 0) {
+                    const float k = std::min({picBox / static_cast<float>(pic->w), picBox / static_cast<float>(pic->h), 2.0f});
+                    const float pw = static_cast<float>(pic->w) * k, ph = static_cast<float>(pic->h) * k;
+                    clipImg(*pic, picX + (picBox - pw) * 0.5f, colY, pw, ph);
+                    colY += ph + 8.0f;
+                    picShown = true;
+                }
+                // the neighbours: where the warps lead, a map of the world sheet or one with monsters (not the
+                // houses and shops of a town)
+                std::size_t nTileN = 0;
+                int shWN = 0, shHN = 0;
+                const ref::WorldTile* tilesN = ref::worldSheet(nTileN, shWN, shHN);
+                std::vector<std::string> nbs;
+                for (std::size_t i = 0; i < nWarp; ++i) {
+                    if (refMap_ != kW[i].map || refMap_ == kW[i].to) continue;
+                    const std::string to = kW[i].to;
+                    if (std::find(nbs.begin(), nbs.end(), to) != nbs.end()) continue;
+                    bool keep = false;
+                    for (std::size_t t = 0; t < nTileN && !keep; ++t) keep = to == tilesN[t].map;
+                    for (std::size_t m = 0; m < nMob && !keep; ++m)
+                        for (int k = 0; k < kM[m].spawnN && !keep; ++k) keep = to == ref::spawns()[kM[m].spawn0 + k].map;
+                    if (keep) nbs.push_back(to);
+                }
+                if (!nbs.empty()) {
+                    if (colY >= cardTop - 2.0f && colY + 18.0f <= cardBot)
+                        font.draw(sb, picX, colY, 1.1f, ui::rgba(0, 110, 70, 255), T("neighbours"));
+                    colY += 22.0f;
+                    constexpr float kThumb = 150.0f;
+                    for (const std::string& nb : nbs) {
+                        const bool hv = colY >= cardTop && colY + 16.0f <= cardBot && uin.hit(picX, colY, picBox, 16.0f);
+                        if (colY >= cardTop - 2.0f && colY + 16.0f <= cardBot)
+                            font.draw(sb, picX, colY, 1.0f, hv ? ui::rgba(0, 150, 95, 255) : ui::rgba(30, 95, 215, 255), nb);
+                        colY += 18.0f;
+                        bool hvPic = false;
+                        if (const ui::UiImage* pn = mapPic(nb); pn && pn->valid() && pn->w > 0 && pn->h > 0) {
+                            const float k = std::min(kThumb / static_cast<float>(pn->w), kThumb / static_cast<float>(pn->h));
+                            const float pw = static_cast<float>(pn->w) * k, ph = static_cast<float>(pn->h) * k;
+                            clipImg(*pn, picX, colY, pw, ph);
+                            const float vy0 = std::max(colY, cardTop), vy1 = std::min(colY + ph, cardBot);
+                            hvPic = vy1 > vy0 && uin.hit(picX, vy0, pw, vy1 - vy0);
+                            colY += ph;
+                        }
+                        colY += 10.0f;
+                        if ((hv || hvPic) && uin.mousePressed) refNbClick_ = nb;  // its card, after this frame's drawing
+                    }
+                }
+                refColEnd_ = colY + refCardScroll_;  // in card space: the scroll range covers the column too
+            } else if (refTab_ == 1 && refSel_ != 0) {
+                const ui::UiImage* pic = itemCollection(app, refSel_);
                 if (pic && pic->valid() && pic->w > 0 && pic->h > 0) {
                     const float k = std::min({picBox / static_cast<float>(pic->w), picBox / static_cast<float>(pic->h), 2.0f});
                     const float pw = static_cast<float>(pic->w) * k, ph = static_cast<float>(pic->h) * k;
@@ -27580,7 +27639,7 @@ void GameScene::render(Application& app) {
                     picShown = true;
                 }
             }
-            const float picBot = picShown ? picY + picBox + 4.0f : cardTop;
+            const float picBot = refTab_ == 2 ? refColEnd_ - refCardScroll_ : picShown ? picY + picBox + 4.0f : cardTop;
             auto line = [&](const std::string& s, u32 col, float sc = 1.0f, int linkTab = -1, u32 linkId = 0) {
                 // beside the picture: a line too long for the room left shrinks to fit
                 if (cy2 < picBot && cy2 + 16.0f * sc > picY) {
@@ -28113,6 +28172,7 @@ void GameScene::render(Application& app) {
                          b.m->spawnN ? tc : dim, 1.0f, 0, b.m->id);
                 }
             }
+            if (refTab_ == 2) cy2 = std::max(cy2, refColEnd_ - refCardScroll_);  // the neighbours' column, when longer
             const float cardH = cy2 + refCardScroll_ - cardTop;
             const float maxCS = std::max(0.0f, cardH - (cardBot - cardTop));
             if (uin.hit(cardX, cardTop, cardW, cardBot - cardTop) && uin.wheel != 0.0f)
@@ -28127,6 +28187,11 @@ void GameScene::render(Application& app) {
                 if (sbDrag_ == &refCardSb_) refCardScroll_ = static_cast<float>(refCardSb_);
                 ui::panel(sb, tx, trY, 7.0f, trH, ui::rgba(0, 0, 0, 30));
                 ui::panel(sb, tx, thumbY(), 7.0f, th, ui::rgba(0x82, 0x94, 0xC8, 220));
+            }
+            if (!refNbClick_.empty()) {  // a neighbour in the column: its card
+                refMap_ = std::move(refNbClick_);
+                refNbClick_.clear();
+                refCardScroll_ = 0.0f;
             }
             if (!links.empty()) {
                 refTab_ = links.front().first;

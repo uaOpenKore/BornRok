@@ -26058,7 +26058,8 @@ void GameScene::render(Application& app) {
                         const bool has = !eqSets_[n].empty();
                         ui::bevel(sb, sx0, sy0, setSz, setSz, h ? 1 : has ? 2 : 0);
                         const std::string num = std::to_string(n + 1);
-                        font.draw(sb, sx0 + (setSz - font.width(num, 0.7f)) * 0.5f, sy0 + 1.0f, 0.7f,
+                        font.draw(sb, std::round(sx0 + (setSz - font.width(num, 0.7f)) * 0.5f),  // centred both ways (S. 19.12)
+                                  std::round(sy0 + (setSz - font.lineHeight(0.7f)) * 0.5f), 0.7f,
                                   has && !h ? ui::color::kWhite : ui::color::kWinText, num);
                         if (h) {
                             setHit = true;

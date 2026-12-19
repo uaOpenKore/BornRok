@@ -270,6 +270,7 @@ bool Platform::pump(InputState& state) {
     state.escape = state.resized = false;
     state.text.clear();
     state.keyBackspace = state.keyEnter = state.keyTab = state.keyDelete = false;
+    state.altEnter = false;
     state.keyLeft = state.keyRight = state.keyUp = state.keyDown = false;
     state.keyHome = state.keyEnd = state.keyInsert = false;
     state.hotkeyRow = state.hotkeyCol = -1;
@@ -342,7 +343,11 @@ bool Platform::pump(InputState& state) {
                     case SDLK_ESCAPE:    state.escape = true; break;
                     case SDLK_BACKSPACE: state.keyBackspace = true; break;
                     case SDLK_RETURN:
-                    case SDLK_KP_ENTER:  state.keyEnter = true; break;
+                    case SDLK_KP_ENTER:
+                        // Alt+Enter toggles fullscreen and is NOT an Enter (no chat send / dialog confirm)
+                        if (e.key.mod & SDL_KMOD_ALT) { if (!e.key.repeat) state.altEnter = true; }
+                        else state.keyEnter = true;
+                        break;
                     case SDLK_TAB:       state.keyTab = true; break;
                     case SDLK_DELETE:    state.keyDelete = true; break;
                     case SDLK_LEFT:      state.keyLeft = true; state.leftHeld = true; break;

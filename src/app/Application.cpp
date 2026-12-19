@@ -357,6 +357,12 @@ int Application::run(const AppConfig& cfg) {
 
         if (input_.resized) render_.resize(input_.width, input_.height);
 
+        if (input_.altEnter) {  // Alt+Enter: windowed <-> fullscreen, kept in game.cfg like the Settings toggle
+            fullscreen_ = !fullscreen_;
+            platform_.window().setFullscreen(fullscreen_);
+            saveConfig();
+        }
+
         // Apply the saved per-axis stick inversion (GamePad Setup) at the source, before any scene reads
         // the pad, so movement / camera / cursor / menu-nav all see the corrected axes (#102/#115).
         if (padInvertLX_) input_.pad.lx = -input_.pad.lx;

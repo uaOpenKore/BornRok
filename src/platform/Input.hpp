@@ -30,6 +30,7 @@ struct InputState {
     // Edge-triggered keys: true only on the frame they are pressed (or repeated).
     bool keyBackspace = false;
     bool keyEnter = false;
+    bool altEnter = false;   // Alt+Enter: windowed <-> fullscreen (S. 19.12); keyEnter stays false then
     bool keyTab = false;
     bool keyDelete = false;
     bool keyLeft = false;

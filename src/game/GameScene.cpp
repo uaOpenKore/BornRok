@@ -3372,10 +3372,11 @@ void GameScene::noteSkillShout(u32 gid, u16 skillId) {
 }
 
 void GameScene::playWorldSfx(Application& app, const std::string& name, const Vec3& at, float gain) {
-    // Fades with the distance in cells (a world unit is 2 cells): full by the char, 30 % at 40 cells -- the server's
-    // view range -- and out by 57 (S. 17.12 «сервер показывает мобов на 40 клеток ... очень много шума ... 40 клеток,
+    // Fades with the distance in cells (a world unit is 2 cells): full by the char, 15 % at 40 cells -- the server's
+    // view range -- and out by 47 (S. 17.12 «сервер показывает мобов на 40 клеток ... очень много шума ... 40 клеток,
     // моб должен шуметь до 30% звука»). It counted 5 world units a cell, so a mob 40 cells off was still at 83 %.
-    constexpr float kFadeCells = 40.0f, kFadeTo = 0.3f;
+    // Twice the fade since (S. 19.12 «на 40 клетках было 15% а не 30%»): 15 % at 40 cells, out by 47.
+    constexpr float kFadeCells = 40.0f, kFadeTo = 0.15f;
     const float dx = at.x - playerPos_.x, dz = at.z - playerPos_.z;
     const float cells = std::sqrt(dx * dx + dz * dz) * 2.0f;
     const float atten = 1.0f - (1.0f - kFadeTo) * cells / kFadeCells;

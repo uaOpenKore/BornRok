@@ -5933,8 +5933,9 @@ void GameScene::pumpStream(Application& app) {
                         // every swing (and stacked at high ASPD), looked like a skill barrage -- "очень
                         // сильный для простого удара" (S.). Original RO shows only the swing + flinch +
                         // damage number on a normal hit; the spark stays on skills (0x1de) where it fits.
-                        if (combatAct && (lucky ? haveDst : haveSrc)) {
-                            const Vec3& at = lucky ? dstPos : srcPos;
+                        // Over the one HIT (the target), as the official client; it flew out of the attacker (S. 19.12).
+                        if (combatAct && haveDst) {
+                            const Vec3& at = dstPos;
                             for (int h = 0; h < numHits; ++h) {
                                 DamageText d;
                                 d.pos = Vec3{at.x, at.y + 2.2f, at.z};  // over the head, not mid-sprite (S.)
@@ -5984,11 +5985,11 @@ void GameScene::pumpStream(Application& app) {
                                 }
                             }
                         }
-                        // Dual-wield / katar: the left-hand hit is a SECOND number over the attacker
+                        // Dual-wield / katar: the left-hand hit is a SECOND number over the target
                         // (S.: "катар бьёт правой потом левой -> 2 дамага"), yellow like a double hit.
-                        if (combatAct && ad.damage2 > 0 && haveSrc) {
+                        if (combatAct && ad.damage2 > 0 && haveDst) {
                             DamageText d2;
-                            d2.pos = Vec3{srcPos.x, srcPos.y + 2.2f, srcPos.z};
+                            d2.pos = Vec3{dstPos.x, dstPos.y + 2.2f, dstPos.z};  // over the target too (S. 19.12)
                             // The left hand lands after the right one, its wait scaled by the swing's pace (S.:
                             // "задержка должна зависеть от АСПД"; the client's 350 ms at the slowest swing).
                             d2.born = time_ + numDelay + leftDelay;  // with the left hand's blow (ASPD-paced)

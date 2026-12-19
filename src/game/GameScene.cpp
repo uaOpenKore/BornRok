@@ -29029,18 +29029,16 @@ void GameScene::render(Application& app) {
             const float cx = bx + 8.0f, tabY = by + kSkinTitleH + 2.0f;
             const std::string kGTabs[6] = {tr("guild.tab_info"), tr("guild.tab_members"), tr("guild.tab_position"),
                                                  tr("guild.tab_skill"), tr("guild.tab_expel"), tr("guild.tab_notice")};
-            const float tabW = (gw - 16.0f) / 6.0f, tabH = 20.0f;
+            const float tabW = (gw - 16.0f) / 6.0f, tabH = 18.0f;  // the inventory's height
             for (int i = 0; i < 6; ++i) {
                 const float tx = cx + static_cast<float>(i) * tabW;
                 const bool sel = guildTab_ == i;
-                ui::panel(sb, tx, tabY, tabW - 2.0f, tabH,
-                          sel ? ui::rgba(238, 238, 248, 255) : ui::rgba(198, 198, 210, 255));
-                ui::border(sb, tx, tabY, tabW - 2.0f, tabH, ui::rgba(110, 110, 125, 255), 1.0f);
-                {  // centred both ways, 1 px larger (S. 18.12); shrunk only if a translation would not fit
-                    const float ts = std::min(0.8f + 1.0f / (16.0f * Font::kSizeFactor),
-                                              (tabW - 6.0f) / std::max(1.0f, font.width(kGTabs[i], 1.0f)));
-                    font.draw(sb, tx + (tabW - 2.0f - font.width(kGTabs[i], ts)) * 0.5f, tabY + (tabH - 8.0f * ts) * 0.5f,
-                              ts, ui::color::kWinText, kGTabs[i]);
+                // the inventory's tab look (S. 19.12): flat button / selected fill, dim text unless selected
+                ui::panel(sb, tx + 1.0f, tabY, tabW - 2.0f, tabH, sel ? ui::color::kWinSelect : ui::color::kWinButton);
+                {  // the inventory's 1.2 text, shrunk only if a translation would not fit
+                    const float ts = std::min(1.2f, (tabW - 6.0f) / std::max(1.0f, font.width(kGTabs[i], 1.0f)));
+                    font.draw(sb, tx + (tabW - font.width(kGTabs[i], ts)) * 0.5f, tabY + (tabH - font.lineHeight(ts)) * 0.5f,
+                              ts, sel ? ui::color::kWinText : ui::color::kWinTextDim, kGTabs[i]);
                 }
                 if (uin.mousePressed && uin.hit(tx, tabY, tabW - 2.0f, tabH)) {
                     guildTab_ = i;

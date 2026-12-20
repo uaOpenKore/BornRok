@@ -26897,7 +26897,7 @@ void GameScene::render(Application& app) {
             } else {
                 const float dw = 300.0f, pad = 12.0f, sc = 1.1f, lh = font.lineHeight(sc);
                 const float maxW = dw - pad * 2.0f;
-                std::string body = stripColorCodes(app.itemDb().description(descItemId_));
+                std::string body = localizeItemDesc(stripColorCodes(app.itemDb().description(descItemId_)));
                 if (body.empty()) body = "(no description)";
                 // Hard-break on the table's '\n', greedy word-wrap each segment to the box width.
                 std::vector<std::string> lines;
@@ -27103,7 +27103,7 @@ void GameScene::render(Application& app) {
                 if (cardDescId_ != 0) {
                     const float cw = 280.0f, cpad = 12.0f, csc = 1.05f, clh = font.lineHeight(csc);
                     const float cmaxW = cw - cpad * 2.0f;
-                    std::string cbody = stripColorCodes(app.itemDb().description(cardDescId_));
+                    std::string cbody = localizeItemDesc(stripColorCodes(app.itemDb().description(cardDescId_)));
                     if (cbody.empty()) cbody = "(no description)";
                     std::vector<std::string> clines;
                     std::string ccur, cword;

@@ -5,9 +5,12 @@
 #include "resource/EmbeddedReference.hpp"
 
 #include <cstdlib>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "core/Lang.hpp"
 #include "core/Log.hpp"
 #include "resource/CardIllust.hpp"
 #include "resource/Vfs.hpp"
@@ -372,6 +375,251 @@ std::string ItemDb::cardIllustPath(u32 id) const {
     if (const char* spr = cardIllustSprite(id))
         return "data/texture/" + kUiDir + "/cardbmp/ill_" + spr + "_card.bmp";
     return {};
+}
+
+
+namespace {
+// English (lower case) -> idesc.* key, longest first so "weapon class" wins over "class"
+const std::pair<const char*, const char*> kDescLabels[] = {
+    {"required base level", "idesc.reqlevel"},
+    {"applicable jobs", "idesc.jobs"},
+    {"attack strength", "idesc.atk"},
+    {"applicable job", "idesc.jobs"},
+    {"required level", "idesc.reqlevel"},
+    {"required lvl.", "idesc.reqlevel"},
+    {"head position", "idesc.location"},
+    {"required lvl", "idesc.reqlevel"},
+    {"required lv.", "idesc.reqlevel"},
+    {"weapon class", "idesc.wclass"},
+    {"weapon level", "idesc.wlevel"},
+    {"defense rate", "idesc.def"},
+    {"required lv", "idesc.reqlevel"},
+    {"weapon type", "idesc.wclass"},
+    {"compound on", "idesc.compound"},
+    {"item class", "idesc.class"},
+    {"weapon lvl", "idesc.wlevel"},
+    {"weapon lv.", "idesc.wlevel"},
+    {"weapon lv", "idesc.wlevel"},
+    {"location", "idesc.location"},
+    {"position", "idesc.location"},
+    {"property", "idesc.element"},
+    {"defence", "idesc.def"},
+    {"defense", "idesc.def"},
+    {"element", "idesc.element"},
+    {"weight", "idesc.weight"},
+    {"attack", "idesc.atk"},
+    {"class", "idesc.class"},
+    {"slots", "idesc.slot"},
+    {"jobs", "idesc.jobs"},
+    {"type", "idesc.class"},
+    {"matk", "idesc.matk"},
+    {"slot", "idesc.slot"},
+    {"job", "idesc.jobs"},
+    {"def", "idesc.def"},
+    {"atk", "idesc.atk"},
+};
+const std::pair<const char*, const char*> kDescValues[] = {
+    {"one-handed staff", "idesc.staff"},
+    {"one handed staff", "idesc.staff"},
+    {"one handed sword", "idesc.sword"},
+    {"all transcendent job classes", "idesc.alltrans"},
+    {"all transcendent classes", "idesc.alltrans"},
+    {"all transcendent jobs", "idesc.alltrans"},
+    {"transcendent classes", "idesc.transcendent"},
+    {"musical instrument", "idesc.instrument"},
+    {"transcendent jobs", "idesc.transcendent"},
+    {"two-handed sword", "idesc.sword2"},
+    {"two handed sword", "idesc.sword2"},
+    {"one-handed sword", "idesc.sword"},
+    {"two-handed spear", "idesc.spear2"},
+    {"two handed spear", "idesc.spear2"},
+    {"two-handed staff", "idesc.staff2"},
+    {"two handed staff", "idesc.staff2"},
+    {"grenade launcher", "idesc.grenade"},
+    {"all transcendent", "idesc.alltrans"},
+    {"throwing weapon", "idesc.throwing"},
+    {"cute pet armor", "idesc.petarmor"},
+    {"two-handed axe", "idesc.axe2"},
+    {"two handed axe", "idesc.axe2"},
+    {"one-handed axe", "idesc.axe"},
+    {"huuma shuriken", "idesc.huuma"},
+    {"transcendent", "idesc.transcendent"},
+    {"monster egg", "idesc.egg"},
+    {"taming item", "idesc.taming"},
+    {"gatling gun", "idesc.gatling"},
+    {"all classes", "idesc.alljobs"},
+    {"instrument", "idesc.instrument"},
+    {"projectile", "idesc.ammo"},
+    {"head gear", "idesc.headgear"},
+    {"accessory", "idesc.accessory"},
+    {"pet armor", "idesc.petarmor"},
+    {"every job", "idesc.alljobs"},
+    {"headgear", "idesc.headgear"},
+    {"footgear", "idesc.shoes"},
+    {"revolver", "idesc.revolver"},
+    {"all jobs", "idesc.alljobs"},
+    {"costume", "idesc.costume"},
+    {"pet egg", "idesc.egg"},
+    {"garment", "idesc.garment"},
+    {"manteau", "idesc.garment"},
+    {"knuckle", "idesc.knuckle"},
+    {"shotgun", "idesc.shotgun"},
+    {"neutral", "idesc.neutral"},
+    {"all job", "idesc.alljobs"},
+    {"classes", "idesc.classword"},
+    {"helmet", "idesc.headgear"},
+    {"armour", "idesc.armor"},
+    {"shield", "idesc.shield"},
+    {"weapon", "idesc.weapon"},
+    {"dagger", "idesc.dagger"},
+    {"middle", "idesc.middle"},
+    {"poison", "idesc.poison"},
+    {"shadow", "idesc.shadow"},
+    {"undead", "idesc.undead"},
+    {"except", "idesc.except"},
+    {"bullet", "idesc.bullet"},
+    {"pistol", "idesc.revolver"},
+    {"bottom", "idesc.lower"},
+    {"armor", "idesc.armor"},
+    {"shoes", "idesc.shoes"},
+    {"arrow", "idesc.arrow"},
+    {"sword", "idesc.sword"},
+    {"spear", "idesc.spear"},
+    {"staff", "idesc.staff"},
+    {"katar", "idesc.katar"},
+    {"huuma", "idesc.huuma"},
+    {"rifle", "idesc.rifle"},
+    {"upper", "idesc.upper"},
+    {"lower", "idesc.lower"},
+    {"water", "idesc.water"},
+    {"earth", "idesc.earth"},
+    {"ghost", "idesc.ghost"},
+    {"class", "idesc.classword"},
+    {"card", "idesc.card"},
+    {"helm", "idesc.headgear"},
+    {"mace", "idesc.mace"},
+    {"claw", "idesc.knuckle"},
+    {"whip", "idesc.whip"},
+    {"book", "idesc.book"},
+    {"fire", "idesc.fire"},
+    {"wind", "idesc.wind"},
+    {"holy", "idesc.holy"},
+    {"dark", "idesc.shadow"},
+    {"only", "idesc.only"},
+    {"jobs", "idesc.jobsword"},
+    {"axe", "idesc.axe"},
+    {"rod", "idesc.staff"},
+    {"bow", "idesc.bow"},
+    {"mid", "idesc.middle"},
+    {"all", "idesc.alljobs"},
+    {"top", "idesc.upper"},
+    {"and", "idesc.and"},
+    {"job", "idesc.jobsword"},
+};
+
+char lowerAscii(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
+bool wordChar(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
+// `w` (lower case) at s[i], case-insensitively, as whole words
+bool wordAt(const std::string& s, std::size_t i, const char* w) {
+    std::size_t n = 0;
+    for (; w[n]; ++n)
+        if (i + n >= s.size() || lowerAscii(s[i + n]) != w[n]) return false;
+    if (i > 0 && wordChar(s[i - 1])) return false;
+    return i + n >= s.size() || !wordChar(s[i + n]);
+}
+// A label at s[i] followed by spaces and ':': its key, `end` past the ':'
+const char* labelAt(const std::string& s, std::size_t i, std::size_t& end) {
+    for (const auto& [w, key] : kDescLabels) {
+        if (!wordAt(s, i, w)) continue;
+        std::size_t j = i + std::char_traits<char>::length(w);
+        while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
+        if (j < s.size() && s[j] == ':') {
+            end = j + 1;
+            return key;
+        }
+    }
+    return nullptr;
+}
+std::string trOr(const char* key, const std::string& english) {
+    std::string t = tr(key);
+    return t == key ? english : t;
+}
+// `jobsCont`: this line may go on from a "Jobs:" line ("All Jobs" / "except Novice" on the next one)
+std::string localizeLine(const std::string& line, bool& jobsCont) {
+    std::size_t start = 0;
+    while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) ++start;
+    std::size_t end = 0;
+    const char* first = labelAt(line, start, end);
+    if (!first) {
+        // the next line of a job list ("except Novice", "Merchant and Thief Classes"): every word a capitalised name
+        // or one of ours; a line of prose ("A hefty book with ...") stays as written
+        const bool cont = jobsCont;
+        jobsCont = false;
+        if (!cont) return line;
+        for (std::size_t i = start; i < line.size();) {
+            if (!wordChar(line[i])) {
+                ++i;
+                continue;
+            }
+            bool ours = false;
+            for (const auto& [w, key] : kDescValues)
+                if (wordAt(line, i, w)) {
+                    ours = true;
+                    break;
+                }
+            if (!ours && !(line[i] >= 'A' && line[i] <= 'Z')) return line;
+            while (i < line.size() && wordChar(line[i])) ++i;
+        }
+    }
+    jobsCont = false;
+    std::string out = line.substr(0, start);
+    for (std::size_t i = start; i < line.size();) {
+        if (const char* key = labelAt(line, i, end)) {
+            jobsCont = std::string_view(key) == "idesc.jobs";
+            const std::string t = tr(key);
+            out += t == key ? line.substr(i, end - i) : t + ":";
+            i = end;
+            if (t != key && i < line.size() && line[i] != ' ' && line[i] != '\t') out += ' ';  // "Jobs:Ninja"
+            continue;
+        }
+        const char* vkey = nullptr;
+        std::size_t vlen = 0;
+        for (const auto& [w, key] : kDescValues)
+            if (wordAt(line, i, w)) {
+                vkey = key;
+                vlen = std::char_traits<char>::length(w);
+                break;
+            }
+        if (vkey) {
+            out += trOr(vkey, line.substr(i, vlen));
+            i += vlen;
+            continue;
+        }
+        const std::size_t w0 = i;  // the rest of this word as written (a job name, a number)
+        if (wordChar(line[i]))
+            while (i < line.size() && wordChar(line[i])) ++i;
+        else
+            ++i;
+        out.append(line, w0, i - w0);
+    }
+    return out;
+}
+}  // namespace
+
+std::string localizeItemDesc(const std::string& text) {
+    if (tr("idesc.weight") == "idesc.weight") return text;  // no keys in this language: the English as it is
+    std::string out;
+    out.reserve(text.size() + 64);
+    std::size_t p = 0;
+    bool jobsCont = false;
+    for (;;) {
+        const std::size_t nl = text.find('\n', p);
+        out += localizeLine(text.substr(p, nl == std::string::npos ? std::string::npos : nl - p), jobsCont);
+        if (nl == std::string::npos) break;
+        out += '\n';
+        p = nl + 1;
+    }
+    return out;
 }
 
 } // namespace uaro

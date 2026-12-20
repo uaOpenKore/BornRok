@@ -94,4 +94,10 @@ private:
     std::unordered_map<u32, std::string> cardPrefix_;   // cardId -> prefix word (cardprefixnametable.txt)
 };
 
+// The stat lines of an item description in the client's language (S. 2026-12-20 «уровень оружия, профессии, класс
+// оружия - эти надписи можно перевести?»): a line starting with a known label ("Weight :", "Weapon Level:", "Jobs:")
+// gets its labels and the short values after them (item types, positions, elements, "All Jobs / except") from the
+// idesc.* keys; the prose and the job names stay as written. A language without the keys keeps the English.
+std::string localizeItemDesc(const std::string& text);
+
 } // namespace uaro

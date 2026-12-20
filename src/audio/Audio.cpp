@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <future>
+#include <memory>
 #include <cctype>
 #include <cmath>
 #include <unordered_map>
@@ -52,6 +53,26 @@ namespace uaro {
 
 #if defined(CLIENT_WITH_AUDIO)
 namespace {
+// A looping stream fed by SDL's audio thread itself (S. 20.12: «звук поддергивается под нагрузками … должен
+// играться в отдельном потоке»): the device asks for what it needs and gets the next bytes of the loop, so the
+// game thread never has to keep it topped up -- a long frame can't starve it, and no whole-track copy ever
+// holds the stream's lock while the device mixes. The buffer outlives the stream (destroyed first).
+struct LoopFeed {
+    const Uint8* data = nullptr;
+    int bytes = 0, pos = 0, frame = 1;
+};
+void SDLCALL feedLoop(void* user, SDL_AudioStream* s, int additional, int /*total*/) {
+    auto* f = static_cast<LoopFeed*>(user);
+    if (!f || !f->data || f->bytes <= 0) return;
+    additional += 4096;  // a little ahead of the ask
+    additional -= additional % f->frame;
+    while (additional > 0) {
+        const int n = std::min(additional, f->bytes - f->pos);
+        SDL_PutAudioStreamData(s, f->data + f->pos, n);
+        f->pos = (f->pos + n) % f->bytes;
+        additional -= n;
+    }
+}
 // A fully decoded, interleaved PCM buffer plus the spec describing it.
 struct Pcm {
     std::vector<float> f32;     // interleaved samples (SFX / ambients)
@@ -230,6 +251,7 @@ struct Audio::Impl {
     // BGM: a single bound stream re-fed from the fully decoded (S16, half the memory of F32) track.
     SDL_AudioStream* bgmStream = nullptr;
     std::vector<short> bgmPcm;     // interleaved S16, kept alive for looping
+    LoopFeed bgmFeed;              // the audio thread's place in bgmPcm
     SDL_AudioSpec bgmSpec{};
     std::string bgmPath;           // currently-playing track (so playBgm() is a no-op if unchanged)
     std::future<BgmDecoded> bgmPending;               // the track decoding on a worker
@@ -239,6 +261,7 @@ struct Audio::Impl {
     struct Amb {
         Pcm pcm;
         SDL_AudioStream* stream = nullptr;  // bound looping stream while audible, else null
+        std::unique_ptr<LoopFeed> feed = std::make_unique<LoopFeed>();  // stays put when the vector moves
         Vec3 pos;
         float range = 30.0f, volume = 1.0f;
     };
@@ -327,11 +350,18 @@ struct Audio::Impl {
         }
     }
 
-    // Keep a looping stream fed: append one more copy of the buffer when less than half a loop is
-    // still queued. (SDL has no native loop; this is gapless enough for ambience/BGM.)
-    static void topUp(SDL_AudioStream* s, const void* data, int bytes) {
-        if (bytes > 0 && SDL_GetAudioStreamQueued(s) < bytes / 2)
-            SDL_PutAudioStreamData(s, data, bytes);
+    // Make a bound stream that loops `bytes` of `data` from the audio thread; `feed` must stay put while it lives.
+    SDL_AudioStream* makeLooping(const SDL_AudioSpec& src, const void* data, int bytes, LoopFeed& feed) {
+        feed.data = static_cast<const Uint8*>(data);
+        feed.bytes = bytes;
+        feed.pos = 0;
+        feed.frame = std::max(1, static_cast<int>(SDL_AUDIO_FRAMESIZE(src)));
+        feed.bytes -= feed.bytes % feed.frame;
+        SDL_AudioStream* s = SDL_CreateAudioStream(&src, &devSpec);
+        if (!s) return nullptr;
+        SDL_SetAudioStreamGetCallback(s, feedLoop, &feed);
+        if (!SDL_BindAudioStream(dev, s)) { SDL_DestroyAudioStream(s); return nullptr; }
+        return s;
     }
 #endif
 
@@ -629,6 +659,8 @@ bool Audio::init() {
         log::warn("audio: SDL_INIT_AUDIO failed: {}", SDL_GetError());
         return false;
     }
+    // a device buffer of ~40 ms (S. 20.12, the sound jerked under load): room for the audio thread to be late a little
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "2048");
     impl_->dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
     if (impl_->dev == 0) {
         log::warn("audio: SDL_OpenAudioDevice failed: {}", SDL_GetError());
@@ -649,10 +681,7 @@ bool Audio::init() {
 void Audio::update() {
     if (!impl_->ready) return;
     // Keep the looping BGM topped up so it never runs dry (works in every scene, incl. login).
-    impl_->startPendingBgm();
-    if (impl_->bgmStream && !impl_->bgmPcm.empty())
-        Impl::topUp(impl_->bgmStream, impl_->bgmPcm.data(),
-                    static_cast<int>(impl_->bgmPcm.size() * sizeof(short)));
+    impl_->startPendingBgm();  // the loop itself is fed from the audio thread (feedLoop)
     std::erase_if(impl_->bgmAbandoned, [](std::future<BgmDecoded>& f) {
         return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
     });
@@ -769,10 +798,9 @@ void Audio::Impl::startPendingBgm() {
     bgmSpec.format = SDL_AUDIO_S16;
     bgmSpec.channels = d.channels;
     bgmSpec.freq = d.freq;
-    bgmStream = makeBound(bgmSpec);
+    bgmStream = makeLooping(bgmSpec, bgmPcm.data(), static_cast<int>(bgmPcm.size() * sizeof(short)), bgmFeed);
     if (!bgmStream) { bgmPcm.clear(); return; }
     SDL_SetAudioStreamGain(bgmStream, (bgmOn ? bgmVol : 0.0f) * masterVol);
-    SDL_PutAudioStreamData(bgmStream, bgmPcm.data(), static_cast<int>(bgmPcm.size() * sizeof(short)));
 }
 
 void Audio::stopBgm() {
@@ -820,14 +848,11 @@ void Audio::updateListener(const Vec3& listenerPos) {
             continue;
         }
         if (!a.stream) {  // entered range -> (re)start the loop
-            a.stream = impl_->makeBound(a.pcm.spec);
-            if (a.stream)
-                SDL_PutAudioStreamData(a.stream, a.pcm.f32.data(),
-                                       static_cast<int>(a.pcm.f32.size() * sizeof(float)));
+            a.stream = impl_->makeLooping(a.pcm.spec, a.pcm.f32.data(),
+                                          static_cast<int>(a.pcm.f32.size() * sizeof(float)), *a.feed);
         }
         if (!a.stream) continue;
         SDL_SetAudioStreamGain(a.stream, std::clamp(a.volume * atten * sfxBus * impl_->masterVol, 0.0f, 1.0f));
-        Impl::topUp(a.stream, a.pcm.f32.data(), static_cast<int>(a.pcm.f32.size() * sizeof(float)));
     }
 }
 

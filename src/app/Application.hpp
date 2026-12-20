@@ -169,7 +169,7 @@ public:
     // Not for 1k content (S.: «для тех кто играет на 1к ... не нужно»): sprites / textures each only above 1k.
     bool lazyUpscale() const;
     // The machine qualifies (S. 20.12 «апскейл нужен для видеокарт где 4+ГБ, и для пк с больше 8 гб»): a build with
-    // the upscale, 4 GB+ video memory and 8 GB+ RAM. Else the setting is hidden and the upscale stays off.
+    // the upscale, 4 GB+ video memory and more than 8 GB RAM. Else the setting is hidden and the upscale stays off.
     bool upscaleEligible() const;
     void setLazyUpscale(bool on);
     int upscaleCacheGb() const { return upscaleCacheGb_; }  // 30 / 60 / 100 / 200 (S. 20.12, default 60)

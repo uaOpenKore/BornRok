@@ -1422,15 +1422,16 @@ void Application::setCameraFade(bool on) {
 bool Application::upscaleEligible() const {
     if (!upscale::available()) return false;
     if (upscaleHw_ < 0) {
-        // totals as the OS / driver report them: an "8 GB" PC shows ~7.7 GB, a "4 GB" card ~3.9 GB
+        // totals as the OS / driver report them: a "4 GB" card shows ~3.9 GB. RAM strictly over 8 GB (S. 20.12: «если в
+        // компе 8 гб, то не нужно»): an 8 GB PC reports up to ~8 GB, the next size (12 / 16 GB) ~11.7 / 15.6
         const MemInfo mi = readMemInfo();
         const bgfx::Stats* st = bgfx::getStats();
         const double ramGb = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) / 1048576.0 : 0.0;
         const double vramGb = st && st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1073741824.0 : 0.0;
         if (ramGb <= 0.0 || vramGb <= 0.0) return false;  // not known yet (before the first frame): asked again later
-        upscaleHw_ = ramGb >= 7.5 && vramGb >= 3.75 ? 1 : 0;
+        upscaleHw_ = ramGb > 8.5 && vramGb >= 3.75 ? 1 : 0;
         log::info("upscale: RAM {:.1f} GB, video memory {:.1f} GB -> lazy upscale {}", ramGb, vramGb,
-                  upscaleHw_ ? "available" : "off (needs 8 GB RAM and a 4 GB video card)");
+                  upscaleHw_ ? "available" : "off (needs more than 8 GB RAM and a 4 GB video card)");
     }
     return upscaleHw_ == 1;
 }

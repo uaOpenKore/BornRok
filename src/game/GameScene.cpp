@@ -11506,7 +11506,10 @@ void GameScene::placeNeighbors(Application& app) {
             std::chrono::steady_clock::time_point t0;
             ~DockMs() { acc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
         } dockMs{placeMsDock_, td};
-        if (!sm.rot) {  // a turned one lies edge to edge, whole (no seam is made with it)
+        // A turned one lies edge to edge, whole (no seam is made with it); so does any beside a current map with no rim
+        // (not on the world sheet: an interior, a dungeon -- no seam is cut there, startSeams leaves it all as loaded,
+        // and docking moved the neighbour's uncut edge over our rooms, S. 20.12 payon_in02 + pay_arche).
+        if (!sm.rot && !od.rim.empty()) {
             const int wo = static_cast<int>(od.gnd.width()), ho = static_cast<int>(od.gnd.height());
             const int wn = static_cast<int>(nd.gnd.width()), hn = static_cast<int>(nd.gnd.height());
             const float ddx = t.x + wn * 0.5f - wo * 0.5f, ddz = t.z + hn * 0.5f - ho * 0.5f;  // centres, world

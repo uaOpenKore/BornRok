@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "render/SamplerFilter.hpp"
+#include "render/Texture.hpp"  // texup::reset: a handle's lazy x2 goes with it
 
 namespace uaro::shared_tex {
 
@@ -74,6 +75,7 @@ bgfx::TextureHandle publish(const std::string& key, bgfx::TextureHandle h, u64 b
     std::lock_guard<std::mutex> lk(g_mu);
     const auto it = g_byKey.find(key);
     if (it != g_byKey.end()) {  // uploaded by another map meanwhile (or resident free): theirs, ours goes
+        texup::reset(h);
         bgfx::destroy(h);
         unfree(it->second);
         ++it->second.refs;
@@ -113,6 +115,7 @@ u64 evictFree(u64 bytes, usize count, usize* freedCount) {
         }
         Entry e = it->second;
         unfree(it->second);
+        texup::reset(e.h);
         bgfx::destroy(e.h);
         g_keyOf.erase(e.h.idx);
         g_byKey.erase(it);

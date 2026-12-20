@@ -9,6 +9,8 @@
 #include "core/Log.hpp"
 #include "render/SamplerFilter.hpp"  // g_waterRipples
 #include "render/SharedTextures.hpp"
+#include "render/Texture.hpp"  // texup: the water frames' lazy x2
+#include "upscale/Upscaler.hpp"
 #include "render/Shader.hpp"
 #include "world/MapData.hpp"
 
@@ -43,6 +45,16 @@ bgfx::TextureHandle frameTexture(const Image* img) {
 // The frames are the same for every map with that water type: shared (S. 16.12: «все ассеты должны идти через кеш»;
 // 0.0.294 log: 31 MB of frames per map with water). By the frame's place in the animation.
 std::string frameKey(int type, usize i) { return shared_tex::key('w', std::to_string(type) + "#" + std::to_string(i)); }
+
+// Shared under its place in the animation; the one kept (not another map's same frame) goes to the lazy x2 with the
+// location's textures (S. 20.12).
+bgfx::TextureHandle publishFrame(int type, usize i, bgfx::TextureHandle t, const Image& img) {
+    const bgfx::TextureHandle p = shared_tex::publish(frameKey(type, i), t, img.rgba.size());
+    if (p.idx == t.idx)
+        texup::adopt(p, img.rgba.data(), static_cast<u16>(img.width), static_cast<u16>(img.height), texup::kWrap,
+                     upscale::kPrioMap);
+    return p;
+}
 
 std::string frameName(int type, int nn) {
     char name[32];
@@ -268,8 +280,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     }
     const auto add = [&](const Image* img) {  // uploaded and shared under its place in the animation
         const bgfx::TextureHandle t = frameTexture(img);
-        if (bgfx::isValid(t))
-            frames_.push_back(shared_tex::publish(frameKey(type, frames_.size()), t, img ? img->rgba.size() : 0));
+        if (bgfx::isValid(t)) frames_.push_back(publishFrame(type, frames_.size(), t, *img));
     };
     if (frames_.size() >= 32) {
         if (pre) pre->clear();
@@ -357,7 +368,7 @@ void WaterRenderer::pumpFrames(u64& budgetBytes) {
         const u64 bytes = img.rgba.size();
         bgfx::TextureHandle t = frameTexture(&img);
         if (bgfx::isValid(t))  // the animation cycles the frames in so far; shared with the other maps of that type
-            frames_.push_back(shared_tex::publish(frameKey(type_, frames_.size()), t, bytes));
+            frames_.push_back(publishFrame(type_, frames_.size(), t, img));
         budgetBytes = budgetBytes > bytes ? budgetBytes - bytes : 0;
     }
 }
@@ -431,14 +442,14 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
         bgfx::setVertexBuffer(0, vbh_);
         bgfx::setIndexBuffer(ibh_, rs, rc);
     }
-    bgfx::setTexture(0, sampler_, frames_[frame]);
+    bgfx::setTexture(0, sampler_, texup::resolve(frames_[frame]));
     bgfx::setUniform(fade_, fade);
     if (newShader_) {
         // The reflection sampler (slot 1) must ALWAYS be bound (DX11 requires every declared sampler
         // set); in modes 0/1 the shader ignores it. Use the reflection texture when a mirror pass ran
         // this frame (modes 2/3 with a valid target), else a water frame as a harmless stand-in.
         const bool haveRefl = refl.mode >= 2 && bgfx::isValid(refl.reflectTex) && refl.reflectReady;
-        bgfx::setTexture(1, reflSampler_, haveRefl ? refl.reflectTex : frames_[frame]);
+        bgfx::setTexture(1, reflSampler_, haveRefl ? refl.reflectTex : texup::resolve(frames_[frame]));
         const int shaderMode = haveRefl ? refl.mode : (refl.mode == 1 ? 1 : 0);  // drop to Light/Off if no RT
         const float rp[4] = {static_cast<float>(shaderMode), refl.reflectivity,
                              refl.flipY ? 1.0f : 0.0f, refl.ripple};

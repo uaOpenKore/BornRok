@@ -9,6 +9,8 @@
 #include "formats/Gr2.hpp"
 #include "formats/ImageIO.hpp"
 #include "render/Shader.hpp"  // load_program
+#include "render/Texture.hpp"  // texup: the lazy x2 of the model textures
+#include "upscale/Upscaler.hpp"
 
 namespace uaro {
 
@@ -131,7 +133,10 @@ void Gr2Models::destroy() {
     cache_.clear();
     clips_.clear();
     for (bgfx::TextureHandle t : ownedTex_)
-        if (bgfx::isValid(t)) bgfx::destroy(t);
+        if (bgfx::isValid(t)) {
+            texup::reset(t);  // and its lazy x2
+            bgfx::destroy(t);
+        }
     ownedTex_.clear();
     auto kill = [](bgfx::UniformHandle& u) { if (bgfx::isValid(u)) { bgfx::destroy(u); u = BGFX_INVALID_HANDLE; } };
     kill(sampler_); kill(nrmSampler_); kill(nrmParams_); kill(lightDir_); kill(lightColor_);
@@ -220,7 +225,11 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
             static_cast<u16>(img->width), static_cast<u16>(img->height), false, 1,
             bgfx::TextureFormat::RGBA8, flags,
             bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
-        if (bgfx::isValid(h)) ownedTex_.push_back(h);
+        if (bgfx::isValid(h)) {
+            texup::adopt(h, img->rgba.data(), static_cast<u16>(img->width), static_cast<u16>(img->height),
+                         texup::kWrapAniso, upscale::kPrioMap);  // the lazy x2 (S. 20.12)
+            ownedTex_.push_back(h);
+        }
         return bgfx::isValid(h) ? h : white_;
     };
 
@@ -248,7 +257,12 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
                 static_cast<u16>(img->width), static_cast<u16>(img->height), false, 1,
                 bgfx::TextureFormat::RGBA8, flags,
                 bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
-            if (bgfx::isValid(h)) { ownedTex_.push_back(h); return h; }
+            if (bgfx::isValid(h)) {
+                texup::adopt(h, img->rgba.data(), static_cast<u16>(img->width), static_cast<u16>(img->height),
+                             texup::kWrapAniso, upscale::kPrioMap);  // the lazy x2 (S. 20.12)
+                ownedTex_.push_back(h);
+                return h;
+            }
         }
         return BGFX_INVALID_HANDLE;
     };
@@ -268,7 +282,11 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
             static_cast<u16>(img.width), static_cast<u16>(img.height), false, 1,
             bgfx::TextureFormat::RGBA8, flags,
             bgfx::copy(img.rgba.data(), static_cast<u32>(img.rgba.size())));
-        if (bgfx::isValid(h)) ownedTex_.push_back(h);
+        if (bgfx::isValid(h)) {
+            texup::adopt(h, img.rgba.data(), static_cast<u16>(img.width), static_cast<u16>(img.height),
+                         texup::kWrapAniso, upscale::kPrioMap);  // the lazy x2 (S. 20.12)
+            ownedTex_.push_back(h);
+        }
         return bgfx::isValid(h) ? h : white_;
     };
 
@@ -429,7 +447,7 @@ void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfs
         // Guild-flag cloth: the owning guild's server-sent emblem overrides the placeholder texture (#5).
         const bgfx::TextureHandle diff = (m.emblem && bgfx::isValid(emblemTex))
                                              ? emblemTex
-                                             : (bgfx::isValid(m.tex) ? m.tex : white_);
+                                             : (bgfx::isValid(m.tex) ? texup::resolve(m.tex) : white_);
         bgfx::setTexture(0, sampler_, diff);
         bgfx::setTexture(1, nrmSampler_, flatNrm_);
         bgfx::setUniform(nrmParams_, np);
@@ -524,7 +542,7 @@ void Gr2Models::drawAnimated(Application& app, bgfx::ViewId view, const std::str
         }
         const bgfx::TextureHandle diff = (m.emblem && bgfx::isValid(emblemTex))
                                              ? emblemTex
-                                             : (bgfx::isValid(m.tex) ? m.tex : white_);
+                                             : (bgfx::isValid(m.tex) ? texup::resolve(m.tex) : white_);
         bgfx::setTexture(0, sampler_, diff);
         bgfx::setTexture(1, nrmSampler_, flatNrm_);
         bgfx::setUniform(nrmParams_, np);

@@ -13,7 +13,7 @@ namespace uaro::upscaletex {
 namespace {
 constexpr usize kUploadsPerFrame = 6;
 
-void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, bool smooth) {
+void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio) {
     // too small to gain anything (1x1 placeholders, tiny glyph-like bits)
     if (w < 8 || hgt < 8 || static_cast<u32>(w) * hgt < 256) return;
     const bgfx::Caps* caps = bgfx::getCaps();
@@ -25,12 +25,12 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, boo
     const u8* px = static_cast<const u8*>(rgba);
     upscale::Job j;
     j.group = upscale::kUi;
-    j.tag = std::to_string(h.idx) + ":" + std::to_string(gen) + ":" + (smooth ? "1" : "0");
+    j.tag = std::to_string(h.idx) + ":" + std::to_string(gen) + ":" + std::to_string(mode);
     j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(upscale::modelKey()) << 40));
     j.rgba.assign(px, px + n);
     j.w = w;
     j.h = hgt;
-    j.prio = upscale::kPrioFx;  // icons and effects: after the location, its units and other players
+    j.prio = prio >= 0 ? prio : upscale::kPrioFx;  // default: icons and effects, after the location and its units
     svc.push(std::move(j));
 }
 }  // namespace
@@ -46,13 +46,16 @@ void pump() {
     done.clear();
     upscale::Service::get().takeDone(upscale::kUi, done, kUploadsPerFrame);
     for (upscale::Done& d : done) {
-        unsigned idx = 0, gen = 0, smooth = 0;
-        if (std::sscanf(d.tag.c_str(), "%u:%u:%u", &idx, &gen, &smooth) != 3 || idx > 0xffff) continue;
+        unsigned idx = 0, gen = 0, mode = 0;
+        if (std::sscanf(d.tag.c_str(), "%u:%u:%u", &idx, &gen, &mode) != 3 || idx > 0xffff) continue;
         texup::Slot* s = texup::slot(static_cast<u16>(idx));
         if (s->gen != gen) continue;  // that texture is gone (or its handle holds another one now)
         const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;
         if (d.e.w == 0 || d.e.h == 0 || d.e.rgba.size() != n) continue;
-        const u64 flags = smooth ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP) : BGFX_SAMPLER_POINT;
+        const u64 flags = mode == texup::kClamp       ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP)
+                          : mode == texup::kWrap      ? BGFX_SAMPLER_NONE
+                          : mode == texup::kWrapAniso ? (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC)
+                                                      : BGFX_SAMPLER_POINT;
         const bgfx::TextureHandle up = bgfx::createTexture2D(d.e.w, d.e.h, false, 1, bgfx::TextureFormat::RGBA8, flags,
                                                              bgfx::copy(d.e.rgba.data(), static_cast<u32>(n)));
         if (!bgfx::isValid(up)) continue;  // refused: the original stays

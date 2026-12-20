@@ -30,8 +30,11 @@ inline std::vector<Slot>& slots() {
     return s;
 }
 inline bool g_any = false;  // any x2 in: handle() looks
-// Opt-in sites (Texture::createUp) hand the pixels here; set by the game layer while the upscale is on.
-inline void (*g_queue)(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, bool smooth) = nullptr;
+// How the x2 is sampled: as the original was created.
+enum Mode : u8 { kPoint = 0, kClamp = 1, kWrap = 2, kWrapAniso = 3 };
+// Opt-in sites (Texture::createUp, adopt) hand the pixels here; set by the game layer while the upscale is on.
+// prio: upscale::Prio, -1 = icons and effects (kPrioFx).
+inline void (*g_queue)(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio) = nullptr;
 inline Slot* slot(u16 idx) {
     auto& s = slots();
     if (idx >= s.size()) s.resize(static_cast<usize>(idx) + 1);
@@ -47,6 +50,13 @@ inline void reset(bgfx::TextureHandle h) {  // the texture under this handle is 
         s->up = BGFX_INVALID_HANDLE;
         s->bytes = 0;
     }
+}
+// A texture made with bgfx::createTexture2D directly (water, effect glows, GR2 models, S. 20.12): hand its pixels to
+// the upscale. Its owner binds texup::resolve(h) and calls texup::reset(h) before bgfx::destroy(h).
+inline void adopt(bgfx::TextureHandle h, const void* rgba, u16 w, u16 hgt, u8 mode, int prio = -1) {
+    if (!bgfx::isValid(h)) return;
+    reset(h);  // a new texture under this handle
+    if (g_queue) g_queue(h, slot(h.idx)->gen, rgba, w, hgt, mode, prio);
 }
 inline bgfx::TextureHandle resolve(bgfx::TextureHandle h) {
     if (!g_any || !bgfx::isValid(h)) return h;
@@ -95,7 +105,8 @@ public:
     // place once ready, same logical size (S. 20.12).
     void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false) {
         create(w, h, rgba8, smooth);
-        if (texup::g_queue && bgfx::isValid(handle_)) texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h, smooth);
+        if (texup::g_queue && bgfx::isValid(handle_))
+            texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h, smooth ? texup::kClamp : texup::kPoint, -1);
     }
 
     // Create an EMPTY, updatable RGBA8 texture (no initial data). This matters on D3D11: a texture

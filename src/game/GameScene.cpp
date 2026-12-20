@@ -2885,7 +2885,10 @@ void GameScene::destroySpritePass() {
     if (bgfx::isValid(spriteFade_)) bgfx::destroy(spriteFade_);
     if (bgfx::isValid(particleTex_)) bgfx::destroy(particleTex_);  // coded skill-effect glow texture
     for (bgfx::TextureHandle t : fxTextures_)  // coded-effect textures (Particle.fxTex)
-        if (bgfx::isValid(t)) bgfx::destroy(t);
+        if (bgfx::isValid(t)) {
+            texup::reset(t);  // and their lazy x2
+            bgfx::destroy(t);
+        }
     fxTextures_.clear();
     spriteProg_ = BGFX_INVALID_HANDLE;
     spriteLitProg_ = BGFX_INVALID_HANDLE;
@@ -12717,7 +12720,12 @@ int GameScene::codedFxTexId(Application& app, const char* effName, bool flipV, b
                 static_cast<u16>(dec->width), static_cast<u16>(dec->height), false, 1,
                 bgfx::TextureFormat::RGBA8, flags,
                 bgfx::copy(dec->rgba.data(), static_cast<u32>(dec->rgba.size())));
-            if (bgfx::isValid(h)) { fxTextures_.push_back(h); idx = static_cast<int>(fxTextures_.size()) - 1; }
+            if (bgfx::isValid(h)) {
+                texup::adopt(h, dec->rgba.data(), static_cast<u16>(dec->width), static_cast<u16>(dec->height),
+                             texup::kClamp);  // the lazy x2 (S. 20.12)
+                fxTextures_.push_back(h);
+                idx = static_cast<int>(fxTextures_.size()) - 1;
+            }
         }
     codedFxTex_[effName] = idx;
     return idx;
@@ -13426,7 +13434,7 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
         bgfx::TextureHandle ptex = particleTex_;
         if (p.fxTex >= 0 && static_cast<usize>(p.fxTex) < fxTextures_.size() &&
             bgfx::isValid(fxTextures_[p.fxTex]))
-            ptex = fxTextures_[p.fxTex];
+            ptex = texup::resolve(fxTextures_[p.fxTex]);
         if (!verts.empty() && (ptex.idx != runTex.idx || p.alphaBlend != runAlpha)) flush();
         if (exhausted) return;
         runTex = ptex;
@@ -14896,8 +14904,8 @@ void GameScene::setGuildEmblem(const net::GuildEmblem& e) {
         applyMagentaKey(*dec);
         img.w = static_cast<int>(dec->width);
         img.h = static_cast<int>(dec->height);
-        img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                       dec->rgba.data(), /*smooth=*/false);
+        img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),  // + the lazy x2 (S. 20.12)
+                         dec->rgba.data(), /*smooth=*/false);
     }
     if (!img.valid()) return;
     if (auto old = guildEmblems_.find(e.guildId); old != guildEmblems_.end()) {

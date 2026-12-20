@@ -75,6 +75,11 @@
 
 namespace uaro {
 
+// A unit in Hiding / Cloaking / Chase Walk / GM-invisible (option 0x2 / 0x4 / 0x4000 / 0x40) is not drawn, named
+// or picked, as the client does (rbl EntityState: alpha 0) (S. 20.12: «клиент не скрывает мобов в клоакинге или хайде»).
+static bool hiddenUnit(const MapActor& a) { return (a.info.option & 0x4046u) != 0; }
+
+
 // Baked quest id->title table (resource/EmbeddedQuestTitles.cpp). Declared at namespace scope (a
 // block-scope extern would bind ::embedded_quest_titles in the GLOBAL namespace and fail to link).
 extern const std::string& embedded_quest_titles();
@@ -2968,6 +2973,7 @@ u32 GameScene::pickActor(int mx, int my, float mag, bool beyond) const {
     };
     for (const auto& kv : actors_) {
         const MapActor& a = kv.second;
+        if (hiddenUnit(a)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
         if (a.beyond.empty() == beyond) continue;  // beyond a portal: only when asked for (a click walks there first)
         // 3D Granny models (flags/guardians) have NO sprite metrics, so the sprite path below skips
         // them and they can't be clicked. Give them a fixed world-space click box around the cell so a
@@ -16186,6 +16192,7 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
             if (best) return best;
             float bd = 1e30f;
             for (const auto& [gid, a] : actors_) {
+                if (hiddenUnit(a)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
                 if (!alive(gid) || !near(a.pos, 15.0f)) continue;
                 if (app.tabSkipPassive() && !isAggressiveClass(a.info.class_)) continue;  // uaRO-HD option
                 const float dx = a.pos.x - playerPos_.x, dz = a.pos.z - playerPos_.z;
@@ -16217,6 +16224,7 @@ void GameScene::activateSkill(Application& app, u16 id, u16 level) {
                 u32 best = 0;
                 int bestN = 0;
                 for (const auto& [gid, a] : actors_) {
+                    if (hiddenUnit(a)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
                     if (!alive(gid) || !near(a.pos, 15.0f)) continue;
                     int n = 0;  // monsters within ~2 cells of this one (itself included)
                     for (const auto& [g2, b] : actors_) {
@@ -16666,6 +16674,7 @@ void GameScene::drawHotbar(Application& app) {
                 u32 best = 0;
                 float bd = 1e30f;
                 for (auto& kv : actors_) {
+                    if (hiddenUnit(kv.second)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
                     if (!isMobActor(kv.first) || kv.second.dyingUntil > 0) continue;
                     const float mdx = kv.second.pos.x - playerPos_.x, mdz = kv.second.pos.z - playerPos_.z;
                     const float d = mdx * mdx + mdz * mdz;
@@ -20730,6 +20739,7 @@ void GameScene::render(Application& app) {
             if (shadow_.ready()) {
                 for (auto& kv : actors_) {
                     MapActor& a = kv.second;
+                    if (hiddenUnit(a)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
                     if (!a.sprite.ready() || a.info.class_ == 45 || a.dyingUntil > 0 || a.sitting)
                         continue;
                     shadow_.draw(0, a.pos.x, a.pos.y, a.pos.z);
@@ -20759,6 +20769,7 @@ void GameScene::render(Application& app) {
             drawAuras(app, pass, /*ground=*/true);
             for (auto& kv : actors_) {
                 MapActor& a = kv.second;
+                if (hiddenUnit(a)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
                 if (!a.sprite.ready()) continue;
                 // A .gr2 3D actor (guardian/emperium/flag/...) is drawn by the gr2 model pass, never as a
                 // 2D sprite. If a stale sprite lingered on this gid (e.g. a race where an early spawn
@@ -23175,6 +23186,7 @@ void GameScene::render(Application& app) {
     if (haveVp) {
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
+            if (hiddenUnit(a)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
             if (a.sprite.ready() && billboards) continue;  // drawn as a billboard in 3D
             // A gr2 3D actor has no 2D sprite by design (drawn by the gr2 model pass), so it would fail
             // the ready() test and get this grey 6x12 placeholder bar at its feet -- the "серый пенёк"
@@ -23682,6 +23694,7 @@ void GameScene::render(Application& app) {
         std::vector<Cand> cands;
         const u32 self = app.session().accountId;
         for (const auto& [gid, a] : actors_) {
+            if (hiddenUnit(a)) continue;  // hiding / cloaked / chase walk / invisible: not shown (S. 20.12)
             if (gid == self || gid == attackTarget_ || gid == plateGid_ || !a.beyond.empty() || a.dyingUntil > 0 ||
                 !a.sprite.ready())
                 continue;

@@ -27,6 +27,7 @@
 #include "render/SpriteBatch.hpp"
 #include "render/Xbr.hpp"
 #include "core/BcEncode.hpp"
+#include "render/TexCompress.hpp"
 #include "upscale/Upscaler.hpp"
 #include "resource/BodyPalRemap.hpp"
 #include "resource/ExeNameTable.hpp"
@@ -1402,14 +1403,15 @@ void queueSpriteUpscale(const std::string& skey, const std::vector<u8>& rgba, in
     upscale::Job j;
     j.group = upscale::kSprites;
     j.tag = skey;
-    const bool bc7 = upscale::g_bc7.load() && (w % 2) == 0 && (h % 2) == 0;  // x2 / x4: whole 4x4 blocks
+    const u8 bcf = (w % 2) == 0 && (h % 2) == 0 ? upscale::g_upFmt.load() : u8(0);  // x2 / x4: whole 4x4 blocks
+    const bool bc7 = bcf != 0;  // BC7, or BC3 on a GPU without it
     j.key = texcache::keyOf('S', rgba.data(), rgba.size(),
-                            (u64(w) << 32) ^ (u64(h) << 16) ^ upscale::modelKey() ^ (u64(bc7) << 60));
+                            (u64(w) << 32) ^ (u64(h) << 16) ^ upscale::modelKey() ^ (u64(bcf) << 60));
     if (bc7)
-        j.finish = [](texcache::Entry& e) {  // kept and uploaded as BC7 (S. 20.12 «Б»), on the upscale thread
+        j.finish = [bcf](texcache::Entry& e) {  // kept and uploaded as BC7 / BC3 (S. 20.12 «Б»), on the upscale thread
             if (e.rgba.empty() || (e.w % 4) != 0 || (e.h % 4) != 0) return;
-            e.chain = bc::encodeChain(e.rgba, e.w, e.h, bc::Format::BC7);
-            e.fmt = static_cast<u8>(bc::Format::BC7);
+            e.chain = bc::encodeChain(e.rgba, e.w, e.h, static_cast<bc::Format>(bcf));
+            e.fmt = bcf;
             e.rgba.clear();
         };
     j.rgba = rgba;
@@ -1684,11 +1686,11 @@ void CharacterActor::beginFrame() {
         for (auto& d : upDone) {
             auto it = s_frameTex.find(d.tag);
             const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;
-            const bool isBc7 = d.e.fmt == static_cast<u8>(bc::Format::BC7) &&
+            const bool isBc7 = (d.e.fmt == static_cast<u8>(bc::Format::BC7) || d.e.fmt == static_cast<u8>(bc::Format::BC3)) &&
                                d.e.chain.size() == static_cast<usize>(d.e.w / 4) * (d.e.h / 4) * 16;
             if (it == s_frameTex.end() || d.e.w == 0 || d.e.h == 0 || (!isBc7 && d.e.rgba.size() != n)) continue;
             Texture up;
-            if (isBc7) up.createCompressed(d.e.w, d.e.h, bgfx::TextureFormat::BC7, d.e.chain);
+            if (isBc7) up.createCompressed(d.e.w, d.e.h, texFormatOf(d.e.fmt), d.e.chain);
             else up.create(d.e.w, d.e.h, d.e.rgba.data(), /*smooth=*/true);
             if (!up.valid()) continue;  // GPU refused it: keep what is there
             it->second.tex.destroy();

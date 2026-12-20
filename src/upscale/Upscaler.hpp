@@ -27,9 +27,10 @@ inline std::atomic<int> g_scale{2};
 inline int scale() { return g_scale.load(std::memory_order_relaxed) == 4 ? 4 : 2; }
 // What the owners fold into a result's cache key: the model version and the factor (x4 has its own entries).
 inline u32 modelKey() { return kModelVersion | (scale() == 4 ? 0x40u : 0u); }
-// The GPU takes BC7 textures (S. 20.12 «Б»): the sprites' / effects' / UI's results are kept and uploaded as BC7
-// (near-lossless, a quarter of RGBA8) when their size is whole 4x4 blocks. Set by the game thread from bgfx caps.
-inline std::atomic<bool> g_bc7{false};
+// The block format the sprites' / effects' / UI's results are kept and uploaded in when their size is whole 4x4
+// blocks (a bc::Format): BC7 (S. 20.12 «Б», near-lossless, a quarter of RGBA8), BC3 on a GPU without BC7 (S. 20.12
+// «если БЦ7 не поддерживается использовать БЦ3»), 0 = RGBA8 (neither). Set by the game thread from bgfx caps.
+inline std::atomic<u8> g_upFmt{0};
 // An asset's lasting name -> Job::src. Not the pixels, not the factor: when either changes, the same source comes with
 // another key and its old result is deleted (S. 20.12: the cache expires on an asset change or a factor change).
 inline u64 sourceId(const std::string& name) {

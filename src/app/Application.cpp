@@ -1489,8 +1489,11 @@ void Application::applyUpscale() {
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
     upscale::g_scale = upscaleScale();  // read when each image is queued
     if (const bgfx::Caps* caps = bgfx::getCaps())
-        upscale::g_bc7 = (caps->formats[bgfx::TextureFormat::BC7] & BGFX_CAPS_FORMAT_TEXTURE_2D) != 0;
-    log::info("upscale: sprites / effects / UI kept as {}", upscale::g_bc7 ? "BC7" : "RGBA8 (no BC7 on this GPU)");
+        upscale::g_upFmt = (caps->formats[bgfx::TextureFormat::BC7] & BGFX_CAPS_FORMAT_TEXTURE_2D) ? u8(7)
+                           : (caps->formats[bgfx::TextureFormat::BC3] & BGFX_CAPS_FORMAT_TEXTURE_2D) ? u8(3)
+                                                                                                    : u8(0);
+    log::info("upscale: sprites / effects / UI kept as {}",
+              upscale::g_upFmt == 7 ? "BC7" : upscale::g_upFmt == 3 ? "BC3 (no BC7 on this GPU)" : "RGBA8 (no BC7 / BC3)");
     log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : display4k() ? "4K display" : "display under 4K");
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();

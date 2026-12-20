@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/BcEncode.hpp"
+#include "render/TexCompress.hpp"
 #include "render/Texture.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
@@ -58,16 +59,17 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 
     j.group = upscale::kUi;
     j.tag = std::to_string(h.idx) + ":" + std::to_string(gen) + ":" + std::to_string(mode);
     const u32 mk = x4 ? (upscale::kModelVersion | 0x40u) : upscale::modelKey();
-    const bool bc7 = upscale::g_bc7.load() && (w % 2) == 0 && (hgt % 2) == 0;  // x2 / x4 then whole 4x4 blocks
+    const u8 bcf = (w % 2) == 0 && (hgt % 2) == 0 ? upscale::g_upFmt.load() : u8(0);  // x2 / x4: whole 4x4 blocks
+    const bool bc7 = bcf != 0;
     const bool mips = (mode & texup::kModeMips) != 0;
-    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(mk) << 40) | (u64(bc7) << 56));
+    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(mk) << 40) | (u64(bcf) << 56));
     if (x4) j.scale = 4;
     if (bc7)
-        j.finish = [mips](texcache::Entry& e) {  // on the upscale thread, before it is kept
+        j.finish = [mips, bcf](texcache::Entry& e) {  // on the upscale thread, before it is kept
             if (e.rgba.empty() || (e.w % 4) != 0 || (e.h % 4) != 0) return;
             const std::vector<u8> src = mips ? mipChain(e.rgba, e.w, e.h) : e.rgba;
-            e.chain = bc::encodeChain(src, e.w, e.h, bc::Format::BC7);
-            e.fmt = static_cast<u8>(bc::Format::BC7);
+            e.chain = bc::encodeChain(src, e.w, e.h, static_cast<bc::Format>(bcf));
+            e.fmt = bcf;
             e.rgba.clear();
         };
     j.rgba.assign(px, px + n);
@@ -97,7 +99,8 @@ void pump() {
         texup::Slot* s = texup::slot(static_cast<u16>(idx));
         if (s->gen != gen) continue;  // that texture is gone (or its handle holds another one now)
         const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;
-        const bool isBc7 = d.e.fmt == static_cast<u8>(bc::Format::BC7) && !d.e.chain.empty();
+        const bool isBc7 = (d.e.fmt == static_cast<u8>(bc::Format::BC7) || d.e.fmt == static_cast<u8>(bc::Format::BC3)) &&
+                           !d.e.chain.empty();  // BC7, or BC3 on a GPU without it
         if (d.e.w == 0 || d.e.h == 0 || (!isBc7 && d.e.rgba.size() != n)) continue;
         const u64 flags = mode == texup::kClamp       ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP)
                           : mode == texup::kWrap      ? BGFX_SAMPLER_NONE
@@ -106,13 +109,13 @@ void pump() {
         bgfx::TextureHandle up = BGFX_INVALID_HANDLE;
         usize upBytes = n;
         if (isBc7) {  // kept as BC7 (with its mips when asked): uploaded as it is
-            const bool hasMips = d.e.chain.size() == bc::chainBytes(d.e.w, d.e.h, bc::Format::BC7);
+            const bool hasMips = d.e.chain.size() == bc::chainBytes(d.e.w, d.e.h, static_cast<bc::Format>(d.e.fmt));
             if (!hasMips && d.e.chain.size() != static_cast<usize>(d.e.w / 4) * (d.e.h / 4) * 16) continue;
             const u64 f = hasMips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                      BGFX_SAMPLER_MAG_ANISOTROPIC)
                                   : flags;
             upBytes = d.e.chain.size();
-            up = bgfx::createTexture2D(d.e.w, d.e.h, hasMips, 1, bgfx::TextureFormat::BC7, f,
+            up = bgfx::createTexture2D(d.e.w, d.e.h, hasMips, 1, texFormatOf(d.e.fmt), f,
                                        bgfx::copy(d.e.chain.data(), static_cast<u32>(upBytes)));
         } else if (mips) {  // emblems on castle flags (S. 20.12 «сглаживание»): smooth far off and at a slant
             const std::vector<u8> chain = mipChain(d.e.rgba, d.e.w, d.e.h);

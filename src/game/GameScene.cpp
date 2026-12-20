@@ -26176,11 +26176,14 @@ void GameScene::render(Application& app) {
                 if (need[i] > 0) R(bx + 132.0f * S, y, ui::color::kWinTextDim, tl, std::to_string(need[i]));
                 // +point button only when the player can afford THIS stat's next point.
                 if (need[i] > 0 && cstat_.statusPoint >= need[i]) {
-                    const float pbs = 13.0f * S, pbx = bx + 100.0f * S, pby = y - 1.0f * S;
+                    // centred in its row's frame, 2 px smaller each side, the "+" in its middle (S. 20.12)
+                    const float pbs = 13.0f * S - 4.0f, pbx = bx + 100.0f * S + 2.0f;
+                    const float pby = std::round(y + frameCapH * 0.5f - pbs * 0.5f);
+                    const float plusW = font.width("+", 0.70f * S), plusH = font.capHeight(0.70f * S);
                     const bool phov = uin.hit(pbx, pby, pbs, pbs);
                     st::roundedFill(sb, pbx, pby, pbs, pbs, 3.0f * S,
                                     phov ? ui::color::kWinButtonHi : ui::color::kAqua);
-                    font.draw(sb, pbx + 3.5f * S, pby + 1.5f * S, 0.70f * S,
+                    font.draw(sb, std::round(pbx + (pbs - plusW) * 0.5f), std::round(pby + (pbs - plusH) * 0.5f), 0.70f * S,
                               phov ? ui::color::kWinText : ui::color::kWhite, "+");
                     if (phov && uin.mousePressed) {
                         ui::markButtonClicked();
@@ -26190,9 +26193,13 @@ void GameScene::render(Application& app) {
                     }
                 } else if (need[i] > 0) {
                     // Not affordable: a grey "+" that says what is missing under the mouse (uaRO-HD 3.0.24).
-                    const float pbs = 13.0f * S, pbx = bx + 100.0f * S, pby = y - 1.0f * S;
+                    // centred in its row's frame, 2 px smaller each side, the "+" in its middle (S. 20.12)
+                    const float pbs = 13.0f * S - 4.0f, pbx = bx + 100.0f * S + 2.0f;
+                    const float pby = std::round(y + frameCapH * 0.5f - pbs * 0.5f);
+                    const float plusW = font.width("+", 0.70f * S), plusH = font.capHeight(0.70f * S);
                     st::roundedFill(sb, pbx, pby, pbs, pbs, 3.0f * S, ui::rgba(0xD8, 0xDC, 0xE4, 255));
-                    font.draw(sb, pbx + 3.5f * S, pby + 1.5f * S, 0.70f * S, ui::color::kWinText, "+");
+                    font.draw(sb, std::round(pbx + (pbs - plusW) * 0.5f), std::round(pby + (pbs - plusH) * 0.5f), 0.70f * S,
+                              ui::color::kWinText, "+");
                     if (uin.hit(pbx, pby, pbs, pbs)) {
                         const std::string tip = "Needs " + std::to_string(need[i]) + " points, you have " +
                                                 std::to_string(cstat_.statusPoint);

@@ -513,6 +513,10 @@ void LoginScene::render(Application& app) {
                 : ver;                                        // "12"
         app.font().draw(sb, 8.0f, L.H - 20.0f, 1.0f, 0xffc8c8c8u, "BornRok Alpha" + patch);
     }
+    {  // the author (bottom-right), as the version on the left (S. 20.12)
+        const std::string author = tr("login.author");
+        app.font().draw(sb, L.W - 8.0f - app.font().width(author, 1.0f), L.H - 20.0f, 1.0f, 0xffc8c8c8u, author);
+    }
 
     // "Menu" button (top-right) -> the Settings overlay (Sound / Video / General), so options are
     // reachable from the login screen, not only the in-game ESC menu (S. #104).

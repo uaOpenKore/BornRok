@@ -1226,7 +1226,7 @@ void pumpEffectTextures() {
     std::vector<EffectTexLoader::Done> done;
     effectTexLoader().take(done);
     for (auto& d : done)
-        d.out->create(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(), /*smooth=*/true);
+        d.out->createUp(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(), /*smooth=*/true);
 }
 
 void cancelEffectTextures() { effectTexLoader().drain(); }

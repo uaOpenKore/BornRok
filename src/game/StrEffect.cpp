@@ -207,7 +207,7 @@ bool StrEffect::adopt(Prepared& p) {
     usize loaded = 0;
     for (Prepared::Tex& t : p.tex) {
         if (t.li >= tex_.size() || t.ti >= tex_[t.li].size()) continue;
-        tex_[t.li][t.ti].create(static_cast<u16>(t.img.width), static_cast<u16>(t.img.height), t.img.rgba.data(),
+        tex_[t.li][t.ti].createUp(static_cast<u16>(t.img.width), static_cast<u16>(t.img.height), t.img.rgba.data(),
                                 /*smooth=*/true);
         ++loaded;
     }

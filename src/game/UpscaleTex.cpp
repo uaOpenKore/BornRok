@@ -1,0 +1,70 @@
+#include "game/UpscaleTex.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "render/Texture.hpp"
+#include "resource/TexDiskCache.hpp"
+#include "upscale/Upscaler.hpp"
+
+namespace uaro::upscaletex {
+namespace {
+constexpr usize kUploadsPerFrame = 6;
+
+void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, bool smooth) {
+    // too small to gain anything (1x1 placeholders, tiny glyph-like bits)
+    if (w < 8 || hgt < 8 || static_cast<u32>(w) * hgt < 256) return;
+    const bgfx::Caps* caps = bgfx::getCaps();
+    const u32 maxDim = caps ? caps->limits.maxTextureSize : 4096;
+    if (static_cast<u32>(std::max(w, hgt)) * upscale::kScale > maxDim) return;
+    auto& svc = upscale::Service::get();
+    if (!svc.enabled()) return;
+    const usize n = static_cast<usize>(w) * hgt * 4;
+    const u8* px = static_cast<const u8*>(rgba);
+    upscale::Job j;
+    j.group = upscale::kUi;
+    j.tag = std::to_string(h.idx) + ":" + std::to_string(gen) + ":" + (smooth ? "1" : "0");
+    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(upscale::kModelVersion) << 40));
+    j.rgba.assign(px, px + n);
+    j.w = w;
+    j.h = hgt;
+    j.prio = 0;  // on screen now, like the sprites
+    svc.push(std::move(j));
+}
+}  // namespace
+
+void setEnabled(bool on) {
+    texup::g_queue = on ? &queue : nullptr;
+    if (!on) upscale::Service::get().dropGroup(upscale::kUi);
+}
+
+void pump() {
+    if (!texup::g_queue) return;
+    static std::vector<upscale::Done> done;
+    done.clear();
+    upscale::Service::get().takeDone(upscale::kUi, done, kUploadsPerFrame);
+    for (upscale::Done& d : done) {
+        unsigned idx = 0, gen = 0, smooth = 0;
+        if (std::sscanf(d.tag.c_str(), "%u:%u:%u", &idx, &gen, &smooth) != 3 || idx > 0xffff) continue;
+        texup::Slot* s = texup::slot(static_cast<u16>(idx));
+        if (s->gen != gen) continue;  // that texture is gone (or its handle holds another one now)
+        const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;
+        if (d.e.w == 0 || d.e.h == 0 || d.e.rgba.size() != n) continue;
+        const u64 flags = smooth ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP) : BGFX_SAMPLER_POINT;
+        const bgfx::TextureHandle up = bgfx::createTexture2D(d.e.w, d.e.h, false, 1, bgfx::TextureFormat::RGBA8, flags,
+                                                             bgfx::copy(d.e.rgba.data(), static_cast<u32>(n)));
+        if (!bgfx::isValid(up)) continue;  // refused: the original stays
+        if (bgfx::isValid(s->up)) {
+            bgfx::destroy(s->up);
+            g_textureClassBytes -= s->bytes;
+        }
+        s->up = up;
+        s->bytes = static_cast<u32>(n);
+        g_textureClassBytes += s->bytes;
+        texup::g_any = true;
+    }
+}
+
+}  // namespace uaro::upscaletex

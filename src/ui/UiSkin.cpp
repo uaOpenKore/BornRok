@@ -117,8 +117,8 @@ void UiSkin::init(const Vfs& vfs) {
             // "подложка должна быть в 2 раза меньше, и кнопки"). These logical sizes are the real GRF
             // basic_interface\*.bmp dimensions; the HD pixels still upload as the texture (sharp).
             if (const auto* ls = logicalSizeFor(files[i])) { ui.w = ls->first; ui.h = ls->second; }
-            ui.tex.create(static_cast<u16>(img->width), static_cast<u16>(img->height),
-                          img->rgba.data(), /*smooth=*/true);  // bilinear so scaled skin is clean
+            ui.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height),
+                            img->rgba.data(), /*smooth=*/true);  // bilinear so scaled skin is clean
             imgs_.emplace(files[i], std::move(ui));
             ++loaded;
         }

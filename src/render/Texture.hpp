@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <vector>
 
 #include <bgfx/bgfx.h>
 
@@ -14,6 +15,45 @@ namespace uaro {
 // and large modern formats) lands with the asset layer in v2.
 // Bytes of every live Texture (RGBA8 uploads through this class: sprites, effects, UI) -- for the perf log
 inline std::atomic<u64> g_textureClassBytes{0};
+
+// Lazy neural x2 of effect / icon / UI textures (S. 20.12, src/upscale; game/UpscaleTex.cpp): the x2 is drawn in
+// place of a texture -- Texture::handle() answers it -- by the texture's bgfx handle. Game thread only. A handle's
+// generation moves on every create / destroy, so a result for a texture since gone (its handle reused) is dropped.
+namespace texup {
+struct Slot {
+    u32 gen = 0;
+    bgfx::TextureHandle up = BGFX_INVALID_HANDLE;
+    u32 bytes = 0;
+};
+inline std::vector<Slot>& slots() {
+    static std::vector<Slot> s;
+    return s;
+}
+inline bool g_any = false;  // any x2 in: handle() looks
+// Opt-in sites (Texture::createUp) hand the pixels here; set by the game layer while the upscale is on.
+inline void (*g_queue)(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, bool smooth) = nullptr;
+inline Slot* slot(u16 idx) {
+    auto& s = slots();
+    if (idx >= s.size()) s.resize(static_cast<usize>(idx) + 1);
+    return &s[idx];
+}
+inline void reset(bgfx::TextureHandle h) {  // the texture under this handle is new or gone
+    if (!bgfx::isValid(h)) return;
+    Slot* s = slot(h.idx);
+    ++s->gen;
+    if (bgfx::isValid(s->up)) {
+        bgfx::destroy(s->up);
+        g_textureClassBytes -= s->bytes;
+        s->up = BGFX_INVALID_HANDLE;
+        s->bytes = 0;
+    }
+}
+inline bgfx::TextureHandle resolve(bgfx::TextureHandle h) {
+    if (!g_any || !bgfx::isValid(h)) return h;
+    const auto& s = slots();
+    return h.idx < s.size() && bgfx::isValid(s[h.idx].up) ? s[h.idx].up : h;
+}
+}  // namespace texup
 
 class Texture {
 public:
@@ -49,7 +89,13 @@ public:
         if (!bgfx::isValid(handle_))  // GPU refused it (out of memory / unsupported) -> degrade, don't die
             log::warn("Texture::create: bgfx rejected a {}x{} texture (GPU out of memory?)", w, h);
         else
-            bytes_ = static_cast<u32>(w) * h * 4, g_textureClassBytes += bytes_;
+            bytes_ = static_cast<u32>(w) * h * 4, g_textureClassBytes += bytes_, texup::reset(handle_);
+    }
+    // create + queue its lazy neural x2 (effects, icons, UI art -- not generated / data textures): drawn in its
+    // place once ready, same logical size (S. 20.12).
+    void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false) {
+        create(w, h, rgba8, smooth);
+        if (texup::g_queue && bgfx::isValid(handle_)) texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h, smooth);
     }
 
     // Create an EMPTY, updatable RGBA8 texture (no initial data). This matters on D3D11: a texture
@@ -72,7 +118,7 @@ public:
         if (!bgfx::isValid(handle_))
             log::warn("Texture::createDynamic: bgfx rejected a {}x{} texture", w, h);
         else
-            bytes_ = static_cast<u32>(w) * h * 4, g_textureClassBytes += bytes_;
+            bytes_ = static_cast<u32>(w) * h * 4, g_textureClassBytes += bytes_, texup::reset(handle_);
     }
 
     // Upload an RGBA8 sub-rect into an existing texture WITHOUT recreating the handle -- safe to call
@@ -93,6 +139,7 @@ public:
 
     void destroy() {
         if (bgfx::isValid(handle_)) {
+            texup::reset(handle_);
             bgfx::destroy(handle_);
             handle_ = BGFX_INVALID_HANDLE;
             g_textureClassBytes -= bytes_;
@@ -101,7 +148,7 @@ public:
     }
     u32 bytes() const { return bytes_; }  // GPU bytes of this upload (RGBA8), 0 when invalid
 
-    bgfx::TextureHandle handle() const { return handle_; }
+    bgfx::TextureHandle handle() const { return texup::resolve(handle_); }  // its lazy x2 when that is in
     bool valid() const { return bgfx::isValid(handle_); }
 
 private:

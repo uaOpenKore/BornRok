@@ -125,8 +125,8 @@ bool take(Ticket t, ui::UiImage& out) {
     if (img) {
         out.w = static_cast<int>(img->width);
         out.h = static_cast<int>(img->height);
-        out.tex.create(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
-                       /*smooth=*/true);  // bilinear icons, not pixelated
+        out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
+                         /*smooth=*/true);  // bilinear icons, not pixelated
     }
     return true;
 }

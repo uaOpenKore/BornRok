@@ -12585,7 +12585,7 @@ void GameScene::loadDmgDigits(Application& app) {
                     if (fr.width && fr.height && !rgba.empty()) {
                         out.w = static_cast<int>(fr.width);
                         out.h = static_cast<int>(fr.height);
-                        out.tex.create(fr.width, fr.height, rgba.data(), /*smooth=*/true);
+                        out.tex.createUp(fr.width, fr.height, rgba.data(), /*smooth=*/true);
                         return;
                     }
                 }
@@ -12603,7 +12603,7 @@ void GameScene::loadDmgDigits(Application& app) {
         if (!img || !img->valid()) return;
         out.w = std::max(1, static_cast<int>(img->width / kScale));
         out.h = std::max(1, static_cast<int>(img->height / kScale));
-        out.tex.create(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
+        out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
                        /*smooth=*/true);
     };
     for (int i = 0; i < 10; ++i) loadFrame("\xbc\xfd\xc0\xda.spr", i, dmgDigit_[i]);  // 숫자.spr
@@ -14935,7 +14935,7 @@ void GameScene::loadMinimap(Application& app) {
     if (std::optional<Image> dec = minimapPending_.get()) {
         minimap_.w = static_cast<int>(dec->width);
         minimap_.h = static_cast<int>(dec->height);
-        minimap_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
+        minimap_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
                             /*smooth=*/true);
     }
 }
@@ -22810,7 +22810,7 @@ void GameScene::render(Application& app) {
                     applyMagentaKey(*dec);
                     cutinTex_.w = static_cast<int>(dec->width);
                     cutinTex_.h = static_cast<int>(dec->height);
-                    cutinTex_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
+                    cutinTex_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
                                          dec->rgba.data(), /*smooth=*/true);
                     ok = true;
                 }
@@ -27814,7 +27814,7 @@ void GameScene::render(Application& app) {
                             }
                             worldMapImg_.w = static_cast<int>(dec->width);
                             worldMapImg_.h = static_cast<int>(dec->height);
-                            worldMapImg_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
+                            worldMapImg_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
                         }
                 }
                 // S. 2026-12-04 "на карте мира нету миниатюр локаций": the world made of the maps' own minimaps, laid

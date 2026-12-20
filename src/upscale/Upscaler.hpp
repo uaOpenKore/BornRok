@@ -24,7 +24,7 @@ constexpr int kScale = 2;
 constexpr u32 kModelVersion = 1;
 
 // What the owners ask for. A group's results are taken by its owner; dropGroup forgets the group's queue.
-enum Group : u32 { kSprites = 0, kMap = 1, kGroups = 2 };
+enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kGroups = 3 };  // kUi: effects / icons / UI art
 
 // Gate inputs, written by the game thread every frame (Application::run).
 struct Load {

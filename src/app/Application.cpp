@@ -1,6 +1,7 @@
 #include "app/Application.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
+#include "game/UpscaleTex.hpp"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -416,6 +417,7 @@ int Application::run(const AppConfig& cfg) {
 
         const auto tRender = std::chrono::steady_clock::now();
         render_.beginFrame();
+        upscaletex::pump();  // finished x2 of effects / icons / UI art (S. 20.12)
         scenes_.render(*this);
         if (showPerf_) drawPerfOverlay();
         // UI click sound (S. sound audit): any ui::button / ui::imageButton activated this frame
@@ -1448,6 +1450,7 @@ void Application::applyUpscale() {
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
+    upscaletex::setEnabled(upscaleSprites());  // effects / icons / UI art with the sprites
     svc.setEnabled(upscaleSprites() || upscaleTextures());
 }
 void Application::setLazyUpscale(bool on) {

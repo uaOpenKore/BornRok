@@ -463,7 +463,8 @@ private:
 #else
     static constexpr bool kWarpPrefetchPlatform = kDesktopDefaults;  // Windows (not UWP/Xbox), Linux (not Android)
 #endif
-    int fpsLimit_ = 30, worldFilter_ = 2, objFilter_ = kPcMacDefaults ? 2 : 1;  // 30 fps (S. 2026-11-24: back from 60); world trilinear, objects bilinear
+    // fps cap: 60 on PC / Mac (S. 20.12), 30 elsewhere (S. 2026-11-24); world trilinear, objects bilinear
+    int fpsLimit_ = kPcMacDefaults ? 60 : 30, worldFilter_ = 2, objFilter_ = kPcMacDefaults ? 2 : 1;
     std::string language_ = "en";  // UI language ISO code; loads texts/<code>.cfg (#104 i18n)
     int gameMode_ = 0;                   // 0 = Kbd+Mouse, 1 = TouchScreen, 2 = GamePad
     bool cameraLock_ = false;            // behind-the-character follow-cam (Settings) (#104)

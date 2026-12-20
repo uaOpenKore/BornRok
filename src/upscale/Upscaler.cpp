@@ -93,7 +93,9 @@ bool g_gpuInstance = false;
 constexpr int kTile = 96;     // source pixels per tile side: short GPU bursts (780M: ~16 ms each, 128 was ~30 ms and showed
                               // as 30-110 ms present waits in S.'s 20.12 log), same throughput; the gate is asked between them
 constexpr int kPad = 18;      // context around a tile: waifu2x cunet x2 crops 18 px per side itself
-constexpr int kTileMin = 32;      // smallest side: below it the 18 px padding is most of the work
+constexpr int kTileMin = 64;      // smallest side: at 32 the 18 px padding made 4.5x the work (2.4x at 64), and a
+                                  // tile timed long mostly waits behind the game's frame anyway (S. 20.12 log: 32 px,
+                                  // 3.8 Mpx in 1228 s of work)
 // A tile longer than half the frame time the fps cap allows (at most 20 ms) -> smaller tiles, as a frame waits for it;
 // shorter than 0.4 of that -> larger again. 30 fps: 16.7 / 6.7 ms; 60 fps: 8.3 / 3.3 ms (S.'s 60 fps log 20.12:
 // 96 px tiles of ~16 ms held frames to 30 ms).

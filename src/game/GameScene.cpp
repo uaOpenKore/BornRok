@@ -17878,7 +17878,17 @@ void GameScene::update(Application& app, double dt) {
     // exit is via the menu's Exit item. The world keeps simulating behind the menu;
     // only the player's world input (walk/camera/zoom) is swallowed while it is open.
     if ((in.escape || in.closeRequested) && !chatConsumedKey) {
-        if (cardOpen_) {  // ESC closes the card-insert picker (no server reply needed; just abandon it)
+        if (dialogOpen_) {  // ESC cancels an open NPC dialog first, like its X (S. 20.12): a menu with the 0xff
+            // cancel, any other page with CZ_CLOSE_DIALOG (the server ends the script there since 0a2c3377)
+            if (dialogMode_ == DialogMode::Menu)
+                conn_.send(net::buildNpcMenu(dialogNpc_, 0xff));
+            else
+                conn_.send(net::buildNpcClose(dialogNpc_));
+            dialogText_.clear();
+            dialogMenu_.clear();
+            dialogOpen_ = false;
+            dialogMode_ = DialogMode::None;
+        } else if (cardOpen_) {  // ESC closes the card-insert picker (no server reply needed; just abandon it)
             cardOpen_ = false;
             cardIdx_ = 0;
             cardTargets_.clear();
@@ -17901,10 +17911,6 @@ void GameScene::update(Application& app, double dt) {
             statusOpen_ = false;
             equipOpen_ = false;
             skillsOpen_ = false;
-        } else if (dialogOpen_) {  // ESC closes an open NPC dialog (and tells the server)
-            conn_.send(net::buildNpcClose(dialogNpc_));
-            dialogOpen_ = false;
-            dialogMode_ = DialogMode::None;
         } else if (shopMode_ != ShopMode::None) {  // ESC closes the merchant shop
             shopMode_ = ShopMode::None;
         } else if (!dead_) {  // can't ESC out of death

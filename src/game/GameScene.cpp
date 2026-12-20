@@ -26105,7 +26105,7 @@ void GameScene::render(Application& app) {
 #else
             const float S = 1.5f;
 #endif
-            const float W = 320.0f * S;
+            const float W = 301.0f * S;  // the right column as wide as the middle one (S. 20.12)
             const float P = 12.0f * S;
             const float titleH = kSkinTitleH;  // the same title bar as every window (S. 18.12)
             const float rowH = 17.0f * S;
@@ -26234,9 +26234,9 @@ void GameScene::render(Application& app) {
                 std::to_string(cstat_.statusPoint)};
             for (int k = 0; k < 5; ++k) {
                 const float y = statsTop + static_cast<float>(k) * rowH;
-                rowFrame(bx + 220.0f * S, bx + 312.0f * S, y);
+                rowFrame(bx + 220.0f * S, bx + 293.0f * S, y);
                 L(bx + 224.0f * S, y, ui::color::kWinTextDim, tl, cn[k]);
-                R(bx + 308.0f * S, y, k == 4 ? ui::color::kWinAccent : ui::color::kWinText, tv, cv[k]);
+                R(bx + 289.0f * S, y, k == 4 ? ui::color::kWinAccent : ui::color::kWinText, tv, cv[k]);
             }
 
             if (closeIt) statusOpen_ = false;

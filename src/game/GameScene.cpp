@@ -10556,6 +10556,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     if (swapped) {
         const std::string left = mapBase_;
         std::swap(renderer_, *readyMap);
+        renderer_.loadExtras(app);  // the water and grass it was waiting for (S. 20.12)
         renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
         // the lazy x2 (S. 20.12): the new current map's textures up to the location's priority, the map left down
         // to the neighbours' one
@@ -10937,6 +10938,7 @@ void GameScene::updatePrefetch(Application& app) {
             const auto t0 = std::chrono::steady_clock::now();
             auto r = std::make_unique<MapRenderer>();
             finishedThisFrame = true;  // the placing next frame, not on top of this (S. 16.12: 150-210 ms frames)
+            r->setDeferExtras(true);  // its water and grass later, nearest first (S. 20.12)
             if (r->finish(app, std::move(prep))) {
                 const double gpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
                 log::info("[seamless] '{}' ready in standby: background {:.0f} ms (files {:.0f}, cpu {:.0f}), then {:.0f} ms "
@@ -11039,6 +11041,30 @@ void GameScene::updatePrefetch(Application& app) {
     steps.mark("seams");
     pumpSpritePreload(app);
     steps.mark("sprite preload");
+    // The neighbours' water and grass (S. 20.12 «траву и воду подгружать потом»): one map every 0.3 s, the nearest one
+    // drawn beside us first, the others after, never in a frame that took a map in
+    if (!finishedThisFrame && time_ >= extrasNextT_) {
+        StandbyMap* pick = nullptr;
+        float pickD = std::numeric_limits<float>::max();
+        for (auto& sm : standby_) {
+            if (!sm.r || !sm.r->ready() || !sm.r->extrasPending()) continue;
+            float d = 1e9f;
+            if (sm.beside) {
+                const float x0 = sm.offset.m[12], z0 = sm.offset.m[14];
+                const float x1 = x0 + static_cast<float>(sm.r->data().gnd.width());
+                const float z1 = z0 + static_cast<float>(sm.r->data().gnd.height());
+                const float ex = std::max({x0 - playerPos_.x, 0.0f, playerPos_.x - x1});
+                const float ez = std::max({z0 - playerPos_.z, 0.0f, playerPos_.z - z1});
+                d = std::sqrt(ex * ex + ez * ez);
+            }
+            if (d < pickD) pickD = d, pick = &sm;
+        }
+        if (pick) {
+            pick->r->loadExtras(app);
+            extrasNextT_ = time_ + 0.3;
+        }
+    }
+    steps.mark("neighbour water+grass");
 
     checkMemLimits(app);
     // The map the player is about to walk into (S. 17.12 log: at 20 % the limit held prt_fild05 back while he walked

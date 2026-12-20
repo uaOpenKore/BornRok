@@ -80,6 +80,12 @@ public:
     // The GPU half, on the main thread: buffers, uniforms, placeholders (the real textures follow through
     // pumpUploads), models, water, grass. The renderer must be empty (fresh or destroyed).
     bool finish(Application& app, std::unique_ptr<MapPrep> prep);
+    // A neighbour's grass and water later (S. 20.12 «траву и воду подгружать потом»): set before finish, which then
+    // keeps them prepared but not uploaded; loadExtras uploads them (GameScene: one map at a time, the nearest first,
+    // and at once when it becomes the current map).
+    void setDeferExtras(bool on) { deferExtras_ = on; }
+    bool extrasPending() const { return extrasPending_; }
+    void loadExtras(Application& app);
     void destroy();
     // RAM this map holds, by part, for the [mem] log (S. 16.12: «можешь померять через лог»): "ground 12.3, ..."
     u64 cpuBytes(std::string* parts = nullptr) const;
@@ -191,6 +197,9 @@ private:
     std::vector<std::future<PendingGround>> asyncGround_, asyncRelief_;
     MapData map_;
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
+    bool deferExtras_ = false, extrasPending_ = false;
+    std::vector<Image> deferredWater_;
+    std::shared_ptr<GrassRenderer::Prepared> deferredGrass_;
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it
     bool ready_ = false;
     u8 waterEdgeBlock_ = 0;       // setWaterEdgeBlock

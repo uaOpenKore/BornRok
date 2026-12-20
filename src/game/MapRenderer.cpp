@@ -500,6 +500,18 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     const double msOther = lapMs(tLap);
     models_.load(app, map_, std::move(prep->models));  // RSM objects (best-effort; ground renders regardless)
     const double msModels = lapMs(tLap);
+    if (deferExtras_) {  // a neighbour: its water and grass come later (loadExtras)
+        deferredWater_ = std::move(prep->water);
+        deferredGrass_ = std::move(prep->grass);
+        extrasPending_ = true;
+        grassLoaded_ = g_grassEnabled;  // syncGrass leaves it alone until then
+        log::info("MapRenderer: '{}' loaded: files {:.0f} ms, cpu {:.0f} ms (prepare) + gpu {:.0f} ms (ground {:.0f}, "
+                  "lightmap/normals {:.0f}, models {:.0f}); water and grass later",
+                  mapName, prep->msRead, prep->msCpu,
+                  std::chrono::duration<double, std::milli>(LoadClock::now() - tLoad0).count(), msGround, msOther,
+                  msModels);
+        return true;
+    }
     water_.load(app, map_, &prep->water);  // animated water surface (best-effort; skipped if none)
     const double msWater = lapMs(tLap);
     grassLoaded_ = false;
@@ -699,8 +711,29 @@ void MapRenderer::syncNormals(Application& app) {
 
 // Grass follows its setting live, like the relief maps: built when it is turned on, freed when it is turned off.
 // Off used to only skip the draw -- the clumps, mesh and texture were built at every map load and kept.
+void MapRenderer::loadExtras(Application& app) {
+    if (!ready_ || !extrasPending_) return;
+    extrasPending_ = false;
+    deferExtras_ = false;
+    const auto t0 = std::chrono::steady_clock::now();
+    water_.load(app, map_, &deferredWater_);
+    deferredWater_.clear();
+    deferredWater_.shrink_to_fit();
+    grassLoaded_ = false;
+    if (deferredGrass_ && deferredGrass_->ok && g_grassEnabled) {
+        grass_.load(app, map_, water_.ready(), deferredGrass_.get());
+        grassLoaded_ = true;
+    } else if (deferredGrass_ && deferredGrass_->none && g_grassEnabled) {
+        grassLoaded_ = true;
+    }
+    deferredGrass_.reset();
+    syncGrass(app);
+    log::info("MapRenderer: '{}' water and grass in ({:.0f} ms)", map_.name,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+}
+
 void MapRenderer::syncGrass(Application& app) {
-    if (!ready_) return;
+    if (!ready_ || extrasPending_) return;
     if (g_grassEnabled == grassLoaded_) {
         releaseCpuTextures();  // first frame of the map with the grass off: nothing else needs them (no-op after)
         return;
@@ -1007,6 +1040,9 @@ u8 MapRenderer::groundKind(float wx, float wz) const {
 }
 
 void MapRenderer::destroy() {
+    deferExtras_ = extrasPending_ = false;
+    deferredWater_.clear();
+    deferredGrass_.reset();
     sandCells_.clear();
     sandW_ = sandH_ = 0;
     stopUpscale();

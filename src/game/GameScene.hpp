@@ -119,7 +119,8 @@ public:
     // «откуда ты знаешь какую карту готовить?»): the map load at entering takes it if the server sends the same map.
     static std::string lastMapOf(const std::string& login, const std::string& charName);
     static void prepareEarly(Application& app, const std::string& serverMap);
-    std::string lastMapSaved_;  // the server map last written to settings/lastmap.txt
+    std::string lastMapSaved_;
+    double extrasNextT_ = 0.0;  // the next neighbour's water and grass upload (S. 20.12)  // the server map last written to settings/lastmap.txt
     void onExit(Application& app) override;
     void update(Application& app, double dt) override;
     void render(Application& app) override;

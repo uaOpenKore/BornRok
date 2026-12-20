@@ -15782,6 +15782,43 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
                 c->row = nextFree / 7;
                 c->col = nextFree % 7;
             }
+            // Skills that need nothing and nothing in this group needs (First Aid, quest skills…) take the first free
+            // cell above them, and the rows left empty go (S. 20.12: «скиллы без требований можно ставить в одну
+            // строку … будет окно на 1 строку меньше»).
+            {
+                std::unordered_set<u16> needed;
+                for (const auto& c : v)
+                    for (const auto& nd : c.need)
+                        if (nd.id != 0) needed.insert(nd.id);
+                std::vector<Cell*> alone;
+                for (auto& c : v) {
+                    bool needs = false;
+                    for (const auto& nd : c.need) needs = needs || nd.id != 0;
+                    if (!needs && !needed.count(c.id)) alone.push_back(&c);
+                }
+                std::sort(alone.begin(), alone.end(), [](const Cell* a, const Cell* b) {
+                    return a->row * 7 + a->col < b->row * 7 + b->col;
+                });
+                std::unordered_set<int> taken;
+                for (const auto& c : v) taken.insert(c.row * 7 + c.col);
+                for (Cell* c : alone) {
+                    const int at = c->row * 7 + c->col;
+                    for (int k = 0; k < at; ++k)
+                        if (!taken.count(k) && k / 7 < c->row) {
+                            taken.erase(at);
+                            taken.insert(k);
+                            c->row = k / 7;
+                            c->col = k % 7;
+                            break;
+                        }
+                }
+                std::vector<int> rowsUsed;
+                for (const auto& c : v) rowsUsed.push_back(c.row);
+                std::sort(rowsUsed.begin(), rowsUsed.end());
+                rowsUsed.erase(std::unique(rowsUsed.begin(), rowsUsed.end()), rowsUsed.end());
+                for (auto& c : v)
+                    c.row = static_cast<int>(std::lower_bound(rowsUsed.begin(), rowsUsed.end(), c.row) - rowsUsed.begin());
+            }
             int minRow = 1 << 20, maxRow = 0;
             for (const auto& c : v) { minRow = std::min(minRow, c.row); maxRow = std::max(maxRow, c.row); }
             secStart.push_back(totalRows);

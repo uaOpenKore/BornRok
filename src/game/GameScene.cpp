@@ -20737,6 +20737,9 @@ void GameScene::render(Application& app) {
                 w.y += kEmoteProbeHeight;
                 emoteVisible_[e.gid] = !feetOcclusionOk_ || occProbe(emoteQuery_, e.gid, w);
             }
+            // The level 99 aura goes under the feet (S. 20.12: «ауру ложить под ноги, а то она ноги перекрывает»): drawn
+            // before the sprites, which then cover its near half; it still hides behind walls (depth test, no write).
+            drawAuras(app, pass);
             for (auto& kv : actors_) {
                 MapActor& a = kv.second;
                 if (!a.sprite.ready()) continue;
@@ -21610,7 +21613,6 @@ void GameScene::render(Application& app) {
                         w.eff.render(pass, cloud11Tex_, p);
                     }
             }
-            drawAuras(app, pass);
             // Ground skills' target squares (CGroundScope) on their cells for the cast time.
             if (!groundScopes_.empty()) {
                 const MapData& md = renderer_.data();

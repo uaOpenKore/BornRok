@@ -26029,8 +26029,8 @@ void GameScene::render(Application& app) {
             const float P = 12.0f * S;
             const float titleH = kSkinTitleH;  // the same title bar as every window (S. 18.12)
             const float rowH = 17.0f * S;
-            const float nameH = 20.0f * S;
-            const float H = titleH + 4.0f * S + nameH + 6.0f * rowH + 12.0f * S;
+            // no character name line, the margins over and under the rows as small as the frames allow (S. 20.12)
+            const float H = titleH + 6.0f * rowH + 8.0f * S;
             // Default position: below the expanded BasicInfo/main-menu panel (top-left), as before.
             const ui::UiImage* biBg = app.uiSkin().get("basewin_bg.bmp");
             const float biBottom = 12.0f + (biBg && biBg->valid() ? static_cast<float>(biBg->h) : 120.0f);
@@ -26061,9 +26061,6 @@ void GameScene::render(Application& app) {
             }
             winBlock(bx, wy, W, H);
 
-            // Character name under the title.
-            font.draw(sb, bx + P, wy + titleH + 2.0f * S, 0.80f * S, ui::color::kWinText, app.session().charName);
-
             const float tl = 0.72f * S;  // label font
             const float tv = 0.78f * S;  // value font
             auto L = [&](float x, float y, u32 c, float sc, const std::string& s) {
@@ -26072,7 +26069,7 @@ void GameScene::render(Application& app) {
             auto R = [&](float xr, float y, u32 c, float sc, const std::string& s) {
                 font.draw(sb, xr - font.width(s, sc), y, sc, c, s);
             };
-            const float statsTop = wy + titleH + 2.0f * S + nameH;
+            const float statsTop = wy + titleH + 6.0f * S;
             // A thin rounded frame round each parameter's row, its name and value together (S. 20.12 drawing).
             const float frameCapH = font.capHeight(tv), frameH = rowH - 3.0f * S;
             auto rowFrame = [&](float x0, float x1, float y) {

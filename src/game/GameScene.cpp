@@ -15782,22 +15782,20 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
                 c->row = nextFree / 7;
                 c->col = nextFree % 7;
             }
-            // Skills that need nothing in this group and nothing in it needs (First Aid, quest skills…) take the first free
+            // Skills that need nothing in this group (First Aid, quest skills, Spiral Pierce, Head Crush…) take the first free
             // cell above them — after the row's last skill first, a gap in it only when the row is full to the right
             // — and the rows left empty go (S. 20.12: «скиллы без требований можно ставить в одну строку … будет окно
             // на 1 строку меньше»; First Aid 4th in the novice row, Fatal Blow into the first row).
             {
-                std::unordered_set<u16> needed;
-                for (const auto& c : v)
-                    for (const auto& nd : c.need)
-                        if (nd.id != 0) needed.insert(nd.id);
                 std::vector<Cell*> alone;
                 std::unordered_set<u16> here;  // what this group holds: a need from an earlier tier does not hold a
                 for (const auto& c : v) here.insert(c.id);  // skill down (S. 20.12: Spiral Pierce, 3rd job's first row)
                 for (auto& c : v) {
                     bool needs = false;
                     for (const auto& nd : c.need) needs = needs || (nd.id != 0 && here.count(nd.id));
-                    if (!needs && !needed.count(c.id)) alone.push_back(&c);
+                    // what it needs is all in earlier tiers: up into the first row, also when skills here need it
+                    // (S. 20.12: Head Crush — Joint Beat, which needs it, stays below)
+                    if (!needs) alone.push_back(&c);
                 }
                 std::sort(alone.begin(), alone.end(), [](const Cell* a, const Cell* b) {
                     return a->row * 7 + a->col < b->row * 7 + b->col;

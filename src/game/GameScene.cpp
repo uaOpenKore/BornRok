@@ -1,4 +1,8 @@
 #include "game/GameScene.hpp"
+#include "core/ClientFacts.hpp"
+#ifndef UARO_VERSION_STR
+#define UARO_VERSION_STR "dev"
+#endif
 #include "core/FrameProf.hpp"
 #include "core/SysMem.hpp"
 #include "render/SharedTextures.hpp"
@@ -4741,6 +4745,13 @@ void GameScene::pumpAuth(Application& app) {
             inGameSince_ = time_;  // the auto-reconnect tries count resets after 2 minutes in game
             status_ = trf("st.in_game", {app.session().charName});
             log::info("game: authok, entered map '{}'", mapBase_);
+            {   // what we run on, for the server's log (S. 20.12); uAthena 0x2ff, once a map connection
+                const std::string info = std::string("ver=") + UARO_VERSION_STR + ";os=" + facts::os +
+                                         ";arch=" + facts::arch() + ";gpu=" + facts::gpu + ";driver=" + facts::driver +
+                                         ";render=" + facts::renderer;
+                conn_.send(net::buildClientInfo(info));
+                log::info("game: told the server {}", info);
+            }
             return;
         }
         if (id == net::PKT_AC_REFUSE_LOGIN) {  // 0x6a — version/auth rejected by map-server

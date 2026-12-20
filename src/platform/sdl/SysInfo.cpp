@@ -7,6 +7,7 @@
 #include <SDL3/SDL.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -24,6 +25,7 @@
 #include <sys/utsname.h>
 #endif
 
+#include "core/ClientFacts.hpp"
 #include "core/Log.hpp"
 
 namespace uaro::sysinfo {
@@ -53,6 +55,8 @@ void logWindows() {
                  nullptr, disp, &dn);
     log::info("sys: Windows {} {}.{} build {} {}", vi.dwBuildNumber >= 22000 ? "11" : "10", vi.dwMajorVersion,
               vi.dwMinorVersion, vi.dwBuildNumber, disp);
+    facts::os = std::string("Windows ") + (vi.dwBuildNumber >= 22000 ? "11" : "10") + " (build " +
+                std::to_string(vi.dwBuildNumber) + (disp[0] ? std::string(" ") + disp : std::string()) + ")";
     char cpu[128] = {0};
     DWORD cn = sizeof(cpu);
     if (RegGetValueA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString",
@@ -78,6 +82,7 @@ void logWindows() {
     for (UINT i = 0; fac->EnumAdapters1(i, &ad) != DXGI_ERROR_NOT_FOUND; ++i) {
         DXGI_ADAPTER_DESC1 d{};
         ad->GetDesc1(&d);
+        const bool soft = (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
         LARGE_INTEGER umd{};
         std::string drv = "?";
         if (SUCCEEDED(ad->CheckInterfaceSupport(__uuidof(IDXGIDevice), &umd))) {
@@ -98,7 +103,11 @@ void logWindows() {
                   i, narrow(d.Description), d.VendorId, d.DeviceId, d.Revision, drv,
                   static_cast<unsigned long long>(d.DedicatedVideoMemory >> 20),
                   static_cast<unsigned long long>(d.SharedSystemMemory >> 20), outs,
-                  (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) ? " | SOFTWARE adapter" : "");
+                  soft ? " | SOFTWARE adapter" : "");
+        if (facts::gpu.empty() && !soft) {  // the first hardware adapter: the one the renderer takes by default
+            facts::gpu = narrow(d.Description);
+            facts::driver = drv;
+        }
         ad->Release();
     }
     fac->Release();
@@ -111,11 +120,22 @@ void logUnix() {
     utsname u{};
     if (uname(&u) == 0) log::info("sys: {} {} {}", u.sysname, u.release, u.machine);
     std::ifstream os("/etc/os-release");
+    std::string distro;
     for (std::string line; std::getline(os, line);)
         if (line.rfind("PRETTY_NAME=", 0) == 0) {
             log::info("sys: distro {}", line.substr(12));
+            distro = line.substr(12);
+            if (distro.size() >= 2 && distro.front() == '"' && distro.back() == '"') distro = distro.substr(1, distro.size() - 2);
             break;
         }
+    // a Steam Deck: Valve's board (SteamOS sets SteamDeck=1 in Game Mode too)
+    std::string board;
+    std::ifstream bv("/sys/class/dmi/id/board_vendor");
+    std::getline(bv, board);
+    const char* sd = std::getenv("SteamDeck");
+    const bool deck = board.rfind("Valve", 0) == 0 || (sd && std::strcmp(sd, "1") == 0);
+    if (!distro.empty()) facts::os = std::string(deck ? "SteamDeck " : "Linux ") + distro;
+    else if (deck) facts::os = "SteamDeck";
     std::ifstream ci("/proc/cpuinfo");
     for (std::string line; std::getline(ci, line);)
         if (line.rfind("model name", 0) == 0 || line.rfind("Hardware", 0) == 0) {
@@ -132,6 +152,7 @@ void logSystem() {
     const int v = SDL_GetVersion();
     log::info("sys: platform {}, SDL {}.{}.{}, {} logical cores, RAM {} MB", SDL_GetPlatform(), SDL_VERSIONNUM_MAJOR(v),
               SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v), SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
+    facts::os = SDL_GetPlatform();  // macOS / iOS / Android / Linux...; Windows and Linux name it closer below
 #if defined(_WIN32)
     logWindows();
 #elif !defined(__ANDROID__)

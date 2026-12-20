@@ -15,6 +15,7 @@
 #include <fstream>
 #include <string>
 
+#include "core/ClientFacts.hpp"
 #include "core/Log.hpp"
 #include "render/Shader.hpp"
 #include "render/VulkanProbe.hpp"
@@ -143,6 +144,12 @@ void logRenderCaps() {
     log::info("render: backend={} GPU={} (vendor 0x{:04x} {}, device 0x{:04x})",
               bgfx::getRendererName(caps->rendererType), vendorName(caps->vendorId), caps->vendorId,
               vendorName(caps->vendorId), caps->deviceId);
+    facts::renderer = bgfx::getRendererName(caps->rendererType);
+    if (facts::gpu.empty()) {  // no name from the OS / Vulkan (Android GLES, Apple Metal): the maker at least
+        char id[48];
+        std::snprintf(id, sizeof(id), "%s 0x%04x:0x%04x", vendorName(caps->vendorId), caps->vendorId, caps->deviceId);
+        facts::gpu = id;
+    }
     log::info("render: maxTextureSize={} maxFBAttachments={} numGPUs={}", caps->limits.maxTextureSize,
               caps->limits.maxFBAttachments, caps->numGPUs);
 #if BGFX_API_VERSION >= 147

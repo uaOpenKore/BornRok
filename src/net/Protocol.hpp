@@ -104,6 +104,7 @@ enum : u16 {
     PKT_CZ_CHOOSE_MENU    = 0x00b8,  // C->M  pick a menu option (gid + 1-based choice)
     PKT_CZ_REQ_NEXT       = 0x00b9,  // C->M  "next" clicked (gid)
     PKT_CZ_CLOSE_DIALOG   = 0x0146,  // C->M  "close" clicked (gid)
+    PKT_CZ_BRK_CLIENTINFO = 0x02ff,  // C->M  BornRok -> uAthena: what the client runs on, for the server log (var)
     PKT_ZC_OPEN_EDITDLG   = 0x0142,  // M->C  open a NUMBER input box (gid); 6B
     PKT_CZ_INPUT_EDITDLG  = 0x0143,  // C->M  number box result: gid.L value.L (10B)
     PKT_ZC_OPEN_EDITDLGSTR = 0x01d4, // M->C  open a STRING input box (gid); 6B
@@ -545,6 +546,8 @@ std::vector<u8> buildAttack(u32 targetGid, u8 action);
 std::vector<u8> buildNpcContact(u32 gid);          // CZ_CONTACTNPC (0x90): click an NPC
 std::vector<u8> buildNpcNext(u32 gid);             // CZ_REQ_NEXT (0xb9): "next" button
 std::vector<u8> buildNpcClose(u32 gid);            // CZ_CLOSE_DIALOG (0x146): "close" button
+// CZ_BRK_CLIENTINFO (0x2ff <len>.W <text>, S. 20.12): "ver=..;os=..;arch=..;gpu=..;driver=..;render=.." (ASCII, <= 400 B)
+std::vector<u8> buildClientInfo(const std::string& text);
 std::vector<u8> buildNpcMenu(u32 gid, u8 choice);  // CZ_CHOOSE_MENU (0xb8): 1-based pick (0xff cancel)
 std::vector<u8> buildNpcInputNum(u32 gid, int value);            // CZ_INPUT_EDITDLG (0x143): number box result
 std::vector<u8> buildNpcInputStr(u32 gid, const std::string& s); // CZ_INPUT_EDITDLGSTR (0x1d5): string box result

@@ -22,6 +22,7 @@
 #include <dlfcn.h>
 #endif
 
+#include "core/ClientFacts.hpp"
 #include "core/Log.hpp"
 
 #if !defined(CLIENT_CONSOLE) && !defined(CLIENT_UWP)
@@ -143,6 +144,10 @@ void logDrivers() {
             log::info("render: Vulkan device {} '{}' ({}) vendor 0x{:04x} device 0x{:04x} | API {} | driver {}", i,
                       h.deviceName, typeName(h.deviceType), h.vendorID, h.deviceID, api(h.apiVersion),
                       driver(h.vendorID, h.driverVersion));
+            if (facts::driver.empty() && (h.deviceType == 1 || h.deviceType == 2)) {  // integrated / discrete, when
+                facts::gpu = h.deviceName;                                          // the OS gave none (not Windows)
+                facts::driver = driver(h.vendorID, h.driverVersion);
+            }
         }
     } else {
         log::warn("render: Vulkan loader {} -- no physical devices listed", api(inst));

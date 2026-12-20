@@ -477,6 +477,19 @@ std::vector<u8> buildNpcNext(u32 gid) {  // S 00b9 <gid>.L (6B): request the nex
     return w.data();
 }
 
+std::vector<u8> buildClientInfo(const std::string& text) {
+    std::string t;
+    for (const char c : text)  // printable ASCII only: the server writes it into its log as it is
+        if (c >= 0x20 && c < 0x7f) t += c;
+    if (t.size() > 400) t.resize(400);
+    ByteWriter w;
+    w.u16le(PKT_CZ_BRK_CLIENTINFO);
+    w.u16le(static_cast<u16>(4 + t.size() + 1));
+    w.write_string(t);
+    w.u8v(0);
+    return w.data();
+}
+
 std::vector<u8> buildNpcClose(u32 gid) {  // S 0146 <gid>.L (6B): close the dialog
     ByteWriter w;
     w.u16le(PKT_CZ_CLOSE_DIALOG);

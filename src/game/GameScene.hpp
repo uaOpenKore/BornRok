@@ -1104,6 +1104,10 @@ private:
     // Overhead skill-name "shout" (S.: при касте над головой имя скилла на 1.5с) -> gid -> {name, until}.
     struct SkillShout { std::string name; double until = 0.0; };
     std::unordered_map<u32, SkillShout> skillShouts_;
+    // What a unit last said in public chat, over its head for a while (S. 20.12: «текста над головой того, что
+    // говорит в чат»), keyed by its id (ours: the account id).
+    struct ChatBubble { std::string text; double until = 0.0; };
+    std::unordered_map<u32, ChatBubble> chatBubbles_;
     void noteSkillShout(u32 gid, u16 skillId);         // record a 1.5s overhead skill-name yell for a caster
     u32 hoveredGid_ = 0;
     u32 plateGid_ = 0;   // name-plate target: hover OR the magnet-snapped mob                                // unit under the cursor this frame

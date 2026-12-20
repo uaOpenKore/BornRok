@@ -124,6 +124,7 @@ std::string asciiLower(std::string s) {
 constexpr int kPrefetchCells = 64;
 constexpr int kUrgentCells = 40;  // a portal this near to a map not loaded: it is loaded whatever the memory limit
 constexpr double kDiagonalRoom = 0.75;  // a diagonal neighbour is loaded below this share of the memory limit only
+constexpr double kChatBubbleSec = 5.0;  // how long a public chat line stays over the head (S. 20.12)
 constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12: 3 -> 6; + the diagonal ones -> 10)
 // S. 17.12 («для компов у которых много ресурсов»): below this share of the limits no standby map goes, neighbours'
 // neighbours on the world map are loaded and drawn too (more of them held), and from it the farthest by the graph go
@@ -8098,6 +8099,7 @@ void GameScene::pumpStream(Application& app) {
                     log.push_back({msg, kChatPlayer});
                     if (log.size() > 300) log.erase(log.begin());
                     // (float-when-collapsed handled centrally by the chatLog_ toast funnel in render())
+                    if (!roomActive_) chatBubbles_[gid] = {msg, time_ + kChatBubbleSec};  // over the speaker's head
                 }
                 break;
             }
@@ -8314,6 +8316,7 @@ void GameScene::pumpStream(Application& app) {
                     std::vector<ChatLine>& log = roomActive_ ? roomChat_ : chatLog_;
                     log.push_back({msg, kChatPlayer});
                     if (log.size() > 300) log.erase(log.begin());
+                    if (!roomActive_) chatBubbles_[app.session().accountId] = {msg, time_ + kChatBubbleSec};  // over ours
                     // (float-when-collapsed handled centrally by the chatLog_ toast funnel in render())
                 }
                 break;
@@ -10729,6 +10732,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     levelSlashes_.clear();
     sprays_.clear();
     skillShouts_.clear();  // and any overhead skill-name yells
+    chatBubbles_.clear();  // and what was said over the heads
     castFxFired_.clear();  // and the cast-begin coded-fx guard entries
     unitStatus_.clear();   // ally buff auras don't survive a map change (units all despawn)
     trails_.clear();
@@ -23244,6 +23248,50 @@ void GameScene::render(Application& app) {
                 for (int dy = -1; dy <= 1; ++dy)
                     if (dx || dy) font.draw(sb, tx + dx, ty + dy, ysc, black, nm);
             font.draw(sb, tx, ty, ysc, white, nm);
+        }
+        ++it;
+    }
+
+    // What each unit said in public chat, over its head (S. 20.12), above the skill shout: white text on a dark
+    // rounded box, wrapped to kChatBubbleW, the last lines kept when it is long.
+    for (auto it = chatBubbles_.begin(); it != chatBubbles_.end();) {
+        if (time_ >= it->second.until) { it = chatBubbles_.erase(it); continue; }
+        float bsx = 0.0f, bsy = 0.0f;
+        const bool have = (it->first == app.session().accountId) ? selfScreenPos(bsx, bsy)
+                                                                 : actorScreenPos(it->first, bsx, bsy);
+        if (have) {
+            constexpr float kChatBubbleW = 220.0f, ts = 1.0f;
+            std::vector<std::string> lines;
+            std::string cur, word;
+            auto flushWord = [&] {
+                if (word.empty()) return;
+                const std::string tryLine = cur.empty() ? word : cur + " " + word;
+                if (!cur.empty() && font.width(tryLine, ts) > kChatBubbleW) {
+                    lines.push_back(cur);
+                    cur = word;
+                } else {
+                    cur = tryLine;
+                }
+                word.clear();
+            };
+            for (char c : it->second.text) {
+                if (c == ' ') flushWord();
+                else word += c;
+            }
+            flushWord();
+            if (!cur.empty()) lines.push_back(cur);
+            if (lines.size() > 4) lines.erase(lines.begin(), lines.end() - 4);
+            float w = 0.0f;
+            for (const std::string& l : lines) w = std::max(w, font.width(l, ts));
+            const float lh = font.lineHeight(ts), padX = 6.0f, padY = 3.0f;
+            const float bw = w + padX * 2.0f, bh = lh * static_cast<float>(lines.size()) + padY * 2.0f;
+            const float bx = bsx - bw * 0.5f, by = bsy - 50.0f - bh;  // over the skill shout's line
+            // fades out over its last half second
+            const float a = std::clamp(static_cast<float>((it->second.until - time_) / 0.5), 0.0f, 1.0f);
+            ui::panel(sb, bx, by, bw, bh, ui::rgba(0, 0, 0, static_cast<u8>(150 * a)));
+            for (usize i = 0; i < lines.size(); ++i)
+                font.draw(sb, bsx - font.width(lines[i], ts) * 0.5f, by + padY + lh * static_cast<float>(i), ts,
+                          ui::rgba(255, 255, 255, static_cast<u8>(255 * a)), lines[i]);
         }
         ++it;
     }

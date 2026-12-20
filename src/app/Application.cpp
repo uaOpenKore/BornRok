@@ -447,14 +447,17 @@ int Application::run(const AppConfig& cfg) {
         // can raise contrast too -- the old fullscreen overlay (darken/lighten only) is gone.
         const auto tPresent = std::chrono::steady_clock::now();
         render_.endFrame();
-        {   // the lazy x2 backs off while frames miss the fps cap (60 fps when uncapped), S.'s 0.0.733 log
+        {   // the lazy x2 paces itself by the fps (60 when uncapped), averaged over ~10 frames: it may cost up to
+            // 10 % of the cap (S. 20.12 «увеличить скорость апскейла … что бы фпс мог падать до 10%»)
             static auto prevEnd = std::chrono::steady_clock::now();
+            static double avg = 0.0;
             const auto now = std::chrono::steady_clock::now();
-            const double budget = 1.2 / (fpsLimit_ > 0 ? fpsLimit_ : 60);
-            upscale::load().frameMs.store(1000.0f / static_cast<float>(fpsLimit_ > 0 ? fpsLimit_ : 60),
-                                          std::memory_order_relaxed);
-            upscale::load().late.store(std::chrono::duration<double>(now - prevEnd).count() > budget,
-                                       std::memory_order_relaxed);
+            const double cap = fpsLimit_ > 0 ? fpsLimit_ : 60;
+            const double dt = std::min(0.5, std::chrono::duration<double>(now - prevEnd).count());
+            avg = avg <= 0.0 ? dt : avg * 0.9 + dt * 0.1;
+            upscale::load().frameMs.store(static_cast<float>(1000.0 / cap), std::memory_order_relaxed);
+            upscale::load().late.store(avg > 1.0 / (0.90 * cap), std::memory_order_relaxed);
+            upscale::load().headroom.store(avg < 1.0 / (0.95 * cap), std::memory_order_relaxed);
             prevEnd = now;
         }
         upscale::load().frames.fetch_add(1, std::memory_order_relaxed);  // the lazy x2: one tile per frame

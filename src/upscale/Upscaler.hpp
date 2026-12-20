@@ -57,9 +57,12 @@ struct Load {
     std::atomic<bool> paused{true};      // no work (until the first frames; a minimized window works too, S. 20.12)
     std::atomic<bool> minimized{false};  // nothing to stutter: tiles back to back, no frame pacing (S. 20.12)
     std::atomic<float> frameMs{33.3f};   // the frame time the fps cap allows (a tile should take under half of it)
-    std::atomic<bool> late{false};       // the last frame missed the fps cap: the x2 backs off (S.'s 0.0.733 log)
-    std::atomic<u64> frames{0};          // frames presented: at most one tile per frame (the GPU is shared with
-                                         // the game: back-to-back tiles held its frames 30-110 ms, S. 20.12 log)
+    std::atomic<bool> late{false};       // the fps (averaged over ~10 frames) fell over 10 % under the cap: the x2 backs
+                                         // off (S. 20.12: «фпс мог падать до 10%»)
+    std::atomic<bool> headroom{false};   // the fps is within 5 % of the cap: one more tile a frame may go
+    std::atomic<u64> frames{0};          // frames presented: a few tiles a frame at most, as many as the fps allows
+                                         // (the GPU is shared with the game: back-to-back tiles held its frames
+                                         // 30-110 ms, S. 20.12 log)
 };
 Load& load();
 

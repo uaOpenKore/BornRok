@@ -25,6 +25,9 @@ namespace uaro::upscale {
 namespace {
 constexpr int kNet = 2;  // the net's own factor (x4 = two passes)
 using Clock = std::chrono::steady_clock;
+constexpr int kTilesPerFrameMax = 6;  // S. 20.12: the fps may give up to 10 % for a faster x2
+constexpr u64 kRaiseEvery = 15;       // frames between two raises: the fps average (~10 frames) sees each one first
+
 double msSince(Clock::time_point t) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
 }
@@ -263,6 +266,8 @@ struct Service::Impl {
     std::string indexPath;
     Clock::time_point indexSaved = Clock::now();
     int skip = 0;         // frames to leave alone after each tile while the game misses its fps (thread only)
+    int perFrame = 1;     // tiles a frame while the fps has room (1..kTilesPerFrameMax, thread only)
+    u64 raisedAt = 0;     // the frame perFrame last went up (thread only)
     bool atExit = false;  // stopped by the static destructor: ncnn's own statics may be gone, leave the engine
     bool started = false;
     // queue by priority, per group: one job per tag
@@ -452,10 +457,10 @@ std::string Service::statusLine() const {
     char buf[400];
     std::snprintf(buf, sizeof buf,
                   "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed, %llu expired), %.1f Mpx, work %.1f s, "
-                  "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d, frames skipped now %d), %.2f GB kept of %.0f GB",
+                  "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d, frames skipped now %d, tiles a frame %d), %.2f GB kept of %.0f GB",
                   state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
                   static_cast<unsigned long long>(s.failed), static_cast<unsigned long long>(s.expired), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
-                  static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(), impl_ ? impl_->skip : 0,
+                  static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(), impl_ ? impl_->skip : 0, impl_ ? impl_->perFrame : 1,
                   store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
     return buf;
 }
@@ -532,6 +537,7 @@ void Service::run() {
             }
         // wait for room before every tile
         u64 lastFrame = load().frames.load();
+        int tilesThisFrame = 0;
         auto lastTile = Clock::now();
         bool first = true;
         auto mayGo = [&]() {
@@ -543,16 +549,32 @@ void Service::run() {
             }
             first = false;
             const auto t0 = Clock::now();
-            // One tile per presented frame: the game's frame and a tile take turns on the GPU. While frames miss the
-            // fps cap, 1, 2, 4 .. 16 frames are left alone after each tile; halved again once they are on time.
+            // Tiles a presented frame: the game's frame and the tiles take turns on the GPU. While the fps is within
+            // 5 % of the cap one more tile a frame may go (up to kTilesPerFrameMax); once it falls 10 % under, back to
+            // one, and 1, 2, 4 .. 16 frames are left alone after each tile; halved again once it is back (S. 20.12:
+            // the fps may drop up to 10 % for a faster x2).
             const bool mini = load().minimized.load();
-            if (mini) m->skip = 0;
-            else if (load().late.load()) m->skip = std::min(16, std::max(1, m->skip * 2));
-            else m->skip /= 2;
-            const u64 until = lastFrame + 1 + static_cast<u64>(m->skip);
-            for (int i = 0; i < 100 * (1 + m->skip) && !load().minimized.load() && load().frames.load() < until; ++i) {
-                if (stale()) return false;
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (mini) {
+                m->skip = 0;
+            } else if (load().late.load()) {
+                m->perFrame = 1;
+                m->skip = std::min(16, std::max(1, m->skip * 2));
+            } else {
+                m->skip /= 2;
+                const u64 now = load().frames.load();
+                if (m->skip == 0 && load().headroom.load() && now >= m->raisedAt + kRaiseEvery &&
+                    m->perFrame < kTilesPerFrameMax) {
+                    ++m->perFrame;
+                    m->raisedAt = now;
+                }
+            }
+            if (++tilesThisFrame >= m->perFrame || m->skip > 0) {
+                const u64 until = lastFrame + 1 + static_cast<u64>(m->skip);
+                for (int i = 0; i < 100 * (1 + m->skip) && !load().minimized.load() && load().frames.load() < until; ++i) {
+                    if (stale()) return false;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+                tilesThisFrame = 0;
             }
             lastFrame = load().frames.load();
             for (;;) {

@@ -2372,8 +2372,9 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
                 pendingSounds_.size() < 8)
                 pendingSounds_.push_back(events[static_cast<std::size_t>(e)].name);
         };
-        // a once-played pose started again (another swing) counts as a new action
-        if (action != soundAction_ || (!loops && animStart != soundStart_)) {
+        // a once-played pose started again (another swing) counts as a new action; the same pose turned to another
+        // facing (action / 8 the same) does not (S. 20.12: a mob's death cry came a second time, a moment later)
+        if (soundAction_ < 0 || action / 8 != soundAction_ / 8 || (!loops && animStart != soundStart_)) {
             for (int f = 0; f <= frame && f < nf; ++f) emit(f);
         } else if (frame != soundFrame_ && soundFrame_ >= 0) {
             if (frame > soundFrame_) for (int f = soundFrame_ + 1; f <= frame; ++f) emit(f);

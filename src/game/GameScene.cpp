@@ -5190,6 +5190,8 @@ void GameScene::pumpStream(Application& app) {
                     // trick-dead) remove at once. NPCs never get the death pose.
                     if (auto it = actors_.find(gid);
                         reason == 1 && it != actors_.end() && !isNpcActor(gid)) {
+                        if (it->second.dyingUntil > 0.0) break;  // dying already: a repeated death must not restart
+                                                                 // the pose (and its cry) (S. 20.12)
                         it->second.dyingUntil = time_ + kDeathLingerSecs;
                         // Gamepad haptics (S.): normal buzz when a unit the player killed dies -- attributed
                         // via the current attack target or a recent self-dealt hit (covers skills too).

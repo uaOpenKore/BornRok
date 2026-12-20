@@ -491,7 +491,9 @@ private:
     mutable int upscaleHw_ = -1;  // upscaleEligible's hardware check, once known (-1 = not measured yet)
     int lazyUpscale_ = -1;    // -1 = the default: on where the build has the upscale (S. 20.12)
     int upscaleScale_ = 0;     // the lazy upscale's factor: 2 or 4 as chosen, 0 = by the display (S. 20.12)
-    int upscaleCacheGb_ = 60;  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
+    int upscaleCacheGb_ = 60;
+    void growUpscaleCache();       // once a minute: 95 % full -> the next step if the disk has room (S. 20.12)
+    bool upscaleGrowLogged_ = false;  // "no room to grow" said once  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
     void applyUpscale();
     int xbr_ = kPcMacDefaults ? 1 : 0;                                // xBR 4x texture upscale: 0 off / 1 on; default OFF (#xbr)
     int charDye_ = -1;  // -1 = unsaved: on for desktop, off for Android/Switch

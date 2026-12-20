@@ -1,6 +1,7 @@
 #include "app/Application.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
+#include "upscale/CacheGrow.hpp"
 #include "game/UpscaleTex.hpp"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -514,6 +515,7 @@ int Application::run(const AppConfig& cfg) {
             upscale::load().gpuBusy = gpuMs >= 0.0 ? static_cast<float>(gpuMs * fps / 1000.0) : 1.0f;
             upscale::load().paused = false;  // minimized too (S. 20.12 «окно может быть свёрнуто»)
             if (upscaleHw_ < 0 && upscale::available()) applyUpscale();  // video memory known after the first frames
+            if (static int sec = 0; ++sec % 60 == 0) growUpscaleCache();
             if (!upscaleScale_ && upscale::scale() != upscaleScale()) {  // not chosen: follows the display (moved window)
                 upscale::g_scale = upscaleScale();
                 log::info("upscale: x{} (the window moved to a {} display)", upscaleScale(), display4k() ? "4K" : "smaller");
@@ -1496,6 +1498,28 @@ void Application::setUpscaleScale(int s) {
     applyUpscale();
     saveConfig();
 }
+void Application::growUpscaleCache() {
+    auto& svc = upscale::Service::get();
+    if (!upscale::available() || !svc.enabled() || upscaleCacheGb_ >= 200) return;
+    const u64 kept = svc.store().bytes();
+    if (kept * 100 < (static_cast<u64>(upscaleCacheGb_) << 30) * 95) return;
+    std::error_code ec;
+    const auto sp = std::filesystem::space(std::filesystem::path(fs::data_dir()) / "cache" / "upscale", ec);
+    if (ec) return;
+    const int next = upscale::nextCacheGb(upscaleCacheGb_, kept, sp.available);
+    if (!next) {
+        if (!upscaleGrowLogged_)
+            log::info("upscale: cache {:.1f} of {} GB, {:.0f} GB free on its disk: too little to grow (needs twice the step)",
+                      kept / 1073741824.0, upscaleCacheGb_, sp.available / 1073741824.0);
+        upscaleGrowLogged_ = true;
+        return;
+    }
+    log::info("upscale: cache {:.1f} of {} GB, {:.0f} GB free on its disk -> grown to {} GB", kept / 1073741824.0,
+              upscaleCacheGb_, sp.available / 1073741824.0, next);
+    upscaleGrowLogged_ = false;
+    setUpscaleCacheGb(next);
+}
+
 void Application::setUpscaleCacheGb(int gb) {
     upscaleCacheGb_ = gb >= 200 ? 200 : gb >= 100 ? 100 : gb >= 60 ? 60 : 30;
     applyUpscale();

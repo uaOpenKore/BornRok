@@ -15883,12 +15883,20 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
     // Rows scroll whole (no clipping); a thin gap separates the tiers.
     constexpr float kSecGap = 8.0f;
     skillTreeContentH_ = static_cast<float>(totalRows) * cs + static_cast<float>(secStart.size() - 1) * kSecGap;
+    {
+        int cols = 1;
+        for (const Cell& c : cells) cols = std::max(cols, c.col + 1);
+        skillTreeCols_ = cols;
+    }
     const int fit = std::max(1, static_cast<int>((bot - top) / cs));
-    const int maxScroll = std::max(0, totalRows + static_cast<int>(secStart.size()) / 2 - fit);
+    // no scrollbar when the whole tree fits (S. 20.12: the row count + half the tier gaps asked for one anyway)
+    const int maxScroll = skillTreeContentH_ <= bot - top + 1.0f
+                              ? 0
+                              : std::max(1, totalRows + static_cast<int>(secStart.size()) / 2 - fit);
     if (uin.hit(bx, top, bw, bot - top) && uin.wheel != 0.0f)
         skillTreeScroll_ -= static_cast<int>(uin.wheel);
     skillTreeScroll_ = std::clamp(skillTreeScroll_, 0, maxScroll);
-    const float gx = bx + (bw - static_cast<float>(kTreeCols) * cs) * 0.5f;
+    const float gx = bx + (bw - static_cast<float>(skillTreeCols_) * cs) * 0.5f;
     auto rowY = [&](int row) {
         int gaps = 0;
         for (std::size_t k = 1; k < secStart.size(); ++k)
@@ -26561,7 +26569,10 @@ void GameScene::render(Application& app) {
         if (skillsOpen_) {
             // Tree view (S. 18.12): the job's whole tree on the original 7-column grid; List = the old rows.
             constexpr float kTreeCell = 52.0f;
-            const float bw = skillTreeView_ ? static_cast<float>(kTreeCols) * kTreeCell + 24.0f : 280.0f, rowH = 40.0f;
+            // tree view: as wide as the columns in use (S. 20.12 «по высоте и ширине по контенту»), never narrower than
+            // the header (points + the List button)
+            const float bw = skillTreeView_ ? std::max(static_cast<float>(skillTreeCols_) * kTreeCell + 24.0f, 330.0f) : 280.0f,
+                        rowH = 40.0f;
             const float kSkHdr = 18.0f;  // skill-point summary header below the titlebar (#skills)
             // Resizable height (S.): visRows from the corner grip, default ~11 rows (the old fixed size).
             // The height follows the content (S. 18.12: «окно по высоте автоматом растягивалось на весь список до

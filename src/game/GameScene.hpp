@@ -1492,6 +1492,7 @@ private:
     bool skillTreeView_ = true;   // skill window: tree (true) or the old list
     int skillTreeScroll_ = 0;     // tree view scroll, in grid rows
     float skillTreeContentH_ = 0.0f;  // tree view: full content height (sizes the window next frame)
+    int skillTreeCols_ = 10;          // tree view: columns in use (the window's width follows, next frame)
     bool identifyOpen_ = false;    // Magnifier: item-identify list window (server 0x177)
     std::vector<u16> identifyList_;  // inventory indices awaiting identification (click sends 0x178)
     u16 equippedAmmoIndex_ = 0;    // inv index (slot+2) of the worn arrow/ammo from 0x013c; 0 = none (S.: archer arrow)

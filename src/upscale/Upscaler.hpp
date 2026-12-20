@@ -1,7 +1,7 @@
 #pragma once
 // Lazy neural x2 upscale (S. 20.12, docs/specs/2026-12-20-lazy-upscale-design.md): waifu2x cunet x2, denoise 3 --
-// the model S. made the HD packs with -- on ncnn's own Vulkan device, on one background thread, only while the machine has room (system CPU < 60 %, our GPU
-// load < 50 %, video memory under its limit), only for the images in use now. Results go to a disk cache of their
+// the model S. made the HD packs with -- on ncnn's own Vulkan device, on one background thread, only while the machine has room (system CPU < 80 %, our GPU
+// load < 80 %, video memory under its limit), only for the images in use now. Results go to a disk cache of their
 // own (cache/upscale) that never ages out; the owner swaps its texture in when a result is ready.
 //
 // The upscaled image is twice as dense but stands for the same image: owners keep the LOGICAL size (sprite frame

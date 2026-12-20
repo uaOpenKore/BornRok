@@ -29,8 +29,8 @@ double msSince(Clock::time_point t) {
 
 // The room the machine must have (S. 20.12): system CPU under 60 %, our GPU load under 50 %; video memory under
 // 90 % of its limit (mine: 8k textures would push the neighbour maps out).
-constexpr double kCpuMax = 0.60;
-constexpr float kGpuMax = 0.50f;
+constexpr double kCpuMax = 0.80;  // S. 20.12: was 60 %, raised to 80 % the same day
+constexpr float kGpuMax = 0.80f;  // S. 20.12: was 50 %, raised to 80 % the same day
 constexpr float kVramMax = 0.90f;
 
 // The system CPU share, sampled at most every 0.5 s (a shorter interval is all noise).

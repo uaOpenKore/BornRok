@@ -13,6 +13,7 @@
 
 #include "core/Log.hpp"
 #include "core/SysMem.hpp"
+#include "core/thread/ThreadRole.hpp"
 #include "upscale/SourceIndex.hpp"
 
 #if defined(CLIENT_WITH_UPSCALE)
@@ -269,6 +270,16 @@ struct Service::Impl {
     std::deque<std::pair<u32, Job>> probe;
     std::condition_variable probeCv;
     std::thread probeThread;
+    // Upscaled results go here: a third thread compresses them (BC7 / BC3) and writes them to disk, so the upscale
+    // thread goes on to its next image at once (S. 20.12: «обработки кешей должны быть в раздельных потоках»)
+    struct Keep {
+        Done d;
+        u64 key = 0;
+        std::function<void(texcache::Entry&)> finish;
+    };
+    std::deque<Keep> keep;
+    std::condition_variable keepCv;
+    std::thread keepThread;
     bool stop = false;
     SourceIndex index;    // asset -> its result: the expiry (probe thread; main thread only before / after it)
     std::string indexPath;
@@ -307,7 +318,9 @@ void Service::shutdown() {
     }
     impl_->cv.notify_all();
     impl_->probeCv.notify_all();
+    impl_->keepCv.notify_all();
     if (impl_->probeThread.joinable()) impl_->probeThread.join();
+    if (impl_->keepThread.joinable()) impl_->keepThread.join();
     if (impl_->thread.joinable()) impl_->thread.join();  // it frees the engine on its way out
     if (impl_->index.dirty() && !impl_->indexPath.empty()) impl_->index.save(impl_->indexPath);
     enabled_ = false;
@@ -325,7 +338,9 @@ Service::~Service() {
     }
     impl_->cv.notify_all();
     impl_->probeCv.notify_all();
+    impl_->keepCv.notify_all();
     if (impl_->probeThread.joinable()) impl_->probeThread.join();
+    if (impl_->keepThread.joinable()) impl_->keepThread.join();
     if (impl_->thread.joinable()) impl_->thread.join();
     if (impl_->index.dirty() && !impl_->indexPath.empty()) impl_->index.save(impl_->indexPath);
     delete impl_;
@@ -359,6 +374,7 @@ void Service::setEnabled(bool on) {
             m->started = true;
             m->thread = std::thread([this] { run(); });
             m->probeThread = std::thread([this] { probeRun(); });
+            m->keepThread = std::thread([this] { keepRun(); });
         }
     }
     m->cv.notify_all();
@@ -387,9 +403,33 @@ void Service::push(Job j) {
     m->probeCv.notify_one();
 }
 
+// An upscaled result: compressed (Job::finish), written to disk, then handed to the game.
+void Service::keepRun() {
+    Impl* m = impl_;
+    configureCurrentThread(ThreadRole::Background, "upscale keep");  // lowest priority: the game keeps the cores
+    for (;;) {
+        Impl::Keep k;
+        {
+            std::unique_lock lk(m->mu);
+            m->keepCv.wait(lk, [&] { return m->stop || !m->keep.empty(); });
+            if (m->stop) break;
+            k = std::move(m->keep.front());
+            m->keep.pop_front();
+        }
+        if (k.finish) k.finish(k.d.e);
+        if (k.key != 0) store_.put(k.key, k.d.e);
+        std::lock_guard lk(m->mu);
+        m->tags[k.d.group].erase(k.d.tag);
+        if (m->stop || m->epochs[k.d.group] != k.d.epoch) continue;
+        ++m->st.done;
+        m->done[k.d.group].push_back(std::move(k.d));
+    }
+}
+
 // Kept from an earlier run: answered here, no room needed; else on to the upscale thread's queue.
 void Service::probeRun() {
     Impl* m = impl_;
+    configureCurrentThread(ThreadRole::Background, "upscale cache");  // lowest priority: the game keeps the cores
     for (;;) {
         u32 ep = 0;
         Job j;
@@ -579,14 +619,7 @@ void Service::run() {
             std::lock_guard lk(m->mu);
             return m->stop || !enabled_ || m->epochs[j.group] != ep;
         };
-        auto finishJob = [&](Done&& d, bool countDone) {
-            std::lock_guard lk(m->mu);
-            m->tags[j.group].erase(j.tag);
-            if (m->stop || m->epochs[j.group] != ep) return;
-            if (countDone) ++m->st.done;
-            m->done[j.group].push_back(std::move(d));
-        };
-        // (kept results and the expiry: probeRun, before a job gets here)
+        // (kept results and the expiry: probeRun, before a job gets here; compress + write: keepRun, after)
         // wait for room before every tile
         u64 lastFrame = load().frames.load();
         int tilesThisFrame = 0;
@@ -668,14 +701,13 @@ void Service::run() {
         d.e.w = static_cast<u16>(std::min(j.w * j.scale, 65535));
         d.e.h = static_cast<u16>(std::min(j.h * j.scale, 65535));
         d.e.rgba = std::move(up);
-        if (j.finish) j.finish(d.e);
         {
             std::lock_guard lk(m->mu);
             m->st.workMs += static_cast<u64>(msSince(t0));
             m->st.pixels += static_cast<u64>(j.w) * j.h;
+            m->keep.push_back(Impl::Keep{std::move(d), j.key, std::move(j.finish)});
         }
-        if (j.key != 0) store_.put(j.key, d.e);
-        finishJob(std::move(d), true);
+        m->keepCv.notify_one();
     }
     bool atExit = false;
     {

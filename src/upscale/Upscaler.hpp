@@ -143,6 +143,7 @@ private:
     Impl* impl();
     void run();
     void probeRun();
+    void keepRun();
 
     texcache::Store store_;
     std::atomic<bool> enabled_{false}, ready_{false}, broken_{false};

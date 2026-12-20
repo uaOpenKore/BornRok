@@ -798,6 +798,7 @@ void MapRenderer::startUpscale(Vfs& vfs) {
             upscale::Service::get().push(std::move(j));
         }
     }).detach();
+    models_.startUpscale(vfs, map_.name, maxDim, upStop_);  // its model textures after the ground
 }
 
 void MapRenderer::startTextureUpgrade(Vfs& vfs) {
@@ -867,7 +868,12 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         upscale::Service::get().takeDone(upscale::kMap, done, 4);
         const std::string prefix = map_.name + "#";
         for (upscale::Done& d : done) {
-            if (d.tag.rfind(prefix, 0) != 0 || d.e.chain.empty()) continue;
+            if (d.tag.rfind(prefix, 0) != 0) continue;
+            if (d.tag.compare(prefix.size(), 2, "m:") == 0) {  // a model texture
+                models_.upscaled(d.tag.substr(prefix.size() + 2), std::move(d.e));
+                continue;
+            }
+            if (d.e.chain.empty()) continue;
             const usize ti = static_cast<usize>(std::strtoull(d.tag.c_str() + prefix.size(), nullptr, 10));
             if (ti >= textures_.size() || half_) continue;
             pendingGround_.push_back(PendingGround{ti, d.e.w, d.e.h, d.e.fmt, std::move(d.e.chain), false, 'U'});

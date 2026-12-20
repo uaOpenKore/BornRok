@@ -16,8 +16,10 @@
 
 #include "app/Application.hpp"
 #include "core/FrameProf.hpp"
+#include "core/thread/ThreadRole.hpp"
 #include "render/SharedTextures.hpp"
 #include "resource/TexDiskCache.hpp"
+#include "upscale/Upscaler.hpp"
 #include "core/simd/Kernels.hpp"
 #include "core/Log.hpp"
 #include "core/math/Frustum.hpp"
@@ -630,6 +632,9 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     if (g_normalsFactor > 0.001f) buildNormals(app);  // relief maps only while Normals is on
     const double msNormals = lapMs();
 
+    texByName_ = std::move(texCache);
+    texUp_.clear();
+    upWaiting_.clear();
     ready_ = true;
     log::info("ModelRenderer: {} model(s), {} placement(s), {} texture(s) ready, {} of them shared with the maps loaded "
               "({} not decoded) ({:.0f} ms: textures {:.0f}, meshes {:.0f}, relief maps {:.0f})",
@@ -811,6 +816,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
             // the full one resident for another map
             const bgfx::TextureHandle h = shared_tex::acquire(shared_tex::key('m', name));
             if (!bgfx::isValid(h)) continue;  // neither: the half one stays
+            if (auto t = texByName_.find(name); t != texByName_.end() && t->second.idx == old.idx) t->second = h;
             auto swap = [&](std::vector<Batch>& batches) {
                 for (Batch& b : batches)
                     if (b.tex.idx == old.idx) b.tex = h;
@@ -834,6 +840,39 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         if (!p.data.empty()) pendingTex_.push_back(std::move(p));  // else the clear placeholder stays
         it = asyncTex_.erase(it);
     }
+    // the lazy x2 results (S. 20.12), once the texture's own upload (placeholder, half copy, upgrade) is through:
+    // swapping a handle another pending upload still names would let that one drop a handle reused meanwhile
+    if (!upWaiting_.empty()) {
+        std::vector<UpTex> keep;
+        for (UpTex& u : upWaiting_) {
+            const auto t = texByName_.find(u.name);
+            if (t == texByName_.end() || !bgfx::isValid(t->second) || texUp_.count(u.name)) continue;
+            const bgfx::TextureHandle cur = t->second;
+            const bool busy = upgradeFut_.valid() || halfTex_.count(u.name) != 0 ||
+                              std::any_of(pendingTex_.begin(), pendingTex_.end(), [&](const PendingTex& p) {
+                                  return p.name == u.name || p.placeholder.idx == cur.idx;
+                              }) ||
+                              std::any_of(asyncTex_.begin(), asyncTex_.end(),
+                                          [&](const AsyncTex& a) { return a.placeholder.idx == cur.idx; });
+            if (busy) {
+                keep.push_back(std::move(u));
+                continue;
+            }
+            PendingTex p;
+            p.name = u.name;
+            p.w = u.e.w;
+            p.h = u.e.h;
+            p.mips = !u.e.chain.empty();
+            p.fmt = u.e.fmt;
+            p.data = p.mips ? std::move(u.e.chain) : std::move(u.e.rgba);
+            p.placeholder = cur;
+            p.up = true;
+            const usize need = static_cast<usize>(p.w) * p.h * 4;
+            if (!p.mips && (p.fmt != 0 || p.data.size() != need)) continue;  // not what a cut-out upload takes
+            pendingTex_.push_back(std::move(p));
+        }
+        upWaiting_ = std::move(keep);
+    }
     const auto tp1 = PClk::now();
     while (!pendingTex_.empty() && budgetBytes > 0) {
         // where one upload's time goes (S. 17.12 log, 0.0.619: one Prontera model texture a frame, 30-140 ms each)
@@ -853,7 +892,10 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays
         // shared with the other maps from now on (another map may have uploaded it meanwhile: that one is used)
         const bgfx::TextureHandle shared =
-            shared_tex::publish(shared_tex::key(p.half ? 'M' : 'm', p.name), real, pBytes);
+            shared_tex::publish(shared_tex::key(p.up ? 'V' : p.half ? 'M' : 'm', p.name), real, pBytes);
+        if (auto t = texByName_.find(p.name); t != texByName_.end() && t->second.idx == p.placeholder.idx)
+            t->second = shared;
+        if (p.up) texUp_.insert(p.name);
         const auto t3 = Clk::now();
         auto swap = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
@@ -908,6 +950,62 @@ void ModelRenderer::dropTexture(bgfx::TextureHandle h) {
     bgfx::destroy(h);
 }
 
+void ModelRenderer::upscaled(const std::string& name, texcache::Entry&& e) {
+    if (!ready_ || e.w == 0 || e.h == 0 || (e.chain.empty() && e.rgba.empty())) return;
+    upWaiting_.push_back({name, std::move(e)});
+}
+
+void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim,
+                                 std::shared_ptr<std::atomic<bool>> stop) {
+    if (!ready_ || !stop) return;
+    std::vector<std::string> names;
+    for (const auto& [n, h] : texByName_)
+        if (bgfx::isValid(h)) names.push_back(n);
+    log::info("ModelRenderer: '{}' current: {} model textures queued for the lazy x2", mapName, names.size());
+    std::thread([vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim,
+                 bc = g_texCompress.load()]() {
+        configureCurrentThread(ThreadRole::Background, "upscale feed");
+        for (const std::string& name : names) {
+            if (stop->load()) return;
+            auto bytes = vfsp->readPreferPng("data/texture/" + name);
+            if (!bytes) continue;
+            auto img = decodeImage(*bytes);
+            if (!img || !img->valid()) continue;
+            // as prepareTex (full size, compressed): colour key, the Texture Size cap
+            const usize keyed = keyAndDespillMagenta(*img);
+            downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
+            if (std::max(img->width, img->height) * upscale::kScale > maxDim) continue;
+            const bool cutout = keyed > 8;  // foliage / flags: point-sampled RGBA, no mips (prepareTex)
+            const u64 plainKey =
+                bytes->size() >= 4096
+                    ? texcache::keyOf('m', bytes->data(), bytes->size(),
+                                      static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(1) << 33) | (u64(bc) << 34))
+                    : 0;
+            upscale::Job j;
+            j.group = upscale::kMap;
+            j.tag = mapName + "#m:" + name;
+            j.key = texcache::keyOf('V', img->rgba.data(), img->rgba.size(),
+                                    img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
+                                        (u64(upscale::kModelVersion) << 40) | (u64(cutout) << 48));
+            j.w = static_cast<int>(img->width);
+            j.h = static_cast<int>(img->height);
+            j.rgba = std::move(img->rgba);
+            j.prio = 2;  // after the sprites and the ground
+            j.finish = [cutout, keyed, plainKey, upKey = j.key](texcache::Entry& e) {
+                e.keyed = static_cast<u32>(keyed);
+                if (!cutout) {
+                    e.chain = buildMipChain(e.rgba, e.w, e.h);
+                    if (e.chain.size() >= 4) std::copy_n(e.chain.end() - 4, 4, e.avg);
+                    compressMipChain(e.chain, e.w, e.h, e.fmt);
+                    e.rgba.clear();
+                }
+                if (plainKey) texcache::global().linkUp(plainKey, upKey);
+            };
+            upscale::Service::get().push(std::move(j));
+        }
+    }).detach();
+}
+
 void ModelRenderer::startUpgrade(Vfs& vfs, const MapData& map) {
     if (!half_ || upgradeFut_.valid()) return;
     half_ = false;
@@ -927,6 +1025,9 @@ void ModelRenderer::destroy() {
     upgradeFut_ = {};
     halfTex_.clear();
     half_ = false;
+    texByName_.clear();
+    texUp_.clear();
+    upWaiting_.clear();
     pendingTex_.clear();  // their placeholders are in textures_, freed below
     asyncTex_.clear();    // waits for the workers (they own copies of their bytes); placeholders as above
     freeNormals();

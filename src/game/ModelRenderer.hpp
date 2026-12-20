@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <atomic>
 #include <future>
 #include <memory>
 #include <string>
@@ -9,7 +10,8 @@
 #include <vector>
 
 #include "core/math/Math.hpp"
-#include "formats/Rsm.hpp"   // RsmRotKey — animated node rotation keyframes (spinning airship propellers etc.)
+#include "formats/Rsm.hpp"
+#include "resource/TexDiskCache.hpp"  // texcache::Entry (the lazy x2 results)   // RsmRotKey — animated node rotation keyframes (spinning airship propellers etc.)
 #include "world/MapData.hpp"
 #include "world/NeighborGround.hpp"
 
@@ -38,6 +40,11 @@ public:
                                                       unsigned threads, bool half);
     // its half-size textures read again at full size on a worker, swapped in by pumpUploads (MapRenderer upgrade)
     void startUpgrade(Vfs& vfs, const MapData& map);
+    // Lazy neural x2 (S. 20.12) of the current map's model textures: read again on a background thread (until `stop`)
+    // and queued as upscale::kMap jobs tagged "<map>#m:<name>"; MapRenderer hands the results to upscaled(), and
+    // pumpUploads swaps them in (shared under 'V'). Only x2 sizes up to maxDim.
+    void startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim, std::shared_ptr<std::atomic<bool>> stop);
+    void upscaled(const std::string& name, texcache::Entry&& e);
     void destroy();
     u64 cpuBytes() const;  // RAM it holds (textures waiting for upload), for the [mem] log
     bool ready() const { return ready_; }
@@ -84,6 +91,7 @@ private:
         std::vector<u8> data;           // the mip chain or the plain RGBA
         bgfx::TextureHandle placeholder = BGFX_INVALID_HANDLE;  // 1x1 average colour (cutout: clear)
         bool half = false;  // a half-size copy: shared under 'M'
+        bool up = false;    // the lazy x2 (shared under 'V'); a texture whose x2 is in takes no other copy
     };
     std::vector<PendingTex> pendingTex_;
     // Textures load() found neither prepared nor shared (unlisted, or another map's copy freed since the prepare
@@ -141,6 +149,14 @@ private:
     std::vector<bgfx::TextureHandle> sharedRefs_;  // held in shared_tex (one hold each), released on destroy
     // Low video memory (MapPrep::half): the textures held at half size, by name -> the handle the batches use now
     std::unordered_map<std::string, bgfx::TextureHandle> halfTex_;
+    // every texture by name -> the handle its batches use now (the lazy x2 replaces that one)
+    std::unordered_map<std::string, bgfx::TextureHandle> texByName_;
+    std::unordered_set<std::string> texUp_;  // names whose x2 is in
+    struct UpTex {
+        std::string name;
+        texcache::Entry e;
+    };
+    std::vector<UpTex> upWaiting_;  // x2 results waiting for their texture's own upload to finish first
     bool half_ = false;
     std::future<std::shared_ptr<ModelTexPrep>> upgradeFut_;
     void dropTexture(bgfx::TextureHandle h);  // released when shared, else destroyed (and out of its list)

@@ -38,6 +38,8 @@ struct Load {
     std::atomic<float> gpuBusy{0.0f};    // our frame's GPU time / frame time
     std::atomic<float> vramShare{0.0f};  // used / the Max VRAM limit (0 = no limit known)
     std::atomic<bool> paused{true};      // minimized, or a map loading: no work
+    std::atomic<u64> frames{0};          // frames presented: at most one tile per frame (the GPU is shared with
+                                         // the game: back-to-back tiles held its frames 30-110 ms, S. 20.12 log)
 };
 Load& load();
 
@@ -65,6 +67,8 @@ struct Stats {
     u64 waitMs = 0;   // time spent waiting for the machine to have room
     u64 workMs = 0;   // time spent upscaling
     u64 pixels = 0;   // source pixels upscaled
+    u64 tiles = 0;    // tiles run
+    u64 maxTileMs = 0;  // the longest one (what a frame can wait for it)
 };
 
 // Built with ncnn (the PC builds).
@@ -75,6 +79,8 @@ class Service {
 public:
     static Service& get();
     ~Service();
+    // Stop the thread and free the engine; call before exit (Application::run's teardown), while ncnn is alive.
+    void shutdown();
 
     // The disk cache (made if missing) and its cap; no work until setEnabled(true). Call once.
     void open(const std::string& cacheDir, u64 limitBytes);

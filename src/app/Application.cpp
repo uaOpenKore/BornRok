@@ -428,6 +428,7 @@ int Application::run(const AppConfig& cfg) {
         // can raise contrast too -- the old fullscreen overlay (darken/lighten only) is gone.
         const auto tPresent = std::chrono::steady_clock::now();
         render_.endFrame();
+        upscale::load().frames.fetch_add(1, std::memory_order_relaxed);  // the lazy x2: one tile per frame
         const auto tDone = std::chrono::steady_clock::now();
 
         // Native OS keyboard on touch devices (#102): raise it only while a text field is focused
@@ -581,6 +582,7 @@ int Application::run(const AppConfig& cfg) {
 #endif
     // Deterministic teardown: scenes (textures) -> sprites/font -> device -> platform.
     scenes_.clear(*this);
+    upscale::Service::get().shutdown();  // the lazy x2's thread and its Vulkan device, while ncnn is alive
     if (vfs_.warmCache()) warm_.stop();  // the last write of cache/warm/
     shared_tex::evictAllFree();          // unused map textures kept by the warm cache, while bgfx is alive
     CharacterActor::clearSharedCache();  // free the shared sprite-frame textures while bgfx is alive

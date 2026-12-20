@@ -224,6 +224,7 @@ struct Service::Impl {
     std::condition_variable cv;
     std::thread thread;
     bool stop = false;
+    bool atExit = false;  // stopped by the static destructor: ncnn's own statics may be gone, leave the engine
     bool started = false;
     // queue by priority, per group: one job per tag
     std::map<int, std::deque<std::pair<u32, Job>>> jobs;  // prio -> (epoch, job)
@@ -246,11 +247,26 @@ Service::Impl* Service::impl() {
     return impl_;
 }
 
-Service::~Service() {
+void Service::shutdown() {
     if (!impl_) return;
     {
         std::lock_guard lk(impl_->mu);
         impl_->stop = true;
+    }
+    impl_->cv.notify_all();
+    if (impl_->thread.joinable()) impl_->thread.join();  // it frees the engine on its way out
+    enabled_ = false;
+    ready_ = false;
+}
+
+Service::~Service() {
+    if (!impl_) return;
+    // Not shut down before exit (Application does): ncnn's Vulkan instance -- a static of its own, made after this
+    // one -- is already destroyed here, and freeing the net then crashed (found 20.12). Stop without freeing.
+    {
+        std::lock_guard lk(impl_->mu);
+        impl_->stop = true;
+        impl_->atExit = true;
     }
     impl_->cv.notify_all();
     if (impl_->thread.joinable()) impl_->thread.join();
@@ -392,9 +408,10 @@ std::string Service::statusLine() const {
     char buf[320];
     std::snprintf(buf, sizeof buf,
                   "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed), %.1f Mpx, work %.1f s, "
-                  "waited %.1f s for room, %.2f GB kept of %.0f GB",
+                  "waited %.1f s for room, %llu tiles (longest %llu ms), %.2f GB kept of %.0f GB",
                   state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
                   static_cast<unsigned long long>(s.failed), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
+                  static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs),
                   store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
     return buf;
 }
@@ -459,8 +476,24 @@ void Service::run() {
                 continue;
             }
         // wait for room before every tile
+        u64 lastFrame = load().frames.load();
+        auto lastTile = Clock::now();
+        bool first = true;
         auto mayGo = [&]() {
+            if (!first) {  // the tile just run: counted
+                const u64 ms = static_cast<u64>(msSince(lastTile));
+                std::lock_guard lk(m->mu);
+                ++m->st.tiles;
+                m->st.maxTileMs = std::max(m->st.maxTileMs, ms);
+            }
+            first = false;
             const auto t0 = Clock::now();
+            // one tile per presented frame: the game's frame and a tile take turns on the GPU
+            for (int i = 0; i < 100 && load().frames.load() == lastFrame; ++i) {
+                if (stale()) return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            lastFrame = load().frames.load();
             for (;;) {
                 if (stale()) return false;
                 const Load& l = load();
@@ -475,6 +508,7 @@ void Service::run() {
                 std::lock_guard lk(m->mu);
                 m->st.waitMs += static_cast<u64>(waited);
             }
+            lastTile = Clock::now();
             return true;
         };
         const auto t0 = Clock::now();
@@ -503,7 +537,12 @@ void Service::run() {
         if (j.key != 0) store_.put(j.key, d.e);
         finishJob(std::move(d), true);
     }
-    shutdownEngine();
+    bool atExit = false;
+    {
+        std::lock_guard lk(m->mu);
+        atExit = m->atExit;
+    }
+    if (!atExit) shutdownEngine();
 }
 
 }  // namespace uaro::upscale

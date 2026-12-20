@@ -146,7 +146,40 @@ bool isTranslucent(const Image& img) {
 std::unordered_set<std::string> g_translucent;
 constexpr u32 kTranslucentBit = 0x80000000u;  // in texcache::Entry::keyed (a texel count, far below it)
 
-PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool compress = true, bool half = false) {
+// A texture pack's override of a see-through .tga came out opaque (S. 20.12: 0.0.746 glass still solid with the packs
+// — their re-exports drop the alpha, as the effect .webp did): when the original .tga is see-through, the override
+// takes its alpha (bilinear, pixel centres on pixel centres). Only .tga: the other originals carry no alpha.
+void glassAlphaFromOriginal(Image& img, const std::string& vpath, const Vfs& vfs) {
+    if (vpath.size() < 4) return;
+    std::string ext = vpath.substr(vpath.size() - 4);
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext != ".tga") return;
+    for (usize i = 3; i < img.rgba.size(); i += 4)
+        if (img.rgba[i] != 255) return;  // it has an alpha of its own
+    auto raw = vfs.readQuiet(vpath);
+    if (!raw) return;
+    auto orig = decodeImage(*raw);
+    if (!orig || !orig->valid() || !isTranslucent(*orig)) return;
+    if (orig->width == img.width && orig->height == img.height && orig->rgba == img.rgba) return;
+    const auto a = [&](int x, int y) {
+        x = std::clamp(x, 0, static_cast<int>(orig->width) - 1);
+        y = std::clamp(y, 0, static_cast<int>(orig->height) - 1);
+        return static_cast<float>(orig->rgba[(static_cast<usize>(y) * orig->width + x) * 4 + 3]);
+    };
+    const float sx = static_cast<float>(orig->width) / img.width, sy = static_cast<float>(orig->height) / img.height;
+    for (u32 y = 0; y < img.height; ++y)
+        for (u32 x = 0; x < img.width; ++x) {
+            const float fx = (x + 0.5f) * sx - 0.5f, fy = (y + 0.5f) * sy - 0.5f;
+            const int x0 = static_cast<int>(std::floor(fx)), y0 = static_cast<int>(std::floor(fy));
+            const float tx = fx - x0, ty = fy - y0;
+            const float v = (a(x0, y0) * (1 - tx) + a(x0 + 1, y0) * tx) * (1 - ty) +
+                            (a(x0, y0 + 1) * (1 - tx) + a(x0 + 1, y0 + 1) * tx) * ty;
+            img.rgba[(static_cast<usize>(y) * img.width + x) * 4 + 3] = static_cast<u8>(std::clamp(v + 0.5f, 0.0f, 255.0f));
+        }    log::info("models: '{}' opaque override, the original's see-through alpha taken", vpath);
+}
+
+PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool compress = true, bool half = false,
+                       const std::string* vpath = nullptr, const Vfs* vfs = nullptr) {
     PreparedTex out;
     // converted before (S. 17.12 disk cache): keyed by the file bytes + the settings that shape the result
     u64 ckey = 0;
@@ -154,7 +187,7 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     if (cache) {
         ckey = texcache::keyOf('m', bytes.data(), bytes.size(),
                                static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(half) << 32) | (u64(compress) << 33) |
-                                   (u64(g_texCompress.load()) << 34) | (u64(1) << 35));  // 35: has the glass flag
+                                   (u64(g_texCompress.load()) << 34) | (u64(1) << 36));  // 36: the glass flag + its alpha
         if (auto e = texcache::global().get(ckey); e && e->w > 0 && e->h > 0 && (!e->chain.empty() || !e->rgba.empty())) {
             out.keyed = e->keyed & ~kTranslucentBit;
             out.translucent = (e->keyed & kTranslucentBit) != 0;
@@ -173,6 +206,7 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     // RO magenta colour key + rim despill (shared with the ground path): punch out the magenta-
     // dominant transparent key AND fade the anti-aliased pink halo a content maker's PNG foliage
     // leaves behind (S.: "вокруг листьев розовый контур"). Edge-local, so real purples survive.
+    if (vpath && vfs) glassAlphaFromOriginal(*img, *vpath, *vfs);
     out.keyed = keyAndDespillMagenta(*img);
     out.translucent = isTranslucent(*img);
     // Diagnostic (S.: magenta persists on foliage): prove which model textures hit the despill and how
@@ -283,7 +317,10 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
     std::atomic<usize> next{0};
     auto work = [&] {
         for (usize i; (i = next.fetch_add(1)) < names.size();)
-            results[i] = prepareTex(blobs[i], names[i].c_str(), true, half);
+        {
+            const std::string vp = "data/texture/" + names[i];
+            results[i] = prepareTex(blobs[i], names[i].c_str(), true, half, &vp, &vfs);
+        }
     };
     const unsigned nThreads = std::max(1u, threads);
     std::vector<std::thread> pool;
@@ -412,11 +449,12 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                                       bgfx::copy(clear, 4));
             AsyncTex a;
             a.placeholder = h;
-            a.fut = std::async(std::launch::async, [name, bytes = std::move(*bytes)]() {
+            a.fut = std::async(std::launch::async, [name, vfsp = &app.vfs(), bytes = std::move(*bytes)]() {
                 prof::g_background = true;  // not a frame's work
                 PendingTex p;
                 p.name = name;
-                PreparedTex pt = prepareTex(bytes, nullptr);
+                const std::string vp = "data/texture/" + name;
+                PreparedTex pt = prepareTex(bytes, nullptr, true, false, &vp, vfsp);
                 if (!pt.ok) return p;
                 p.w = static_cast<u16>(pt.img.width);
                 p.h = static_cast<u16>(pt.img.height);
@@ -976,7 +1014,7 @@ void ModelRenderer::dropTexture(bgfx::TextureHandle h) {
 }
 
 void ModelRenderer::markTranslucent(const std::string& name) {
-    g_translucent.insert(name);
+    if (g_translucent.insert(name).second) log::info("models: see-through texture '{}' (blended)", name);
     auto mark = [&](std::vector<Batch>& batches) {
         for (Batch& b : batches)
             if (b.texName == name) b.blend = true;
@@ -1009,6 +1047,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             if (!bytes) continue;
             auto img = decodeImage(*bytes);
             if (!img || !img->valid()) continue;
+            glassAlphaFromOriginal(*img, "data/texture/" + name, *vfsp);  // as prepareTex
             // as prepareTex (full size, compressed): colour key, the Texture Size cap
             const usize keyed = keyAndDespillMagenta(*img);
             downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
@@ -1018,7 +1057,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
                 bytes->size() >= 4096
                     ? texcache::keyOf('m', bytes->data(), bytes->size(),
                                       static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(1) << 33) | (u64(bc) << 34) |
-                                          (u64(1) << 35))
+                                          (u64(1) << 36))
                     : 0;
             upscale::Job j;
             j.group = upscale::kMap;

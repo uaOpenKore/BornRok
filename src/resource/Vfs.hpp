@@ -83,6 +83,10 @@ public:
     bool hasSource(ContentSource tag) const;
 
     bool exists(const std::string& vpath) const;
+    // Is it there (readQuiet would find it), from the archives' indexes: nothing is read or inflated, except a loose
+    // override, which is read to be sure (S. 20.12 log: 43 whole .rsw reads, 447 ms on the game thread, to see that
+    // the maps around exist).
+    bool existsQuiet(const std::string& vpath) const;
     std::optional<std::vector<u8>> read(const std::string& vpath) const;
     // read() but WITHOUT logging a miss to the missing-resource error log — for intentional
     // optional/fallback probes (a hi-res .png that may not exist, a .flac sibling, a loose PNG frame

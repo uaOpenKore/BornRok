@@ -264,7 +264,7 @@ std::string renderMapName(const Vfs& vfs, const std::string& base) {
         std::lock_guard lk(m);
         if (auto it = known.find(base); it != known.end()) return it->second;
     }
-    const bool own = vfs.readQuiet("data/" + base + ".rsw").has_value();
+    const bool own = vfs.existsQuiet("data/" + base + ".rsw");  // the index only (S. 20.12: 43 reads, 447 ms)
     const std::string r = resolveMapFileBase(table, base, own);
     if (r != base) log::info("map: '{}' drawn with the files of '{}' (resnametable)", base, r);
     std::lock_guard lk(m);
@@ -17177,11 +17177,16 @@ void GameScene::pushChatToast(const std::string& text, u32 color) {
 
 void GameScene::update(Application& app, double dt) {
     time_ += dt;
+    prof::where("game: effect textures");
     CharacterActor::setContentSpriteScale(app.spriteQuality());  // 1k base; 2k/4k pack -> shrink to 1k
     pumpEffectTextures();          // effect textures read on the background loader (S. 17.12)
+    prof::where("game: sprite cache");
     CharacterActor::beginFrame();  // sprite texture cache clock + budget (releases long-unused frames)
+    prof::where("game: relief maps");
     renderer_.syncNormals(app);    // relief maps follow the Normals setting live (built/freed on change)
+    prof::where("game: grass");
     renderer_.syncGrass(app);      // so does the grass: off frees its clumps/mesh/texture (#grass)
+    prof::where("game: seamless neighbours");
     updatePrefetch(app);           // seamless warps: prepare the map behind a near portal, keep the last one
     if (charDyeSeen_ != g_charDye) {  // Character Dye toggled: every visible PC (and we) re-composed at once
         charDyeSeen_ = g_charDye;
@@ -17205,6 +17210,7 @@ void GameScene::update(Application& app, double dt) {
         m.mouseX = static_cast<int>(m.mousePhysX / uis);
         m.mouseY = static_cast<int>(m.mousePhysY / uis);
     }
+    prof::where("game: input");
     updateTouchInput(app);  // touchscreen gestures (#102/#114): pinch-zoom (more modes iterating)
     // Fire any due gamepad rumble pulses (S.): the queue lets a double-tick space its two pulses.
     for (usize i = 0; i < rumbleQueue_.size();) {
@@ -17366,10 +17372,12 @@ void GameScene::update(Application& app, double dt) {
             skillParticles_.emit(p);
         }
     }
+    prof::where("game: effects");
     skillParticles_.update(static_cast<float>(dt));  // advance coded skill-effect particles
     footprintsOn_ = app.footprints();
     updateAmbientFx(static_cast<float>(dt));         // map smoke/fireflies/sparkles (#32)
     updateClouds(app, static_cast<float>(dt));       // airship/sky-map drifting clouds (roBrowser Sky.js)
+    prof::where("game: ambient sounds");
     app.audio().updateListener(playerPos_);  // keep BGM looping + fade map ambients by distance (#103)
     flatPick_ = app.cameraLockActive();  // x-ray: pick cells off the flat floor plane (#104)
     // Ease the day/night dim toward the server's SI_NIGHT state (set in the 0x196 handler)
@@ -17381,6 +17389,7 @@ void GameScene::update(Application& app, double dt) {
         nightLevel_ = nightLevel_ < target ? std::min(target, nightLevel_ + step)
                                             : std::max(target, nightLevel_ - step);
     }
+    prof::where("game: ui input");
     const InputState& in = app.input();
     const float H = static_cast<float>(app.render().height());
     // The chat is drawn in render() using the LOGICAL UI canvas (uiH = physical / UI-scale), and the
@@ -18373,6 +18382,7 @@ void GameScene::update(Application& app, double dt) {
         // left-click section below.)
     }
 
+    prof::where("game: network");
     conn_.update();
     if (phase_ == Phase::Connecting) {
         if (conn_.connected() && !sentEnter_) {
@@ -18405,9 +18415,12 @@ void GameScene::update(Application& app, double dt) {
     }
     if (phase_ == Phase::InGame) {
         // Frame the post-spawn stream: spawn/track other units, skip the rest.
+        prof::where("game: packets");
         pumpStream(app);
         // Homunculus AI (#148): run data/ai/AI.lua against our live actors when a homun is present.
+        prof::where("game: homunculus ai");
         updateHomunAi(app);
+        prof::where("game: unit sprites");
         // Pet-taming slot machine (#149): auto-close a moment after the result lands.
         if (slotOpen_ && slotDoneAt_ > 0.0 && time_ > slotDoneAt_) {
             slotOpen_ = false; slotTarget_ = 0; slotDoneAt_ = 0.0;
@@ -18429,8 +18442,11 @@ void GameScene::update(Application& app, double dt) {
             computePlayerPos();
             log::info("[seamless] run-in cut short: back on the arrival cell {},{}", auth_.x, auth_.y);
         }
+        prof::where("game: player looks");
         pumpPcLooks(app);
+        prof::where("game: units beyond portals");
         tickBeyond(app);
+        prof::where("game: units");
         for (auto& kv : actors_) {
             MapActor& a = kv.second;
             if (a.spriteTried || a.sprite.ready() || a.sprite.loading() || !a.lookPending.empty()) continue;
@@ -19101,6 +19117,7 @@ void GameScene::update(Application& app, double dt) {
     }
 
     // Advance any active glides (our player + other actors) toward their targets.
+    prof::where("game: movement");
     auto step = [&](Mover& m, Vec3& pos) -> bool {  // true the frame the whole path ends
         if (!m.active) return false;
         const double d = m.end - m.start;
@@ -19217,6 +19234,7 @@ void GameScene::update(Application& app, double dt) {
     // picked position moves and it stays inside the cell, so worldToCell, the game logic and the server still
     // see the monster where it is; one leaving the heap glides back to its spot. a.pos carries the offset;
     // a.fanDrawn tells whether a packet re-set a.pos since the last frame.
+    prof::where("game: actors");
     std::unordered_map<u32, std::vector<u32>> heaps;  // cell -> the idle monsters on it
     for (auto& kv : actors_) {
         MapActor& a = kv.second;
@@ -19282,6 +19300,7 @@ void GameScene::update(Application& app, double dt) {
     // (~9247/9474) -- when they desynced, the camera read a stale angle (didn't rotate) and the eye sat at
     // the wrong azimuth so the camera-occlude faded everything. (S.: "кнопка CamLock фиксирует камеру...
     // только поворачивать с чаром".)
+    prof::where("game: camera");
     const bool camWantsLock = app.cameraLockActive();
     if (camWantsLock && haveAuth_) {
         // Engage FIRST (before the heading debounce below), so we lock onto the CURRENT facing and never

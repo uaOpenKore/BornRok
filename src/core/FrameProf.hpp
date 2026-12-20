@@ -79,3 +79,15 @@ inline Snapshot take() {
 }
 
 }  // namespace uaro::prof
+
+namespace uaro::prof {
+// Where the game thread is (S. 20.12 logs: 1.6 s and 3.5 s "update" freezes with no asset loads, the cause not seen):
+// cheap marks along a frame's update; a watchdog thread names the last one when a frame runs past a second.
+inline std::atomic<const char*> g_where{"-"};
+inline std::atomic<int64_t> g_frameStartUs{0};  // 0 = between frames (steady clock, microseconds)
+inline void where(const char* w) { g_where.store(w, std::memory_order_relaxed); }
+inline int64_t nowUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+}  // namespace uaro::prof

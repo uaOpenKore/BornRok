@@ -350,6 +350,28 @@ std::optional<std::vector<u8>> Vfs::readQuiet(const std::string& vpath) const {
     return r;
 }
 
+bool Vfs::existsQuiet(const std::string& vpath) const {
+    const std::string norm = GrfArchive::normalize(vpath);
+    {
+        std::shared_lock<std::shared_mutex> l(preloadMu_);
+        if (preloadCache_.count(norm)) return true;
+    }
+    std::array<ContentSource, 3> chain;
+    const usize chainLen = sourceChain(modes_[static_cast<usize>(categorizeVpath(norm))], chain);
+    // the same candidate paths as readImpl, in its order
+    const std::string eng = aliasKoreanPath(norm);
+    auto stripData = [](const std::string& p) { return p.rfind("data/", 0) == 0 ? p.substr(5) : p; };
+    auto addData = [](const std::string& p) { return p.rfind("data/", 0) == 0 ? p : "data/" + p; };
+    const std::array<std::string, 6> cands{eng, norm, addData(eng), addData(norm), stripData(eng), stripData(norm)};
+    for (const std::string& c : cands) {
+        for (const auto& root : dirs_)
+            if (looseDirExists(root, c) && read_loose(root, c)) return true;
+        for (usize i = 0; i < chainLen; ++i)
+            if (existsFrom(chain[i], c)) return true;
+    }
+    return false;
+}
+
 std::optional<std::vector<u8>> Vfs::readQuietAnySource(const std::string& vpath) const {
     prof::Scope ps(prof::Vfs);  // hitch log: archive reads inside a long frame
     auto r = readImpl(GrfArchive::normalize(vpath), /*recordMiss=*/false, /*allSources=*/true);

@@ -364,8 +364,40 @@ int Application::run(const AppConfig& cfg) {
     int hitchLines = 0, hitchDropped = 0;
     double hitchAvgMs = 0.0;  // running average frame work time (EMA), the baseline a freeze is compared with
     prof::take();  // drop the boot-time counts
+    // Stall watchdog (S. 20.12 logs: 1.6 s / 3.5 s "update" freezes with no asset loads): a frame past a second gets
+    // a line naming the game thread's last mark (prof::where), again each further second it stays stuck.
+    std::atomic<bool> stallStop{false};
+    std::thread stallWatch([&stallStop] {
+        int64_t seenStart = 0;
+        int logged = 0;
+        while (!stallStop.load(std::memory_order_relaxed)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            const int64_t st = prof::g_frameStartUs.load(std::memory_order_relaxed);
+            if (st == 0 || st != seenStart) {
+                seenStart = st;
+                logged = 0;
+                continue;
+            }
+            const double sec = static_cast<double>(prof::nowUs() - st) / 1e6;
+            if (sec >= 1.0 + logged && logged < 30) {
+                ++logged;
+                log::info("stall: the game thread has been in one frame for {:.1f} s, at '{}'", sec,
+                          prof::g_where.load(std::memory_order_relaxed));
+            }
+        }
+    });
+    struct StallJoin {
+        std::atomic<bool>& stop;
+        std::thread& t;
+        ~StallJoin() {
+            stop.store(true);
+            if (t.joinable()) t.join();
+        }
+    } stallJoin{stallStop, stallWatch};
     while (platform_.pump(input_)) {
         const auto frameStart = std::chrono::steady_clock::now();
+        prof::g_frameStartUs.store(prof::nowUs(), std::memory_order_relaxed);
+        prof::where("frame start");
 
         // While the OS has the title suspended (console sleep) OR the Android app is backgrounded
         // (its EGL surface is gone), skip the frame + audio and idle cheaply; keep pumping so we
@@ -426,13 +458,17 @@ int Application::run(const AppConfig& cfg) {
 
         const double dt = clock.restart();
         const auto tUpd = std::chrono::steady_clock::now();
+        prof::where("audio update");
         audio_.update();  // keep BGM looping in every scene (login/char-select/in-game) (#103)
+        prof::where("scene update");
         // Default to a non-world frame; only the in-game 3D scene opts back into render-scale (below,
         // in GameScene::update) so FSR/SSAA never reroutes the UI-only login/char-select/patcher views
         // through the scaled off-screen (#111).
         render_.setWorldScene(false);
         scenes_.update(*this, dt);
+        prof::where("scene switch");
         scenes_.applyPending(*this);  // process deferred scene pops
+        prof::where("render");
 
         const auto tRender = std::chrono::steady_clock::now();
         render_.beginFrame();
@@ -446,6 +482,7 @@ int Application::run(const AppConfig& cfg) {
         // Brightness/contrast is now a shader grade in the post pass (RenderDevice::endFrame), so it
         // can raise contrast too -- the old fullscreen overlay (darken/lighten only) is gone.
         const auto tPresent = std::chrono::steady_clock::now();
+        prof::where("present");
         render_.endFrame();
         {   // the lazy x2 paces itself by the fps (60 when uncapped), averaged over ~10 frames: it may cost up to
             // 10 % of the cap (S. 20.12 «увеличить скорость апскейла … что бы фпс мог падать до 10%»)
@@ -481,6 +518,7 @@ int Application::run(const AppConfig& cfg) {
         if (scenes_.empty() || quitRequested_) break;
 
         const auto workEnd = std::chrono::steady_clock::now();
+        prof::g_frameStartUs.store(0, std::memory_order_relaxed);
         const double workMs = std::chrono::duration<double, std::milli>(workEnd - frameStart).count();
         {
             const prof::Snapshot ps = prof::take();

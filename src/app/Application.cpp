@@ -492,9 +492,26 @@ int Application::run(const AppConfig& cfg) {
             const double cap = fpsLimit_ > 0 ? fpsLimit_ : 60;
             const double dt = std::min(0.5, std::chrono::duration<double>(now - prevEnd).count());
             avg = avg <= 0.0 ? dt : avg * 0.9 + dt * 0.1;
-            upscale::load().frameMs.store(static_cast<float>(1000.0 / cap), std::memory_order_relaxed);
-            upscale::load().late.store(avg > 1.0 / (0.90 * cap), std::memory_order_relaxed);
-            upscale::load().headroom.store(avg < 1.0 / (0.95 * cap), std::memory_order_relaxed);
+            // The frame the game itself makes: the cap's period, or the vsync step its own GPU work lands on (Prontera
+            // with its neighbours on a 780M: 18-23 ms of GPU -> 33 ms frames, S. 20.12 log). The GPU time free in it goes
+            // to the x2's tiles (S. 20.12 «апскейл в окне считает запас по видеокарте, а не по FPS»); the frames running
+            // over 10 % past that step (the tiles' doing) make it back off. The step comes from the game's GPU time, not
+            // from the frame interval, so frames the tiles slowed never widen it.
+            static double gpuAvg = -1.0;
+            double gpuMs = -1.0, vramMb = -1.0;
+            render_.gpuStats(gpuMs, vramMb);
+            // (the frames a tile shared the GPU with are left out: the bgfx timers are a frame behind, so 2 frames)
+            const u64 fr = upscale::load().frames.load(std::memory_order_relaxed);
+            if (gpuMs >= 0.0 && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
+                gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
+            const double period = 1000.0 / cap;
+            const double steps = gpuAvg < 0.0 ? 1.0 : std::max(1.0, std::ceil(gpuAvg / (0.95 * period)));
+            const double frameMs = steps * period;
+            upscale::load().frameMs.store(static_cast<float>(frameMs), std::memory_order_relaxed);
+            upscale::load().late.store(avg * 1000.0 > frameMs / 0.90, std::memory_order_relaxed);
+            upscale::load().headroom.store(avg * 1000.0 < frameMs / 0.95, std::memory_order_relaxed);
+            upscale::load().gpuFreeMs.store(gpuAvg < 0.0 ? -1.0f : static_cast<float>(frameMs - gpuAvg),
+                                            std::memory_order_relaxed);
             prevEnd = now;
         }
         upscale::load().frames.fetch_add(1, std::memory_order_relaxed);  // the lazy x2: one tile per frame

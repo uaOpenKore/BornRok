@@ -26073,6 +26073,12 @@ void GameScene::render(Application& app) {
                 font.draw(sb, xr - font.width(s, sc), y, sc, c, s);
             };
             const float statsTop = wy + titleH + 2.0f * S + nameH;
+            // A thin rounded frame round each parameter's row, its name and value together (S. 20.12 drawing).
+            const float frameCapH = font.capHeight(tv), frameH = rowH - 3.0f * S;
+            auto rowFrame = [&](float x0, float x1, float y) {
+                st::roundedRing(sb, x0, std::round(y + frameCapH * 0.5f - frameH * 0.5f), x1 - x0, frameH, 4.0f * S, 1.0f,
+                                ui::rgba(170, 196, 222, 255));
+            };
 
             // Left column: the six base stats (label, base, +bonus, cost, +point button).
             const char* sn[6] = {"STR", "AGI", "VIT", "INT", "DEX", "LUK"};
@@ -26084,6 +26090,7 @@ void GameScene::render(Application& app) {
                                  cstat_.needInt, cstat_.needDex, cstat_.needLuk};
             for (int i = 0; i < 6; ++i) {
                 const float y = statsTop + static_cast<float>(i) * rowH;
+                rowFrame(bx + P - 4.0f * S, bx + 138.0f * S, y);
                 L(bx + P, y, ui::color::kWinTextDim, tl, sn[i]);
                 L(bx + 48.0f * S, y, ui::color::kWinText, tv, std::to_string(base[i]));
                 if (bonus[i] != 0)
@@ -26128,6 +26135,7 @@ void GameScene::render(Application& app) {
                 std::to_string(cstat_.crit)};
             for (int j = 0; j < 4; ++j) {
                 const float y = statsTop + static_cast<float>(j) * rowH;
+                rowFrame(bx + 145.0f * S, bx + 218.0f * S, y);
                 L(bx + 150.0f * S, y, ui::color::kWinTextDim, tl, bn[j]);
                 R(bx + 214.0f * S, y, ui::color::kWinText, tv, bv[j]);
             }
@@ -26142,6 +26150,7 @@ void GameScene::render(Application& app) {
                 std::to_string(cstat_.statusPoint)};
             for (int k = 0; k < 5; ++k) {
                 const float y = statsTop + static_cast<float>(k) * rowH;
+                rowFrame(bx + 220.0f * S, bx + 312.0f * S, y);
                 L(bx + 224.0f * S, y, ui::color::kWinTextDim, tl, cn[k]);
                 R(bx + 308.0f * S, y, k == 4 ? ui::color::kWinAccent : ui::color::kWinText, tv, cv[k]);
             }

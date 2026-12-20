@@ -428,6 +428,14 @@ int Application::run(const AppConfig& cfg) {
         // can raise contrast too -- the old fullscreen overlay (darken/lighten only) is gone.
         const auto tPresent = std::chrono::steady_clock::now();
         render_.endFrame();
+        {   // the lazy x2 backs off while frames miss the fps cap (60 fps when uncapped), S.'s 0.0.733 log
+            static auto prevEnd = std::chrono::steady_clock::now();
+            const auto now = std::chrono::steady_clock::now();
+            const double budget = 1.2 / (fpsLimit_ > 0 ? fpsLimit_ : 60);
+            upscale::load().late.store(std::chrono::duration<double>(now - prevEnd).count() > budget,
+                                       std::memory_order_relaxed);
+            prevEnd = now;
+        }
         upscale::load().frames.fetch_add(1, std::memory_order_relaxed);  // the lazy x2: one tile per frame
         upscale::load().minimized.store(input_.minimized, std::memory_order_relaxed);  // ... unless minimized
         const auto tDone = std::chrono::steady_clock::now();

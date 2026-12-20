@@ -252,6 +252,7 @@ struct Service::Impl {
     std::condition_variable cv;
     std::thread thread;
     bool stop = false;
+    int skip = 0;         // frames to leave alone after each tile while the game misses its fps (thread only)
     bool atExit = false;  // stopped by the static destructor: ncnn's own statics may be gone, leave the engine
     bool started = false;
     // queue by priority, per group: one job per tag
@@ -436,10 +437,10 @@ std::string Service::statusLine() const {
     char buf[320];
     std::snprintf(buf, sizeof buf,
                   "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed), %.1f Mpx, work %.1f s, "
-                  "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d), %.2f GB kept of %.0f GB",
+                  "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d, frames skipped now %d), %.2f GB kept of %.0f GB",
                   state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
                   static_cast<unsigned long long>(s.failed), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
-                  static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(),
+                  static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(), impl_ ? impl_->skip : 0,
                   store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
     return buf;
 }
@@ -516,8 +517,14 @@ void Service::run() {
             }
             first = false;
             const auto t0 = Clock::now();
-            // one tile per presented frame: the game's frame and a tile take turns on the GPU
-            for (int i = 0; i < 100 && !load().minimized.load() && load().frames.load() == lastFrame; ++i) {
+            // One tile per presented frame: the game's frame and a tile take turns on the GPU. While frames miss the
+            // fps cap, 1, 2, 4 .. 16 frames are left alone after each tile; halved again once they are on time.
+            const bool mini = load().minimized.load();
+            if (mini) m->skip = 0;
+            else if (load().late.load()) m->skip = std::min(16, std::max(1, m->skip * 2));
+            else m->skip /= 2;
+            const u64 until = lastFrame + 1 + static_cast<u64>(m->skip);
+            for (int i = 0; i < 100 * (1 + m->skip) && !load().minimized.load() && load().frames.load() < until; ++i) {
                 if (stale()) return false;
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }

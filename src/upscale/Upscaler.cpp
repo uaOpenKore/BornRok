@@ -489,7 +489,7 @@ void Service::run() {
             first = false;
             const auto t0 = Clock::now();
             // one tile per presented frame: the game's frame and a tile take turns on the GPU
-            for (int i = 0; i < 100 && load().frames.load() == lastFrame; ++i) {
+            for (int i = 0; i < 100 && !load().minimized.load() && load().frames.load() == lastFrame; ++i) {
                 if (stale()) return false;
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }

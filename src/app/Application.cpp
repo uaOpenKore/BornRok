@@ -429,6 +429,7 @@ int Application::run(const AppConfig& cfg) {
         const auto tPresent = std::chrono::steady_clock::now();
         render_.endFrame();
         upscale::load().frames.fetch_add(1, std::memory_order_relaxed);  // the lazy x2: one tile per frame
+        upscale::load().minimized.store(input_.minimized, std::memory_order_relaxed);  // ... unless minimized
         const auto tDone = std::chrono::steady_clock::now();
 
         // Native OS keyboard on touch devices (#102): raise it only while a text field is focused

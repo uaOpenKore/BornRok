@@ -26,8 +26,10 @@ add_library(client_core STATIC
   core/SysMem.cpp
   core/BcEncode.cpp
   core/text/Bidi.cpp
+  ${UARO_CLIENT_ROOT}/third_party/bc7enc/bc7enc.cpp  # BC7 for the lazy upscale's sprites / UI (S. 20.12)
 )
 target_include_directories(client_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(client_core PRIVATE ${UARO_CLIENT_ROOT}/third_party/bc7enc)
 target_compile_features(client_core PUBLIC cxx_std_20)
 find_package(Threads REQUIRED)
 target_link_libraries(client_core PUBLIC Threads::Threads)

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "core/BcEncode.hpp"
+#include "bc7decomp.h"
 
 #include "microtest.hpp"
 
@@ -141,4 +142,33 @@ TEST_CASE(bc_encode_chain_takes_the_rgba_mip_chain) {
     std::vector<u8> chain(static_cast<usize>(64 + 16 + 4 + 1) * 4, 255);
     CHECK_EQ(bc::encodeChain(chain, 8, 8, bc::Format::BC1).size(), bc::chainBytes(8, 8, bc::Format::BC1));
     CHECK_EQ(bc::encodeChain(chain, 8, 8, bc::Format::BC3).size(), bc::chainBytes(8, 8, bc::Format::BC3));
+}
+
+TEST_CASE(bc7_encodes_colour_and_alpha_closely) {
+    // the lazy upscale's sprites / UI (S. 20.12): near-lossless, alpha included; 30x18 = partial edge blocks
+    for (const auto [w, h] : {std::pair<u32, u32>{64, 64}, std::pair<u32, u32>{30, 18}}) {
+        const std::vector<u8> src = gradient(w, h, true);
+        const std::vector<u8> enc = bc::encodeChain(src, w, h, bc::Format::BC7);
+        const u32 bw = (w + 3) / 4, bh = (h + 3) / 4;
+        CHECK_EQ(enc.size(), static_cast<usize>(bw) * bh * 16);
+        double err[4] = {0, 0, 0, 0};
+        for (u32 by = 0; by < bh; ++by)
+            for (u32 bx = 0; bx < bw; ++bx) {
+                bc7decomp::color_rgba px[16];
+                CHECK(bc7decomp::unpack_bc7(&enc[(static_cast<usize>(by) * bw + bx) * 16], px));
+                for (u32 i = 0; i < 16; ++i) {
+                    const u32 x = bx * 4 + i % 4, y = by * 4 + i / 4;
+                    if (x >= w || y >= h) continue;
+                    for (int c = 0; c < 4; ++c)
+                        err[c] += std::abs(static_cast<int>(px[i].m_comps[c]) - src[(static_cast<usize>(y) * w + x) * 4 + c]);
+                }
+            }
+        // a worst case (four channels ramping apart, 30x18 at ~9 levels a texel): measured 1.3-3.4
+        for (double e : err) CHECK(e / (static_cast<double>(w) * h) < 3.5);
+    }
+}
+
+TEST_CASE(bc7_chain_size_is_bc3s) {
+    std::vector<u8> chain(static_cast<usize>(64 + 16 + 4 + 1) * 4, 200);
+    CHECK_EQ(bc::encodeChain(chain, 8, 8, bc::Format::BC7).size(), bc::chainBytes(8, 8, bc::Format::BC3));
 }

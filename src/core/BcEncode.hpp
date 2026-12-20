@@ -9,12 +9,13 @@
 
 namespace uaro::bc {
 
-enum class Format : u8 { RGBA8 = 0, BC1 = 1, BC3 = 3 };
+// BC7 (S. 20.12): the lazy upscale's sprites / effects / UI, near-lossless at BC3's size (third_party/bc7enc).
+enum class Format : u8 { RGBA8 = 0, BC1 = 1, BC3 = 3, BC7 = 7 };
 
 // BC1 when every texel is opaque or a cut-out (alpha < 128, which the shaders discard); BC3 when some texel is
 // visibly half-transparent (alpha 128..254) and needs its real alpha.
 Format pickFormat(const u8* rgba, usize pixels);
-// Bytes of the whole mip chain (down to 1x1) in 4x4 blocks: 8 a block for BC1, 16 for BC3.
+// Bytes of the whole mip chain (down to 1x1) in 4x4 blocks: 8 a block for BC1, 16 for BC3 / BC7.
 usize chainBytes(u32 w, u32 h, Format f);
 // A tightly packed RGBA8 mip chain (level 0 w x h, each next one half, down to 1x1) in, the same levels as BC
 // blocks out. Only level 0 is required: missing levels are left out. w and h should be multiples of 4.

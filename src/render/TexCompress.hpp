@@ -38,6 +38,7 @@ inline bgfx::TextureFormat::Enum texFormatOf(u8 fmt) {
     switch (static_cast<bc::Format>(fmt)) {
         case bc::Format::BC1: return bgfx::TextureFormat::BC1;
         case bc::Format::BC3: return bgfx::TextureFormat::BC3;
+        case bc::Format::BC7: return bgfx::TextureFormat::BC7;
         default: return bgfx::TextureFormat::RGBA8;
     }
 }

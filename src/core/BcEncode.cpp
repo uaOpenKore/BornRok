@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
+
+#include "bc7enc.h"  // third_party/bc7enc (Rich Geldreich, MIT / public domain)
 
 namespace uaro::bc {
 
@@ -14,6 +17,29 @@ Format pickFormat(const u8* rgba, usize pixels) {
     }
     return Format::BC1;
 }
+
+namespace {
+// One level as BC7 blocks; a partial block at the right / bottom edge repeats the last texels.
+void bc7EncodeLevel(const u8* rgba, u32 w, u32 h, u8* out) {
+    static std::once_flag once;
+    std::call_once(once, [] { bc7enc_compress_block_init(); });
+    bc7enc_compress_block_params p;
+    bc7enc_compress_block_params_init(&p);
+    bc7enc_compress_block_params_init_linear_weights(&p);  // sprites / UI: alpha and colour alike, no perceptual bias
+    p.m_uber_level = 1;  // ~235 ms a megapixel here (S. 20.12 bench), against ~8 s the upscale itself takes
+    const u32 bw = std::max<u32>(1, (w + 3) / 4), bh = std::max<u32>(1, (h + 3) / 4);
+    u8 blk[64];
+    for (u32 by = 0; by < bh; ++by)
+        for (u32 bx = 0; bx < bw; ++bx) {
+            for (u32 y = 0; y < 4; ++y)
+                for (u32 x = 0; x < 4; ++x) {
+                    const u32 sx = std::min(w - 1, bx * 4 + x), sy = std::min(h - 1, by * 4 + y);
+                    std::memcpy(blk + (y * 4 + x) * 4, rgba + (static_cast<usize>(sy) * w + sx) * 4, 4);
+                }
+            bc7enc_compress_block(out + (static_cast<usize>(by) * bw + bx) * 16, blk, &p);
+        }
+}
+}  // namespace
 
 usize chainBytes(u32 w, u32 h, Format f) {
     const usize bs = f == Format::BC1 ? 8 : 16;
@@ -39,7 +65,8 @@ std::vector<u8> encodeChain(const std::vector<u8>& chain, u32 w, u32 h, Format f
         const usize blocks = static_cast<usize>(std::max<u32>(1, (w + 3) / 4)) * std::max<u32>(1, (h + 3) / 4);
         const usize at = out.size();
         out.resize(at + blocks * bs);
-        kern::kernels().bcEncodeLevel(chain.data() + off, w, h, static_cast<int>(f), out.data() + at);
+        if (f == Format::BC7) bc7EncodeLevel(chain.data() + off, w, h, out.data() + at);
+        else kern::kernels().bcEncodeLevel(chain.data() + off, w, h, static_cast<int>(f), out.data() + at);
         off += levelBytes;
         if (w <= 1 && h <= 1) break;
         w = std::max<u32>(1, w >> 1);

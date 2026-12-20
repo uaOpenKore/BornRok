@@ -158,6 +158,19 @@ public:
         create(1, 1, px);
     }
 
+    // A block-compressed image (one level): `fmt` a bgfx format, `data` its blocks. Bilinear + clamp like create(smooth).
+    void createCompressed(u16 w, u16 h, bgfx::TextureFormat::Enum fmt, const std::vector<u8>& data) {
+        destroy();
+        if (w == 0 || h == 0 || data.empty()) return;
+        const u32 maxSz = bgfx::getCaps()->limits.maxTextureSize;
+        if (w > maxSz || h > maxSz) return;
+        handle_ = bgfx::createTexture2D(w, h, false, 1, fmt, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+                                        bgfx::copy(data.data(), static_cast<u32>(data.size())));
+        if (!bgfx::isValid(handle_)) return;
+        bytes_ = static_cast<u32>(data.size());
+        g_textureClassBytes += bytes_;
+    }
+
     void destroy() {
         if (bgfx::isValid(handle_)) {
             texup::reset(handle_);

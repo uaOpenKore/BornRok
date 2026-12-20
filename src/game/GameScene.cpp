@@ -14910,7 +14910,8 @@ void GameScene::setGuildEmblem(const net::GuildEmblem& e) {
         img.w = static_cast<int>(dec->width);
         img.h = static_cast<int>(dec->height);
         img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),  // + the lazy x2 (S. 20.12)
-                         dec->rgba.data(), /*smooth=*/false, upscale::sourceId("emblem:" + std::to_string(e.guildId)));
+                         dec->rgba.data(), /*smooth=*/false, upscale::sourceId("emblem:" + std::to_string(e.guildId)),
+                         upscale::kPrioMap);  // with the location's textures (S. 20.12: «на 2 позицию»)
     }
     if (!img.valid()) return;
     if (auto old = guildEmblems_.find(e.guildId); old != guildEmblems_.end()) {

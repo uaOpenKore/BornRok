@@ -105,10 +105,11 @@ public:
     }
     // create + queue its lazy neural x2 (effects, icons, UI art -- not generated / data textures): drawn in its
     // place once ready, same logical size (S. 20.12).
-    void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false, u64 src = 0) {
+    // `prio`: its queue place (upscale::Prio), -1 = icons and effects.
+    void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false, u64 src = 0, int prio = -1) {
         create(w, h, rgba8, smooth);
         if (texup::g_queue && bgfx::isValid(handle_))
-            texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h, smooth ? texup::kClamp : texup::kPoint, -1, src);
+            texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h, smooth ? texup::kClamp : texup::kPoint, prio, src);
     }
 
     // Create an EMPTY, updatable RGBA8 texture (no initial data). This matters on D3D11: a texture

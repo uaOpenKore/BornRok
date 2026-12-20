@@ -15783,8 +15783,9 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
                 c->col = nextFree % 7;
             }
             // Skills that need nothing and nothing in this group needs (First Aid, quest skills…) take the first free
-            // cell above them, and the rows left empty go (S. 20.12: «скиллы без требований можно ставить в одну
-            // строку … будет окно на 1 строку меньше»).
+            // cell above them — after the row's last skill first, a gap in it only when the row is full to the right
+            // — and the rows left empty go (S. 20.12: «скиллы без требований можно ставить в одну строку … будет окно
+            // на 1 строку меньше»; First Aid 4th in the novice row, Fatal Blow into the first row).
             {
                 std::unordered_set<u16> needed;
                 for (const auto& c : v)
@@ -15803,14 +15804,20 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
                 for (const auto& c : v) taken.insert(c.row * 7 + c.col);
                 for (Cell* c : alone) {
                     const int at = c->row * 7 + c->col;
-                    for (int k = 0; k < at; ++k)
-                        if (!taken.count(k) && k / 7 < c->row) {
-                            taken.erase(at);
-                            taken.insert(k);
-                            c->row = k / 7;
-                            c->col = k % 7;
-                            break;
-                        }
+                    int to = -1;
+                    for (int r = 0; r < c->row && to < 0; ++r) {
+                        int last = -1;
+                        for (int col = 0; col < 7; ++col)
+                            if (taken.count(r * 7 + col)) last = col;
+                        for (int col = last + 1; col < 7 && to < 0; ++col) to = r * 7 + col;
+                        for (int col = 0; col < last && to < 0; ++col)
+                            if (!taken.count(r * 7 + col)) to = r * 7 + col;
+                    }
+                    if (to < 0) continue;
+                    taken.erase(at);
+                    taken.insert(to);
+                    c->row = to / 7;
+                    c->col = to % 7;
                 }
                 std::vector<int> rowsUsed;
                 for (const auto& c : v) rowsUsed.push_back(c.row);

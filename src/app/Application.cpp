@@ -950,6 +950,7 @@ void Application::loadConfig() {
             else if (key == "mobcasts") mobCasts_ = (v != 0.0f);
             else if (key == "srvring") srvRing_ = (v != 0.0f);
             else if (key == "smoothcam") smoothCam_ = (v != 0.0f);
+            else if (key == "camerafade") g_cameraFade = (v != 0.0f);  // models in front of the camera fade
             else if (key == "partymarks") partyMarks_ = (v != 0.0f);
             else if (key == "tabnotothers") tabNotOthers_ = (v != 0.0f);
             else if (key == "tabskipplants") tabSkipPlants_ = (v != 0.0f);
@@ -1209,6 +1210,7 @@ void Application::saveConfig() const {
         << "mobcasts " << (mobCasts_ ? 1 : 0) << "\n"
         << "srvring " << (srvRing_ ? 1 : 0) << "\n"
         << "smoothcam " << (smoothCam_ ? 1 : 0) << "\n"
+        << "camerafade " << (g_cameraFade ? 1 : 0) << "\n"
         << "partymarks " << (partyMarks_ ? 1 : 0) << "\n"
         << "tabnotothers " << (tabNotOthers_ ? 1 : 0) << "\n"
         << "tabskipplants " << (tabSkipPlants_ ? 1 : 0) << "\n"
@@ -1407,6 +1409,12 @@ void Application::setXbrUpscale(bool on) {
     // map re-decodes the ground; a new appearance re-uploads sprite frames). Cheap to flip the flag.
     xbr_ = on ? 1 : 0;
     g_xbrUpscale = on;
+    saveConfig();
+}
+
+bool Application::cameraFade() const { return g_cameraFade; }
+void Application::setCameraFade(bool on) {
+    g_cameraFade = on;
     saveConfig();
 }
 

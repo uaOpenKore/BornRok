@@ -313,6 +313,8 @@ public:
     void setPartyMarks(bool on) { partyMarks_ = on; saveConfig(); }
     bool smoothCamera() const { return smoothCam_; }  // uaRO-HD: turn, tilt and zoom ease to where they're led
     void setSmoothCamera(bool on) { smoothCam_ = on; saveConfig(); }
+    bool cameraFade() const;  // models in front of the camera fade (S. 20.12: can be off)
+    void setCameraFade(bool on);
     bool serverPosRing() const { return srvRing_; }  // uaRO-HD: ring where the server sees us when a cell off
     void setServerPosRing(bool on) { srvRing_ = on; saveConfig(); }
     bool mobCastNames() const { return mobCasts_; }  // uaRO-HD: skill, name and seconds over casting monsters

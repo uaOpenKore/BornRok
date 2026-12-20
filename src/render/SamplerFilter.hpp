@@ -71,6 +71,9 @@ inline bool g_charDye = true;
 // world-unit RADIUS around the player within which objects are drawn. With LOD on, objects in the rear
 // 180° (behind the player relative to the camera's view direction) are also skipped. Read by
 // ModelRenderer each frame.
+// Models between the camera and the player fade to see-through (Settings -> General -> Camera; on by default).
+// Off (S. 20.12, a player found it distracting): they stay opaque. Camera Lock's x-ray is separate.
+inline bool g_cameraFade = true;
 inline float g_lodRadius = 0.0f;  // 0 off / 25 / 40 / 60 / 80
 
 // Texture size cap (Settings -> Video -> Texture Size). Ground, model and water textures (and the

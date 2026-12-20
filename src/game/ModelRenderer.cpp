@@ -1063,7 +1063,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         // so a tall wall always counts, at any zoom.
         const f32 px = place0.m[12] - tcamX, pz = place0.m[14] - tcamZ;
         bool occludes = false;
-        if (abXZ2 > 1e-4f) {
+        if (g_cameraFade && abXZ2 > 1e-4f) {
             const f32 t = (px * abx + pz * abz) / abXZ2;
             if (t > 0.05f && t < 1.0f) {
                 const f32 ex = px - abx * t, ez = pz - abz * t;

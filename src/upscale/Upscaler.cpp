@@ -85,7 +85,8 @@ struct Engine {
 };
 Engine* g_engine = nullptr;
 bool g_gpuInstance = false;
-constexpr int kTile = 128;    // source pixels per tile side: short GPU bursts, the gate is asked between them
+constexpr int kTile = 96;     // source pixels per tile side: short GPU bursts (780M: ~16 ms each, 128 was ~30 ms and showed
+                              // as 30-110 ms present waits in S.'s 20.12 log), same throughput; the gate is asked between them
 constexpr int kPad = 18;      // context around a tile: waifu2x cunet x2 crops 18 px per side itself
 #endif
 }  // namespace

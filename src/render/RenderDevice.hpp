@@ -49,6 +49,10 @@ public:
     void shutdown();
 
     void resize(int width, int height);
+    // The reset again (S. 20.12, Vulkan: leaving full screen, the swapchain kept the display's size -- the surface still
+    // reported it when the resize came -- and the frame drew into a corner of it; a reset at the same size does not
+    // rebuild a swapchain, so `nudge` asks for one pixel less first and the next call puts the size back).
+    void reapplyReset(bool nudge);
     // Re-point bgfx at a fresh native window + reset the swap chain. Android only: after the app returns
     // from background the EGL surface it was bound to was destroyed, so rendering to the stale handle
     // gives a permanent black screen (S. 2026-08-06). No-op off Android.

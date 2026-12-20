@@ -14913,7 +14913,8 @@ void GameScene::setGuildEmblem(const net::GuildEmblem& e) {
         img.w = static_cast<int>(dec->width);
         img.h = static_cast<int>(dec->height);
         img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),  // + the lazy x2 (S. 20.12)
-                         dec->rgba.data(), /*smooth=*/false, upscale::sourceId("emblem:" + std::to_string(e.guildId)),
+                         // smooth (S. 20.12): point-sampled, the flag's cloth showed its 24/48 px as blocks
+                         dec->rgba.data(), /*smooth=*/true, upscale::sourceId("emblem:" + std::to_string(e.guildId)),
                          upscale::kPrioEmblem);  // 2nd, after our own sprites (S. 20.12: «на 2 позицию»)
     }
     if (!img.valid()) return;

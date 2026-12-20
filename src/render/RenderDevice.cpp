@@ -338,6 +338,12 @@ void RenderDevice::reacquire(const NativeWindow& nw) {
 #endif
 }
 
+void RenderDevice::reapplyReset(bool nudge) {
+    if (width_ <= 1 || height_ <= 1) return;
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_ - (nudge ? 1 : 0)), resetFlags());
+    bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
+}
+
 void RenderDevice::resize(int width, int height) {
     if (width <= 0 || height <= 0) return;
     if (width == width_ && height == height_) return;

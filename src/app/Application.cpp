@@ -391,7 +391,22 @@ int Application::run(const AppConfig& cfg) {
         // else the first frame draws to the stale (destroyed) surface and stays black. (no-op elsewhere)
         if (input_.appResumed) render_.reacquire(platform_.window().native());
 
-        if (input_.resized) render_.resize(input_.width, input_.height);
+        if (input_.resized) {
+            render_.resize(input_.width, input_.height);
+            resizedAt_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            resizeAgain_ = 4;
+        }
+        // Again 0.3 s and 1 s after the last resize, each a one-pixel nudge then the size back on the next frame (S.
+        // 20.12: leaving full screen on Vulkan the picture stayed in a corner of the old full-screen swapchain)
+        if (resizeAgain_ > 0) {
+            const bool nudge = resizeAgain_ == 4 || resizeAgain_ == 2;
+            const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            if (!nudge || now - resizedAt_ >= (resizeAgain_ == 4 ? 0.3 : 1.0)) {
+                render_.reapplyReset(nudge);
+                if (!nudge) log::info("render: swapchain rebuilt at {}x{} after the resize", input_.width, input_.height);
+                --resizeAgain_;
+            }
+        }
 
         if (input_.altEnter) {  // Alt+Enter: windowed <-> fullscreen, kept in game.cfg like the Settings toggle
             fullscreen_ = !fullscreen_;

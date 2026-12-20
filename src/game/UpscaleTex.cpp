@@ -13,6 +13,34 @@ namespace uaro::upscaletex {
 namespace {
 constexpr usize kUploadsPerFrame = 6;
 
+// Every mip level, tightly packed (2x2 box, alpha-weighted colour so a clear texel's colour does not bleed in).
+std::vector<u8> mipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
+    std::vector<u8> out(rgba0);
+    std::vector<u8> cur(rgba0);
+    while (w > 1 || h > 1) {
+        const u32 nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
+        std::vector<u8> nxt(static_cast<usize>(nw) * nh * 4);
+        for (u32 y = 0; y < nh; ++y)
+            for (u32 x = 0; x < nw; ++x) {
+                u32 a = 0, c[3] = {0, 0, 0};
+                for (u32 dy = 0; dy < 2; ++dy)
+                    for (u32 dx = 0; dx < 2; ++dx) {
+                        const u32 sx = std::min(w - 1, x * 2 + dx), sy = std::min(h - 1, y * 2 + dy);
+                        const u8* p = &cur[(static_cast<usize>(sy) * w + sx) * 4];
+                        a += p[3];
+                        for (int k = 0; k < 3; ++k) c[k] += p[k] * p[3];
+                    }
+                u8* q = &nxt[(static_cast<usize>(y) * nw + x) * 4];
+                for (int k = 0; k < 3; ++k) q[k] = static_cast<u8>(a ? c[k] / a : 0);
+                q[3] = static_cast<u8>(a / 4);
+            }
+        out.insert(out.end(), nxt.begin(), nxt.end());
+        cur.swap(nxt);
+        w = nw, h = nh;
+    }
+    return out;
+}
+
 void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio, u64 src) {
     // too small to gain anything (1x1 placeholders, tiny glyph-like bits)
     if (w < 8 || hgt < 8 || static_cast<u32>(w) * hgt < 256) return;
@@ -53,7 +81,8 @@ void pump() {
     for (upscale::Done& d : done) {
         unsigned idx = 0, gen = 0, mode = 0;
         if (std::sscanf(d.tag.c_str(), "%u:%u:%u", &idx, &gen, &mode) != 3 || idx > 0xffff) continue;
-        mode &= ~static_cast<unsigned>(texup::kModeX4);
+        const bool mips = (mode & texup::kModeMips) != 0;
+        mode &= ~static_cast<unsigned>(texup::kModeX4 | texup::kModeMips);
         texup::Slot* s = texup::slot(static_cast<u16>(idx));
         if (s->gen != gen) continue;  // that texture is gone (or its handle holds another one now)
         const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;
@@ -62,8 +91,17 @@ void pump() {
                           : mode == texup::kWrap      ? BGFX_SAMPLER_NONE
                           : mode == texup::kWrapAniso ? (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC)
                                                       : BGFX_SAMPLER_POINT;
-        const bgfx::TextureHandle up = bgfx::createTexture2D(d.e.w, d.e.h, false, 1, bgfx::TextureFormat::RGBA8, flags,
-                                                             bgfx::copy(d.e.rgba.data(), static_cast<u32>(n)));
+        bgfx::TextureHandle up = BGFX_INVALID_HANDLE;
+        if (mips) {  // emblems on castle flags (S. 20.12 «сглаживание»): smooth far off and at a slant
+            const std::vector<u8> chain = mipChain(d.e.rgba, d.e.w, d.e.h);
+            up = bgfx::createTexture2D(d.e.w, d.e.h, true, 1, bgfx::TextureFormat::RGBA8,
+                                       BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
+                                           BGFX_SAMPLER_MAG_ANISOTROPIC,
+                                       bgfx::copy(chain.data(), static_cast<u32>(chain.size())));
+        } else {
+            up = bgfx::createTexture2D(d.e.w, d.e.h, false, 1, bgfx::TextureFormat::RGBA8, flags,
+                                       bgfx::copy(d.e.rgba.data(), static_cast<u32>(n)));
+        }
         if (!bgfx::isValid(up)) continue;  // refused: the original stays
         if (bgfx::isValid(s->up)) {
             bgfx::destroy(s->up);

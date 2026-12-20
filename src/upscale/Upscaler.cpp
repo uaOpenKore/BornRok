@@ -313,13 +313,39 @@ bool Service::queued(u32 group, const std::string& tag) const {
     return impl_->tags[group].count(tag) != 0;
 }
 
-void Service::takeDone(u32 group, std::vector<Done>& out, usize max) {
+void Service::takeDone(u32 group, std::vector<Done>& out, usize max, const std::string& prefix) {
     if (!impl_ || group >= kGroups) return;
     std::lock_guard lk(impl_->mu);
     auto& d = impl_->done[group];
-    const usize n = std::min(max, d.size());
-    for (usize i = 0; i < n; ++i) out.push_back(std::move(d[i]));
-    d.erase(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(n));
+    usize taken = 0;
+    for (auto it = d.begin(); it != d.end() && taken < max;) {
+        if (!prefix.empty() && it->tag.compare(0, prefix.size(), prefix) != 0) {
+            ++it;
+            continue;
+        }
+        out.push_back(std::move(*it));
+        it = d.erase(it);
+        ++taken;
+    }
+}
+
+void Service::dropTags(u32 group, const std::string& prefix) {
+    if (!impl_ || group >= kGroups || prefix.empty()) return;
+    Impl* m = impl_;
+    std::lock_guard lk(m->mu);
+    auto mine = [&](const std::string& tag) { return tag.compare(0, prefix.size(), prefix) == 0; };
+    for (auto it = m->jobs.begin(); it != m->jobs.end();) {
+        auto& q = it->second;
+        const usize before = q.size();
+        q.erase(std::remove_if(q.begin(), q.end(),
+                               [&](const auto& pj) { return pj.second.group == group && mine(pj.second.tag); }),
+                q.end());
+        m->st.dropped += before - q.size();
+        it = q.empty() ? m->jobs.erase(it) : std::next(it);
+    }
+    std::erase_if(m->tags[group], mine);
+    auto& d = m->done[group];
+    d.erase(std::remove_if(d.begin(), d.end(), [&](const Done& x) { return mine(x.tag); }), d.end());
 }
 
 u32 Service::dropGroup(u32 group) {

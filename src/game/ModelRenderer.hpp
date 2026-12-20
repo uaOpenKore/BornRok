@@ -43,7 +43,8 @@ public:
     // Lazy neural x2 (S. 20.12) of the current map's model textures: read again on a background thread (until `stop`)
     // and queued as upscale::kMap jobs tagged "<map>#m:<name>"; MapRenderer hands the results to upscaled(), and
     // pumpUploads swaps them in (shared under 'V'). Only x2 sizes up to maxDim.
-    void startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim, std::shared_ptr<std::atomic<bool>> stop);
+    void startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim, std::shared_ptr<std::atomic<bool>> stop,
+                      int prio);
     void upscaled(const std::string& name, texcache::Entry&& e);
     void destroy();
     u64 cpuBytes() const;  // RAM it holds (textures waiting for upload), for the [mem] log

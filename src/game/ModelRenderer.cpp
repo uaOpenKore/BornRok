@@ -956,13 +956,14 @@ void ModelRenderer::upscaled(const std::string& name, texcache::Entry&& e) {
 }
 
 void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim,
-                                 std::shared_ptr<std::atomic<bool>> stop) {
+                                 std::shared_ptr<std::atomic<bool>> stop, int prio) {
     if (!ready_ || !stop) return;
+    upWaiting_.clear();  // re-queued: what was waiting comes again
     std::vector<std::string> names;
     for (const auto& [n, h] : texByName_)
-        if (bgfx::isValid(h)) names.push_back(n);
-    log::info("ModelRenderer: '{}' current: {} model textures queued for the lazy x2", mapName, names.size());
-    std::thread([vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim,
+        if (bgfx::isValid(h) && !texUp_.count(n)) names.push_back(n);  // its x2 not in yet
+    log::info("ModelRenderer: '{}': {} model textures queued for the lazy x2", mapName, names.size());
+    std::thread([vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim, prio,
                  bc = g_texCompress.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
         for (const std::string& name : names) {
@@ -990,7 +991,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             j.w = static_cast<int>(img->width);
             j.h = static_cast<int>(img->height);
             j.rgba = std::move(img->rgba);
-            j.prio = 2;  // after the sprites and the ground
+            j.prio = prio;  // the location's textures: with its ground
             j.finish = [cutout, keyed, plainKey, upKey = j.key](texcache::Entry& e) {
                 e.keyed = static_cast<u32>(keyed);
                 if (!cutout) {

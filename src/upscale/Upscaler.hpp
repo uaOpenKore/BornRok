@@ -26,6 +26,13 @@ constexpr u32 kModelVersion = 1;
 // What the owners ask for. A group's results are taken by its owner; dropGroup forgets the group's queue.
 enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kGroups = 3 };  // kUi: effects / icons / UI art
 
+// Queue order (S. 20.12, lower first): 1 the own character's sprites, 2 the location's textures (ground + models),
+// 3 its mobs, 4 its NPCs, 5 other players seen, 6 icons and effects, 7 emotions, 8 the neighbour maps' assets.
+enum Prio : int { kPrioOwn = 0, kPrioMap = 1, kPrioMob = 2, kPrioNpc = 3, kPrioPc = 4, kPrioFx = 5, kPrioEmote = 6,
+                  kPrioNeighbour = 7 };
+// The priority a sprite frame drawn now is queued with: set by GameScene around each actor it draws (game thread).
+inline int g_spritePrio = kPrioFx;
+
 // Gate inputs, written by the game thread every frame (Application::run).
 struct Load {
     std::atomic<float> gpuBusy{0.0f};    // our frame's GPU time / frame time
@@ -84,8 +91,10 @@ public:
     // looked up first, so an image upscaled once comes back at once, without waiting for room.
     void push(Job j);
     bool queued(u32 group, const std::string& tag) const;
-    // Results ready for `group`, at most `max`.
-    void takeDone(u32 group, std::vector<Done>& out, usize max);
+    // Results ready for `group`, at most `max` (only those whose tag starts with `prefix`, when given: one map's).
+    void takeDone(u32 group, std::vector<Done>& out, usize max, const std::string& prefix = {});
+    // Forget the jobs and results of `group` whose tag starts with `prefix` (a map freed or re-queued).
+    void dropTags(u32 group, const std::string& prefix);
     // Forget `group`'s queue and its results not taken yet (a map change); returns the new epoch.
     u32 dropGroup(u32 group);
     u32 epoch(u32 group) const;

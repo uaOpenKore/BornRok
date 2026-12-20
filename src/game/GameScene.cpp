@@ -10529,10 +10529,12 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     seamlessSync_ = swapped;  // the hourglass until he is in and his run-in done (S. 16.12)
     if (swapped) {
         const std::string left = mapBase_;
-        renderer_.stopUpscale();  // the map left is no longer current: its x2 queue goes
         std::swap(renderer_, *readyMap);
         renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
-        renderer_.startUpscale(app.vfs());         // the lazy x2 of the new current map's ground (S. 20.12)
+        // the lazy x2 (S. 20.12): the new current map's textures up to the location's priority, the map left down
+        // to the neighbours' one
+        renderer_.startUpscale(app.vfs(), upscale::kPrioMap);
+        if (!left.empty()) readyMap->startUpscale(app.vfs(), upscale::kPrioNeighbour);
         for (StandbyMap& sm : standby_) sm.gap = -1.0f, sm.receding = false;  // measured afresh from the new map
         if (!left.empty()) {
             ++memEvents_;  // a footprint being measured now is not one map's alone
@@ -10914,6 +10916,7 @@ void GameScene::updatePrefetch(Application& app) {
                           "on the game thread",
                           name, bgMs, filesMs, cpuMs, gpuMs);
                 ++memEvents_;  // a footprint being measured now is not one map's alone
+                r->startUpscale(app.vfs(), upscale::kPrioNeighbour);  // the lazy x2, last in the queue (S. 20.12)
                 standby_.push_back({name, std::move(r), time_, prefetchSrv_});
                 logStandbyMem(name, "ready");  // after the push: it is one of standby_ (0.0.282 logged none)
                 trimStandby(app, asciiLower(stripExt(app.session().mapName)));
@@ -16578,7 +16581,7 @@ bool GameScene::loadMapResponsive(Application& app, const std::string& name) {
     }
     std::unique_ptr<MapPrep> prep = fut.get();
     const bool ok = prep && renderer_.finish(app, std::move(prep));
-    if (ok) renderer_.startUpscale(app.vfs());  // the lazy x2 of the current map's ground (S. 20.12)
+    if (ok) renderer_.startUpscale(app.vfs(), upscale::kPrioMap);  // the lazy x2 of the current map (S. 20.12)
     log::info("MapRenderer: '{}' loaded behind a live loading screen ({} ms, {} frame(s) drawn meanwhile)", name,
               static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()),
               frames);
@@ -20714,8 +20717,14 @@ void GameScene::render(Application& app) {
                     drawSecondBody(pass, a.sprite, kv.first, false, drawPos, f, anim, aClock, animStart,
                                    alpha * bodyAlpha(kv.first), aScale, onTop, aLight);
                     a.sprite.setFrameSounds(!isPetActor(kv.first));
+                    // the lazy x2's queue order (S. 20.12): mobs, then NPCs, then other players
+                    upscale::g_spritePrio = a.info.pc               ? upscale::kPrioPc
+                                            : isNpcActor(kv.first) ? upscale::kPrioNpc
+                                            : isMobActor(kv.first) ? upscale::kPrioMob
+                                                                   : upscale::kPrioFx;
                     a.sprite.renderWorld(pass, drawPos, f, anim, aClock, animStart, 0.0f, alpha * bodyAlpha(kv.first),
                                          aScale, false, false, onTop, false, 0.0f, aLight);
+                    upscale::g_spritePrio = upscale::kPrioFx;
                     playFrameSounds(app, a.sprite, a.pos, a.info.pc, a.info.weapon);  // shadow dim (#118) + ailment tint + Aura Blade gold + Concentration red + hit flash (#147)
                 }
                 if (a.info.pc && cartInFront)
@@ -20853,6 +20862,7 @@ void GameScene::render(Application& app) {
                         }
                         meLight = Vec3{meLight.x * 0.55f, meLight.y * 0.40f, meLight.z * 0.45f};  // darken the char
                     }
+                    upscale::g_spritePrio = upscale::kPrioOwn;  // the own character first in the lazy x2 (S. 20.12)
                     drawSecondBody(pass, player_, app.session().accountId, true, meDrawPos, f, anim, meClock, animStart,
                                    meAlpha, babyScale(app.session().charClass) * bodyScale(app.session().accountId),
                                    meOnTop, meLight);
@@ -20861,6 +20871,7 @@ void GameScene::render(Application& app) {
                                         babyScale(app.session().charClass) * bodyScale(app.session().accountId),  // baby = 0.8x
                                         false, false, meOnTop, false, 0.0f, meLight);
                     playFrameSounds(app, player_, playerPos_, true, app.session().charWeapon);
+                    upscale::g_spritePrio = upscale::kPrioFx;
                 }
                 if (cartInFront)
                     drawCart(meDrawPos, f, anim, animStart, playerOption_, playerHasCart_, wfaceMe);
@@ -29945,8 +29956,12 @@ void GameScene::render(Application& app) {
             k = std::clamp(k, 0.15f, 4.0f);
             const auto vis = emoteVisible_.find(e.gid);
             if (have && (vis == emoteVisible_.end() || vis->second))  // hidden behind a house / model
+            {
+                upscale::g_spritePrio = upscale::kPrioEmote;  // emotions: after icons and effects (S. 20.12)
                 emote_.renderActionFrame(sb, sx, sy - 56.0f * k, e.type,
                                          static_cast<int>((time_ - e.born) * 10.0), k);
+                upscale::g_spritePrio = upscale::kPrioFx;
+            }
         }
     }
     // Spirit spheres (Monk/Gunslinger) orbit the unit's upper body; devotion (Crusader) tethers the

@@ -1406,6 +1406,7 @@ void queueSpriteUpscale(const std::string& skey, const std::vector<u8>& rgba, in
     j.rgba = rgba;
     j.w = w;
     j.h = h;
+    j.prio = upscale::g_spritePrio;  // whose sprite (GameScene sets it around each actor drawn)
     svc.push(std::move(j));
 }
 }  // namespace

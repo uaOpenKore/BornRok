@@ -739,16 +739,15 @@ bool MapRenderer::busy() const {
 void MapRenderer::stopUpscale() {
     if (upStop_) upStop_->store(true);
     upStop_.reset();
-    if (upOwner_) upscale::Service::get().dropGroup(upscale::kMap);
+    if (upOwner_) upscale::Service::get().dropTags(upscale::kMap, map_.name + "#");
     upOwner_ = false;
 }
 
-void MapRenderer::startUpscale(Vfs& vfs) {
+void MapRenderer::startUpscale(Vfs& vfs, int prio) {
     stopUpscale();
-    if (!ready_ || !g_upscaleTextures || !upscale::Service::get().enabled()) return;
-    upscale::Service::get().dropGroup(upscale::kMap);  // another map's queue: not needed any more
+    if (!ready_ || half_ || !g_upscaleTextures || !upscale::Service::get().enabled()) return;
     upOwner_ = true;
-    texUp_.assign(textures_.size(), 0);
+    if (texUp_.size() < textures_.size()) texUp_.resize(textures_.size(), 0);
     upStop_ = std::make_shared<std::atomic<bool>>(false);
     // the x2 must fit the GPU and the Texture Size setting (S. 20.12: the engine keeps the logical size -- ground
     // UVs are normalised per tile, so a denser tile needs nothing else)
@@ -756,9 +755,11 @@ void MapRenderer::startUpscale(Vfs& vfs) {
     u32 maxDim = caps ? caps->limits.maxTextureSize : 4096;
     if (g_texMaxDim > 0) maxDim = std::min(maxDim, static_cast<u32>(g_texMaxDim));
     std::vector<std::pair<usize, std::string>> todo;
-    for (usize ti = 0; ti < textures_.size() && ti < map_.gnd.textures().size(); ++ti) todo.push_back({ti, map_.gnd.textures()[ti]});
-    log::info("MapRenderer: '{}' current: {} ground tiles queued for the lazy x2", map_.name, todo.size());
-    std::thread([vfsp = &vfs, stop = upStop_, name = map_.name, todo = std::move(todo), maxDim, xbr = g_xbrUpscale,
+    for (usize ti = 0; ti < textures_.size() && ti < map_.gnd.textures().size(); ++ti)
+        if (!texUp_[ti]) todo.push_back({ti, map_.gnd.textures()[ti]});  // its x2 not in yet
+    log::info("MapRenderer: '{}' {}: {} ground tiles queued for the lazy x2", map_.name,
+              prio == upscale::kPrioMap ? "current" : "neighbour", todo.size());
+    std::thread([vfsp = &vfs, stop = upStop_, name = map_.name, todo = std::move(todo), maxDim, prio, xbr = g_xbrUpscale,
                  bc = g_texCompress.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
         for (const auto& [ti, file] : todo) {
@@ -782,7 +783,7 @@ void MapRenderer::startUpscale(Vfs& vfs) {
             j.w = static_cast<int>(img->width);
             j.h = static_cast<int>(img->height);
             j.rgba = std::move(img->rgba);
-            j.prio = 1;  // after the sprites in view
+            j.prio = prio;
             j.finish = [plainKey, upKey = j.key](texcache::Entry& e) {
                 // as groundTile: the mip chain, its 1x1 average, BC on the fly
                 Image up;
@@ -798,7 +799,7 @@ void MapRenderer::startUpscale(Vfs& vfs) {
             upscale::Service::get().push(std::move(j));
         }
     }).detach();
-    models_.startUpscale(vfs, map_.name, maxDim, upStop_);  // its model textures after the ground
+    models_.startUpscale(vfs, map_.name, maxDim, upStop_, prio);  // its model textures after the ground
 }
 
 void MapRenderer::startTextureUpgrade(Vfs& vfs) {
@@ -865,8 +866,8 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     // the lazy neural x2 of the current map's tiles (S. 20.12): uploaded like the deferred tiles, shared under 'U'
     if (upOwner_) {
         std::vector<upscale::Done> done;
-        upscale::Service::get().takeDone(upscale::kMap, done, 4);
         const std::string prefix = map_.name + "#";
+        upscale::Service::get().takeDone(upscale::kMap, done, 4, prefix);
         for (upscale::Done& d : done) {
             if (d.tag.rfind(prefix, 0) != 0) continue;
             if (d.tag.compare(prefix.size(), 2, "m:") == 0) {  // a model texture

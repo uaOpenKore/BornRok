@@ -71,7 +71,9 @@ public:
     void startTextureUpgrade(Vfs& vfs);
     // Lazy neural x2 (S. 20.12) of this map's ground tiles: only for the current map. Its tiles are read again on a
     // background thread and queued (upscale::kMap); pumpUploads swaps the results in. stopUpscale: no longer current.
-    void startUpscale(Vfs& vfs);
+    // prio: upscale::kPrioMap for the current map, kPrioNeighbour for a standby one; calling it again re-queues what
+    // is left at the new priority (a neighbour made current, the map left). Not for a half-size one.
+    void startUpscale(Vfs& vfs, int prio);
     void stopUpscale();
     void releaseTile(usize ti);
     bool halfTextures() const { return half_; }
@@ -214,7 +216,7 @@ private:
         PendingGround tile;   // else the full one, uploaded by pumpUploads
     };
     std::future<std::vector<GroundUpgrade>> groundUpgrade_;
-    bool upOwner_ = false;                      // the current map: takes the upscale::kMap results
+    bool upOwner_ = false;                      // queued for the lazy x2: takes its own upscale::kMap results
     std::shared_ptr<std::atomic<bool>> upStop_; // tells the feed thread of startUpscale to stop
     std::vector<u8> texUp_;                     // parallel to textures_: 1 = its x2 is in (later plain ones skipped)
     std::vector<bgfx::TextureHandle> normalTextures_;

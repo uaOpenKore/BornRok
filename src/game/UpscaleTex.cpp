@@ -30,7 +30,7 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, boo
     j.rgba.assign(px, px + n);
     j.w = w;
     j.h = hgt;
-    j.prio = 0;  // on screen now, like the sprites
+    j.prio = upscale::kPrioFx;  // icons and effects: after the location, its units and other players
     svc.push(std::move(j));
 }
 }  // namespace

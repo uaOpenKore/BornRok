@@ -165,7 +165,7 @@ public:
         const float bodyH = panel_ == 0   ? static_cast<float>(search_.value.empty() ? rootCount : static_cast<int>(found.size()) + 1) * 40.0f + 34.0f
                             : panel_ == 1 ? 3 * 46.0f + 44.0f
                             : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 27 * 34.0f + 84.0f +
-                                                (upscale::available() ? 2 * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Cache (PC, S. 20.12)
+                                                (app.upscaleEligible() ? 2 * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Cache (PC, S. 20.12)
                                                 // + Bloom + AO + Normals + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
                             : panel_ == 4 ? (helpTopic_ < 0
                                                  ? smhelp::kTopicCount * 42.0f + 44.0f  // Help topic menu
@@ -731,7 +731,7 @@ public:
             // Lazy neural x2 upscale (S. 20.12): PC builds only. While it works an image shows its xBR, then the
             // x2 replaces it; the cache on disk never ages out, its size 30 / 60 / 100 / 200 GB (default 60).
             float upEnd = xby;
-            if (upscale::available()) {
+            if (app.upscaleEligible()) {
                 const float luy = xby + 34.0f;
                 rowLabel(font, sb, cx, luy, 1.1f, ui::color::kWinText, tr("set.lazy_upscale"));
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, luy - 4.0f, 90.0f, 26.0f,

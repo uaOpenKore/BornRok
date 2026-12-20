@@ -498,6 +498,7 @@ int Application::run(const AppConfig& cfg) {
             // the lazy upscale works only while the GPU has room (S. 20.12: under 50 %); unknown -> treated as busy
             upscale::load().gpuBusy = gpuMs >= 0.0 ? static_cast<float>(gpuMs * fps / 1000.0) : 1.0f;
             upscale::load().paused = input_.minimized;
+            if (upscaleHw_ < 0 && upscale::available()) applyUpscale();  // video memory known after the first frames
             const double cpuT = readCpuTempC(), gpuT = readGpuTempC();
             std::string t;
             char b[48];
@@ -1418,7 +1419,22 @@ void Application::setCameraFade(bool on) {
     saveConfig();
 }
 
-bool Application::lazyUpscale() const { return upscale::available() && (lazyUpscale_ < 0 || lazyUpscale_ == 1); }
+bool Application::upscaleEligible() const {
+    if (!upscale::available()) return false;
+    if (upscaleHw_ < 0) {
+        // totals as the OS / driver report them: an "8 GB" PC shows ~7.7 GB, a "4 GB" card ~3.9 GB
+        const MemInfo mi = readMemInfo();
+        const bgfx::Stats* st = bgfx::getStats();
+        const double ramGb = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) / 1048576.0 : 0.0;
+        const double vramGb = st && st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1073741824.0 : 0.0;
+        if (ramGb <= 0.0 || vramGb <= 0.0) return false;  // not known yet (before the first frame): asked again later
+        upscaleHw_ = ramGb >= 7.5 && vramGb >= 3.75 ? 1 : 0;
+        log::info("upscale: RAM {:.1f} GB, video memory {:.1f} GB -> lazy upscale {}", ramGb, vramGb,
+                  upscaleHw_ ? "available" : "off (needs 8 GB RAM and a 4 GB video card)");
+    }
+    return upscaleHw_ == 1;
+}
+bool Application::lazyUpscale() const { return upscaleEligible() && (lazyUpscale_ < 0 || lazyUpscale_ == 1); }
 bool Application::upscaleSprites() const {
     return lazyUpscale() && resolveQuality(spriteQuality_, contentPlatformId(), /*isSprite=*/true) != "1k";
 }

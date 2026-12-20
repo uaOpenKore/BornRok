@@ -168,6 +168,9 @@ public:
     // Lazy neural x2 upscale (S. 20.12, src/upscale, Settings -> Video): PC builds only (with ncnn), on by default there.
     // Not for 1k content (S.: «для тех кто играет на 1к ... не нужно»): sprites / textures each only above 1k.
     bool lazyUpscale() const;
+    // The machine qualifies (S. 20.12 «апскейл нужен для видеокарт где 4+ГБ, и для пк с больше 8 гб»): a build with
+    // the upscale, 4 GB+ video memory and 8 GB+ RAM. Else the setting is hidden and the upscale stays off.
+    bool upscaleEligible() const;
     void setLazyUpscale(bool on);
     int upscaleCacheGb() const { return upscaleCacheGb_; }  // 30 / 60 / 100 / 200 (S. 20.12, default 60)
     void setUpscaleCacheGb(int gb);
@@ -481,6 +484,7 @@ private:
     int fxMotes_ = 1;                            // atmospheric dust motes on/off; default on (#fxlife)
     int waterRipples_ = 1;                       // animated water ripple on/off; default on (#waterripples)
     int fxWaterTrail_ = 1;                        // water wake trails on/off; default on (#watertrail)
+    mutable int upscaleHw_ = -1;  // upscaleEligible's hardware check, once known (-1 = not measured yet)
     int lazyUpscale_ = -1;    // -1 = the default: on where the build has the upscale (S. 20.12)
     int upscaleCacheGb_ = 60;  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
     void applyUpscale();

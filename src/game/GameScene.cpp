@@ -14573,7 +14573,24 @@ void GameScene::ensureAuraFx(Application& app) {
     log::info("game: level 99 aura textures pikapika2={} ring_blue={} whitelight={} freezing_circle={}", a, b, c, d);
 }
 
-void GameScene::drawAuras(Application& app, const WorldSpritePass& pass) {
+void GameScene::drawAuras(Application& app, const WorldSpritePass& pass, bool ground) {
+    // two passes a frame (S. 20.12): the rings + sparkles under the sprites, the orbs over them
+    if (!ground) {
+        for (const auto& [gid, aura] : auras_) {
+            Vec3 pos = playerPos_;
+            if (gid != app.session().accountId) {
+                const auto it = actors_.find(gid);
+                if (it == actors_.end()) continue;
+                pos = it->second.pos;
+            }
+            cfx::Level99Aura::Textures t;
+            const Texture& orb = aura.baby() ? auraOrb2Tex_ : auraOrbTex_;
+            t.orb = orb.valid() ? &orb : nullptr;
+            aura.draw(cfxBatch_, t, pos, pass.right, pass.up, false);
+        }
+        cfxBatch_.flush(pass);
+        return;
+    }
     // who shows one now: ourselves and the players in sight at 99 (not hiding, cloaked or invisible)
     constexpr u32 kHidden = 0x2 | 0x4 | 0x40;
     std::unordered_map<u32, std::pair<int, Vec3>> want;
@@ -14602,7 +14619,7 @@ void GameScene::drawAuras(Application& app, const WorldSpritePass& pass) {
         t.ring = auraRingTex_.valid() ? &auraRingTex_ : nullptr;
         const Texture& orb = kw.first == 2 ? auraOrb2Tex_ : auraOrbTex_;
         t.orb = orb.valid() ? &orb : nullptr;
-        it->second.draw(cfxBatch_, t, kw.second, pass.right, pass.up);
+        it->second.draw(cfxBatch_, t, kw.second, pass.right, pass.up, true);
     }
     cfxBatch_.flush(pass);
 }
@@ -20737,9 +20754,9 @@ void GameScene::render(Application& app) {
                 w.y += kEmoteProbeHeight;
                 emoteVisible_[e.gid] = !feetOcclusionOk_ || occProbe(emoteQuery_, e.gid, w);
             }
-            // The level 99 aura goes under the feet (S. 20.12: «ауру ложить под ноги, а то она ноги перекрывает»): drawn
+            // The level 99 aura's rings go under the feet (S. 20.12: «ауру ложить под ноги, а то она ноги перекрывает»): drawn
             // before the sprites, which then cover its near half; it still hides behind walls (depth test, no write).
-            drawAuras(app, pass);
+            drawAuras(app, pass, /*ground=*/true);
             for (auto& kv : actors_) {
                 MapActor& a = kv.second;
                 if (!a.sprite.ready()) continue;
@@ -21613,6 +21630,7 @@ void GameScene::render(Application& app) {
                         w.eff.render(pass, cloud11Tex_, p);
                     }
             }
+            drawAuras(app, pass, /*ground=*/false);  // the aura's orbs, over the sprites (S. 20.12)
             // Ground skills' target squares (CGroundScope) on their cells for the cast time.
             if (!groundScopes_.empty()) {
                 const MapData& md = renderer_.data();

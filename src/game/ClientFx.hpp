@@ -120,7 +120,9 @@ public:
     bool baby() const { return baby_; }
     void advance(double now);
     // `base` the character's feet (world); `camRight` / `camUp` the camera's axes for the orbs facing it
-    void draw(QuadBatch& out, const Textures& t, const Vec3& base, const Vec3& camRight, const Vec3& camUp) const;
+    // ground = the sparkles + rings (under the sprites), else the orbs (over them) (S. 20.12)
+    void draw(QuadBatch& out, const Textures& t, const Vec3& base, const Vec3& camRight, const Vec3& camUp,
+              bool ground) const;
 
 private:
     void tick();

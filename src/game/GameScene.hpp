@@ -835,7 +835,7 @@ private:
     CharacterActor sparkSprite_;  // 이펙트\particle4 (Fire Bolt's sparks)
     bool sparkSpriteTried_ = false;
     const Texture* fxTexture(Application& app, const std::string& name);
-    void drawAuras(Application& app, const WorldSpritePass& pass);
+    void drawAuras(Application& app, const WorldSpritePass& pass, bool ground);  // ground: rings, else orbs
     void ensureTurnUndeadFx(Application& app);  // load the three textures once
     // EF_BLESSING (AL_BLESSING): nostalre-style cyan ground disc + rising 축복 angel sprites + particle6
     // twinkles. Replaces the older coded cherub-orbit Blessing (now unused for skill 34).

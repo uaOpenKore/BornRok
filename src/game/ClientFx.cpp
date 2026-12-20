@@ -230,7 +230,7 @@ void Level99Aura::advance(double now) {
 }
 
 void Level99Aura::draw(QuadBatch& out, const Textures& t, const Vec3& base, const Vec3& camRight,
-                       const Vec3& camUp) const {
+                       const Vec3& camUp, bool ground) const {
     static const float kCx[4] = {-1, 1, -1, 1}, kCy[4] = {1, 1, -1, -1};
     static const float kU[4] = {0, 1, 0, 1}, kV[4] = {0, 0, 1, 1};
     const auto at = [&](const Vec3& c) {
@@ -238,7 +238,7 @@ void Level99Aura::draw(QuadBatch& out, const Textures& t, const Vec3& base, cons
         return Vec3{base.x + w.x, base.y + w.y, base.z + w.z};
     };
     // the sparkles: whole texture, white, alpha 200
-    if (t.sparkle)
+    if (ground && t.sparkle)
         for (const Sparkle& s : sparkles_) {
             Quad q;
             q.tex = t.sparkle;
@@ -250,7 +250,7 @@ void Level99Aura::draw(QuadBatch& out, const Textures& t, const Vec3& base, cons
             out.add(q);
         }
     // the rings: a strip a segment (the first only starts it), ring_blue tinted (100, 100, 255), alpha 120
-    if (t.ring)
+    if (ground && t.ring)
         for (const Ring& r : rings_) {
             const Mat34 rot = Mat34::yRotation(radians(static_cast<float>(r.angle)));
             for (int seg = 1; seg <= kStrips; ++seg) {
@@ -268,7 +268,7 @@ void Level99Aura::draw(QuadBatch& out, const Textures& t, const Vec3& base, cons
             }
         }
     // the orbs: facing the camera (the circles upside down), each drawn twice for its glow
-    if (t.orb) {
+    if (!ground && t.orb) {
         const float scale = baby_ ? 0.550000011920929f : 1.7999999523162842f;
         for (const Orb& o : orbs_) {
             if (o.alpha <= 0) continue;

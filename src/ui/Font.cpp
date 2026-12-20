@@ -763,6 +763,11 @@ void Font::shutdown() {
     sizedGlyphs_.clear();  // their atlas rects die with the atlas
 }
 
+float Font::capHeight(float scale) const {
+    if (ttf_) return bakeCapPx_ * (kRenderPx / kBakePx) * textScale(scale);
+    return 7.0f * scale;  // bitmap: 7 px glyphs
+}
+
 float Font::lineHeight(float scale) const {
     if (ttf_) return bakeLineAdvPx_ * (kRenderPx / kBakePx) * textScale(scale);
     return (8.0f + 1.0f) * scale;  // bitmap: 7px glyph + descender + 1px leading

@@ -39,6 +39,9 @@ public:
     void drawRun(SpriteBatch& sb, float x, float y, float scale, u32 abgr, const std::string& run, bool rtl) const;
     float widthRun(const std::string& run, float scale, bool rtl) const;
     float lineHeight(float scale) const;
+    // Height of the capitals as drawn (draw()'s y is their top, 1.5 px up): to centre a label in a box by its
+    // letters, not by the line step (which adds descender + leading and puts the text high).
+    float capHeight(float scale) const;
     // Pixel advance of the space glyph — a representative monospace step for the
     // few callers that still need one (proportional callers use width()).
     float advance(float scale) const;

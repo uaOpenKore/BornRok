@@ -28320,7 +28320,7 @@ void GameScene::render(Application& app) {
                 {
                     const float ts = std::min(1.2f, (tabW - 8.0f) / std::max(1.0f, font.width(kFTabs[t], 1.0f)));
                     font.draw(sb, tx + (tabW - 2.0f - font.width(kFTabs[t], ts)) * 0.5f,
-                              tabY + (tabH - font.lineHeight(ts)) * 0.5f, ts,
+                              tabY + (tabH - font.capHeight(ts)) * 0.5f + 1.5f, ts,  // by the letters (S. 20.12)
                               sel ? ui::color::kWinText : ui::color::kWinTextDim, kFTabs[t]);
                 }
                 if (uin.mousePressed && uin.hit(tx, tabY, tabW - 2.0f, tabH)) {
@@ -29099,8 +29099,10 @@ void GameScene::render(Application& app) {
                 ui::panel(sb, tx + 1.0f, tabY, tabW - 2.0f, tabH, sel ? ui::color::kWinSelect : ui::color::kWinButton);
                 {  // the inventory's 1.2 text, shrunk only if a translation would not fit
                     const float ts = std::min(1.2f, (tabW - 6.0f) / std::max(1.0f, font.width(kGTabs[i], 1.0f)));
-                    font.draw(sb, tx + (tabW - font.width(kGTabs[i], ts)) * 0.5f, tabY + (tabH - font.lineHeight(ts)) * 0.5f,
-                              ts, sel ? ui::color::kWinText : ui::color::kWinTextDim, kGTabs[i]);
+                    // centred by the letters (cap height), not the line step: that left them high (S. 20.12)
+                    font.draw(sb, tx + (tabW - font.width(kGTabs[i], ts)) * 0.5f,
+                              tabY + (tabH - font.capHeight(ts)) * 0.5f + 1.5f, ts,
+                              sel ? ui::color::kWinText : ui::color::kWinTextDim, kGTabs[i]);
                 }
                 if (uin.mousePressed && uin.hit(tx, tabY, tabW - 2.0f, tabH)) {
                     guildTab_ = i;

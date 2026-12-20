@@ -17540,6 +17540,8 @@ void GameScene::update(Application& app, double dt) {
         dialogMenu_.clear();
         dialogOpen_ = false;
         dialogMode_ = DialogMode::None;
+        cutinImage_.clear();  // the aborted script won't clear its portrait (S. 20.12)
+        cutinType_ = 255;
     }
     if (dialogOpen_ && dialogMode_ == DialogMode::Menu && !dialogMenu_.empty()) {
         // Keyboard menu nav (S.): up/down move the active row (skipping the server's blank
@@ -17927,6 +17929,8 @@ void GameScene::update(Application& app, double dt) {
             dialogMenu_.clear();
             dialogOpen_ = false;
             dialogMode_ = DialogMode::None;
+            cutinImage_.clear();  // the aborted script won't clear its portrait (S. 20.12)
+            cutinType_ = 255;
         } else if (cardOpen_) {  // ESC closes the card-insert picker (no server reply needed; just abandon it)
             cardOpen_ = false;
             cardIdx_ = 0;
@@ -24783,6 +24787,8 @@ void GameScene::render(Application& app) {
                 dialogMenu_.clear();
                 dialogOpen_ = false;
                 dialogMode_ = DialogMode::None;
+                cutinImage_.clear();  // the aborted script won't clear its portrait (S. 20.12)
+                cutinType_ = 255;
             }
         }
         // Scrolled body: [viewTop, viewBot] shows contentH - maxScroll px of the text + menu.

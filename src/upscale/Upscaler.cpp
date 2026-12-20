@@ -88,6 +88,9 @@ bool g_gpuInstance = false;
 constexpr int kTile = 96;     // source pixels per tile side: short GPU bursts (780M: ~16 ms each, 128 was ~30 ms and showed
                               // as 30-110 ms present waits in S.'s 20.12 log), same throughput; the gate is asked between them
 constexpr int kPad = 18;      // context around a tile: waifu2x cunet x2 crops 18 px per side itself
+constexpr int kTileMin = 32;      // smallest side: below it the 18 px padding is most of the work
+constexpr double kTileSlowMs = 20.0;  // a tile longer than this -> smaller tiles (a frame waits for it)
+constexpr double kTileFastMs = 8.0;   // shorter -> larger again
 #endif
 }  // namespace
 
@@ -169,15 +172,39 @@ void shutdownEngine() {
 #endif
 }
 
+#if defined(CLIENT_WITH_UPSCALE)
+// Tile side now: from kTile down to kTileMin while tiles run long (the GPU is shared with the game), back up when short.
+static std::atomic<int> g_tile{kTile};
+static void adaptTile(double ms) {
+    const int t = g_tile.load(std::memory_order_relaxed);
+    int n = t;
+    if (ms > kTileSlowMs) n = std::max(kTileMin, (t * 3 / 4) & ~1);
+    else if (ms < kTileFastMs) n = std::min(kTile, t + 8);
+    if (n != t) g_tile.store(n, std::memory_order_relaxed);
+}
+#endif
+static int tileNow() {
+#if defined(CLIENT_WITH_UPSCALE)
+    return g_tile.load(std::memory_order_relaxed);
+#else
+    return 0;
+#endif
+}
+
 bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo) {
 #if defined(CLIENT_WITH_UPSCALE)
     if (!g_engine || !g_engine->ok || !rgba || w <= 0 || h <= 0) return false;
     const int ow = w * kScale, oh = h * kScale;
     out.assign(static_cast<usize>(ow) * oh * 4, 255);
-    for (int y0 = 0; y0 < h; y0 += kTile) {
-        for (int x0 = 0; x0 < w; x0 += kTile) {
+    // Bands of the current tile size; each tile in a band takes the size of the moment as its width (S.'s 0.0.729 log:
+    // a 96 tile took up to 82 ms next to the game's frame, so the size follows the time a tile takes).
+    for (int y0 = 0, band = 0; y0 < h; y0 += band) {
+        band = std::min(g_tile.load(std::memory_order_relaxed), h - y0);
+        for (int x0 = 0, step = 0; x0 < w; x0 += step) {
             if (mayGo && !mayGo()) return false;
-            const int tw = std::min(kTile, w - x0), th = std::min(kTile, h - y0);
+            step = std::min(g_tile.load(std::memory_order_relaxed), w - x0);
+            const int tw = step, th = band;
+            const auto t0 = std::chrono::steady_clock::now();
             // as waifu2x-ncnn-vulkan: edge pixels repeat into the padding, and the tile is made even for the x2
             const int pw = tw + 2 * kPad + (tw & 1), ph = th + 2 * kPad + (th & 1);
             ncnn::Mat in(pw, ph, 3);
@@ -196,6 +223,7 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
             ncnn::Mat o;
             // the net crops the padding itself: its output starts at the tile's corner, (pw - 2*kPad) * 2 wide
             if (ex.extract("Eltwise4", o) != 0 || o.w < tw * kScale || o.h < th * kScale || o.c != 3) return false;
+            adaptTile(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             for (int c = 0; c < 3; ++c) {
                 const float* plane = o.channel(c);
                 for (int yy = 0; yy < th * kScale; ++yy) {
@@ -408,10 +436,10 @@ std::string Service::statusLine() const {
     char buf[320];
     std::snprintf(buf, sizeof buf,
                   "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed), %.1f Mpx, work %.1f s, "
-                  "waited %.1f s for room, %llu tiles (longest %llu ms), %.2f GB kept of %.0f GB",
+                  "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d), %.2f GB kept of %.0f GB",
                   state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
                   static_cast<unsigned long long>(s.failed), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
-                  static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs),
+                  static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(),
                   store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
     return buf;
 }

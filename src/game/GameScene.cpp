@@ -61,6 +61,7 @@
 #include "resource/ResNameTable.hpp"
 #include "resource/SkillDescTable.hpp"
 #include "render/SamplerFilter.hpp"
+#include "upscale/Upscaler.hpp"  // the lazy x2 upscale's VRAM gate (S. 20.12)
 #include "render/Shader.hpp"
 #include "resource/Grf.hpp"  // zlibInflate() for deflated guild emblems
 #include "ui/Widgets.hpp"
@@ -12032,6 +12033,8 @@ void GameScene::checkMemLimits(Application& app) {
         if (st->gpuMemoryMax > 0) vramLimit = static_cast<double>(st->gpuMemoryMax) * app.maxVramPct() / 100.0;
         driverUsed = static_cast<double>(std::max<i64>(0, st->gpuMemoryUsed));
     }
+    // the lazy x2 upscale stops near the limit (its results are textures too)
+    upscale::load().vramShare = vramLimit > 0.0 ? static_cast<float>(vramUsed / vramLimit) : 0.0f;
     // The driver's own figure also holds what ours does not count (vertex/index/instance buffers of ~25 seamless
     // neighbours, ~1 GB): S. 18.12 GTX 1060 6 GB log, textures+targets 4.8 GB = 94 % of our limit (no freeing yet),
     // the driver 5781 / 5314 MB -> VK_ERROR_DEVICE_LOST. Over 95 % of the driver's budget (or of our limit) free by

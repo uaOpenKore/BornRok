@@ -26,6 +26,7 @@
 #include "render/SamplerFilter.hpp"
 #include "render/SpriteBatch.hpp"
 #include "render/Xbr.hpp"
+#include "upscale/Upscaler.hpp"
 #include "resource/BodyPalRemap.hpp"
 #include "resource/ExeNameTable.hpp"
 #include "resource/Vfs.hpp"
@@ -1300,6 +1301,7 @@ struct CachedTex {
     Texture tex;
     u64 lastUse = 0;  // s_texFrame when it was last drawn (LRU, see beginFrame)
     double lastSec = 0.0;  // s_nowSec then: its age next to the free map textures (warm cache, S. 17.12)
+    bool up = false;       // the lazy neural x2 is in (a late xBR result must not replace it)
 };
 std::unordered_map<std::string, CachedTex> s_frameTex;
 std::unordered_map<std::string, CachedTex> s_nrmTex;
@@ -1388,6 +1390,24 @@ private:
 XbrPool s_xbrPool;
 std::deque<XbrTask> s_xbrReady;  // finished upscales waiting for their upload (game thread only)
 constexpr int kXbrUploadsPerFrame = 6;
+constexpr usize kUpUploadsPerFrame = 6;  // lazy x2 results swapped in per frame
+
+// Lazy neural x2 (S. 20.12): queue a frame just uploaded. Keyed by its pixels, so a dyed frame is its own image and
+// the same frame in another actor's appearance comes back from the upscale cache at once.
+void queueSpriteUpscale(const std::string& skey, const std::vector<u8>& rgba, int w, int h) {
+    if (!g_upscaleSprites || w <= 0 || h <= 0) return;
+    auto& svc = upscale::Service::get();
+    if (!svc.enabled()) return;
+    upscale::Job j;
+    j.group = upscale::kSprites;
+    j.tag = skey;
+    j.key = texcache::keyOf('S', rgba.data(), rgba.size(),
+                            (u64(w) << 32) ^ (u64(h) << 16) ^ upscale::kModelVersion);
+    j.rgba = rgba;
+    j.w = w;
+    j.h = h;
+    svc.push(std::move(j));
+}
 }  // namespace
 
 struct CharacterActor::AsyncReq {
@@ -1542,6 +1562,7 @@ void CharacterActor::clearSharedCache() {
     std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
     s_xbrPool.clear();
     s_xbrReady.clear();
+    upscale::Service::get().dropGroup(upscale::kSprites);
     for (auto& [k, e] : s_frameTex) e.tex.destroy();
     s_frameTex.clear();
     for (auto& [k, e] : s_nrmTex) e.tex.destroy();
@@ -1637,12 +1658,29 @@ void CharacterActor::beginFrame() {
         XbrTask t = std::move(s_xbrReady.front());
         s_xbrReady.pop_front();
         auto it = s_frameTex.find(t.key);
-        if (it == s_frameTex.end() || t.w <= 0 || t.h <= 0 || t.w > 65535 || t.h > 65535) continue;
+        if (it == s_frameTex.end() || it->second.up || t.w <= 0 || t.h <= 0 || t.w > 65535 || t.h > 65535) continue;
         Texture up;
         up.create(static_cast<u16>(t.w), static_cast<u16>(t.h), t.rgba.data(), /*smooth=*/true);
         if (!up.valid()) continue;  // GPU refused the 4x one: keep the plain frame
         it->second.tex.destroy();   // bgfx frees it after the frames already submitted have rendered
         it->second.tex = up;
+    }
+    // Swap in the lazy neural x2 results (S. 20.12): they replace the plain / xBR frame, logical size unchanged.
+    if (g_upscaleSprites) {
+        static std::vector<upscale::Done> upDone;
+        upDone.clear();
+        upscale::Service::get().takeDone(upscale::kSprites, upDone, kUpUploadsPerFrame);
+        for (auto& d : upDone) {
+            auto it = s_frameTex.find(d.tag);
+            const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;
+            if (it == s_frameTex.end() || d.e.w == 0 || d.e.h == 0 || d.e.rgba.size() != n) continue;
+            Texture up;
+            up.create(d.e.w, d.e.h, d.e.rgba.data(), /*smooth=*/true);
+            if (!up.valid()) continue;  // GPU refused it: keep what is there
+            it->second.tex.destroy();
+            it->second.tex = up;
+            it->second.up = true;
+        }
     }
     const usize budget = static_cast<usize>(std::max(256, g_spriteTexBudget));
     const usize total = s_frameTex.size() + s_nrmTex.size();
@@ -1752,6 +1790,7 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
             const int tw = static_cast<int>(ov.width), th = static_cast<int>(ov.height);
             t.create(static_cast<u16>(tw), static_cast<u16>(th), rgba.data(), /*smooth=*/true);
             uploaded = true;
+            if (t.valid()) queueSpriteUpscale(skey, rgba, tw, th);
             if (g_xbrUpscale && t.valid())  // #xbr: the 4x texture replaces this one when a worker is done
                 s_xbrPool.push({skey, std::move(rgba), tw, th});
         }
@@ -1776,6 +1815,7 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
                 const int tw = static_cast<int>(fr.width), th = static_cast<int>(fr.height);
                 t.create(static_cast<u16>(tw), static_cast<u16>(th), rgba.data(), /*smooth=*/true);
                 uploaded = true;
+                if (t.valid()) queueSpriteUpscale(skey, rgba, tw, th);
                 // #xbr: the 4x texture replaces this one when a worker is done (fr.width/height stay
                 // logical for composeFrame, so only the texture gets denser)
                 if (g_xbrUpscale && t.valid()) s_xbrPool.push({skey, std::move(rgba), tw, th});

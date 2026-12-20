@@ -6,6 +6,7 @@
 #include "core/thread/ThreadRole.hpp"
 #include "render/SharedTextures.hpp"
 #include "resource/TexDiskCache.hpp"
+#include "upscale/Upscaler.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -735,6 +736,70 @@ bool MapRenderer::busy() const {
     return models_.busy();
 }
 
+void MapRenderer::stopUpscale() {
+    if (upStop_) upStop_->store(true);
+    upStop_.reset();
+    if (upOwner_) upscale::Service::get().dropGroup(upscale::kMap);
+    upOwner_ = false;
+}
+
+void MapRenderer::startUpscale(Vfs& vfs) {
+    stopUpscale();
+    if (!ready_ || !g_upscaleTextures || !upscale::Service::get().enabled()) return;
+    upscale::Service::get().dropGroup(upscale::kMap);  // another map's queue: not needed any more
+    upOwner_ = true;
+    texUp_.assign(textures_.size(), 0);
+    upStop_ = std::make_shared<std::atomic<bool>>(false);
+    // the x2 must fit the GPU and the Texture Size setting (S. 20.12: the engine keeps the logical size -- ground
+    // UVs are normalised per tile, so a denser tile needs nothing else)
+    const bgfx::Caps* caps = bgfx::getCaps();
+    u32 maxDim = caps ? caps->limits.maxTextureSize : 4096;
+    if (g_texMaxDim > 0) maxDim = std::min(maxDim, static_cast<u32>(g_texMaxDim));
+    std::vector<std::pair<usize, std::string>> todo;
+    for (usize ti = 0; ti < textures_.size() && ti < map_.gnd.textures().size(); ++ti) todo.push_back({ti, map_.gnd.textures()[ti]});
+    log::info("MapRenderer: '{}' current: {} ground tiles queued for the lazy x2", map_.name, todo.size());
+    std::thread([vfsp = &vfs, stop = upStop_, name = map_.name, todo = std::move(todo), maxDim, xbr = g_xbrUpscale,
+                 bc = g_texCompress.load()]() {
+        configureCurrentThread(ThreadRole::Background, "upscale feed");
+        for (const auto& [ti, file] : todo) {
+            if (stop->load()) return;
+            auto bytes = vfsp->readPreferPng("data/texture/" + file);
+            if (!bytes) continue;
+            auto img = decodeImage(*bytes);
+            if (!img || !img->valid()) continue;
+            if (g_texMaxDim > 0) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
+            if (std::max(img->width, img->height) * upscale::kScale > maxDim) continue;
+            // the plain tile's disk-cache key (as groundTile makes it): its entry gets the link to the x2
+            const u64 plainKey = texcache::keyOf('g', img->rgba.data(), img->rgba.size(),
+                                                 img->width | (u64(img->height) << 16) | (u64(xbr) << 32) | (u64(bc) << 33));
+            keyAndDespillMagenta(*img);  // the colour key out first: no pink fringe in the x2
+            upscale::Job j;
+            j.group = upscale::kMap;
+            j.tag = name + "#" + std::to_string(ti);
+            j.key = texcache::keyOf('U', img->rgba.data(), img->rgba.size(),
+                                    img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
+                                        (u64(upscale::kModelVersion) << 40));
+            j.w = static_cast<int>(img->width);
+            j.h = static_cast<int>(img->height);
+            j.rgba = std::move(img->rgba);
+            j.prio = 1;  // after the sprites in view
+            j.finish = [plainKey, upKey = j.key](texcache::Entry& e) {
+                // as groundTile: the mip chain, its 1x1 average, BC on the fly
+                Image up;
+                up.width = e.w;
+                up.height = e.h;
+                up.rgba = std::move(e.rgba);
+                e.rgba.clear();
+                e.chain = buildMipChain(up);
+                if (e.chain.size() >= 4) std::copy_n(e.chain.end() - 4, 4, e.avg);
+                compressMipChain(e.chain, e.w, e.h, e.fmt);
+                texcache::global().linkUp(plainKey, upKey);
+            };
+            upscale::Service::get().push(std::move(j));
+        }
+    }).detach();
+}
+
 void MapRenderer::startTextureUpgrade(Vfs& vfs) {
     if (!ready_ || !half_ || groundUpgrade_.valid()) return;
     half_ = false;
@@ -796,10 +861,22 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     };
     collect(asyncGround_, pendingGround_);
     if (normalsBuilt_) collect(asyncRelief_, pendingRelief_);
+    // the lazy neural x2 of the current map's tiles (S. 20.12): uploaded like the deferred tiles, shared under 'U'
+    if (upOwner_) {
+        std::vector<upscale::Done> done;
+        upscale::Service::get().takeDone(upscale::kMap, done, 4);
+        const std::string prefix = map_.name + "#";
+        for (upscale::Done& d : done) {
+            if (d.tag.rfind(prefix, 0) != 0 || d.e.chain.empty()) continue;
+            const usize ti = static_cast<usize>(std::strtoull(d.tag.c_str() + prefix.size(), nullptr, 10));
+            if (ti >= textures_.size() || half_) continue;
+            pendingGround_.push_back(PendingGround{ti, d.e.w, d.e.h, d.e.fmt, std::move(d.e.chain), false, 'U'});
+        }
+    }
     // the full-size tiles of a map made current (startTextureUpgrade)
     if (groundUpgrade_.valid() && groundUpgrade_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         for (GroundUpgrade& u : groundUpgrade_.get()) {
-            if (u.ti >= textures_.size()) continue;
+            if (u.ti >= textures_.size() || (u.ti < texUp_.size() && texUp_[u.ti])) continue;  // x2 in already
             if (u.shared) {
                 const bgfx::TextureHandle h = shared_tex::acquire(
                     shared_tex::key('g', u.ti < map_.gnd.textures().size() ? map_.gnd.textures()[u.ti] : std::string()));
@@ -836,6 +913,7 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         PendingGround p = std::move(pendingGround_.back());
         pendingGround_.pop_back();
         if (p.half && !half_) continue;  // a late half-size one after the upgrade began: the full one comes instead
+        if (p.kind != 'U' && p.ti < texUp_.size() && texUp_[p.ti]) continue;  // its x2 is in already
         const usize pBytes = p.chain.size();
         const bgfx::TextureHandle real =
             bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags, takeMemory(std::move(p.chain)));
@@ -844,8 +922,13 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         releaseTile(p.ti);  // the 1x1 placeholder, or the half-size copy it replaces
         // shared with the other maps from now on (or theirs, uploaded meanwhile)
         textures_[p.ti] = shared_tex::publish(
-            shared_tex::key(p.half ? 'G' : 'g', p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string()),
+            shared_tex::key(p.kind ? p.kind : p.half ? 'G' : 'g',
+                            p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string()),
             real, pBytes);
+        if (p.kind == 'U') {
+            if (texUp_.size() < textures_.size()) texUp_.resize(textures_.size(), 0);
+            texUp_[p.ti] = 1;
+        }
         if (p.ti < texShared_.size()) texShared_[p.ti] = 1;
         if (p.ti < texHalf_.size()) texHalf_[p.ti] = p.half ? 1 : 0;
     }
@@ -918,6 +1001,8 @@ u8 MapRenderer::groundKind(float wx, float wz) const {
 void MapRenderer::destroy() {
     sandCells_.clear();
     sandW_ = sandH_ = 0;
+    stopUpscale();
+    texUp_.clear();
     pendingGround_.clear();  // their placeholders are in textures_, freed below
     pendingRelief_.clear();
     asyncGround_.clear();  // waits for the workers (they own copies of their images)

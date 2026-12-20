@@ -1422,6 +1422,7 @@ void Application::applyUpscale() {
     auto& svc = upscale::Service::get();
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
     g_upscaleSprites = upscaleSprites();
+    g_upscaleTextures = upscaleTextures();
     svc.setEnabled(upscaleSprites() || upscaleTextures());
 }
 void Application::setLazyUpscale(bool on) {

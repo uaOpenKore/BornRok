@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <atomic>
 #include <future>
 #include <memory>
 #include <string>
@@ -68,6 +69,10 @@ public:
     // A map prepared at half size (MapPrep::half) made current: its ground and model textures read again at full
     // size on a worker and swapped in by pumpUploads (its relief maps stay as they are).
     void startTextureUpgrade(Vfs& vfs);
+    // Lazy neural x2 (S. 20.12) of this map's ground tiles: only for the current map. Its tiles are read again on a
+    // background thread and queued (upscale::kMap); pumpUploads swaps the results in. stopUpscale: no longer current.
+    void startUpscale(Vfs& vfs);
+    void stopUpscale();
     void releaseTile(usize ti);
     bool halfTextures() const { return half_; }
     // The GPU half, on the main thread: buffers, uniforms, placeholders (the real textures follow through
@@ -175,6 +180,7 @@ private:
         u8 fmt = 0;  // bc::Format of chain
         std::vector<u8> chain;
         bool half = false;  // a half-size copy: shared under 'G'
+        char kind = 0;      // 'U': the lazy neural x2 of the tile (shared under 'U'); 0: 'g' / 'G' by half
     };
     std::vector<PendingGround> pendingGround_;
     std::vector<PendingGround> pendingRelief_;  // the ground's relief maps from the prepare, uploaded a few a frame
@@ -208,6 +214,9 @@ private:
         PendingGround tile;   // else the full one, uploaded by pumpUploads
     };
     std::future<std::vector<GroundUpgrade>> groundUpgrade_;
+    bool upOwner_ = false;                      // the current map: takes the upscale::kMap results
+    std::shared_ptr<std::atomic<bool>> upStop_; // tells the feed thread of startUpscale to stop
+    std::vector<u8> texUp_;                     // parallel to textures_: 1 = its x2 is in (later plain ones skipped)
     std::vector<bgfx::TextureHandle> normalTextures_;
     LiftStats liftStats_;
     std::vector<u8> nrmShared_;  // parallel to normalTextures_: 1 = held in shared_tex (released, not destroyed)

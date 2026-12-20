@@ -61,6 +61,8 @@ inline bool g_xbrUpscale = false;
 // Lazy neural x2 upscale of sprite frames (S. 20.12, src/upscale): set by Application (setting on, PC build with
 // ncnn, sprites above 1k). A frame drawn gets queued; its x2 replaces the plain / xBR texture when ready.
 inline bool g_upscaleSprites = false;
+// The same for the current map's ground textures (textures above 1k).
+inline bool g_upscaleTextures = false;
 // Character dye (S. 2026-11-21): hair/clothes dye colours on PCs. Off = every PC in its sprite's own colours, no
 // palette read and no 2k recolour (lighter; default off on Android and the Switch).
 inline bool g_charDye = true;

@@ -10529,8 +10529,10 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     seamlessSync_ = swapped;  // the hourglass until he is in and his run-in done (S. 16.12)
     if (swapped) {
         const std::string left = mapBase_;
+        renderer_.stopUpscale();  // the map left is no longer current: its x2 queue goes
         std::swap(renderer_, *readyMap);
         renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
+        renderer_.startUpscale(app.vfs());         // the lazy x2 of the new current map's ground (S. 20.12)
         for (StandbyMap& sm : standby_) sm.gap = -1.0f, sm.receding = false;  // measured afresh from the new map
         if (!left.empty()) {
             ++memEvents_;  // a footprint being measured now is not one map's alone
@@ -16576,6 +16578,7 @@ bool GameScene::loadMapResponsive(Application& app, const std::string& name) {
     }
     std::unique_ptr<MapPrep> prep = fut.get();
     const bool ok = prep && renderer_.finish(app, std::move(prep));
+    if (ok) renderer_.startUpscale(app.vfs());  // the lazy x2 of the current map's ground (S. 20.12)
     log::info("MapRenderer: '{}' loaded behind a live loading screen ({} ms, {} frame(s) drawn meanwhile)", name,
               static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()),
               frames);

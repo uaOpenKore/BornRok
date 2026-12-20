@@ -263,8 +263,14 @@ struct Service::Impl {
     mutable std::mutex mu;
     std::condition_variable cv;
     std::thread thread;
+    // New jobs go here first: a thread of its own answers the ones kept from an earlier run at once, while the upscale
+    // thread is busy with a big one (S. 20.12: «эмблемы не подтянулись с ленивого кеша, а пересчитались» -- a kept
+    // emblem waited behind a sheet going at one tile in 17 frames); the rest move on to `jobs`
+    std::deque<std::pair<u32, Job>> probe;
+    std::condition_variable probeCv;
+    std::thread probeThread;
     bool stop = false;
-    SourceIndex index;    // asset -> its result: the expiry (upscale thread; main thread only before / after it)
+    SourceIndex index;    // asset -> its result: the expiry (probe thread; main thread only before / after it)
     std::string indexPath;
     Clock::time_point indexSaved = Clock::now();
     int skip = 0;         // frames to leave alone after each tile while the game misses its fps (thread only)
@@ -300,6 +306,8 @@ void Service::shutdown() {
         impl_->stop = true;
     }
     impl_->cv.notify_all();
+    impl_->probeCv.notify_all();
+    if (impl_->probeThread.joinable()) impl_->probeThread.join();
     if (impl_->thread.joinable()) impl_->thread.join();  // it frees the engine on its way out
     if (impl_->index.dirty() && !impl_->indexPath.empty()) impl_->index.save(impl_->indexPath);
     enabled_ = false;
@@ -316,6 +324,8 @@ Service::~Service() {
         impl_->atExit = true;
     }
     impl_->cv.notify_all();
+    impl_->probeCv.notify_all();
+    if (impl_->probeThread.joinable()) impl_->probeThread.join();
     if (impl_->thread.joinable()) impl_->thread.join();
     if (impl_->index.dirty() && !impl_->indexPath.empty()) impl_->index.save(impl_->indexPath);
     delete impl_;
@@ -341,14 +351,18 @@ void Service::setEnabled(bool on) {
         if (!enabled_) {
             for (auto& [p, q] : m->jobs) m->st.dropped += q.size();
             m->jobs.clear();
+            m->st.dropped += m->probe.size();
+            m->probe.clear();
             for (auto& t : m->tags) t.clear();
         }
         if (enabled_ && !m->started) {
             m->started = true;
             m->thread = std::thread([this] { run(); });
+            m->probeThread = std::thread([this] { probeRun(); });
         }
     }
     m->cv.notify_all();
+    m->probeCv.notify_all();
 }
 
 std::string Service::device() const {
@@ -367,11 +381,56 @@ void Service::push(Job j) {
         std::lock_guard lk(m->mu);
         if (!m->tags[j.group].insert(j.tag).second) return;
         const u32 ep = m->epochs[j.group];
-        const int prio = j.prio;
-        m->jobs[prio].emplace_back(ep, std::move(j));
+        m->probe.emplace_back(ep, std::move(j));
         ++m->st.queued;
     }
-    m->cv.notify_one();
+    m->probeCv.notify_one();
+}
+
+// Kept from an earlier run: answered here, no room needed; else on to the upscale thread's queue.
+void Service::probeRun() {
+    Impl* m = impl_;
+    for (;;) {
+        u32 ep = 0;
+        Job j;
+        {
+            std::unique_lock lk(m->mu);
+            m->probeCv.wait(lk, [&] { return m->stop || !m->probe.empty(); });
+            if (m->stop) break;
+            ep = m->probe.front().first;
+            j = std::move(m->probe.front().second);
+            m->probe.pop_front();
+        }
+        // the asset changed or the factor did: its older result goes (S. 20.12)
+        if (j.src && j.key)
+            if (const u64 old = m->index.replace(j.src, j.key)) {
+                store_.remove(old);
+                std::lock_guard lk(m->mu);
+                ++m->st.expired;
+            }
+        if (m->index.dirty() && !m->indexPath.empty() && msSince(m->indexSaved) > 30000.0) {
+            m->index.save(m->indexPath);
+            m->indexSaved = Clock::now();
+        }
+        if (j.key != 0)
+            if (auto e = store_.get(j.key); e && e->w > 0 && e->h > 0 && (!e->rgba.empty() || !e->chain.empty())) {
+                std::lock_guard lk(m->mu);
+                ++m->st.cached;
+                m->tags[j.group].erase(j.tag);
+                if (m->stop || m->epochs[j.group] != ep) continue;
+                ++m->st.done;
+                m->done[j.group].push_back(Done{j.group, ep, j.tag, std::move(*e), true});
+                continue;
+            }
+        {
+            std::lock_guard lk(m->mu);
+            if (m->stop) break;
+            if (broken_ || !enabled_ || m->epochs[j.group] != ep) continue;  // dropped meanwhile (its tag went too)
+            const int prio = j.prio;
+            m->jobs[prio].emplace_back(ep, std::move(j));
+        }
+        m->cv.notify_one();
+    }
 }
 
 bool Service::queued(u32 group, const std::string& tag) const {
@@ -401,6 +460,11 @@ void Service::dropTags(u32 group, const std::string& prefix) {
     Impl* m = impl_;
     std::lock_guard lk(m->mu);
     auto mine = [&](const std::string& tag) { return tag.compare(0, prefix.size(), prefix) == 0; };
+    {
+        const usize before = m->probe.size();
+        std::erase_if(m->probe, [&](const auto& pj) { return pj.second.group == group && mine(pj.second.tag); });
+        m->st.dropped += before - m->probe.size();
+    }
     for (auto it = m->jobs.begin(); it != m->jobs.end();) {
         auto& q = it->second;
         const usize before = q.size();
@@ -420,6 +484,11 @@ u32 Service::dropGroup(u32 group) {
     Impl* m = impl();
     std::lock_guard lk(m->mu);
     const u32 ep = ++m->epochs[group];
+    {
+        const usize before = m->probe.size();
+        std::erase_if(m->probe, [&](const auto& pj) { return pj.second.group == group; });
+        m->st.dropped += before - m->probe.size();
+    }
     for (auto it = m->jobs.begin(); it != m->jobs.end();) {
         auto& q = it->second;
         const usize before = q.size();
@@ -443,7 +512,7 @@ usize Service::pending() const {
     std::lock_guard lk(impl_->mu);
     usize n = 0;
     for (const auto& [p, q] : impl_->jobs) n += q.size();
-    return n;
+    return n + impl_->probe.size();
 }
 
 Stats Service::stats() const {
@@ -480,6 +549,8 @@ void Service::run() {
             enabled_ = false;
             for (auto& [p, q] : m->jobs) m->st.dropped += q.size();
             m->jobs.clear();
+            m->st.dropped += m->probe.size();
+            m->probe.clear();
             for (auto& t : m->tags) t.clear();
             log::warn("upscale: lazy upscale is off for this run -- {}", why);
         }
@@ -515,28 +586,7 @@ void Service::run() {
             if (countDone) ++m->st.done;
             m->done[j.group].push_back(std::move(d));
         };
-        // the asset changed or the factor did: its older result goes (S. 20.12)
-        if (j.src && j.key)
-            if (const u64 old = m->index.replace(j.src, j.key)) {
-                store_.remove(old);
-                std::lock_guard lk(m->mu);
-                ++m->st.expired;
-            }
-        if (m->index.dirty() && !m->indexPath.empty() && msSince(m->indexSaved) > 30000.0) {
-            m->index.save(m->indexPath);
-            m->indexSaved = Clock::now();
-        }
-        // kept from an earlier run: no room needed
-        if (j.key != 0)
-            if (auto e = store_.get(j.key); e && e->w > 0 && e->h > 0 && (!e->rgba.empty() || !e->chain.empty())) {
-                Done d{j.group, ep, j.tag, std::move(*e), true};
-                {
-                    std::lock_guard lk(m->mu);
-                    ++m->st.cached;
-                }
-                finishJob(std::move(d), true);
-                continue;
-            }
+        // (kept results and the expiry: probeRun, before a job gets here)
         // wait for room before every tile
         u64 lastFrame = load().frames.load();
         int tilesThisFrame = 0;

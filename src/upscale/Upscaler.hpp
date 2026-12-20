@@ -142,6 +142,7 @@ private:
     struct Impl;
     Impl* impl();
     void run();
+    void probeRun();
 
     texcache::Store store_;
     std::atomic<bool> enabled_{false}, ready_{false}, broken_{false};

@@ -41,6 +41,9 @@
 #include "render/SharedTextures.hpp"
 #include "resource/ExeNameTable.hpp"  // uaRO.exe name tables (class_tab / reality_tab: body + dye palette)
 #include "ui/Widgets.hpp"  // ui::text_input_wanted() -> drive the OS keyboard on touch (#102)
+#if !defined(CLIENT_CONSOLE)
+#include "platform/sdl/SysInfo.hpp"  // the display the window is on: the upscale's default factor
+#endif
 
 namespace uaro {
 
@@ -511,6 +514,10 @@ int Application::run(const AppConfig& cfg) {
             upscale::load().gpuBusy = gpuMs >= 0.0 ? static_cast<float>(gpuMs * fps / 1000.0) : 1.0f;
             upscale::load().paused = false;  // minimized too (S. 20.12 «окно может быть свёрнуто»)
             if (upscaleHw_ < 0 && upscale::available()) applyUpscale();  // video memory known after the first frames
+            if (!upscaleScale_ && upscale::scale() != upscaleScale()) {  // not chosen: follows the display (moved window)
+                upscale::g_scale = upscaleScale();
+                log::info("upscale: x{} (the window moved to a {} display)", upscaleScale(), display4k() ? "4K" : "smaller");
+            }
             const double cpuT = readCpuTempC(), gpuT = readGpuTempC();
             std::string t;
             char b[48];
@@ -1201,8 +1208,8 @@ void Application::saveConfig() const {
     out << "watertrail " << fxWaterTrail_ << "\n";
     out << "xbrupscale " << xbr_ << "\n";
     if (lazyUpscale_ >= 0) out << "lazyupscale " << lazyUpscale_ << "\n";
+    if (upscaleScale_) out << "upscalescale " << upscaleScale_ << "\n";  // only once chosen: else by the display
     out << "upscalecachegb " << upscaleCacheGb_ << "\n";
-    out << "upscalescale " << upscaleScale_ << "\n";
     if (lod_ >= 0) out << "lod " << lod_ << "\n";                              // -1 = auto (unsaved) (#lod)
     out << "msaa " << msaa_ << "\n";
     out << "texmaxdim " << texMaxDim_ << "\n";
@@ -1461,7 +1468,8 @@ void Application::applyUpscale() {
     if (!upscale::available()) return;
     auto& svc = upscale::Service::get();
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
-    upscale::g_scale = upscaleScale_;  // read when each image is queued
+    upscale::g_scale = upscaleScale();  // read when each image is queued
+    log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : display4k() ? "4K display" : "display under 4K");
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
     upscaletex::setEnabled(upscaleSprites());  // effects / icons / UI art with the sprites
@@ -1472,6 +1480,15 @@ void Application::setLazyUpscale(bool on) {
     applyUpscale();
     saveConfig();
 }
+bool Application::display4k() const {
+#if !defined(CLIENT_CONSOLE)
+    int w = 0, h = 0;
+    if (sysinfo::windowDisplayPixels(const_cast<Platform&>(platform_).window().sdlWindow(), w, h))
+        return static_cast<long long>(w) * h >= 3840LL * 2160;  // 4K UHD and up (5K, 8K; not 1440p ultrawides)
+#endif
+    return false;
+}
+
 void Application::setUpscaleScale(int s) {
     // Images queued from now on take the new factor; the ones already shown keep theirs until their map / sprite
     // cache is loaded again (the queue is not rebuilt).

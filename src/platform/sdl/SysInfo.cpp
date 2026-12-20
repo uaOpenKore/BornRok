@@ -153,6 +153,18 @@ void logSystem() {
     }
 }
 
+bool windowDisplayPixels(void* sdlWindow, int& w, int& h) {
+    w = h = 0;
+    SDL_Window* win = static_cast<SDL_Window*>(sdlWindow);
+    const SDL_DisplayID id = win ? SDL_GetDisplayForWindow(win) : 0;
+    const SDL_DisplayMode* m = id ? SDL_GetCurrentDisplayMode(id) : nullptr;
+    if (!m) return false;
+    const float d = m->pixel_density > 0.0f ? m->pixel_density : 1.0f;  // macOS Retina: points x 2
+    w = static_cast<int>(m->w * d + 0.5f);
+    h = static_cast<int>(m->h * d + 0.5f);
+    return w > 0 && h > 0;
+}
+
 void logWindow(void* sdlWindow) {
     SDL_Window* w = static_cast<SDL_Window*>(sdlWindow);
     if (!w) return;

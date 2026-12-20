@@ -174,7 +174,9 @@ public:
     void setLazyUpscale(bool on);
     int upscaleCacheGb() const { return upscaleCacheGb_; }  // 30 / 60 / 100 / 200 (S. 20.12, default 60)
     void setUpscaleCacheGb(int gb);
-    int upscaleScale() const { return upscaleScale_; }  // x2 (default) / x4 (S. 20.12: for strong PCs)
+    // x2 / x4 (S. 20.12: x4 for strong PCs). Until chosen in Settings: x4 on a 4K or larger display, else x2.
+    int upscaleScale() const { return upscaleScale_ ? upscaleScale_ : (display4k() ? 4 : 2); }
+    bool display4k() const;
     void setUpscaleScale(int s);
     bool upscaleSprites() const;   // lazy upscale on and sprites above 1k
     bool upscaleTextures() const;  // lazy upscale on and textures above 1k
@@ -488,7 +490,7 @@ private:
     int fxWaterTrail_ = 1;                        // water wake trails on/off; default on (#watertrail)
     mutable int upscaleHw_ = -1;  // upscaleEligible's hardware check, once known (-1 = not measured yet)
     int lazyUpscale_ = -1;    // -1 = the default: on where the build has the upscale (S. 20.12)
-    int upscaleScale_ = 2;     // the lazy upscale's factor: 2 or 4 (S. 20.12)
+    int upscaleScale_ = 0;     // the lazy upscale's factor: 2 or 4 as chosen, 0 = by the display (S. 20.12)
     int upscaleCacheGb_ = 60;  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
     void applyUpscale();
     int xbr_ = kPcMacDefaults ? 1 : 0;                                // xBR 4x texture upscale: 0 off / 1 on; default OFF (#xbr)

@@ -435,7 +435,7 @@ Stats Service::stats() const {
 std::string Service::statusLine() const {
     const Stats s = stats();
     std::string state = !available() ? "not in this build" : broken_ ? "off (" + (impl_ ? impl_->why : "") + ")"
-                         : !enabled_ ? "off" : ready_ ? "on" : "starting";
+                         : !enabled_ ? "off" : ready_ ? (scale() == 4 ? "on x4" : "on x2") : "starting";
     char buf[320];
     std::snprintf(buf, sizeof buf,
                   "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed), %.1f Mpx, work %.1f s, "

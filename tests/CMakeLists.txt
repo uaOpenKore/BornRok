@@ -13,6 +13,7 @@ add_executable(client_core_tests ${_tests_all}
   test_math.cpp
   test_droptarget.cpp
   test_textcaret.cpp
+  test_textfold.cpp
   test_sha512.cpp
   test_patcher.cpp
   test_ini.cpp

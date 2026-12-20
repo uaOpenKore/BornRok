@@ -9,6 +9,7 @@
 #include <bgfx/bgfx.h>
 #include "core/SysMem.hpp"  // readMemInfo: the RAM limit row shows GB
 #include "core/Lang.hpp"
+#include "core/TextFold.hpp"  // the search: case-insensitive in every script
 #include "patcher/ContentQuality.hpp"  // contentPlatformId / resolveQuality / isBakedTokenPlatform (#71)
 #include "platform/FileSystem.hpp"     // fs::is_packaged_install() -> hide quality UI on MSIX/Flatpak
 #include "platform/Input.hpp"
@@ -18,6 +19,9 @@
 #include "upscale/Upscaler.hpp"  // the lazy x2 upscale rows (S. 20.12)
 
 namespace uaro {
+// the baked-in UI text tables (app/EmbeddedTexts.cpp): the search reads the English one
+extern const char* embedded_text(const std::string& code, std::size_t& size);
+
 
 // Help-page content, at file scope so the window can measure the widest line and size itself to the
 // text (S.: "сделай ширину окна по ширине текста") before it is drawn.
@@ -134,7 +138,8 @@ public:
         if (panel_ == 0 && !search_.value.empty()) {
             const std::string q = lowerA(search_.value);
             for (const Entry& e : searchIndex(app))
-                if (lowerA(e.label).find(q) != std::string::npos) found.push_back(e);
+                if (lowerA(e.label).find(q) != std::string::npos || lowerA(e.en).find(q) != std::string::npos)
+                    found.push_back(e);
         }
 
         // Help pages size themselves to the widest line (S.: "ширину окна по ширине текста"); every
@@ -1180,44 +1185,55 @@ private:
     double flashUntil_ = 0.0;
     double clock_ = 0.0;
     float maxScroll_ = 0.0f, viewTop_ = 0.0f;
-    struct Entry { int panel; std::string label; };
-    static std::string lowerA(std::string v) {
-        for (char& c : v)
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        return v;
+    struct Entry {
+        int panel;
+        std::string label;  // as drawn (the UI language)
+        std::string en;     // its English name: found from any language (S. 20.12)
+    };
+    // Case-insensitive in every script (S. 20.12 «нечувствительно к регистру»).
+    static std::string lowerA(const std::string& v) { return foldCase(v); }
+    // The English text of a UI key, whatever the UI language (the embedded en table, read once).
+    static std::string enText(const char* key) {
+        static const Lang en = [] {
+            Lang l;
+            std::size_t sz = 0;
+            if (const char* t = embedded_text("en", sz)) l.load(std::string(t, sz));
+            return l;
+        }();
+        return en.tr(key);
     }
     std::vector<Entry> searchIndex(Application& app) const {
         std::vector<Entry> e;
-        for (const char* k : {"set.master"}) e.push_back({1, tr(k)});
+        for (const char* k : {"set.master"}) e.push_back({1, tr(k), enText(k)});
         e.push_back({1, "BGM"});
         e.push_back({1, "SFX"});
-        for (const char* k : {"set.video_mode", "set.v_sync"}) e.push_back({2, tr(k)});
+        for (const char* k : {"set.video_mode", "set.v_sync"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "FPS-lock"});
-        for (const char* k : {"set.world_filter", "set.objects_filter", "set.brightness", "set.contrast"}) e.push_back({2, tr(k)});
+        for (const char* k : {"set.world_filter", "set.objects_filter", "set.brightness", "set.contrast"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "HDR"});
         for (const char* k : {"set.render_scale", "set.volum_light", "set.bloom", "set.ambient_occlusion", "set.normals",
                               "set.interp_anim", "set.interp_fx", "set.water_reflect", "set.grass", "set.grass_wind",
                               "set.grass_flowers"})
-            e.push_back({2, tr(k)});
+            e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "LOD"});
         for (const char* k : {"set.weather_fx", "set.fireflies", "set.smoke", "set.sparkle", "set.butterflies",
                               "set.dust_motes", "set.water_ripples", "set.water_trails"})
-            e.push_back({2, tr(k)});
+            e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "xBR Textures"});
         if (app.upscaleEligible())  // findable by search too (S. 20.12 could not find it)
-            for (const char* k : {"set.lazy_upscale", "set.upscale_cache"}) e.push_back({2, tr(k)});
+            for (const char* k : {"set.lazy_upscale", "set.upscale_cache"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "MSAA"});
-        for (const char* k : {"set.texture_size", "set.character_dye"}) e.push_back({2, tr(k)});
+        for (const char* k : {"set.texture_size", "set.character_dye"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "Renderer"});
         e.push_back({2, "Info counter"});
         for (const char* k : {"set.language", "set.game_mode", "set.camera_lock", "set.scale_ui", "set.control",
                               "set.quality_content", "set.camera", "set.mouse_smooth", "set.smooth_camera", "set.camera_fade", "set.red_cell",
                               "set.dmg_style", "set.dmg_short", "set.dmg_nomiss", "set.dmg_alpha", "set.dmg_motion",
                               "set.tab_not_others", "set.tab_skip_plants", "set.tab_mvp_first", "set.tab_skip_passive", "set.next_after_kill", "set.heal_lowest", "set.names_mobs", "set.names_npcs", "set.names_players", "set.names_companions", "set.bars_mine", "set.bars_party", "set.bars_numbers", "set.bars_ticks", "set.bars_hide_full", "set.card_hits", "set.card_boss", "set.party_frames", "set.equip_compare", "set.tex_compress", "set.max_ram", "set.max_vram", "set.party_marks", "set.server_ring", "set.mob_casts", "set.clock", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.neighbour_maps", "set.footprints"})
-            e.push_back({3, tr(k)});
+            e.push_back({3, tr(k), enText(k)});
         if (app.gamepadMode())
             for (const char* k : {"set.left_stick", "set.right_stick", "set.swap_strafe_turn", "set.rotate_sens", "set.vibration"})
-                e.push_back({5, tr(k)});
+                e.push_back({5, tr(k), enText(k)});
         return e;
     }
     // A settings row's label: drawn, found by the search, flashed.

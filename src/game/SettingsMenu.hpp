@@ -170,7 +170,7 @@ public:
         const float bodyH = panel_ == 0   ? static_cast<float>(search_.value.empty() ? rootCount : static_cast<int>(found.size()) + 1) * 40.0f + 34.0f
                             : panel_ == 1 ? 3 * 46.0f + 44.0f
                             : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 27 * 34.0f + 84.0f +
-                                                (app.upscaleEligible() ? 2 * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Cache (PC, S. 20.12)
+                                                (app.upscaleEligible() ? 3 * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Size + Upscale Cache (PC, S. 20.12)
                                                 // + Bloom + AO + Normals + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
                             : panel_ == 4 ? (helpTopic_ < 0
                                                  ? smhelp::kTopicCount * 42.0f + 44.0f  // Help topic menu
@@ -742,7 +742,13 @@ public:
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, luy - 4.0f, 90.0f, 26.0f,
                                                app.lazyUpscale() ? tr("set.on") : tr("set.off"), 1.2f))
                     app.setLazyUpscale(!app.lazyUpscale());
-                const float ucy = luy + 34.0f;
+                // x2 / x4 (S. 20.12): x4 = the x2 net run twice, for strong PCs
+                const float usy = luy + 34.0f;
+                rowLabel(font, sb, cx, usy, 1.1f, ui::color::kWinText, tr("set.upscale_size"));
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, usy - 4.0f, 90.0f, 26.0f,
+                                               app.upscaleScale() == 4 ? "x4" : "x2", 1.2f))
+                    app.setUpscaleScale(app.upscaleScale() == 4 ? 2 : 4);
+                const float ucy = usy + 34.0f;
                 const int gb = app.upscaleCacheGb();
                 rowLabel(font, sb, cx, ucy, 1.1f, ui::color::kWinText, tr("set.upscale_cache"));
                 const std::string gbLabel = std::to_string(gb) + " GB";
@@ -1221,7 +1227,7 @@ private:
             e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "xBR Textures"});
         if (app.upscaleEligible())  // findable by search too (S. 20.12 could not find it)
-            for (const char* k : {"set.lazy_upscale", "set.upscale_cache"}) e.push_back({2, tr(k), enText(k)});
+            for (const char* k : {"set.lazy_upscale", "set.upscale_size", "set.upscale_cache"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "MSAA"});
         for (const char* k : {"set.texture_size", "set.character_dye"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "Renderer"});

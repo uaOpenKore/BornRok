@@ -18,7 +18,7 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, boo
     if (w < 8 || hgt < 8 || static_cast<u32>(w) * hgt < 256) return;
     const bgfx::Caps* caps = bgfx::getCaps();
     const u32 maxDim = caps ? caps->limits.maxTextureSize : 4096;
-    if (static_cast<u32>(std::max(w, hgt)) * upscale::kScale > maxDim) return;
+    if (static_cast<u32>(std::max(w, hgt)) * upscale::scale() > maxDim) return;
     auto& svc = upscale::Service::get();
     if (!svc.enabled()) return;
     const usize n = static_cast<usize>(w) * hgt * 4;
@@ -26,7 +26,7 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, boo
     upscale::Job j;
     j.group = upscale::kUi;
     j.tag = std::to_string(h.idx) + ":" + std::to_string(gen) + ":" + (smooth ? "1" : "0");
-    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(upscale::kModelVersion) << 40));
+    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(upscale::modelKey()) << 40));
     j.rgba.assign(px, px + n);
     j.w = w;
     j.h = hgt;

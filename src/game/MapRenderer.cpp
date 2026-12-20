@@ -769,7 +769,7 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
             auto img = decodeImage(*bytes);
             if (!img || !img->valid()) continue;
             if (g_texMaxDim > 0) downscaleToMaxDim(*img, static_cast<u32>(g_texMaxDim));
-            if (std::max(img->width, img->height) * upscale::kScale > maxDim) continue;
+            if (std::max(img->width, img->height) * upscale::scale() > maxDim) continue;
             // the plain tile's disk-cache key (as groundTile makes it): its entry gets the link to the x2
             const u64 plainKey = texcache::keyOf('g', img->rgba.data(), img->rgba.size(),
                                                  img->width | (u64(img->height) << 16) | (u64(xbr) << 32) | (u64(bc) << 33));
@@ -779,7 +779,7 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
             j.tag = name + "#" + std::to_string(ti);
             j.key = texcache::keyOf('U', img->rgba.data(), img->rgba.size(),
                                     img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
-                                        (u64(upscale::kModelVersion) << 40));
+                                        (u64(upscale::modelKey()) << 40));
             j.w = static_cast<int>(img->width);
             j.h = static_cast<int>(img->height);
             j.rgba = std::move(img->rgba);

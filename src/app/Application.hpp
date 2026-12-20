@@ -174,6 +174,8 @@ public:
     void setLazyUpscale(bool on);
     int upscaleCacheGb() const { return upscaleCacheGb_; }  // 30 / 60 / 100 / 200 (S. 20.12, default 60)
     void setUpscaleCacheGb(int gb);
+    int upscaleScale() const { return upscaleScale_; }  // x2 (default) / x4 (S. 20.12: for strong PCs)
+    void setUpscaleScale(int s);
     bool upscaleSprites() const;   // lazy upscale on and sprites above 1k
     bool upscaleTextures() const;  // lazy upscale on and textures above 1k
     // Object LOD (Settings -> Video -> LOD, #lod): 0 = off (draw all), else the world-unit radius
@@ -486,6 +488,7 @@ private:
     int fxWaterTrail_ = 1;                        // water wake trails on/off; default on (#watertrail)
     mutable int upscaleHw_ = -1;  // upscaleEligible's hardware check, once known (-1 = not measured yet)
     int lazyUpscale_ = -1;    // -1 = the default: on where the build has the upscale (S. 20.12)
+    int upscaleScale_ = 2;     // the lazy upscale's factor: 2 or 4 (S. 20.12)
     int upscaleCacheGb_ = 60;  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
     void applyUpscale();
     int xbr_ = kPcMacDefaults ? 1 : 0;                                // xBR 4x texture upscale: 0 off / 1 on; default OFF (#xbr)

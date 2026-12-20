@@ -925,6 +925,7 @@ void Application::loadConfig() {
             else if (key == "watertrail") fxWaterTrail_ = (v != 0.0f) ? 1 : 0;    // water wake trails (#watertrail)
             else if (key == "xbrupscale") xbr_ = (v != 0.0f) ? 1 : 0;
             else if (key == "lazyupscale") lazyUpscale_ = (v != 0.0f) ? 1 : 0;  // lazy x2 upscale (S. 20.12)
+            else if (key == "upscalescale") upscaleScale_ = v >= 4.0f ? 4 : 2;  // S. 20.12
             else if (key == "upscalecachegb") {
                 const int gb = static_cast<int>(v);
                 upscaleCacheGb_ = gb >= 200 ? 200 : gb >= 100 ? 100 : gb >= 60 ? 60 : 30;
@@ -1201,6 +1202,7 @@ void Application::saveConfig() const {
     out << "xbrupscale " << xbr_ << "\n";
     if (lazyUpscale_ >= 0) out << "lazyupscale " << lazyUpscale_ << "\n";
     out << "upscalecachegb " << upscaleCacheGb_ << "\n";
+    out << "upscalescale " << upscaleScale_ << "\n";
     if (lod_ >= 0) out << "lod " << lod_ << "\n";                              // -1 = auto (unsaved) (#lod)
     out << "msaa " << msaa_ << "\n";
     out << "texmaxdim " << texMaxDim_ << "\n";
@@ -1459,6 +1461,7 @@ void Application::applyUpscale() {
     if (!upscale::available()) return;
     auto& svc = upscale::Service::get();
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
+    upscale::g_scale = upscaleScale_;  // read when each image is queued
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
     upscaletex::setEnabled(upscaleSprites());  // effects / icons / UI art with the sprites
@@ -1466,6 +1469,13 @@ void Application::applyUpscale() {
 }
 void Application::setLazyUpscale(bool on) {
     lazyUpscale_ = on ? 1 : 0;
+    applyUpscale();
+    saveConfig();
+}
+void Application::setUpscaleScale(int s) {
+    // Images queued from now on take the new factor; the ones already shown keep theirs until their map / sprite
+    // cache is loaded again (the queue is not rebuilt).
+    upscaleScale_ = s >= 4 ? 4 : 2;
     applyUpscale();
     saveConfig();
 }

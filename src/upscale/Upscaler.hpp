@@ -19,9 +19,14 @@
 
 namespace uaro::upscale {
 
-constexpr int kScale = 2;
 // Bump when the model or the pre/post-processing changes: every kept result is then another key.
 constexpr u32 kModelVersion = 1;
+// Upscale factor, Settings "Upscale Size" (S. 20.12): x2 (default) or x4 = the x2 net run twice. Read when a job is
+// queued; results of the two are kept apart (modelKey).
+inline std::atomic<int> g_scale{2};
+inline int scale() { return g_scale.load(std::memory_order_relaxed) == 4 ? 4 : 2; }
+// What the owners fold into a result's cache key: the model version and the factor (x4 has its own entries).
+inline u32 modelKey() { return kModelVersion | (scale() == 4 ? 0x40u : 0u); }
 
 // What the owners ask for. A group's results are taken by its owner; dropGroup forgets the group's queue.
 enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kGroups = 3 };  // kUi: effects / icons / UI art
@@ -52,6 +57,7 @@ struct Job {
     std::vector<u8> rgba;  // the source, RGBA8 straight alpha
     int w = 0, h = 0;
     int prio = 0;          // lower first
+    int scale = 2;         // set by push: the factor of the moment (2 or 4)
     // Optional, run on the upscale thread after the x2: turns e.rgba (w*2 x h*2) into what the owner uploads
     // (mips + BC for a map texture). What it leaves in the entry is what the cache keeps.
     std::function<void(texcache::Entry&)> finish;

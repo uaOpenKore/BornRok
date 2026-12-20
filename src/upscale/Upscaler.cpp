@@ -22,6 +22,7 @@
 namespace uaro::upscale {
 
 namespace {
+constexpr int kNet = 2;  // the net's own factor (x4 = two passes)
 using Clock = std::chrono::steady_clock;
 double msSince(Clock::time_point t) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
@@ -60,13 +61,13 @@ private:
 
 // Bilinear x2 of the alpha channel (the network only sees RGB, as in waifu2x-ncnn-vulkan).
 void alphaX2(const u8* src, int w, int h, std::vector<u8>& out) {
-    const int ow = w * kScale, oh = h * kScale;
+    const int ow = w * kNet, oh = h * kNet;
     for (int y = 0; y < oh; ++y) {
-        const float fy = std::clamp((y + 0.5f) / kScale - 0.5f, 0.0f, static_cast<float>(h - 1));
+        const float fy = std::clamp((y + 0.5f) / kNet - 0.5f, 0.0f, static_cast<float>(h - 1));
         const int y0 = static_cast<int>(fy), y1 = std::min(y0 + 1, h - 1);
         const float ty = fy - y0;
         for (int x = 0; x < ow; ++x) {
-            const float fx = std::clamp((x + 0.5f) / kScale - 0.5f, 0.0f, static_cast<float>(w - 1));
+            const float fx = std::clamp((x + 0.5f) / kNet - 0.5f, 0.0f, static_cast<float>(w - 1));
             const int x0 = static_cast<int>(fx), x1 = std::min(x0 + 1, w - 1);
             const float tx = fx - x0;
             auto a = [&](int xx, int yy) { return static_cast<float>(src[(static_cast<usize>(yy) * w + xx) * 4 + 3]); };
@@ -194,7 +195,7 @@ static int tileNow() {
 bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo) {
 #if defined(CLIENT_WITH_UPSCALE)
     if (!g_engine || !g_engine->ok || !rgba || w <= 0 || h <= 0) return false;
-    const int ow = w * kScale, oh = h * kScale;
+    const int ow = w * kNet, oh = h * kNet;
     out.assign(static_cast<usize>(ow) * oh * 4, 255);
     // Bands of the current tile size; each tile in a band takes the size of the moment as its width (S.'s 0.0.729 log:
     // a 96 tile took up to 82 ms next to the game's frame, so the size follows the time a tile takes).
@@ -222,14 +223,14 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
             ex.input("Input1", in);
             ncnn::Mat o;
             // the net crops the padding itself: its output starts at the tile's corner, (pw - 2*kPad) * 2 wide
-            if (ex.extract("Eltwise4", o) != 0 || o.w < tw * kScale || o.h < th * kScale || o.c != 3) return false;
+            if (ex.extract("Eltwise4", o) != 0 || o.w < tw * kNet || o.h < th * kNet || o.c != 3) return false;
             adaptTile(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             for (int c = 0; c < 3; ++c) {
                 const float* plane = o.channel(c);
-                for (int yy = 0; yy < th * kScale; ++yy) {
+                for (int yy = 0; yy < th * kNet; ++yy) {
                     const float* src = plane + static_cast<usize>(yy) * o.w;
-                    u8* dst = out.data() + (static_cast<usize>(y0 * kScale + yy) * ow + x0 * kScale) * 4 + c;
-                    for (int xx = 0; xx < tw * kScale; ++xx)
+                    u8* dst = out.data() + (static_cast<usize>(y0 * kNet + yy) * ow + x0 * kNet) * 4 + c;
+                    for (int xx = 0; xx < tw * kNet; ++xx)
                         dst[xx * 4] = static_cast<u8>(std::clamp(src[xx] * 255.0f + 0.5f, 0.0f, 255.0f));
                 }
             }
@@ -342,6 +343,7 @@ void Service::push(Job j) {
         return;
     Impl* m = impl();
     {
+        j.scale = scale();
         std::lock_guard lk(m->mu);
         if (!m->tags[j.group].insert(j.tag).second) return;
         const u32 ep = m->epochs[j.group];
@@ -548,7 +550,12 @@ void Service::run() {
         };
         const auto t0 = Clock::now();
         std::vector<u8> up;
-        const bool ok = upscaleNow(j.rgba.data(), j.w, j.h, up, mayGo);
+        bool ok = upscaleNow(j.rgba.data(), j.w, j.h, up, mayGo);
+        if (ok && j.scale == 4) {  // x4 (S. 20.12): the x2 of the x2
+            std::vector<u8> up2;
+            ok = upscaleNow(up.data(), j.w * kNet, j.h * kNet, up2, mayGo);
+            up = std::move(up2);
+        }
         if (!ok) {
             std::lock_guard lk(m->mu);
             m->tags[j.group].erase(j.tag);
@@ -560,8 +567,8 @@ void Service::run() {
         d.group = j.group;
         d.epoch = ep;
         d.tag = j.tag;
-        d.e.w = static_cast<u16>(std::min(j.w * kScale, 65535));
-        d.e.h = static_cast<u16>(std::min(j.h * kScale, 65535));
+        d.e.w = static_cast<u16>(std::min(j.w * j.scale, 65535));
+        d.e.h = static_cast<u16>(std::min(j.h * j.scale, 65535));
         d.e.rgba = std::move(up);
         if (j.finish) j.finish(d.e);
         {

@@ -975,7 +975,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             // as prepareTex (full size, compressed): colour key, the Texture Size cap
             const usize keyed = keyAndDespillMagenta(*img);
             downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
-            if (std::max(img->width, img->height) * upscale::kScale > maxDim) continue;
+            if (std::max(img->width, img->height) * upscale::scale() > maxDim) continue;
             const bool cutout = keyed > 8;  // foliage / flags: point-sampled RGBA, no mips (prepareTex)
             const u64 plainKey =
                 bytes->size() >= 4096
@@ -987,7 +987,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             j.tag = mapName + "#m:" + name;
             j.key = texcache::keyOf('V', img->rgba.data(), img->rgba.size(),
                                     img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
-                                        (u64(upscale::kModelVersion) << 40) | (u64(cutout) << 48));
+                                        (u64(upscale::modelKey()) << 40) | (u64(cutout) << 48));
             j.w = static_cast<int>(img->width);
             j.h = static_cast<int>(img->height);
             j.rgba = std::move(img->rgba);

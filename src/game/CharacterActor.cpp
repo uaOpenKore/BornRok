@@ -1402,7 +1402,7 @@ void queueSpriteUpscale(const std::string& skey, const std::vector<u8>& rgba, in
     j.group = upscale::kSprites;
     j.tag = skey;
     j.key = texcache::keyOf('S', rgba.data(), rgba.size(),
-                            (u64(w) << 32) ^ (u64(h) << 16) ^ upscale::kModelVersion);
+                            (u64(w) << 32) ^ (u64(h) << 16) ^ upscale::modelKey());
     j.rgba = rgba;
     j.w = w;
     j.h = h;

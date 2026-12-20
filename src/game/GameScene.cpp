@@ -26105,7 +26105,7 @@ void GameScene::render(Application& app) {
 #else
             const float S = 1.5f;
 #endif
-            const float W = 301.0f * S;  // the right column as wide as the middle one (S. 20.12)
+            const float W = 292.0f * S;  // the right column as wide as the middle one, the first one's gaps halved (S. 20.12)
             const float P = 12.0f * S;
             const float titleH = kSkinTitleH;  // the same title bar as every window (S. 18.12)
             const float rowH = 17.0f * S;
@@ -26167,17 +26167,17 @@ void GameScene::render(Application& app) {
                                  cstat_.needInt, cstat_.needDex, cstat_.needLuk};
             for (int i = 0; i < 6; ++i) {
                 const float y = statsTop + static_cast<float>(i) * rowH;
-                rowFrame(bx + P - 4.0f * S, bx + 138.0f * S, y);
+                rowFrame(bx + P - 4.0f * S, bx + 129.0f * S, y);
                 L(bx + P, y, ui::color::kWinTextDim, tl, sn[i]);
-                L(bx + 48.0f * S, y, ui::color::kWinText, tv, std::to_string(base[i]));
+                L(bx + 40.0f * S, y, ui::color::kWinText, tv, std::to_string(base[i]));
                 if (bonus[i] != 0)
-                    L(bx + 74.0f * S, y, bonus[i] > 0 ? ui::rgba(40, 150, 60, 255) : st::kDanger, tl,
+                    L(bx + 66.0f * S, y, bonus[i] > 0 ? ui::rgba(40, 150, 60, 255) : st::kDanger, tl,
                       (bonus[i] > 0 ? "+" : "") + std::to_string(bonus[i]));
-                if (need[i] > 0) R(bx + 132.0f * S, y, ui::color::kWinTextDim, tl, std::to_string(need[i]));
+                if (need[i] > 0) R(bx + 123.0f * S, y, ui::color::kWinTextDim, tl, std::to_string(need[i]));
                 // +point button only when the player can afford THIS stat's next point.
                 if (need[i] > 0 && cstat_.statusPoint >= need[i]) {
                     // centred in its row's frame, 2 px smaller each side, the "+" in its middle (S. 20.12)
-                    const float pbs = 13.0f * S - 4.0f, pbx = bx + 100.0f * S + 2.0f;
+                    const float pbs = 13.0f * S - 4.0f, pbx = bx + 93.0f * S + 2.0f;
                     const float pby = std::round(y + frameCapH * 0.5f - pbs * 0.5f);
                     const float plusW = font.width("+", 0.70f * S), plusH = font.capHeight(0.70f * S);
                     const bool phov = uin.hit(pbx, pby, pbs, pbs);
@@ -26194,7 +26194,7 @@ void GameScene::render(Application& app) {
                 } else if (need[i] > 0) {
                     // Not affordable: a grey "+" that says what is missing under the mouse (uaRO-HD 3.0.24).
                     // centred in its row's frame, 2 px smaller each side, the "+" in its middle (S. 20.12)
-                    const float pbs = 13.0f * S - 4.0f, pbx = bx + 100.0f * S + 2.0f;
+                    const float pbs = 13.0f * S - 4.0f, pbx = bx + 93.0f * S + 2.0f;
                     const float pby = std::round(y + frameCapH * 0.5f - pbs * 0.5f);
                     const float plusW = font.width("+", 0.70f * S), plusH = font.capHeight(0.70f * S);
                     st::roundedFill(sb, pbx, pby, pbs, pbs, 3.0f * S, ui::rgba(0xD8, 0xDC, 0xE4, 255));
@@ -26219,9 +26219,9 @@ void GameScene::render(Application& app) {
                 std::to_string(cstat_.crit)};
             for (int j = 0; j < 4; ++j) {
                 const float y = statsTop + static_cast<float>(j) * rowH;
-                rowFrame(bx + 145.0f * S, bx + 218.0f * S, y);
-                L(bx + 150.0f * S, y, ui::color::kWinTextDim, tl, bn[j]);
-                R(bx + 214.0f * S, y, ui::color::kWinText, tv, bv[j]);
+                rowFrame(bx + 136.0f * S, bx + 209.0f * S, y);
+                L(bx + 141.0f * S, y, ui::color::kWinTextDim, tl, bn[j]);
+                R(bx + 205.0f * S, y, ui::color::kWinText, tv, bv[j]);
             }
 
             // Right column: DEF / MDEF / FLEE / ASPD / free Points.
@@ -26234,9 +26234,9 @@ void GameScene::render(Application& app) {
                 std::to_string(cstat_.statusPoint)};
             for (int k = 0; k < 5; ++k) {
                 const float y = statsTop + static_cast<float>(k) * rowH;
-                rowFrame(bx + 220.0f * S, bx + 293.0f * S, y);
-                L(bx + 224.0f * S, y, ui::color::kWinTextDim, tl, cn[k]);
-                R(bx + 289.0f * S, y, k == 4 ? ui::color::kWinAccent : ui::color::kWinText, tv, cv[k]);
+                rowFrame(bx + 211.0f * S, bx + 284.0f * S, y);
+                L(bx + 215.0f * S, y, ui::color::kWinTextDim, tl, cn[k]);
+                R(bx + 280.0f * S, y, k == 4 ? ui::color::kWinAccent : ui::color::kWinText, tv, cv[k]);
             }
 
             if (closeIt) statusOpen_ = false;

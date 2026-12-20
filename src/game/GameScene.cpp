@@ -14915,7 +14915,8 @@ void GameScene::setGuildEmblem(const net::GuildEmblem& e) {
         img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),  // + the lazy x2 (S. 20.12)
                          // smooth (S. 20.12): point-sampled, the flag's cloth showed its 24/48 px as blocks
                          dec->rgba.data(), /*smooth=*/true, upscale::sourceId("emblem:" + std::to_string(e.guildId)),
-                         upscale::kPrioEmblem);  // 2nd, after our own sprites (S. 20.12: «на 2 позицию»)
+                         upscale::kPrioEmblem,  // 2nd, after our own sprites (S. 20.12: «на 2 позицию»)
+                         /*x4=*/true);            // «на эмблемы можно удвоить апскейл» (S. 20.12)
     }
     if (!img.valid()) return;
     if (auto old = guildEmblems_.find(e.guildId); old != guildEmblems_.end()) {

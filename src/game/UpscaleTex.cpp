@@ -18,7 +18,9 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 
     if (w < 8 || hgt < 8 || static_cast<u32>(w) * hgt < 256) return;
     const bgfx::Caps* caps = bgfx::getCaps();
     const u32 maxDim = caps ? caps->limits.maxTextureSize : 4096;
-    if (static_cast<u32>(std::max(w, hgt)) * upscale::scale() > maxDim) return;
+    const bool x4 = (mode & texup::kModeX4) != 0;
+    const int factor = x4 ? 4 : upscale::scale();
+    if (static_cast<u32>(std::max(w, hgt)) * factor > maxDim) return;
     auto& svc = upscale::Service::get();
     if (!svc.enabled()) return;
     const usize n = static_cast<usize>(w) * hgt * 4;
@@ -26,7 +28,9 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 
     upscale::Job j;
     j.group = upscale::kUi;
     j.tag = std::to_string(h.idx) + ":" + std::to_string(gen) + ":" + std::to_string(mode);
-    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(upscale::modelKey()) << 40));
+    const u32 mk = x4 ? (upscale::kModelVersion | 0x40u) : upscale::modelKey();
+    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(mk) << 40));
+    if (x4) j.scale = 4;
     j.rgba.assign(px, px + n);
     j.w = w;
     j.h = hgt;
@@ -49,6 +53,7 @@ void pump() {
     for (upscale::Done& d : done) {
         unsigned idx = 0, gen = 0, mode = 0;
         if (std::sscanf(d.tag.c_str(), "%u:%u:%u", &idx, &gen, &mode) != 3 || idx > 0xffff) continue;
+        mode &= ~static_cast<unsigned>(texup::kModeX4);
         texup::Slot* s = texup::slot(static_cast<u16>(idx));
         if (s->gen != gen) continue;  // that texture is gone (or its handle holds another one now)
         const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;

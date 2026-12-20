@@ -32,6 +32,7 @@ inline std::vector<Slot>& slots() {
 inline bool g_any = false;  // any x2 in: handle() looks
 // How the x2 is sampled: as the original was created.
 enum Mode : u8 { kPoint = 0, kClamp = 1, kWrap = 2, kWrapAniso = 3 };
+constexpr u8 kModeX4 = 0x80;  // or'ed into a mode: x4 whatever the setting (guild emblems, S. 20.12)
 // Opt-in sites (Texture::createUp, adopt) hand the pixels here; set by the game layer while the upscale is on.
 // prio: upscale::Prio, -1 = icons and effects (kPrioFx). src: the asset's upscale::sourceId (0 = unnamed), so its
 // older x2 in the cache expires when the asset changes (S. 20.12).
@@ -106,10 +107,12 @@ public:
     // create + queue its lazy neural x2 (effects, icons, UI art -- not generated / data textures): drawn in its
     // place once ready, same logical size (S. 20.12).
     // `prio`: its queue place (upscale::Prio), -1 = icons and effects.
-    void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false, u64 src = 0, int prio = -1) {
+    // `x4`: x4 whatever the Upscale Size setting.
+    void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false, u64 src = 0, int prio = -1, bool x4 = false) {
         create(w, h, rgba8, smooth);
         if (texup::g_queue && bgfx::isValid(handle_))
-            texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h, smooth ? texup::kClamp : texup::kPoint, prio, src);
+            texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h,
+                           static_cast<u8>((smooth ? texup::kClamp : texup::kPoint) | (x4 ? texup::kModeX4 : 0)), prio, src);
     }
 
     // Create an EMPTY, updatable RGBA8 texture (no initial data). This matters on D3D11: a texture

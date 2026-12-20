@@ -356,7 +356,7 @@ void Service::push(Job j) {
         return;
     Impl* m = impl();
     {
-        j.scale = scale();
+        j.scale = j.scale == 4 ? 4 : scale();
         std::lock_guard lk(m->mu);
         if (!m->tags[j.group].insert(j.tag).second) return;
         const u32 ep = m->epochs[j.group];

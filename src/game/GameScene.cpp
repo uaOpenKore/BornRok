@@ -16,6 +16,7 @@
 
 #include <limits>
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -15695,6 +15696,10 @@ void GameScene::startSkillCooldown(u16 id) {
     if (ms > 0) skillCooldownUntil_[id] = time_ + ms / 1000.0;
 }
 
+// Columns of the skill tree (S. 20.12: «окно в дереве можно делать шире, лучше экономить высоту окна»); the lub's
+// own grid is 7 wide, the logical layout below fills these.
+constexpr int kTreeCols = 10;
+
 // Skill window, tree view (S. 2026-12-18: «в окне скиллов строилось дерево, понятно какие скиллы от каких
 // зависят; непрокачанные при наведении подсвечивают требуемые: выполнено -- зелёным, нет -- розовым»).
 // The whole tree of the job comes from the server's skill_tree (EmbeddedSkillTree; 0x10f only lists the
@@ -15782,49 +15787,80 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
                 c->row = nextFree / 7;
                 c->col = nextFree % 7;
             }
-            // Skills that need nothing in this group (First Aid, quest skills, Spiral Pierce, Head Crush…) take the first free
-            // cell above them — after the row's last skill first, a gap in it only when the row is full to the right
-            // — and the rows left empty go (S. 20.12: «скиллы без требований можно ставить в одну строку … будет окно
-            // на 1 строку меньше»; First Aid 4th in the novice row, Fatal Blow into the first row).
+            // Logical layout per tier (S. 20.12 «нужно логическое размещение»): a skill's row is how deep it sits in
+            // its tier's chain (no need inside the tier = the first row, then one row below its deepest need there);
+            // within a row the skills stand under the middle of what they need, the ones that lead somewhere first,
+            // the lone ones (First Aid, quest skills) at the end. The lub grid only gives the order to start from.
             {
-                std::vector<Cell*> alone;
-                std::unordered_set<u16> here;  // what this group holds: a need from an earlier tier does not hold a
-                for (const auto& c : v) here.insert(c.id);  // skill down (S. 20.12: Spiral Pierce, 3rd job's first row)
+                std::unordered_map<u16, Cell*> here;
+                for (auto& c : v) here[c.id] = &c;
+                std::unordered_map<u16, int> depth;
+                std::function<int(const Cell&, int)> depthOf = [&](const Cell& c, int guard) -> int {
+                    if (auto it = depth.find(c.id); it != depth.end()) return it->second;
+                    int d = 0;
+                    if (guard < 16)
+                        for (const auto& nd : c.need)
+                            if (auto it = here.find(nd.id); nd.id != 0 && it != here.end() && it->second != &c)
+                                d = std::max(d, depthOf(*it->second, guard + 1) + 1);
+                    depth[c.id] = d;
+                    return d;
+                };
+                std::unordered_map<u16, int> kids;  // how many skills of the tier need this one
+                int layers = 0;
                 for (auto& c : v) {
-                    bool needs = false;
-                    for (const auto& nd : c.need) needs = needs || (nd.id != 0 && here.count(nd.id));
-                    // what it needs is all in earlier tiers: up into the first row, also when skills here need it
-                    // (S. 20.12: Head Crush — Joint Beat, which needs it, stays below)
-                    if (!needs) alone.push_back(&c);
+                    layers = std::max(layers, depthOf(c, 0) + 1);
+                    for (const auto& nd : c.need)
+                        if (nd.id != 0 && here.count(nd.id) && nd.id != c.id) ++kids[nd.id];
                 }
-                std::sort(alone.begin(), alone.end(), [](const Cell* a, const Cell* b) {
-                    return a->row * 7 + a->col < b->row * 7 + b->col;
-                });
-                std::unordered_set<int> taken;
-                for (const auto& c : v) taken.insert(c.row * 7 + c.col);
-                for (Cell* c : alone) {
-                    const int at = c->row * 7 + c->col;
-                    int to = -1;
-                    for (int r = 0; r < c->row && to < 0; ++r) {
-                        int last = -1;
-                        for (int col = 0; col < 7; ++col)
-                            if (taken.count(r * 7 + col)) last = col;
-                        for (int col = last + 1; col < 7 && to < 0; ++col) to = r * 7 + col;
-                        for (int col = 0; col < last && to < 0; ++col)
-                            if (!taken.count(r * 7 + col)) to = r * 7 + col;
+                std::vector<std::vector<Cell*>> layer(static_cast<std::size_t>(layers));
+                for (auto& c : v) layer[static_cast<std::size_t>(depth[c.id])].push_back(&c);
+                const auto lubOrder = [](const Cell* a, const Cell* b) { return a->row * 7 + a->col < b->row * 7 + b->col; };
+                std::unordered_map<u16, float> xOf;
+                int row = 0;
+                for (int li = 0; li < layers; ++li) {
+                    auto& cs = layer[static_cast<std::size_t>(li)];
+                    std::vector<std::pair<float, Cell*>> want;  // wished column
+                    if (li == 0) {
+                        std::stable_sort(cs.begin(), cs.end(), lubOrder);
+                        std::stable_partition(cs.begin(), cs.end(), [&](const Cell* c) { return kids[c->id] > 0; });
+                        for (std::size_t k = 0; k < cs.size(); ++k)
+                            want.push_back({static_cast<float>(k % kTreeCols), cs[k]});
+                    } else {
+                        std::stable_sort(cs.begin(), cs.end(), lubOrder);
+                        for (Cell* c : cs) {
+                            float sx = 0.0f;
+                            int nx = 0;
+                            for (const auto& nd : c->need)
+                                if (auto it = xOf.find(nd.id); nd.id != 0 && here.count(nd.id) && it != xOf.end())
+                                    sx += it->second, ++nx;
+                            want.push_back({nx ? sx / static_cast<float>(nx) : 0.0f, c});
+                        }
+                        std::stable_sort(want.begin(), want.end(),
+                                         [](const auto& a, const auto& b) { return a.first < b.first; });
                     }
-                    if (to < 0) continue;
-                    taken.erase(at);
-                    taken.insert(to);
-                    c->row = to / 7;
-                    c->col = to % 7;
+                    // place the row(s): at most kTreeCols a row, each as near its wished column as the order allows
+                    for (std::size_t from = 0; from < want.size(); from += kTreeCols) {
+                        const std::size_t n = std::min<std::size_t>(kTreeCols, want.size() - from);
+                        std::vector<int> col(n);
+                        int prev = -1;
+                        for (std::size_t k = 0; k < n; ++k) {
+                            col[k] = std::max(prev + 1, static_cast<int>(std::lround(want[from + k].first)));
+                            prev = col[k];
+                        }
+                        for (std::size_t k = n; k-- > 0;) {  // pushed past the right edge: back left
+                            const int maxCol = kTreeCols - static_cast<int>(n - k);
+                            if (col[k] > maxCol) col[k] = maxCol;
+                            if (k + 1 < n && col[k] >= col[k + 1]) col[k] = col[k + 1] - 1;
+                        }
+                        for (std::size_t k = 0; k < n; ++k) {
+                            Cell* c = want[from + k].second;
+                            c->row = row;
+                            c->col = col[k];
+                            xOf[c->id] = static_cast<float>(col[k]);
+                        }
+                        ++row;
+                    }
                 }
-                std::vector<int> rowsUsed;
-                for (const auto& c : v) rowsUsed.push_back(c.row);
-                std::sort(rowsUsed.begin(), rowsUsed.end());
-                rowsUsed.erase(std::unique(rowsUsed.begin(), rowsUsed.end()), rowsUsed.end());
-                for (auto& c : v)
-                    c.row = static_cast<int>(std::lower_bound(rowsUsed.begin(), rowsUsed.end(), c.row) - rowsUsed.begin());
             }
             int minRow = 1 << 20, maxRow = 0;
             for (const auto& c : v) { minRow = std::min(minRow, c.row); maxRow = std::max(maxRow, c.row); }
@@ -15852,7 +15888,7 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
     if (uin.hit(bx, top, bw, bot - top) && uin.wheel != 0.0f)
         skillTreeScroll_ -= static_cast<int>(uin.wheel);
     skillTreeScroll_ = std::clamp(skillTreeScroll_, 0, maxScroll);
-    const float gx = bx + (bw - 7.0f * cs) * 0.5f;
+    const float gx = bx + (bw - static_cast<float>(kTreeCols) * cs) * 0.5f;
     auto rowY = [&](int row) {
         int gaps = 0;
         for (std::size_t k = 1; k < secStart.size(); ++k)
@@ -26518,7 +26554,7 @@ void GameScene::render(Application& app) {
         if (skillsOpen_) {
             // Tree view (S. 18.12): the job's whole tree on the original 7-column grid; List = the old rows.
             constexpr float kTreeCell = 52.0f;
-            const float bw = skillTreeView_ ? 7.0f * kTreeCell + 24.0f : 280.0f, rowH = 40.0f;
+            const float bw = skillTreeView_ ? static_cast<float>(kTreeCols) * kTreeCell + 24.0f : 280.0f, rowH = 40.0f;
             const float kSkHdr = 18.0f;  // skill-point summary header below the titlebar (#skills)
             // Resizable height (S.): visRows from the corner grip, default ~11 rows (the old fixed size).
             // The height follows the content (S. 18.12: «окно по высоте автоматом растягивалось на весь список до

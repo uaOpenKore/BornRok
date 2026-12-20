@@ -22829,7 +22829,17 @@ void GameScene::render(Application& app) {
     if (!cutinImage_.empty()) {
         if (!cutinTex_.valid()) {
             bool ok = false;
-            if (auto b = app.vfs().readPreferPng("data/texture/illust/" + cutinImage_ + ".bmp"))
+            // where the client keeps them: data/texture/<유저인터페이스>/illust/ (roBrowser NPC.js, DB.INTERFACE_PATH);
+            // the name may come with its .bmp already. The flat texture/illust/ stays as the packs' fallback.
+            // (S. 20.12: the portrait never showed — only the flat path was tried.)
+            std::string file = cutinImage_;
+            if (file.size() < 4 || (file.compare(file.size() - 4, 4, ".bmp") != 0 && file.compare(file.size() - 4, 4, ".BMP") != 0))
+                file += ".bmp";
+            std::optional<std::vector<u8>> b =
+                app.vfs().readPreferPng("data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/illust/" + file);
+            if (!b) b = app.vfs().readPreferPng("data/texture/illust/" + file);
+            if (!b) log::warn("cutin: no illust '{}'", file);
+            if (b)
                 if (auto dec = decodeImage(*b); dec && dec->valid()) {  // hi-res .png over .bmp (S.)
                     applyMagentaKey(*dec);
                     cutinTex_.w = static_cast<int>(dec->width);

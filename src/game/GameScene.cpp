@@ -128,13 +128,14 @@ constexpr usize kMaxStandby = 10;  // maps held beside the current one (S. 15.12
 // neighbours on the world map are loaded and drawn too (more of them held), and from it the farthest by the graph go
 constexpr double kDeepRoom = 0.85;
 constexpr double kDeepLoad = 0.80;   // a neighbour's neighbour is loaded below this (and with its footprint under kDeepRoom)
-constexpr usize kMaxStandbyDeep = 18;
+// S. 20.12 «снизить лимит на соседние локации с 26 до 16»: 16 is the most maps held in any mode (was 18 here)
+constexpr usize kMaxStandbyDeep = 16;
 // with half the memory free (S. 17.12 «при наличии 50% свободных ресурсов озу и врам»): three steps by the graph,
-// in a soft mode (one thread, one map in 5 s), up to 26 maps -- the texture count (kDeepTexLoad) still has the last word
+// in a soft mode (one thread, one map in 5 s), up to 16 maps (26 before S. 20.12) -- the texture count (kDeepTexLoad) still has the last word
 constexpr double kDeep3Room = 0.50;
 // how many steps by the graph with that much room: 3 -> 4 (S. 19.12 «увеличить глубину графа на ещё одного соседа»)
 constexpr int kDeepSteps = 4;
-constexpr usize kMaxStandbyDeep3 = 26;
+constexpr usize kMaxStandbyDeep3 = 16;
 // bgfx holds a fixed number of textures for everything (4096 by default, 16384 in our port since 0.0.630; S. 17.12 log:
 // 3514 with 18 maps held): no neighbour's neighbour loaded past kDeepTexLoad of it, and past kDeepTexKeep the maps out
 // of the way go again as with less memory (85% / 90% of it, S. 17.12)

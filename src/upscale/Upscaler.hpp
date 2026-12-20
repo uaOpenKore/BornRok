@@ -1,0 +1,117 @@
+#pragma once
+// Lazy neural x2 upscale (S. 20.12, docs/specs/2026-12-20-lazy-upscale-design.md): waifu2x cunet x2, denoise 3 --
+// the model S. made the HD packs with -- on ncnn's own Vulkan device, on one background thread, only while the machine has room (system CPU < 60 %, our GPU
+// load < 50 %, video memory under its limit), only for the images in use now. Results go to a disk cache of their
+// own (cache/upscale) that never ages out; the owner swaps its texture in when a result is ready.
+//
+// The upscaled image is twice as dense but stands for the same image: owners keep the LOGICAL size (sprite frame
+// size, anchors, UVs) and only the texture changes (S. 20.12 «движок должен учитывать масштаб»).
+//
+// PC only (Windows / Linux / macOS / ChromeOS). Built without ncnn (CLIENT_WITH_UPSCALE unset: Android, consoles,
+// Windows ARM) every call is a no-op and available() is false.
+#include <atomic>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "core/Types.hpp"
+#include "resource/TexDiskCache.hpp"
+
+namespace uaro::upscale {
+
+constexpr int kScale = 2;
+// Bump when the model or the pre/post-processing changes: every kept result is then another key.
+constexpr u32 kModelVersion = 1;
+
+// What the owners ask for. A group's results are taken by its owner; dropGroup forgets the group's queue.
+enum Group : u32 { kSprites = 0, kMap = 1, kGroups = 2 };
+
+// Gate inputs, written by the game thread every frame (Application::run).
+struct Load {
+    std::atomic<float> gpuBusy{0.0f};    // our frame's GPU time / frame time
+    std::atomic<float> vramShare{0.0f};  // used / the Max VRAM limit (0 = no limit known)
+    std::atomic<bool> paused{true};      // minimized, or a map loading: no work
+};
+Load& load();
+
+struct Job {
+    u32 group = kSprites;
+    std::string tag;       // the owner's id of the image (one queued per tag)
+    u64 key = 0;           // the result's key in the upscale cache
+    std::vector<u8> rgba;  // the source, RGBA8 straight alpha
+    int w = 0, h = 0;
+    int prio = 0;          // lower first
+    // Optional, run on the upscale thread after the x2: turns e.rgba (w*2 x h*2) into what the owner uploads
+    // (mips + BC for a map texture). What it leaves in the entry is what the cache keeps.
+    std::function<void(texcache::Entry&)> finish;
+};
+struct Done {
+    u32 group = 0;
+    u32 epoch = 0;          // the group's epoch when the job was queued (stale ones are already dropped)
+    std::string tag;
+    texcache::Entry e;      // e.w/e.h = the upscaled size; e.rgba or e.chain as finish left it
+    bool fromCache = false;
+};
+
+struct Stats {
+    u64 queued = 0, done = 0, cached = 0, failed = 0, dropped = 0;
+    u64 waitMs = 0;   // time spent waiting for the machine to have room
+    u64 workMs = 0;   // time spent upscaling
+    u64 pixels = 0;   // source pixels upscaled
+};
+
+// Built with ncnn (the PC builds).
+bool available();
+
+// One per process. Everything is thread-safe.
+class Service {
+public:
+    static Service& get();
+    ~Service();
+
+    // The disk cache (made if missing) and its cap; no work until setEnabled(true). Call once.
+    void open(const std::string& cacheDir, u64 limitBytes);
+    void setLimit(u64 limitBytes);
+    // On: the thread starts (first time: ncnn and the model are set up on it). Off: the queues are dropped and the
+    // thread idles; results already kept stay on disk.
+    void setEnabled(bool on);
+    bool enabled() const { return enabled_.load(); }
+    bool ready() const { return ready_.load(); }   // the engine is up
+    bool broken() const { return broken_.load(); }  // no usable Vulkan device: stays off for this run
+    std::string device() const;
+
+    // Queue an image (no-op while off / broken, or when `tag` is already queued in its group). The kept result is
+    // looked up first, so an image upscaled once comes back at once, without waiting for room.
+    void push(Job j);
+    bool queued(u32 group, const std::string& tag) const;
+    // Results ready for `group`, at most `max`.
+    void takeDone(u32 group, std::vector<Done>& out, usize max);
+    // Forget `group`'s queue and its results not taken yet (a map change); returns the new epoch.
+    u32 dropGroup(u32 group);
+    u32 epoch(u32 group) const;
+    usize pending() const;
+
+    texcache::Store& store() { return store_; }
+    Stats stats() const;
+    // "upscale: on, 12 queued, 340 done (120 from cache), waited 3.2 s for room, 2.1 GB / 60 GB kept"
+    std::string statusLine() const;
+
+private:
+    Service() = default;
+    struct Impl;
+    Impl* impl();
+    void run();
+
+    texcache::Store store_;
+    std::atomic<bool> enabled_{false}, ready_{false}, broken_{false};
+    Impl* impl_ = nullptr;
+};
+
+// The x2 itself, on the calling thread (the service's thread and tests). `mayGo` is asked before every tile: false
+// aborts (returns false). Returns false without a usable engine.
+bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo);
+// Set up the engine on the calling thread (the one that will call upscaleNow); `why` says what failed.
+bool initEngine(std::string& why, std::string& device);
+void shutdownEngine();
+
+}  // namespace uaro::upscale

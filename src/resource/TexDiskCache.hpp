@@ -26,6 +26,9 @@ struct Entry {
     u32 keyed = 0;       // colour-key texels punched out (model textures: cut-out or not)
     std::vector<u8> chain;  // the mip chain as uploaded
     std::vector<u8> rgba;   // level 0 kept as RGBA8 (a cut-out model texture: no chain)
+    // The link to this image's lazy x2 upscale in the upscale cache (S. 20.12 «у кеша должно быть ещё одно поле со
+    // ссылкой на апскейленную картинку»); 0 = none yet. Set with Store::linkUp once the upscale is kept.
+    u64 upKey = 0;
 };
 
 // The key of `n` bytes of source (file bytes or decoded pixels) as converted by `kind` with `variant` (the settings).
@@ -44,7 +47,16 @@ public:
     bool isOpen() const { return !dir_.empty(); }
 
     std::optional<Entry> get(u64 key);
-    void put(u64 key, const Entry& e);
+    bool put(u64 key, const Entry& e);  // false: not kept (full disk, or at the cap of a keep-all store)
+    // Record `upKey` in the entry kept under `key` (no-op when there is none).
+    bool linkUp(u64 key, u64 upKey);
+
+    // Keep-all (the upscale cache, S. 20.12: never ages out): nothing is evicted, at the cap new entries are refused.
+    void setKeepAll(bool on) { keepAll_ = on; }
+    void setLimit(u64 limitBytes);
+    u64 limit() const { return limit_; }
+    bool full() const;
+    const std::string& dir() const { return dir_; }
 
     u64 bytes() const;
     usize files() const;
@@ -63,7 +75,8 @@ private:
     void evictLocked();
 
     std::string dir_;
-    u64 limit_ = 0;
+    std::atomic<u64> limit_{0};
+    bool keepAll_ = false;
     mutable std::mutex mu_;
     std::unordered_map<u64, Rec> recs_;
     u64 total_ = 0;

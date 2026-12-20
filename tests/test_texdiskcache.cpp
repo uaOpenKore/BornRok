@@ -85,3 +85,34 @@ TEST_CASE(texcache_evicts_oldest_over_limit) {
     CHECK(again.files() == st.files());
     CHECK(again.bytes() == st.bytes());
 }
+
+// The upscale cache (S. 20.12): never ages out -- over the cap nothing is evicted, new entries are refused.
+TEST_CASE(texcache_keep_all_refuses_at_cap) {
+    texcache::Store st;
+    st.setKeepAll(true);
+    st.open(freshDir("uaro_texcache_keep"), 10000, false);
+    for (u64 k = 1; k <= 4; ++k) CHECK(st.put(k, sample(static_cast<u8>(k), 2000)));
+    CHECK(!st.put(5, sample(5, 2000)));  // would pass the cap
+    CHECK(st.full() || st.bytes() > 8000);
+    for (u64 k = 1; k <= 4; ++k) CHECK(st.get(k).has_value());  // nothing went
+    CHECK(!st.get(5).has_value());
+    st.setLimit(20000);
+    CHECK(st.put(5, sample(5, 2000)));
+}
+
+// The link to the upscaled image (S. 20.12) survives a write and a read; an entry without one reads as 0.
+TEST_CASE(texcache_entry_links_its_upscale) {
+    texcache::Store st;
+    st.open(freshDir("uaro_texcache_up"), 1ull << 30, false);
+    st.put(7, sample(7, 300));
+    CHECK(st.get(7)->upKey == 0u);
+    CHECK(st.linkUp(7, 0xfeedface12345678ull));
+    auto e = st.get(7);
+    CHECK(e.has_value());
+    if (e) {
+        CHECK(e->upKey == 0xfeedface12345678ull);
+        CHECK(e->chain == sample(7, 300).chain);
+        CHECK(e->rgba == sample(7, 300).rgba);
+    }
+    CHECK(!st.linkUp(8, 1));  // no entry: nothing to link
+}

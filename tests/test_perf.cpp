@@ -1,5 +1,6 @@
 // Helpers behind the Switch/L4T performance pass: camera frustum culling, the texture size cap,
 // retry back-off, /proc memory parsing for the perf log line, and the receive-buffer cursor.
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -166,6 +167,17 @@ TEST_CASE(sysmem_parses_meminfo) {
     CHECK_EQ(none.availKb, -1);
     CHECK_EQ(none.totalKb, -1);
     CHECK_EQ(none.swapUsedKb, -1);
+}
+
+// The lazy upscale's "processor under 60 %" gate (S. 20.12): idle = idle + iowait, total = the first 8 fields.
+TEST_CASE(sysmem_system_cpu_busy_from_proc_stat) {
+    const SysCpuTimes a = parseProcStatCpu("cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 2 3 4\n");
+    CHECK_EQ(a.total, 1000u);
+    CHECK_EQ(a.idle, 800u);
+    const SysCpuTimes b = parseProcStatCpu("cpu  400 0 400 1000 200 0 0 0 0 0\n");
+    CHECK(std::abs(cpuBusyShare(a, b) - 0.6) < 1e-9);  // 1000 more ticks, 400 of them idle
+    CHECK(cpuBusyShare(b, a) < 0.0);                    // backwards: unknown
+    CHECK_EQ(parseProcStatCpu("garbage\n").total, 0u);
 }
 
 TEST_CASE(sysmem_parses_statm) {

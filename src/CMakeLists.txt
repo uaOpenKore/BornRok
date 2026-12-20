@@ -386,6 +386,32 @@ target_include_directories(client_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_render PUBLIC uaro::core bgfx::bgfx bgfx::bx bgfx::bimg)
 add_library(uaro::render ALIAS client_render)
 
+# upscale: the lazy neural x2 (S. 20.12, docs/specs/2026-12-20-lazy-upscale-design.md) -- waifu2x cunet on ncnn's own
+# Vulkan device. PC only (Windows x64 / Linux / macOS / ChromeOS): with ncnn found (vcpkg ncnn[vulkan]) it is built
+# with CLIENT_WITH_UPSCALE, otherwise (Android, iOS, consoles, Windows ARM, no ncnn) the same API compiles as a no-op.
+option(CLIENT_WITH_UPSCALE "Build the lazy neural upscale (needs ncnn with Vulkan)" ON)
+set(_upscale_sources upscale/Upscaler.cpp)
+set(_upscale_on OFF)
+if(CLIENT_WITH_UPSCALE AND NOT ANDROID AND NOT IOS AND NOT CLIENT_XBOX AND NOT CLIENT_CONSOLE_BACKEND)
+  find_package(ncnn CONFIG QUIET)
+  if(ncnn_FOUND)
+    set(_upscale_on ON)
+    list(APPEND _upscale_sources upscale/UpscaleModel.cpp upscale/UpscaleModel0.cpp upscale/UpscaleModel1.cpp
+                                 upscale/UpscaleModel2.cpp)
+  else()
+    message(STATUS "Lazy upscale: ncnn not found -- built without it (vcpkg: ncnn[vulkan])")
+  endif()
+endif()
+add_library(client_upscale STATIC ${_upscale_sources})
+target_include_directories(client_upscale PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(client_upscale PUBLIC uaro::core uaro::resource)
+if(_upscale_on)
+  target_compile_definitions(client_upscale PRIVATE CLIENT_WITH_UPSCALE=1)
+  target_link_libraries(client_upscale PRIVATE ncnn)
+  message(STATUS "Lazy upscale: on (ncnn ${ncnn_VERSION})")
+endif()
+add_library(uaro::upscale ALIAS client_upscale)
+
 # audio: SFX + BGM (#103) on plain SDL3 core audio + vendored dr_wav/dr_mp3 (single-header,
 # public-domain decoders shipped in audio/). No SDL_mixer dependency: SDL3 (already required for
 # the full build) is the only link. ON by default (S.: "делай чтобы собиралось со звуком"). With
@@ -509,7 +535,7 @@ target_include_directories(client_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 if(MSVC)
   target_compile_options(client_app PRIVATE /bigobj)
 endif()
-target_link_libraries(client_app PUBLIC uaro::core uaro::platform uaro::render uaro::resource uaro::formats uaro::world uaro::net uaro::ui uaro::audio uaro::patcher
+target_link_libraries(client_app PUBLIC uaro::core uaro::platform uaro::render uaro::resource uaro::formats uaro::world uaro::net uaro::ui uaro::audio uaro::patcher uaro::upscale
   PRIVATE uaro::lua51)  # game/HomunAi.cpp embeds the Lua 5.1 VM for the homunculus AI (#148); resource links lua51 PRIVATE so its headers don't propagate here
 add_library(uaro::app ALIAS client_app)
 

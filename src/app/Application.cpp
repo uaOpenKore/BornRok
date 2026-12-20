@@ -1,5 +1,6 @@
 #include "app/Application.hpp"
 #include "resource/TexDiskCache.hpp"
+#include "upscale/Upscaler.hpp"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
 #endif
@@ -198,6 +199,10 @@ int Application::run(const AppConfig& cfg) {
     constexpr u64 kTexCacheLimit = 20ull << 30;
 #endif
     texcache::global().open((std::filesystem::path(fs::data_dir()) / "cache" / "warm" / "tex").string(), kTexCacheLimit);
+    // the lazy x2 upscale's own cache (S. 20.12): never ages out, its size in Settings
+    if (upscale::available())
+        upscale::Service::get().open((std::filesystem::path(fs::data_dir()) / "cache" / "upscale").string(),
+                                     static_cast<u64>(upscaleCacheGb_) << 30);
 #endif
     mountGameData();
     if (vfs_.warmCache()) {
@@ -225,6 +230,7 @@ int Application::run(const AppConfig& cfg) {
     loadExeClassTables(vfs_);  // body sprites + clothes-dye palettes named exactly like uaRO.exe
     audio_.init();  // open the audio device (#103); silent no-op if built without audio
     loadConfig();   // apply saved sound volumes (settings/game.cfg) before any scene plays BGM (#104)
+    applyUpscale();  // the lazy x2 upscale per the saved settings (S. 20.12)
     // Per-view GPU / CPU timings for the perf line (gpu by view, calls by view); off when the perf log is off.
     if (perfLogSec_ > 0) bgfx::setDebug(BGFX_DEBUG_PROFILER);
 #if defined(__ANDROID__) || defined(CLIENT_NX)
@@ -489,6 +495,9 @@ int Application::run(const AppConfig& cfg) {
             const double fps = ovFrames / ovSec;
             double gpuMs = -1.0, vramMb = -1.0;
             render_.gpuStats(gpuMs, vramMb);
+            // the lazy upscale works only while the GPU has room (S. 20.12: under 50 %); unknown -> treated as busy
+            upscale::load().gpuBusy = gpuMs >= 0.0 ? static_cast<float>(gpuMs * fps / 1000.0) : 1.0f;
+            upscale::load().paused = input_.minimized;
             const double cpuT = readCpuTempC(), gpuT = readGpuTempC();
             std::string t;
             char b[48];
@@ -539,6 +548,8 @@ int Application::run(const AppConfig& cfg) {
                           g_textureClassBytes.load() / 1048576, gb(static_cast<double>(rss)), gb(static_cast<double>(priv)),
                           gb(mem.availKb < 0 ? -1.0 : static_cast<double>(mem.availKb) * 1024.0),
                           gb(mem.swapUsedKb < 0 ? -1.0 : static_cast<double>(mem.swapUsedKb) * 1024.0));
+                if (upscale::available() && (upscale::Service::get().enabled() || upscale::Service::get().broken()))
+                    log::info("{}", upscale::Service::get().statusLine());
                 perfT0 = workEnd;
                 perfFrames = 0;
                 perfWorkMs = perfMaxMs = 0.0;
@@ -898,7 +909,12 @@ void Application::loadConfig() {
             else if (key == "fxmotes") fxMotes_ = (v != 0.0f) ? 1 : 0;          // atmospheric life: dust motes
             else if (key == "waterripples") waterRipples_ = (v != 0.0f) ? 1 : 0;  // animated water ripple (#waterripples)
             else if (key == "watertrail") fxWaterTrail_ = (v != 0.0f) ? 1 : 0;    // water wake trails (#watertrail)
-            else if (key == "xbrupscale") xbr_ = (v != 0.0f) ? 1 : 0;  // xBR 4x texture upscale (#xbr), default off
+            else if (key == "xbrupscale") xbr_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "lazyupscale") lazyUpscale_ = (v != 0.0f) ? 1 : 0;  // lazy x2 upscale (S. 20.12)
+            else if (key == "upscalecachegb") {
+                const int gb = static_cast<int>(v);
+                upscaleCacheGb_ = gb >= 200 ? 200 : gb >= 100 ? 100 : gb >= 60 ? 60 : 30;
+            }  // xBR 4x texture upscale (#xbr), default off
             else if (key == "lod") {  // object draw-radius LOD: 0 off / 25 / 40 / 60 / 80 (#lod)
                 const int lv = static_cast<int>(v + 0.5f);
                 lod_ = (lv >= 70) ? 80 : (lv >= 50) ? 60 : (lv >= 32) ? 40 : (lv >= 12) ? 25 : 0;
@@ -1168,6 +1184,8 @@ void Application::saveConfig() const {
     out << "waterripples " << waterRipples_ << "\n";
     out << "watertrail " << fxWaterTrail_ << "\n";
     out << "xbrupscale " << xbr_ << "\n";
+    if (lazyUpscale_ >= 0) out << "lazyupscale " << lazyUpscale_ << "\n";
+    out << "upscalecachegb " << upscaleCacheGb_ << "\n";
     if (lod_ >= 0) out << "lod " << lod_ << "\n";                              // -1 = auto (unsaved) (#lod)
     out << "msaa " << msaa_ << "\n";
     out << "texmaxdim " << texMaxDim_ << "\n";
@@ -1389,6 +1407,30 @@ void Application::setXbrUpscale(bool on) {
     // map re-decodes the ground; a new appearance re-uploads sprite frames). Cheap to flip the flag.
     xbr_ = on ? 1 : 0;
     g_xbrUpscale = on;
+    saveConfig();
+}
+
+bool Application::lazyUpscale() const { return upscale::available() && (lazyUpscale_ < 0 || lazyUpscale_ == 1); }
+bool Application::upscaleSprites() const {
+    return lazyUpscale() && resolveQuality(spriteQuality_, contentPlatformId(), /*isSprite=*/true) != "1k";
+}
+bool Application::upscaleTextures() const {
+    return lazyUpscale() && resolveQuality(textureQuality_, contentPlatformId()) != "1k";
+}
+void Application::applyUpscale() {
+    if (!upscale::available()) return;
+    auto& svc = upscale::Service::get();
+    svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
+    svc.setEnabled(upscaleSprites() || upscaleTextures());
+}
+void Application::setLazyUpscale(bool on) {
+    lazyUpscale_ = on ? 1 : 0;
+    applyUpscale();
+    saveConfig();
+}
+void Application::setUpscaleCacheGb(int gb) {
+    upscaleCacheGb_ = gb >= 200 ? 200 : gb >= 100 ? 100 : gb >= 60 ? 60 : 30;
+    applyUpscale();
     saveConfig();
 }
 

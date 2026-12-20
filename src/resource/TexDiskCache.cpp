@@ -16,6 +16,9 @@ namespace fsys = std::filesystem;
 namespace {
 constexpr u32 kMagic = 0x43585455;  // "UTXC"
 constexpr usize kHeader = 4 + 4 + 2 + 2 + 1 + 4 + 4 + 4 + 4 + 4;
+// The version word: low 16 bits = kFormatVersion (also in the keys); kHasUp = 8 more header bytes, the upKey
+// (S. 20.12). Files written before it have no flag and read with upKey 0.
+constexpr u32 kHasUp = 0x10000;
 
 u64 mix(u64 x) {  // splitmix64 finaliser
     x += 0x9e3779b97f4a7c15ull;
@@ -72,6 +75,17 @@ u64 keyOf(char kind, const u8* data, usize n, u64 variant) {
 
 Store::~Store() {
     if (scanThread_.joinable()) scanThread_.join();
+}
+
+void Store::setLimit(u64 limitBytes) {
+    std::lock_guard lk(mu_);
+    limit_ = limitBytes;
+    evictLocked();
+}
+
+bool Store::full() const {
+    std::lock_guard lk(mu_);
+    return total_ >= limit_;
 }
 
 void Store::open(const std::string& dir, u64 limitBytes, bool scanAsync) {
@@ -133,7 +147,7 @@ void Store::forget(u64 key) {
 }
 
 void Store::evictLocked() {
-    if (!scanned_ || total_ <= limit_) return;
+    if (keepAll_ || !scanned_ || total_ <= limit_) return;
     std::vector<std::pair<i64, u64>> order;  // last use, key
     order.reserve(recs_.size());
     for (const auto& [k, r] : recs_) order.push_back({r.used, k});
@@ -169,7 +183,10 @@ std::optional<Entry> Store::get(u64 key) {
         ++misses;
         return std::nullopt;
     };
-    if (!readOk || b.size() < kHeader || get32(&b[0]) != kMagic || get32(&b[4]) != kFormatVersion) return bad();
+    if (!readOk || b.size() < kHeader || get32(&b[0]) != kMagic || (get32(&b[4]) & 0xffff) != kFormatVersion)
+        return bad();
+    const usize hdr = kHeader + ((get32(&b[4]) & kHasUp) ? 8 : 0);
+    if (b.size() < hdr) return bad();
     Entry e;
     const u8* p = b.data() + 8;
     e.w = get16(p);
@@ -178,8 +195,9 @@ std::optional<Entry> Store::get(u64 key) {
     std::memcpy(e.avg, p + 5, 4);
     e.keyed = get32(p + 9);
     const u32 nChain = get32(p + 13), nRgba = get32(p + 17), crc = get32(p + 21);
-    if (static_cast<u64>(kHeader) + nChain + nRgba != b.size()) return bad();
-    const u8* pay = b.data() + kHeader;
+    if (static_cast<u64>(hdr) + nChain + nRgba != b.size()) return bad();
+    if (hdr > kHeader) e.upKey = static_cast<u64>(get32(&b[kHeader])) | (static_cast<u64>(get32(&b[kHeader + 4])) << 32);
+    const u8* pay = b.data() + hdr;
     if (crcOf(pay, static_cast<usize>(nChain) + nRgba) != crc) return bad();
     e.chain.assign(pay, pay + nChain);
     e.rgba.assign(pay + nChain, pay + nChain + nRgba);
@@ -191,12 +209,17 @@ std::optional<Entry> Store::get(u64 key) {
     return e;
 }
 
-void Store::put(u64 key, const Entry& e) {
-    if (dir_.empty()) return;
-    u8 hdr[kHeader];
+bool Store::put(u64 key, const Entry& e) {
+    if (dir_.empty()) return false;
+    const usize hsz = kHeader + (e.upKey ? 8 : 0);
+    if (keepAll_) {
+        std::lock_guard lk(mu_);
+        if (total_ + hsz + e.chain.size() + e.rgba.size() > limit_ && !recs_.count(key)) return false;
+    }
+    u8 hdr[kHeader + 8];
     u8* h = hdr;
     put32(h, kMagic);
-    put32(h, kFormatVersion);
+    put32(h, kFormatVersion | (e.upKey ? kHasUp : 0));
     put16(h, e.w);
     put16(h, e.h);
     *h++ = e.fmt;
@@ -205,11 +228,15 @@ void Store::put(u64 key, const Entry& e) {
     put32(h, e.keyed);
     put32(h, static_cast<u32>(e.chain.size()));
     put32(h, static_cast<u32>(e.rgba.size()));
-    std::vector<u8> b(kHeader + e.chain.size() + e.rgba.size());
-    std::copy(e.chain.begin(), e.chain.end(), b.begin() + kHeader);
-    std::copy(e.rgba.begin(), e.rgba.end(), b.begin() + kHeader + static_cast<std::ptrdiff_t>(e.chain.size()));
-    put32(h, crcOf(b.data() + kHeader, b.size() - kHeader));
-    std::memcpy(b.data(), hdr, kHeader);
+    std::vector<u8> b(hsz + e.chain.size() + e.rgba.size());
+    std::copy(e.chain.begin(), e.chain.end(), b.begin() + static_cast<std::ptrdiff_t>(hsz));
+    std::copy(e.rgba.begin(), e.rgba.end(), b.begin() + static_cast<std::ptrdiff_t>(hsz + e.chain.size()));
+    put32(h, crcOf(b.data() + hsz, b.size() - hsz));
+    if (e.upKey) {
+        put32(h, static_cast<u32>(e.upKey));
+        put32(h, static_cast<u32>(e.upKey >> 32));
+    }
+    std::memcpy(b.data(), hdr, hsz);
     const std::string path = pathOf(key);
     std::error_code ec;
     fsys::create_directories(fsys::path(path).parent_path(), ec);
@@ -219,16 +246,24 @@ void Store::put(u64 key, const Entry& e) {
         if (!out || !out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()))) {
             out.close();
             fsys::remove(tmp, ec);
-            return;  // a full disk: the texture is just not kept
+            return false;  // a full disk: the texture is just not kept
         }
     }
     fsys::rename(tmp, path, ec);
     if (ec) {
         fsys::remove(tmp, ec);
-        return;
+        return false;
     }
     ++puts;
     note(key, b.size(), nowTicks());
+    return true;
+}
+
+bool Store::linkUp(u64 key, u64 upKey) {
+    auto e = get(key);
+    if (!e || e->upKey == upKey) return e.has_value();
+    e->upKey = upKey;
+    return put(key, *e);
 }
 
 u64 Store::bytes() const {

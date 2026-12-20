@@ -1,0 +1,482 @@
+#include "upscale/Upscaler.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdlib>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <set>
+#include <thread>
+
+#include "core/Log.hpp"
+#include "core/SysMem.hpp"
+
+#if defined(CLIENT_WITH_UPSCALE)
+#include <gpu.h>
+#include <net.h>
+#endif
+
+namespace uaro::upscale {
+
+namespace {
+using Clock = std::chrono::steady_clock;
+double msSince(Clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
+}
+
+// The room the machine must have (S. 20.12): system CPU under 60 %, our GPU load under 50 %; video memory under
+// 90 % of its limit (mine: 8k textures would push the neighbour maps out).
+constexpr double kCpuMax = 0.60;
+constexpr float kGpuMax = 0.50f;
+constexpr float kVramMax = 0.90f;
+
+// The system CPU share, sampled at most every 0.5 s (a shorter interval is all noise).
+class CpuMeter {
+public:
+    double busy() {
+        const auto now = Clock::now();
+        if (last_.total == 0) {
+            last_ = readSystemCpuTimes();
+            at_ = now;
+            return value_;
+        }
+        if (now - at_ < std::chrono::milliseconds(500)) return value_;
+        const SysCpuTimes cur = readSystemCpuTimes();
+        const double b = cpuBusyShare(last_, cur);
+        if (b >= 0.0) value_ = b;
+        last_ = cur;
+        at_ = now;
+        return value_;
+    }
+
+private:
+    SysCpuTimes last_;
+    Clock::time_point at_{};
+    double value_ = 0.0;
+};
+
+// Bilinear x2 of the alpha channel (the network only sees RGB, as in waifu2x-ncnn-vulkan).
+void alphaX2(const u8* src, int w, int h, std::vector<u8>& out) {
+    const int ow = w * kScale, oh = h * kScale;
+    for (int y = 0; y < oh; ++y) {
+        const float fy = std::clamp((y + 0.5f) / kScale - 0.5f, 0.0f, static_cast<float>(h - 1));
+        const int y0 = static_cast<int>(fy), y1 = std::min(y0 + 1, h - 1);
+        const float ty = fy - y0;
+        for (int x = 0; x < ow; ++x) {
+            const float fx = std::clamp((x + 0.5f) / kScale - 0.5f, 0.0f, static_cast<float>(w - 1));
+            const int x0 = static_cast<int>(fx), x1 = std::min(x0 + 1, w - 1);
+            const float tx = fx - x0;
+            auto a = [&](int xx, int yy) { return static_cast<float>(src[(static_cast<usize>(yy) * w + xx) * 4 + 3]); };
+            const float v = (a(x0, y0) * (1 - tx) + a(x1, y0) * tx) * (1 - ty) + (a(x0, y1) * (1 - tx) + a(x1, y1) * tx) * ty;
+            out[(static_cast<usize>(y) * ow + x) * 4 + 3] = static_cast<u8>(std::clamp(v + 0.5f, 0.0f, 255.0f));
+        }
+    }
+}
+
+#if defined(CLIENT_WITH_UPSCALE)
+// The engine lives on one thread (the service's): ncnn::Net with its own Vulkan device.
+struct Engine {
+    ncnn::Net net;
+    std::vector<unsigned char> weights;  // the model's weights joined from the embedded parts (kept while the net lives)
+    bool ok = false;
+};
+Engine* g_engine = nullptr;
+bool g_gpuInstance = false;
+constexpr int kTile = 128;    // source pixels per tile side: short GPU bursts, the gate is asked between them
+constexpr int kPad = 18;      // context around a tile: waifu2x cunet x2 crops 18 px per side itself
+#endif
+}  // namespace
+
+// The model, baked in by tools/gen_upscale_model.py: waifu2x cunet, denoise 3, x2 -- what S. made the HD packs with
+// (sprite_to_hd.ps1 / texture_to_hd.ps1: waifu2x-ncnn-vulkan -m models-cunet -n 3), so the client's x2 looks like them.
+extern const unsigned char kModelParam[];
+extern const unsigned char* const kModelBinParts[];
+extern const std::size_t* const kModelBinPartSizes[];
+extern const std::size_t kModelBinPartCount;
+
+Load& load() {
+    static Load l;
+    return l;
+}
+
+bool available() {
+#if defined(CLIENT_WITH_UPSCALE)
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool initEngine(std::string& why, std::string& device) {
+#if defined(CLIENT_WITH_UPSCALE)
+    if (g_engine && g_engine->ok) return true;
+    if (!g_gpuInstance) {
+        if (ncnn::create_gpu_instance() != 0) {
+            why = "no Vulkan instance";
+            return false;
+        }
+        g_gpuInstance = true;
+    }
+    const int n = ncnn::get_gpu_count();
+    if (n <= 0) {
+        why = "no Vulkan device";
+        return false;
+    }
+    // The default device is ncnn's pick (a discrete GPU before an integrated one, never a CPU implementation)
+    const int gpu = ncnn::get_default_gpu_index();
+    const ncnn::GpuInfo& info = ncnn::get_gpu_info(gpu);
+    device = info.device_name();
+    // a CPU implementation (lavapipe / SwiftShader): hours per 8k texture (UARO_UPSCALE_ALLOW_CPU=1: tests)
+    if (info.type() == 3 && !std::getenv("UARO_UPSCALE_ALLOW_CPU")) {
+        why = "the only Vulkan device is a CPU implementation (" + device + ")";
+        return false;
+    }
+    auto* e = new Engine;
+    e->net.opt.use_vulkan_compute = true;
+    e->net.opt.use_fp16_packed = true;
+    e->net.opt.use_fp16_storage = true;
+    e->net.opt.use_fp16_arithmetic = false;
+    e->net.opt.num_threads = 1;  // the CPU side (upload, download) stays on this one thread
+    e->net.set_vulkan_device(gpu);
+    for (std::size_t i = 0; i < kModelBinPartCount; ++i)
+        e->weights.insert(e->weights.end(), kModelBinParts[i], kModelBinParts[i] + *kModelBinPartSizes[i]);
+    if (e->net.load_param_mem(reinterpret_cast<const char*>(kModelParam)) != 0 ||
+        static_cast<std::size_t>(e->net.load_model(e->weights.data())) != e->weights.size()) {
+        delete e;
+        why = "the model did not load";
+        return false;
+    }
+    e->ok = true;
+    g_engine = e;
+    return true;
+#else
+    why = "built without ncnn";
+    device.clear();
+    return false;
+#endif
+}
+
+void shutdownEngine() {
+#if defined(CLIENT_WITH_UPSCALE)
+    delete g_engine;
+    g_engine = nullptr;
+    if (g_gpuInstance) ncnn::destroy_gpu_instance();
+    g_gpuInstance = false;
+#endif
+}
+
+bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo) {
+#if defined(CLIENT_WITH_UPSCALE)
+    if (!g_engine || !g_engine->ok || !rgba || w <= 0 || h <= 0) return false;
+    const int ow = w * kScale, oh = h * kScale;
+    out.assign(static_cast<usize>(ow) * oh * 4, 255);
+    for (int y0 = 0; y0 < h; y0 += kTile) {
+        for (int x0 = 0; x0 < w; x0 += kTile) {
+            if (mayGo && !mayGo()) return false;
+            const int tw = std::min(kTile, w - x0), th = std::min(kTile, h - y0);
+            // as waifu2x-ncnn-vulkan: edge pixels repeat into the padding, and the tile is made even for the x2
+            const int pw = tw + 2 * kPad + (tw & 1), ph = th + 2 * kPad + (th & 1);
+            ncnn::Mat in(pw, ph, 3);
+            for (int c = 0; c < 3; ++c) {
+                float* plane = in.channel(c);
+                for (int yy = 0; yy < ph; ++yy) {
+                    const int sy = std::clamp(y0 - kPad + yy, 0, h - 1);
+                    const u8* row = rgba + static_cast<usize>(sy) * w * 4;
+                    float* dst = plane + static_cast<usize>(yy) * pw;
+                    for (int xx = 0; xx < pw; ++xx)
+                        dst[xx] = row[std::clamp(x0 - kPad + xx, 0, w - 1) * 4 + c] * (1.0f / 255.0f);
+                }
+            }
+            ncnn::Extractor ex = g_engine->net.create_extractor();
+            ex.input("Input1", in);
+            ncnn::Mat o;
+            // the net crops the padding itself: its output starts at the tile's corner, (pw - 2*kPad) * 2 wide
+            if (ex.extract("Eltwise4", o) != 0 || o.w < tw * kScale || o.h < th * kScale || o.c != 3) return false;
+            for (int c = 0; c < 3; ++c) {
+                const float* plane = o.channel(c);
+                for (int yy = 0; yy < th * kScale; ++yy) {
+                    const float* src = plane + static_cast<usize>(yy) * o.w;
+                    u8* dst = out.data() + (static_cast<usize>(y0 * kScale + yy) * ow + x0 * kScale) * 4 + c;
+                    for (int xx = 0; xx < tw * kScale; ++xx)
+                        dst[xx * 4] = static_cast<u8>(std::clamp(src[xx] * 255.0f + 0.5f, 0.0f, 255.0f));
+                }
+            }
+        }
+    }
+    bool opaque = true;
+    for (usize i = 3; i < static_cast<usize>(w) * h * 4 && opaque; i += 4) opaque = rgba[i] == 255;
+    if (!opaque) alphaX2(rgba, w, h, out);
+    return true;
+#else
+    (void)rgba, (void)w, (void)h, (void)out, (void)mayGo;
+    return false;
+#endif
+}
+
+// ---- the service ---------------------------------------------------------------------------------------------------
+
+struct Service::Impl {
+    mutable std::mutex mu;
+    std::condition_variable cv;
+    std::thread thread;
+    bool stop = false;
+    bool started = false;
+    // queue by priority, per group: one job per tag
+    std::map<int, std::deque<std::pair<u32, Job>>> jobs;  // prio -> (epoch, job)
+    std::set<std::string> tags[kGroups];
+    std::vector<Done> done[kGroups];
+    u32 epochs[kGroups] = {1, 1};
+    Stats st;
+    std::string device;
+    std::string why;
+    CpuMeter cpu;
+};
+
+Service& Service::get() {
+    static Service s;
+    return s;
+}
+
+Service::Impl* Service::impl() {
+    if (!impl_) impl_ = new Impl;
+    return impl_;
+}
+
+Service::~Service() {
+    if (!impl_) return;
+    {
+        std::lock_guard lk(impl_->mu);
+        impl_->stop = true;
+    }
+    impl_->cv.notify_all();
+    if (impl_->thread.joinable()) impl_->thread.join();
+    delete impl_;
+    impl_ = nullptr;
+}
+
+void Service::open(const std::string& cacheDir, u64 limitBytes) {
+    impl();
+    store_.setKeepAll(true);  // S. 20.12: never ages out -- at the cap new results are just not kept
+    store_.open(cacheDir, limitBytes);
+}
+
+void Service::setLimit(u64 limitBytes) { store_.setLimit(limitBytes); }
+
+void Service::setEnabled(bool on) {
+    Impl* m = impl();
+    if (!available()) on = false;
+    {
+        std::lock_guard lk(m->mu);
+        enabled_ = on && !broken_;
+        if (!enabled_) {
+            for (auto& [p, q] : m->jobs) m->st.dropped += q.size();
+            m->jobs.clear();
+            for (auto& t : m->tags) t.clear();
+        }
+        if (enabled_ && !m->started) {
+            m->started = true;
+            m->thread = std::thread([this] { run(); });
+        }
+    }
+    m->cv.notify_all();
+}
+
+std::string Service::device() const {
+    if (!impl_) return {};
+    std::lock_guard lk(impl_->mu);
+    return impl_->device;
+}
+
+void Service::push(Job j) {
+    if (!enabled_ || broken_ || j.w <= 0 || j.h <= 0 || j.rgba.size() != static_cast<usize>(j.w) * j.h * 4 ||
+        j.group >= kGroups)
+        return;
+    Impl* m = impl();
+    {
+        std::lock_guard lk(m->mu);
+        if (!m->tags[j.group].insert(j.tag).second) return;
+        const u32 ep = m->epochs[j.group];
+        const int prio = j.prio;
+        m->jobs[prio].emplace_back(ep, std::move(j));
+        ++m->st.queued;
+    }
+    m->cv.notify_one();
+}
+
+bool Service::queued(u32 group, const std::string& tag) const {
+    if (!impl_ || group >= kGroups) return false;
+    std::lock_guard lk(impl_->mu);
+    return impl_->tags[group].count(tag) != 0;
+}
+
+void Service::takeDone(u32 group, std::vector<Done>& out, usize max) {
+    if (!impl_ || group >= kGroups) return;
+    std::lock_guard lk(impl_->mu);
+    auto& d = impl_->done[group];
+    const usize n = std::min(max, d.size());
+    for (usize i = 0; i < n; ++i) out.push_back(std::move(d[i]));
+    d.erase(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(n));
+}
+
+u32 Service::dropGroup(u32 group) {
+    if (group >= kGroups) return 0;
+    Impl* m = impl();
+    std::lock_guard lk(m->mu);
+    const u32 ep = ++m->epochs[group];
+    for (auto it = m->jobs.begin(); it != m->jobs.end();) {
+        auto& q = it->second;
+        const usize before = q.size();
+        q.erase(std::remove_if(q.begin(), q.end(), [&](const auto& pj) { return pj.second.group == group; }), q.end());
+        m->st.dropped += before - q.size();
+        it = q.empty() ? m->jobs.erase(it) : std::next(it);
+    }
+    m->tags[group].clear();
+    m->done[group].clear();
+    return ep;
+}
+
+u32 Service::epoch(u32 group) const {
+    if (!impl_ || group >= kGroups) return 0;
+    std::lock_guard lk(impl_->mu);
+    return impl_->epochs[group];
+}
+
+usize Service::pending() const {
+    if (!impl_) return 0;
+    std::lock_guard lk(impl_->mu);
+    usize n = 0;
+    for (const auto& [p, q] : impl_->jobs) n += q.size();
+    return n;
+}
+
+Stats Service::stats() const {
+    if (!impl_) return {};
+    std::lock_guard lk(impl_->mu);
+    return impl_->st;
+}
+
+std::string Service::statusLine() const {
+    const Stats s = stats();
+    std::string state = !available() ? "not in this build" : broken_ ? "off (" + (impl_ ? impl_->why : "") + ")"
+                         : !enabled_ ? "off" : ready_ ? "on" : "starting";
+    char buf[320];
+    std::snprintf(buf, sizeof buf,
+                  "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed), %.1f Mpx, work %.1f s, "
+                  "waited %.1f s for room, %.2f GB kept of %.0f GB",
+                  state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
+                  static_cast<unsigned long long>(s.failed), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
+                  store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
+    return buf;
+}
+
+void Service::run() {
+    Impl* m = impl_;
+    {
+        std::string why, dev;
+        const bool ok = initEngine(why, dev);
+        std::lock_guard lk(m->mu);
+        m->device = dev;
+        if (!ok) {
+            m->why = why;
+            broken_ = true;
+            enabled_ = false;
+            for (auto& [p, q] : m->jobs) m->st.dropped += q.size();
+            m->jobs.clear();
+            for (auto& t : m->tags) t.clear();
+            log::warn("upscale: lazy upscale is off for this run -- {}", why);
+        }
+        if (!ok) {
+            shutdownEngine();
+            return;
+        }
+        ready_ = true;
+        log::info("upscale: waifu2x cunet x2 (denoise 3) ready on '{}' (ncnn Vulkan), cache {} ({:.1f} GB of {:.0f} GB)",
+                  dev, store_.dir(), store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
+    }
+    for (;;) {
+        u32 ep = 0;
+        Job j;
+        {
+            std::unique_lock lk(m->mu);
+            m->cv.wait(lk, [&] { return m->stop || (enabled_ && !m->jobs.empty()); });
+            if (m->stop) break;
+            auto it = m->jobs.begin();
+            ep = it->second.front().first;
+            j = std::move(it->second.front().second);
+            it->second.pop_front();
+            if (it->second.empty()) m->jobs.erase(it);
+        }
+        auto stale = [&] {
+            std::lock_guard lk(m->mu);
+            return m->stop || !enabled_ || m->epochs[j.group] != ep;
+        };
+        auto finishJob = [&](Done&& d, bool countDone) {
+            std::lock_guard lk(m->mu);
+            m->tags[j.group].erase(j.tag);
+            if (m->stop || m->epochs[j.group] != ep) return;
+            if (countDone) ++m->st.done;
+            m->done[j.group].push_back(std::move(d));
+        };
+        // kept from an earlier run: no room needed
+        if (j.key != 0)
+            if (auto e = store_.get(j.key); e && e->w > 0 && e->h > 0 && (!e->rgba.empty() || !e->chain.empty())) {
+                Done d{j.group, ep, j.tag, std::move(*e), true};
+                {
+                    std::lock_guard lk(m->mu);
+                    ++m->st.cached;
+                }
+                finishJob(std::move(d), true);
+                continue;
+            }
+        // wait for room before every tile
+        auto mayGo = [&]() {
+            const auto t0 = Clock::now();
+            for (;;) {
+                if (stale()) return false;
+                const Load& l = load();
+                const bool room = !l.paused.load() && l.gpuBusy.load() < kGpuMax &&
+                                  (l.vramShare.load() <= 0.0f || l.vramShare.load() < kVramMax) && m->cpu.busy() < kCpuMax;
+                if (room) break;
+                std::unique_lock lk(m->mu);
+                m->cv.wait_for(lk, std::chrono::milliseconds(250), [&] { return m->stop; });
+            }
+            const double waited = msSince(t0);
+            if (waited > 1.0) {
+                std::lock_guard lk(m->mu);
+                m->st.waitMs += static_cast<u64>(waited);
+            }
+            return true;
+        };
+        const auto t0 = Clock::now();
+        std::vector<u8> up;
+        const bool ok = upscaleNow(j.rgba.data(), j.w, j.h, up, mayGo);
+        if (!ok) {
+            std::lock_guard lk(m->mu);
+            m->tags[j.group].erase(j.tag);
+            if (!m->stop && m->epochs[j.group] == ep && enabled_) ++m->st.failed;
+            else ++m->st.dropped;
+            continue;
+        }
+        Done d;
+        d.group = j.group;
+        d.epoch = ep;
+        d.tag = j.tag;
+        d.e.w = static_cast<u16>(std::min(j.w * kScale, 65535));
+        d.e.h = static_cast<u16>(std::min(j.h * kScale, 65535));
+        d.e.rgba = std::move(up);
+        if (j.finish) j.finish(d.e);
+        {
+            std::lock_guard lk(m->mu);
+            m->st.workMs += static_cast<u64>(msSince(t0));
+            m->st.pixels += static_cast<u64>(j.w) * j.h;
+        }
+        if (j.key != 0) store_.put(j.key, d.e);
+        finishJob(std::move(d), true);
+    }
+    shutdownEngine();
+}
+
+}  // namespace uaro::upscale

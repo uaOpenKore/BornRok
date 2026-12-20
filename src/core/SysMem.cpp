@@ -1,5 +1,6 @@
 #include "core/SysMem.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -226,6 +227,58 @@ double readGpuTempC() {
 #else
     return -1.0;
 #endif
+}
+
+SysCpuTimes parseProcStatCpu(const std::string& text) {
+    SysCpuTimes t;
+    std::istringstream in(text);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind("cpu ", 0) != 0) continue;
+        std::istringstream ls(line.substr(4));
+        u64 v[10] = {};
+        int n = 0;
+        while (n < 10 && (ls >> v[n])) ++n;
+        if (n < 4) return t;
+        // user nice system idle iowait irq softirq steal (guest/guest_nice are already inside user/nice)
+        for (int i = 0; i < std::min(n, 8); ++i) t.total += v[i];
+        t.idle = v[3] + (n > 4 ? v[4] : 0);
+        return t;
+    }
+    return t;
+}
+
+SysCpuTimes readSystemCpuTimes() {
+#if defined(__linux__)
+    return parseProcStatCpu(slurp("/proc/stat"));
+#elif defined(UARO_WIN_DESKTOP)
+    FILETIME idle, kernel, user;
+    if (!GetSystemTimes(&idle, &kernel, &user)) return {};
+    auto u = [](const FILETIME& f) { return (static_cast<u64>(f.dwHighDateTime) << 32) | f.dwLowDateTime; };
+    SysCpuTimes t;
+    t.idle = u(idle);
+    t.total = u(kernel) + u(user);  // kernel time includes the idle time
+    return t;
+#elif defined(__APPLE__)
+    host_cpu_load_info_data_t info;
+    mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
+    if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, reinterpret_cast<host_info_t>(&info), &count) !=
+        KERN_SUCCESS)
+        return {};
+    SysCpuTimes t;
+    for (int i = 0; i < CPU_STATE_MAX; ++i) t.total += info.cpu_ticks[i];
+    t.idle = info.cpu_ticks[CPU_STATE_IDLE];
+    return t;
+#else
+    return {};
+#endif
+}
+
+double cpuBusyShare(const SysCpuTimes& a, const SysCpuTimes& b) {
+    if (a.total == 0 || b.total <= a.total || b.idle < a.idle) return -1.0;
+    const double dt = static_cast<double>(b.total - a.total);
+    const double di = static_cast<double>(b.idle - a.idle);
+    return std::clamp(1.0 - di / dt, 0.0, 1.0);
 }
 
 }  // namespace uaro

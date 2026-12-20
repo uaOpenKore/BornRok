@@ -34,4 +34,14 @@ double readProcessCpuSeconds();
 double readCpuTempC();
 double readGpuTempC();
 
+// Whole-system CPU time counters (all cores, all processes), for the lazy upscale's "processor under 60 %" gate
+// (S. 20.12). Two readings give the busy share: 1 - d(idle) / d(total). total 0 = unknown.
+struct SysCpuTimes {
+    u64 idle = 0;
+    u64 total = 0;
+};
+SysCpuTimes parseProcStatCpu(const std::string& procStatText);  // the "cpu " line of /proc/stat
+SysCpuTimes readSystemCpuTimes();  // /proc/stat (Linux, ChromeOS), GetSystemTimes (Windows), host_statistics (macOS)
+double cpuBusyShare(const SysCpuTimes& a, const SysCpuTimes& b);  // a earlier, b later; -1 = unknown
+
 }  // namespace uaro

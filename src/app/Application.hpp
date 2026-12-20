@@ -165,6 +165,14 @@ public:
     int rendererStarted() const { return rendererStarted_; }
     void setRenderer(int code);
     void setXbrUpscale(bool on);
+    // Lazy neural x2 upscale (S. 20.12, src/upscale, Settings -> Video): PC builds only (with ncnn), on by default there.
+    // Not for 1k content (S.: «для тех кто играет на 1к ... не нужно»): sprites / textures each only above 1k.
+    bool lazyUpscale() const;
+    void setLazyUpscale(bool on);
+    int upscaleCacheGb() const { return upscaleCacheGb_; }  // 30 / 60 / 100 / 200 (S. 20.12, default 60)
+    void setUpscaleCacheGb(int gb);
+    bool upscaleSprites() const;   // lazy upscale on and sprites above 1k
+    bool upscaleTextures() const;  // lazy upscale on and textures above 1k
     // Object LOD (Settings -> Video -> LOD, #lod): 0 = off (draw all), else the world-unit radius
     // around the player within which RSM objects draw (+ rear-180° cull). -1 = auto (60 on Android,
     // Off on desktop). For Switch/Android perf.
@@ -380,8 +388,8 @@ public:
     // remount). Set from the ESC "Quality content" toggles.
     const std::string& textureQuality() const { return textureQuality_; }
     const std::string& spriteQuality() const { return spriteQuality_; }
-    void setTextureQuality(const std::string& q) { textureQuality_ = q; saveConfig(); }
-    void setSpriteQuality(const std::string& q) { spriteQuality_ = q; saveConfig(); applyDyeGuide(false); }
+    void setTextureQuality(const std::string& q) { textureQuality_ = q; saveConfig(); applyUpscale(); }
+    void setSpriteQuality(const std::string& q) { spriteQuality_ = q; saveConfig(); applyDyeGuide(false); applyUpscale(); }
 
     // General settings (#104). gameMode: 0 = Kbd+Mouse, 1 = TouchScreen, 2 = GamePad (UI layout).
     const std::string& language() const { return language_; }
@@ -471,6 +479,9 @@ private:
     int fxMotes_ = 1;                            // atmospheric dust motes on/off; default on (#fxlife)
     int waterRipples_ = 1;                       // animated water ripple on/off; default on (#waterripples)
     int fxWaterTrail_ = 1;                        // water wake trails on/off; default on (#watertrail)
+    int lazyUpscale_ = -1;    // -1 = the default: on where the build has the upscale (S. 20.12)
+    int upscaleCacheGb_ = 60;  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
+    void applyUpscale();
     int xbr_ = kPcMacDefaults ? 1 : 0;                                // xBR 4x texture upscale: 0 off / 1 on; default OFF (#xbr)
     int charDye_ = -1;  // -1 = unsaved: on for desktop, off for Android/Switch
     int lod_ = -1;                               // object LOD radius: 0 off/25/40/60/80; -1 = auto (#lod)

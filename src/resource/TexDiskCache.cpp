@@ -138,6 +138,19 @@ void Store::note(u64 key, u64 size, i64 used) {
     evictLocked();
 }
 
+void Store::remove(u64 key) {
+    if (dir_.empty()) return;
+    {
+        std::lock_guard lk(mu_);
+        auto it = recs_.find(key);
+        if (it == recs_.end()) return;
+        total_ -= it->second.size;
+        recs_.erase(it);
+    }
+    std::error_code ec;
+    fsys::remove(pathOf(key), ec);
+}
+
 void Store::forget(u64 key) {
     std::lock_guard lk(mu_);
     if (auto it = recs_.find(key); it != recs_.end()) {

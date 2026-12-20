@@ -13,6 +13,7 @@
 
 #include "core/Log.hpp"
 #include "core/SysMem.hpp"
+#include "upscale/SourceIndex.hpp"
 
 #if defined(CLIENT_WITH_UPSCALE)
 #include <gpu.h>
@@ -253,6 +254,9 @@ struct Service::Impl {
     std::condition_variable cv;
     std::thread thread;
     bool stop = false;
+    SourceIndex index;    // asset -> its result: the expiry (upscale thread; main thread only before / after it)
+    std::string indexPath;
+    Clock::time_point indexSaved = Clock::now();
     int skip = 0;         // frames to leave alone after each tile while the game misses its fps (thread only)
     bool atExit = false;  // stopped by the static destructor: ncnn's own statics may be gone, leave the engine
     bool started = false;
@@ -285,6 +289,7 @@ void Service::shutdown() {
     }
     impl_->cv.notify_all();
     if (impl_->thread.joinable()) impl_->thread.join();  // it frees the engine on its way out
+    if (impl_->index.dirty() && !impl_->indexPath.empty()) impl_->index.save(impl_->indexPath);
     enabled_ = false;
     ready_ = false;
 }
@@ -300,6 +305,7 @@ Service::~Service() {
     }
     impl_->cv.notify_all();
     if (impl_->thread.joinable()) impl_->thread.join();
+    if (impl_->index.dirty() && !impl_->indexPath.empty()) impl_->index.save(impl_->indexPath);
     delete impl_;
     impl_ = nullptr;
 }
@@ -308,6 +314,8 @@ void Service::open(const std::string& cacheDir, u64 limitBytes) {
     impl();
     store_.setKeepAll(true);  // S. 20.12: never ages out -- at the cap new results are just not kept
     store_.open(cacheDir, limitBytes);
+    impl_->indexPath = cacheDir + "/index.bin";
+    impl_->index.load(impl_->indexPath);
 }
 
 void Service::setLimit(u64 limitBytes) { store_.setLimit(limitBytes); }
@@ -436,12 +444,12 @@ std::string Service::statusLine() const {
     const Stats s = stats();
     std::string state = !available() ? "not in this build" : broken_ ? "off (" + (impl_ ? impl_->why : "") + ")"
                          : !enabled_ ? "off" : ready_ ? (scale() == 4 ? "on x4" : "on x2") : "starting";
-    char buf[320];
+    char buf[400];
     std::snprintf(buf, sizeof buf,
-                  "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed), %.1f Mpx, work %.1f s, "
+                  "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed, %llu expired), %.1f Mpx, work %.1f s, "
                   "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d, frames skipped now %d), %.2f GB kept of %.0f GB",
                   state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
-                  static_cast<unsigned long long>(s.failed), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
+                  static_cast<unsigned long long>(s.failed), static_cast<unsigned long long>(s.expired), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
                   static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(), impl_ ? impl_->skip : 0,
                   store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
     return buf;
@@ -495,6 +503,17 @@ void Service::run() {
             if (countDone) ++m->st.done;
             m->done[j.group].push_back(std::move(d));
         };
+        // the asset changed or the factor did: its older result goes (S. 20.12)
+        if (j.src && j.key)
+            if (const u64 old = m->index.replace(j.src, j.key)) {
+                store_.remove(old);
+                std::lock_guard lk(m->mu);
+                ++m->st.expired;
+            }
+        if (m->index.dirty() && !m->indexPath.empty() && msSince(m->indexSaved) > 30000.0) {
+            m->index.save(m->indexPath);
+            m->indexSaved = Clock::now();
+        }
         // kept from an earlier run: no room needed
         if (j.key != 0)
             if (auto e = store_.get(j.key); e && e->w > 0 && e->h > 0 && (!e->rgba.empty() || !e->chain.empty())) {

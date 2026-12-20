@@ -985,6 +985,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             upscale::Job j;
             j.group = upscale::kMap;
             j.tag = mapName + "#m:" + name;
+            j.src = upscale::sourceId("rsm:" + name);  // the texture file: new pixels / factor expire its old x2
             j.key = texcache::keyOf('V', img->rgba.data(), img->rgba.size(),
                                     img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
                                         (u64(upscale::modelKey()) << 40) | (u64(cutout) << 48));

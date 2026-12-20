@@ -50,6 +50,8 @@ public:
     bool put(u64 key, const Entry& e);  // false: not kept (full disk, or at the cap of a keep-all store)
     // Record `upKey` in the entry kept under `key` (no-op when there is none).
     bool linkUp(u64 key, u64 upKey);
+    // Delete the entry kept under `key` (no-op when there is none): the lazy upscale's expiry (S. 20.12).
+    void remove(u64 key);
 
     // Keep-all (the upscale cache, S. 20.12: never ages out): nothing is evicted, at the cap new entries are refused.
     void setKeepAll(bool on) { keepAll_ = on; }

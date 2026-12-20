@@ -777,6 +777,7 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
             upscale::Job j;
             j.group = upscale::kMap;
             j.tag = name + "#" + std::to_string(ti);
+            j.src = upscale::sourceId("gnd:" + file);  // the texture file: new pixels / factor expire its old x2
             j.key = texcache::keyOf('U', img->rgba.data(), img->rgba.size(),
                                     img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
                                         (u64(upscale::modelKey()) << 40));

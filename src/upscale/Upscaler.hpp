@@ -27,6 +27,11 @@ inline std::atomic<int> g_scale{2};
 inline int scale() { return g_scale.load(std::memory_order_relaxed) == 4 ? 4 : 2; }
 // What the owners fold into a result's cache key: the model version and the factor (x4 has its own entries).
 inline u32 modelKey() { return kModelVersion | (scale() == 4 ? 0x40u : 0u); }
+// An asset's lasting name -> Job::src. Not the pixels, not the factor: when either changes, the same source comes with
+// another key and its old result is deleted (S. 20.12: the cache expires on an asset change or a factor change).
+inline u64 sourceId(const std::string& name) {
+    return name.empty() ? 0 : texcache::keyOf('I', reinterpret_cast<const u8*>(name.data()), name.size(), 0);
+}
 
 // What the owners ask for. A group's results are taken by its owner; dropGroup forgets the group's queue.
 enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kGroups = 3 };  // kUi: effects / icons / UI art
@@ -58,6 +63,7 @@ struct Job {
     int w = 0, h = 0;
     int prio = 0;          // lower first
     int scale = 2;         // set by push: the factor of the moment (2 or 4)
+    u64 src = 0;           // which asset this is (sourceId; 0 = unnamed): its older result expires (S. 20.12)
     // Optional, run on the upscale thread after the x2: turns e.rgba (w*2 x h*2) into what the owner uploads
     // (mips + BC for a map texture). What it leaves in the entry is what the cache keeps.
     std::function<void(texcache::Entry&)> finish;
@@ -77,6 +83,7 @@ struct Stats {
     u64 pixels = 0;   // source pixels upscaled
     u64 tiles = 0;    // tiles run
     u64 maxTileMs = 0;  // the longest one (what a frame can wait for it)
+    u64 expired = 0;    // older results deleted: their asset or the factor changed (S. 20.12)
 };
 
 // Built with ncnn (the PC builds).

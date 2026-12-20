@@ -10,6 +10,7 @@
 #include "core/FrameProf.hpp"
 #include "formats/ImageIO.hpp"
 #include "resource/Vfs.hpp"
+#include "upscale/Upscaler.hpp"  // sourceId: the lazy x2's expiry
 
 namespace uaro::uiimg {
 namespace {
@@ -36,11 +37,12 @@ public:
         cv_.notify_one();
         return t;
     }
-    bool take(Ticket t, std::optional<Image>& out) {
+    bool take(Ticket t, std::optional<Image>& out, std::string& path) {
         std::lock_guard<std::mutex> l(m_);
         auto it = done_.find(t);
         if (it == done_.end()) return false;
-        out = std::move(it->second);
+        out = std::move(it->second.first);
+        path = std::move(it->second.second);
         done_.erase(it);
         return true;
     }
@@ -79,19 +81,21 @@ private:
                 ++running_;
             }
             std::optional<Image> img;
+            std::string used;
             for (const std::string& p : j.paths) {
                 auto bytes = j.vfs->readPreferPng(p);  // HD .webp / .png over the .bmp / .tga
                 if (!bytes) continue;
                 if (auto dec = decodeImage(*bytes); dec && dec->valid()) {  // PNG/WebP/BMP/TGA by magic
                     if (j.magenta) keyAndDespillMagenta(*dec);
                     img = std::move(dec);
+                    used = p;
                     break;
                 }
             }
             {
                 std::lock_guard<std::mutex> l(m_);
                 if (std::find(forgotten_.begin(), forgotten_.end(), j.t) == forgotten_.end())
-                    done_[j.t] = std::move(img);
+                    done_[j.t] = {std::move(img), std::move(used)};
                 --running_;
             }
             idle_.notify_all();
@@ -100,7 +104,7 @@ private:
     std::mutex m_;
     std::condition_variable cv_, idle_;
     std::deque<Job> jobs_;
-    std::unordered_map<Ticket, std::optional<Image>> done_;
+    std::unordered_map<Ticket, std::pair<std::optional<Image>, std::string>> done_;  // + the path it came from
     std::deque<Ticket> forgotten_;
     std::thread thread_;
     Ticket next_ = 0;
@@ -121,12 +125,13 @@ Ticket request(const Vfs& vfs, std::vector<std::string> paths, bool magenta) {
 
 bool take(Ticket t, ui::UiImage& out) {
     std::optional<Image> img;
-    if (!loader().take(t, img)) return false;
+    std::string path;
+    if (!loader().take(t, img, path)) return false;
     if (img) {
         out.w = static_cast<int>(img->width);
         out.h = static_cast<int>(img->height);
         out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
-                         /*smooth=*/true);  // bilinear icons, not pixelated
+                         /*smooth=*/true, upscale::sourceId("ui:" + path));  // bilinear icons, not pixelated
     }
     return true;
 }

@@ -116,3 +116,21 @@ TEST_CASE(texcache_entry_links_its_upscale) {
     }
     CHECK(!st.linkUp(8, 1));  // no entry: nothing to link
 }
+
+// remove: the file is gone and its bytes no longer count (the lazy upscale's expiry, S. 20.12).
+TEST_CASE(texcache_remove_drops_file_and_bytes) {
+    texcache::Store st;
+    st.setKeepAll(true);
+    st.open(freshDir("uaro_texcache_rm"), 1ull << 30, /*scanAsync=*/false);
+    st.put(1, sample(1, 500));
+    st.put(2, sample(2, 700));
+    const u64 both = st.bytes();
+    CHECK(std::filesystem::exists(st.pathOf(1)));
+    st.remove(1);
+    CHECK(!st.get(1));
+    CHECK(!std::filesystem::exists(st.pathOf(1)));
+    CHECK(st.bytes() < both);
+    CHECK(st.get(2).has_value());
+    st.remove(99);  // unknown: nothing happens
+    CHECK(st.get(2).has_value());
+}

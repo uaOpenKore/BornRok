@@ -8,6 +8,7 @@
 #include "formats/Bmp.hpp"
 #include "formats/ImageIO.hpp"  // decodeImage: PNG/BMP/TGA by magic (hi-res PNG skin override, S.)
 #include "resource/Vfs.hpp"
+#include "upscale/Upscaler.hpp"  // sourceId: the lazy x2's expiry
 
 namespace uaro::ui {
 
@@ -118,7 +119,8 @@ void UiSkin::init(const Vfs& vfs) {
             // basic_interface\*.bmp dimensions; the HD pixels still upload as the texture (sharp).
             if (const auto* ls = logicalSizeFor(files[i])) { ui.w = ls->first; ui.h = ls->second; }
             ui.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height),
-                            img->rgba.data(), /*smooth=*/true);  // bilinear so scaled skin is clean
+                            img->rgba.data(), /*smooth=*/true,  // bilinear so scaled skin is clean
+                            upscale::sourceId(std::string("ui:") + files[i]));
             imgs_.emplace(files[i], std::move(ui));
             ++loaded;
         }

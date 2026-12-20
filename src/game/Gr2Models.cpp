@@ -227,7 +227,7 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
             bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
         if (bgfx::isValid(h)) {
             texup::adopt(h, img->rgba.data(), static_cast<u16>(img->width), static_cast<u16>(img->height),
-                         texup::kWrapAniso, upscale::kPrioMap);  // the lazy x2 (S. 20.12)
+                         texup::kWrapAniso, upscale::kPrioMap, upscale::sourceId("gr2:data/texture/" + resolved));  // the lazy x2 (S. 20.12)
             ownedTex_.push_back(h);
         }
         return bgfx::isValid(h) ? h : white_;
@@ -259,7 +259,7 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
                 bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
             if (bgfx::isValid(h)) {
                 texup::adopt(h, img->rgba.data(), static_cast<u16>(img->width), static_cast<u16>(img->height),
-                             texup::kWrapAniso, upscale::kPrioMap);  // the lazy x2 (S. 20.12)
+                             texup::kWrapAniso, upscale::kPrioMap, upscale::sourceId("gr2:" + modelBase + "." + tname + ext));
                 ownedTex_.push_back(h);
                 return h;
             }
@@ -284,7 +284,7 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
             bgfx::copy(img.rgba.data(), static_cast<u32>(img.rgba.size())));
         if (bgfx::isValid(h)) {
             texup::adopt(h, img.rgba.data(), static_cast<u16>(img.width), static_cast<u16>(img.height),
-                         texup::kWrapAniso, upscale::kPrioMap);  // the lazy x2 (S. 20.12)
+                         texup::kWrapAniso, upscale::kPrioMap, upscale::sourceId("gr2:" + vfsPath + "#" + gt.name));  // the lazy x2 (S. 20.12)
             ownedTex_.push_back(h);
         }
         return bgfx::isValid(h) ? h : white_;

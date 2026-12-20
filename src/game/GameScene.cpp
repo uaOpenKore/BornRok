@@ -12591,7 +12591,8 @@ void GameScene::loadDmgDigits(Application& app) {
                     if (fr.width && fr.height && !rgba.empty()) {
                         out.w = static_cast<int>(fr.width);
                         out.h = static_cast<int>(fr.height);
-                        out.tex.createUp(fr.width, fr.height, rgba.data(), /*smooth=*/true);
+                        out.tex.createUp(fr.width, fr.height, rgba.data(), /*smooth=*/true,
+                                         upscale::sourceId("spr:" + file + "#" + std::to_string(frame)));
                         return;
                     }
                 }
@@ -12610,7 +12611,7 @@ void GameScene::loadDmgDigits(Application& app) {
         out.w = std::max(1, static_cast<int>(img->width / kScale));
         out.h = std::max(1, static_cast<int>(img->height / kScale));
         out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
-                       /*smooth=*/true);
+                       /*smooth=*/true, upscale::sourceId("img:" + dir));
     };
     for (int i = 0; i < 10; ++i) loadFrame("\xbc\xfd\xc0\xda.spr", i, dmgDigit_[i]);  // 숫자.spr
     loadFrame("msg.spr", 0, dmgMiss_);     // "Miss"
@@ -12722,7 +12723,7 @@ int GameScene::codedFxTexId(Application& app, const char* effName, bool flipV, b
                 bgfx::copy(dec->rgba.data(), static_cast<u32>(dec->rgba.size())));
             if (bgfx::isValid(h)) {
                 texup::adopt(h, dec->rgba.data(), static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                             texup::kClamp);  // the lazy x2 (S. 20.12)
+                             texup::kClamp, -1, upscale::sourceId(std::string("fx:") + effName));  // the lazy x2
                 fxTextures_.push_back(h);
                 idx = static_cast<int>(fxTextures_.size()) - 1;
             }
@@ -14905,7 +14906,7 @@ void GameScene::setGuildEmblem(const net::GuildEmblem& e) {
         img.w = static_cast<int>(dec->width);
         img.h = static_cast<int>(dec->height);
         img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),  // + the lazy x2 (S. 20.12)
-                         dec->rgba.data(), /*smooth=*/false);
+                         dec->rgba.data(), /*smooth=*/false, upscale::sourceId("emblem:" + std::to_string(e.guildId)));
     }
     if (!img.valid()) return;
     if (auto old = guildEmblems_.find(e.guildId); old != guildEmblems_.end()) {
@@ -14947,7 +14948,7 @@ void GameScene::loadMinimap(Application& app) {
         minimap_.w = static_cast<int>(dec->width);
         minimap_.h = static_cast<int>(dec->height);
         minimap_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
-                            /*smooth=*/true);
+                            /*smooth=*/true, upscale::sourceId("minimap:" + minimapFor_));
     }
 }
 
@@ -22830,7 +22831,7 @@ void GameScene::render(Application& app) {
                     cutinTex_.w = static_cast<int>(dec->width);
                     cutinTex_.h = static_cast<int>(dec->height);
                     cutinTex_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                                         dec->rgba.data(), /*smooth=*/true);
+                                         dec->rgba.data(), /*smooth=*/true, upscale::sourceId("cutin:" + cutinImage_));
                     ok = true;
                 }
             if (!ok) cutinImage_.clear();
@@ -27833,7 +27834,8 @@ void GameScene::render(Application& app) {
                             }
                             worldMapImg_.w = static_cast<int>(dec->width);
                             worldMapImg_.h = static_cast<int>(dec->height);
-                            worldMapImg_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
+                            worldMapImg_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true,
+                                                                      upscale::sourceId("ui:worldmap.jpg"));
                         }
                 }
                 // S. 2026-12-04 "на карте мира нету миниатюр локаций": the world made of the maps' own minimaps, laid

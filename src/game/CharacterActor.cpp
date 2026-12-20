@@ -1407,6 +1407,7 @@ void queueSpriteUpscale(const std::string& skey, const std::vector<u8>& rgba, in
     j.w = w;
     j.h = h;
     j.prio = upscale::g_spritePrio;  // whose sprite (GameScene sets it around each actor drawn)
+    j.src = upscale::sourceId("spr:" + skey);  // this frame of this appearance: a new sprite file expires the old x2
     svc.push(std::move(j));
 }
 }  // namespace

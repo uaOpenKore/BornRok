@@ -16,6 +16,7 @@
 #include "game/CharacterActor.hpp"  // WorldSpritePass
 #include "game/OrigTextures.hpp"
 #include "resource/Vfs.hpp"
+#include "upscale/Upscaler.hpp"  // sourceId: the lazy x2's expiry
 
 namespace uaro {
 namespace {
@@ -208,7 +209,7 @@ bool StrEffect::adopt(Prepared& p) {
     for (Prepared::Tex& t : p.tex) {
         if (t.li >= tex_.size() || t.ti >= tex_[t.li].size()) continue;
         tex_[t.li][t.ti].createUp(static_cast<u16>(t.img.width), static_cast<u16>(t.img.height), t.img.rgba.data(),
-                                /*smooth=*/true);
+                                /*smooth=*/true, upscale::sourceId("fx:" + str_->layers()[t.li].textures[t.ti]));
         ++loaded;
     }
     log::debug("StrEffect: {} layers, {}/{} textures, maxKey {}", str_->layers().size(), loaded, p.expected,

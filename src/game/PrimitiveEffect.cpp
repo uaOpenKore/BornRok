@@ -19,6 +19,7 @@
 #include "game/CharacterActor.hpp"  // WorldSpritePass
 #include "game/OrigTextures.hpp"
 #include "resource/Vfs.hpp"
+#include "upscale/Upscaler.hpp"  // sourceId: the lazy x2's expiry
 
 namespace uaro {
 namespace {
@@ -1136,6 +1137,7 @@ public:
         Texture* out = nullptr;
         u64 gen = 0;
         Image img;
+        std::string path;  // the asset's name for the lazy x2's expiry
     };
     ~EffectTexLoader() {
         {
@@ -1189,7 +1191,7 @@ private:
                           j.fallback.empty() ? "" : " nor '" + j.fallback + "'");
             {
                 std::lock_guard<std::mutex> l(m_);
-                if (img && j.gen == gen_) done_.push_back({j.out, j.gen, std::move(*img)});
+                if (img && j.gen == gen_) done_.push_back({j.out, j.gen, std::move(*img), j.path});
                 --running_;
             }
             idle_.notify_all();
@@ -1226,7 +1228,8 @@ void pumpEffectTextures() {
     std::vector<EffectTexLoader::Done> done;
     effectTexLoader().take(done);
     for (auto& d : done)
-        d.out->createUp(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(), /*smooth=*/true);
+        d.out->createUp(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(), /*smooth=*/true,
+                        upscale::sourceId("fx:" + d.path));
 }
 
 void cancelEffectTextures() { effectTexLoader().drain(); }

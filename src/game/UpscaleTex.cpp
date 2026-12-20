@@ -13,7 +13,7 @@ namespace uaro::upscaletex {
 namespace {
 constexpr usize kUploadsPerFrame = 6;
 
-void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio) {
+void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio, u64 src) {
     // too small to gain anything (1x1 placeholders, tiny glyph-like bits)
     if (w < 8 || hgt < 8 || static_cast<u32>(w) * hgt < 256) return;
     const bgfx::Caps* caps = bgfx::getCaps();
@@ -30,6 +30,7 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 
     j.rgba.assign(px, px + n);
     j.w = w;
     j.h = hgt;
+    j.src = src;
     j.prio = prio >= 0 ? prio : upscale::kPrioFx;  // default: icons and effects, after the location and its units
     svc.push(std::move(j));
 }

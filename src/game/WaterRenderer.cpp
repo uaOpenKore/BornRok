@@ -48,11 +48,12 @@ std::string frameKey(int type, usize i) { return shared_tex::key('w', std::to_st
 
 // Shared under its place in the animation; the one kept (not another map's same frame) goes to the lazy x2 with the
 // location's textures (S. 20.12).
+std::string frameName(int type, int nn);
 bgfx::TextureHandle publishFrame(int type, usize i, bgfx::TextureHandle t, const Image& img) {
     const bgfx::TextureHandle p = shared_tex::publish(frameKey(type, i), t, img.rgba.size());
     if (p.idx == t.idx)
         texup::adopt(p, img.rgba.data(), static_cast<u16>(img.width), static_cast<u16>(img.height), texup::kWrap,
-                     upscale::kPrioMap);
+                     upscale::kPrioMap, upscale::sourceId("water:" + frameName(type, static_cast<int>(i))));
     return p;
 }
 

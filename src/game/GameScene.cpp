@@ -16710,14 +16710,98 @@ void GameScene::drawHotbar(Application& app) {
     }
 }
 
+namespace {
+// One map prepared ahead of the game scene (GameScene::prepareEarly): its render name, and the work
+struct EarlyPrep {
+    std::string name;
+    bool heal = false;
+    std::future<std::unique_ptr<MapPrep>> fut;
+};
+EarlyPrep& earlyPrep() {
+    static EarlyPrep e;
+    return e;
+}
+std::filesystem::path lastMapFile() {
+    std::string root = fs::data_dir();
+    if (!root.empty() && (root.back() == '/' || root.back() == '\\')) root.pop_back();
+    return std::filesystem::path(root) / "settings" / "lastmap.txt";
+}
+// "login/char" -> the server map name, one per line ("key<TAB>map")
+std::map<std::string, std::string> readLastMaps() {
+    std::map<std::string, std::string> m;
+    if (auto b = fs::read_file(lastMapFile().string())) {
+        std::istringstream in(std::string(b->begin(), b->end()));
+        std::string line;
+        while (std::getline(in, line)) {
+            const auto tab = line.find('\t');
+            if (tab == std::string::npos) continue;
+            std::string v = line.substr(tab + 1);
+            while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
+            if (!v.empty()) m[line.substr(0, tab)] = v;
+        }
+    }
+    return m;
+}
+void writeLastMap(const std::string& login, const std::string& charName, const std::string& map) {
+    if (login.empty() || charName.empty() || map.empty()) return;
+    auto m = readLastMaps();
+    const std::string key = login + "/" + charName;
+    if (auto it = m.find(key); it != m.end() && it->second == map) return;
+    m[key] = map;
+    std::error_code ec;
+    std::filesystem::create_directories(lastMapFile().parent_path(), ec);
+    std::ofstream out(lastMapFile(), std::ios::binary | std::ios::trunc);
+    for (const auto& [k, v] : m) out << k << '\t' << v << '\n';
+}
+}  // namespace
+
+std::string GameScene::lastMapOf(const std::string& login, const std::string& charName) {
+    const auto m = readLastMaps();
+    const auto it = m.find(login + "/" + charName);
+    return it != m.end() ? it->second : std::string{};
+}
+
+void GameScene::prepareEarly(Application& app, const std::string& serverMap) {
+    if (serverMap.empty()) return;
+    const std::string name = renderMapName(app.vfs(), stripExt(serverMap));
+    EarlyPrep& e = earlyPrep();
+    if (e.name == name && e.fut.valid()) return;
+    // another character's still running: asked again next frame (the list never waits for it)
+    if (e.fut.valid() && e.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    e.fut = {};
+    Vfs* vfs = &app.vfs();
+    const bool heal = app.warpPrefetch();
+    const unsigned threads = 2;  // the character list is on screen: the game keeps the other cores
+    e.name = name;
+    e.heal = heal;
+    e.fut = std::async(std::launch::async, [vfs, name, threads, heal]() {
+        prof::g_background = true;
+        configureCurrentThread(ThreadRole::Background, "map early");
+        return MapRenderer::prepare(*vfs, name, threads, heal);
+    });
+    log::info("MapRenderer: '{}' prepared ahead at character select (the map this character logged out on)", name);
+}
+
 bool GameScene::loadMapResponsive(Application& app, const std::string& name) {
     prof::Scope ps(prof::Map);
     Vfs* vfs = &app.vfs();
     const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
     const bool heal = app.warpPrefetch();  // seamless warps: neighbours meet this map's edge
-    auto fut = std::async(std::launch::async, [vfs, name, threads, heal]() {
-        return MapRenderer::prepare(*vfs, name, threads, heal);
-    });
+    std::future<std::unique_ptr<MapPrep>> fut;
+    if (EarlyPrep& e = earlyPrep(); e.fut.valid()) {
+        if (e.name == name && e.heal == heal) {
+            fut = std::move(e.fut);  // prepared at character select (S. 20.12)
+            log::info("MapRenderer: '{}' taken from the prepare started at character select", name);
+        } else {
+            e.fut.wait();  // another map: let it finish and drop it
+            e.fut = {};
+        }
+        e.name.clear();
+    }
+    if (!fut.valid())
+        fut = std::async(std::launch::async, [vfs, name, threads, heal]() {
+            return MapRenderer::prepare(*vfs, name, threads, heal);
+        });
     // the files and the conversions on the workers; here the loading screen keeps moving and the OS sees the window
     // alive (S. 17.12: up to 3 s of a frozen window behind the loading screen)
     const auto t0 = std::chrono::steady_clock::now();
@@ -17179,6 +17263,10 @@ void GameScene::pushChatToast(const std::string& text, u32 color) {
 
 void GameScene::update(Application& app, double dt) {
     time_ += dt;
+    if (app.session().mapName != lastMapSaved_) {  // where this character is: prepared ahead next login (S. 20.12)
+        lastMapSaved_ = app.session().mapName;
+        writeLastMap(app.session().login, app.session().charName, stripExt(lastMapSaved_));
+    }
     prof::where("game: effect textures");
     CharacterActor::setContentSpriteScale(app.spriteQuality());  // 1k base; 2k/4k pack -> shrink to 1k
     pumpEffectTextures();          // effect textures read on the background loader (S. 17.12)

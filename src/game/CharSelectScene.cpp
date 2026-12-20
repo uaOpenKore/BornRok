@@ -484,6 +484,13 @@ void CharSelectScene::selectSlot(Application& app, const net::CharInfo& c) {
 void CharSelectScene::update(Application& app, double dt) {
     pumpLooks();
     time_ += dt;
+    // the highlighted character's last map, prepared in the background while the player looks at the list: entering
+    // the game then skips most of the loading screen (S. 20.12 «откуда ты знаешь какую карту готовить?»)
+    if (selIdx_ != earlyIdx_ && selIdx_ >= 0 && selIdx_ < static_cast<int>(chars_.size())) {
+        earlyIdx_ = selIdx_;
+        earlyMap_ = GameScene::lastMapOf(app.session().login, chars_[selIdx_].name);
+    }
+    GameScene::prepareEarly(app, earlyMap_);
     CharacterActor::setContentSpriteScale(app.spriteQuality());  // 1k base; 2k/4k pack -> shrink to 1k
     InputState in = app.input();  // logical-space copy so UI hit-tests match the scaled canvas (#134)
     if (app.uiScale() > 1.001f) {

@@ -114,6 +114,12 @@ struct GroundUnit {
 class GameScene : public Scene {
 public:
     void onEnter(Application& app) override;
+    // The map a character logged out on, from settings/lastmap.txt (empty: not known); and a background prepare of a
+    // map started before the game scene exists -- at character select, for the highlighted character (S. 20.12
+    // «откуда ты знаешь какую карту готовить?»): the map load at entering takes it if the server sends the same map.
+    static std::string lastMapOf(const std::string& login, const std::string& charName);
+    static void prepareEarly(Application& app, const std::string& serverMap);
+    std::string lastMapSaved_;  // the server map last written to settings/lastmap.txt
     void onExit(Application& app) override;
     void update(Application& app, double dt) override;
     void render(Application& app) override;

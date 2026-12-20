@@ -67,6 +67,8 @@ private:
     std::vector<std::future<CharacterActor>> looksOld_;
     void composeLooks(Application& app);
     void pumpLooks();
+    int earlyIdx_ = -1;      // the character whose last map is prepared ahead (S. 20.12)
+    std::string earlyMap_;   // ... that map (asked every frame: a running one for another character finishes first)
     int selIdx_ = -1;  // index into chars_ of the highlighted character (-1 if the slot is empty)
     int selSlot_ = 0;  // currently highlighted SLOT (0..kMaxChars-1); arrow keys step this so the
                        // cursor visits empty slots too and never jumps over gaps between chars

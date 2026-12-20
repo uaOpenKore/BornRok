@@ -22842,15 +22842,25 @@ void GameScene::render(Application& app) {
             std::string file = cutinImage_;
             if (file.size() < 4 || (file.compare(file.size() - 4, 4, ".bmp") != 0 && file.compare(file.size() - 4, 4, ".BMP") != 0))
                 file += ".bmp";
-            std::optional<std::vector<u8>> b =
-                app.vfs().readPreferPng("data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/illust/" + file);
-            if (!b) b = app.vfs().readPreferPng("data/texture/illust/" + file);
+            const std::string uiPath = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/illust/" + file;
+            std::optional<std::vector<u8>> b = app.vfs().readPreferPng(uiPath);
+            std::string usedPath = uiPath;
+            if (!b) b = app.vfs().readPreferPng("data/texture/illust/" + file), usedPath = "data/texture/illust/" + file;
+            // its logical size = the original .bmp's (S. 20.12: a pack's hi-res picture was drawn at its own pixel size,
+            // over the whole screen); the .bmp header only (width @18, height @22)
+            int logW = 0, logH = 0;
+            if (auto ob = app.vfs().readQuiet(usedPath); ob && ob->size() >= 26 && (*ob)[0] == 'B' && (*ob)[1] == 'M') {
+                auto rd = [&](usize o) {
+                    return static_cast<i32>((*ob)[o] | ((*ob)[o + 1] << 8) | ((*ob)[o + 2] << 16) | ((*ob)[o + 3] << 24));
+                };
+                logW = std::abs(rd(18)), logH = std::abs(rd(22));
+            }
             if (!b) log::warn("cutin: no illust '{}'", file);
             if (b)
                 if (auto dec = decodeImage(*b); dec && dec->valid()) {  // hi-res .png over .bmp (S.)
                     applyMagentaKey(*dec);
-                    cutinTex_.w = static_cast<int>(dec->width);
-                    cutinTex_.h = static_cast<int>(dec->height);
+                    cutinTex_.w = logW > 0 && logH > 0 ? logW : static_cast<int>(dec->width);
+                    cutinTex_.h = logW > 0 && logH > 0 ? logH : static_cast<int>(dec->height);
                     cutinTex_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
                                          dec->rgba.data(), /*smooth=*/true, upscale::sourceId("cutin:" + cutinImage_));
                     ok = true;
@@ -22858,11 +22868,15 @@ void GameScene::render(Application& app) {
             if (!ok) cutinImage_.clear();
         }
         if (cutinTex_.valid()) {
-            const float iw = static_cast<float>(cutinTex_.w), ih = static_cast<float>(cutinTex_.h);
+            // scaled with the screen (S. 20.12 «масштабировать по размеру экрана»): its .bmp size stands for a 768-high
+            // screen (the classic client's), and it never takes more than 3/4 of the height
+            float k = static_cast<float>(uiH) / 768.0f;
+            k = std::min(k, 0.75f * static_cast<float>(uiH) / std::max(1.0f, static_cast<float>(cutinTex_.h)));
+            const float iw = static_cast<float>(cutinTex_.w) * k, ih = static_cast<float>(cutinTex_.h) * k;
             float ix = 0.0f;
             if (cutinType_ == 1) ix = (static_cast<float>(uiW) - iw) * 0.5f;
             else if (cutinType_ == 2) ix = static_cast<float>(uiW) - iw;
-            ui::image(sb, cutinTex_, ix, static_cast<float>(uiH) - ih);
+            ui::imageScaled(sb, cutinTex_, ix, static_cast<float>(uiH) - ih, iw, ih);
         }
     }
 

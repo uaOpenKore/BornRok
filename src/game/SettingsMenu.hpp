@@ -1204,6 +1204,8 @@ private:
                               "set.dust_motes", "set.water_ripples", "set.water_trails"})
             e.push_back({2, tr(k)});
         e.push_back({2, "xBR Textures"});
+        if (app.upscaleEligible())  // findable by search too (S. 20.12 could not find it)
+            for (const char* k : {"set.lazy_upscale", "set.upscale_cache"}) e.push_back({2, tr(k)});
         e.push_back({2, "MSAA"});
         for (const char* k : {"set.texture_size", "set.character_dye"}) e.push_back({2, tr(k)});
         e.push_back({2, "Renderer"});

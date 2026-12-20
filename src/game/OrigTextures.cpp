@@ -42,6 +42,18 @@ void setOriginalTextures(const std::string& path) {
     g_orig = std::move(z);
 }
 
+std::optional<std::vector<u8>> readOriginalTexture(const std::string& vpath) {
+    std::shared_ptr<ZipArchive> z;
+    {
+        std::lock_guard<std::mutex> lk(g_origMx);
+        z = g_orig;
+    }
+    if (!z) return std::nullopt;
+    auto b = z->read(vpath);
+    if (!b && vpath.rfind("data/", 0) == 0) b = z->read(vpath.substr(5));
+    return b;
+}
+
 bool restoreOverrideAlpha(Image& img, const std::string& vpath, const Vfs* vfs) {
     if (!img.valid() || hasTransparentPixels(img)) return false;
     std::optional<std::vector<u8>> raw;

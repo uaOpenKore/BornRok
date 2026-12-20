@@ -1,4 +1,5 @@
 #include "game/ModelRenderer.hpp"
+#include "game/OrigTextures.hpp"
 #include "core/PrepStats.hpp"
 
 #include <algorithm>
@@ -156,11 +157,14 @@ void glassAlphaFromOriginal(Image& img, const std::string& vpath, const Vfs& vfs
     if (ext != ".tga") return;
     for (usize i = 3; i < img.rgba.size(); i += 4)
         if (img.rgba[i] != 255) return;  // it has an alpha of its own
-    auto raw = vfs.readQuiet(vpath);
-    if (!raw) return;
-    auto orig = decodeImage(*raw);
+    // the .tga in the game's files, else in the pack of originals (S. 20.12: «тга можно брать с ориг пака»)
+    std::optional<Image> orig;
+    if (auto raw = vfs.readQuiet(vpath)) orig = decodeImage(*raw);
+    if (!orig || !orig->valid() || !isTranslucent(*orig)) {
+        orig.reset();
+        if (auto raw = readOriginalTexture(vpath)) orig = decodeImage(*raw);
+    }
     if (!orig || !orig->valid() || !isTranslucent(*orig)) return;
-    if (orig->width == img.width && orig->height == img.height && orig->rgba == img.rgba) return;
     const auto a = [&](int x, int y) {
         x = std::clamp(x, 0, static_cast<int>(orig->width) - 1);
         y = std::clamp(y, 0, static_cast<int>(orig->height) - 1);

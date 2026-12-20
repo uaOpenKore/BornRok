@@ -5,7 +5,9 @@
 // .tga. The patcher keeps the pack of originals beside them as kOrigTexturesDest (like the 1k sprite pack
 // as the dye guide); restoreOverrideAlpha() gives an opaque override the original's alpha.
 
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "formats/Image.hpp"
 
@@ -20,5 +22,8 @@ void setOriginalTextures(const std::string& path);
 // the original (from the VFS, else the pack of originals), sampled to its size, or the original itself when the
 // override is one flat colour. True when it changed `img`. Thread-safe.
 bool restoreOverrideAlpha(Image& img, const std::string& vpath, const Vfs* vfs);
+
+// The bytes of `vpath` (data/texture/...) in the pack of originals, if it is open and has it. Thread-safe.
+std::optional<std::vector<u8>> readOriginalTexture(const std::string& vpath);
 
 }  // namespace uaro

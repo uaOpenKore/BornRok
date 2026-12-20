@@ -436,6 +436,8 @@ int Application::run(const AppConfig& cfg) {
             static auto prevEnd = std::chrono::steady_clock::now();
             const auto now = std::chrono::steady_clock::now();
             const double budget = 1.2 / (fpsLimit_ > 0 ? fpsLimit_ : 60);
+            upscale::load().frameMs.store(1000.0f / static_cast<float>(fpsLimit_ > 0 ? fpsLimit_ : 60),
+                                          std::memory_order_relaxed);
             upscale::load().late.store(std::chrono::duration<double>(now - prevEnd).count() > budget,
                                        std::memory_order_relaxed);
             prevEnd = now;

@@ -91,8 +91,10 @@ constexpr int kTile = 96;     // source pixels per tile side: short GPU bursts (
                               // as 30-110 ms present waits in S.'s 20.12 log), same throughput; the gate is asked between them
 constexpr int kPad = 18;      // context around a tile: waifu2x cunet x2 crops 18 px per side itself
 constexpr int kTileMin = 32;      // smallest side: below it the 18 px padding is most of the work
-constexpr double kTileSlowMs = 20.0;  // a tile longer than this -> smaller tiles (a frame waits for it)
-constexpr double kTileFastMs = 8.0;   // shorter -> larger again
+// A tile longer than half the frame time the fps cap allows (at most 20 ms) -> smaller tiles, as a frame waits for it;
+// shorter than 0.4 of that -> larger again. 30 fps: 16.7 / 6.7 ms; 60 fps: 8.3 / 3.3 ms (S.'s 60 fps log 20.12:
+// 96 px tiles of ~16 ms held frames to 30 ms).
+constexpr double kTileSlowMaxMs = 20.0;
 #endif
 }  // namespace
 
@@ -180,8 +182,11 @@ static std::atomic<int> g_tile{kTile};
 static void adaptTile(double ms) {
     const int t = g_tile.load(std::memory_order_relaxed);
     int n = t;
-    if (ms > kTileSlowMs) n = std::max(kTileMin, (t * 3 / 4) & ~1);
-    else if (ms < kTileFastMs) n = std::min(kTile, t + 8);
+    const double slow = load().minimized.load(std::memory_order_relaxed)  // minimized: nothing waits for a frame
+                            ? kTileSlowMaxMs
+                            : std::clamp(0.5 * load().frameMs.load(std::memory_order_relaxed), 4.0, kTileSlowMaxMs);
+    if (ms > slow) n = std::max(kTileMin, (t * 3 / 4) & ~1);
+    else if (ms < 0.4 * slow) n = std::min(kTile, t + 8);
     if (n != t) g_tile.store(n, std::memory_order_relaxed);
 }
 #endif

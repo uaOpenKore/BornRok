@@ -37,7 +37,7 @@ inline int g_spritePrio = kPrioFx;
 struct Load {
     std::atomic<float> gpuBusy{0.0f};    // our frame's GPU time / frame time
     std::atomic<float> vramShare{0.0f};  // used / the Max VRAM limit (0 = no limit known)
-    std::atomic<bool> paused{true};      // minimized, or a map loading: no work
+    std::atomic<bool> paused{true};      // no work (until the first frames; a minimized window works too, S. 20.12)
     std::atomic<u64> frames{0};          // frames presented: at most one tile per frame (the GPU is shared with
                                          // the game: back-to-back tiles held its frames 30-110 ms, S. 20.12 log)
 };

@@ -500,7 +500,7 @@ int Application::run(const AppConfig& cfg) {
             render_.gpuStats(gpuMs, vramMb);
             // the lazy upscale works only while the GPU has room (S. 20.12: under 50 %); unknown -> treated as busy
             upscale::load().gpuBusy = gpuMs >= 0.0 ? static_cast<float>(gpuMs * fps / 1000.0) : 1.0f;
-            upscale::load().paused = input_.minimized;
+            upscale::load().paused = false;  // minimized too (S. 20.12 «окно может быть свёрнуто»)
             if (upscaleHw_ < 0 && upscale::available()) applyUpscale();  // video memory known after the first frames
             const double cpuT = readCpuTempC(), gpuT = readGpuTempC();
             std::string t;

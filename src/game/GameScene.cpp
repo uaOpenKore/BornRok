@@ -16426,8 +16426,10 @@ void GameScene::drawHotbar(Application& app) {
     // mouse) -- centring by the PHYSICAL width pushed it off-centre/off-screen on Android (x2). (S.: "пбд
     // по середине экрана".)
     const float W = static_cast<float>(app.render().width()) / app.uiScale();
-    // Re-center on an orientation / resolution change (portrait<->landscape) so it never strands. (S.)
-    if (hotbarPlaced_ && std::abs(W - hotbarLastW_) > 1.0f) hotbarPlaced_ = false;
+    // On an orientation / resolution change (portrait<->landscape) it keeps its place in proportion, so it never
+    // strands (S.). Not on the first frame: the last width was 0 there, and the reset to the default spot threw away
+    // the position just loaded from the layout file (S. 20.12: «панель хоткеев запоминала позицию, если её передвинул»).
+    if (hotbarPlaced_ && hotbarLastW_ > 0.0f && std::abs(W - hotbarLastW_) > 1.0f) hotbarX_ *= W / hotbarLastW_;
     hotbarLastW_ = W;
 
     padHotbar_ = app.gamepadMode();  // gamepad -> fixed 2x8 pad-glyph grid; keyboard -> 12-col F-key grid

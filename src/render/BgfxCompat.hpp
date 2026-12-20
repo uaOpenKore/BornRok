@@ -15,6 +15,10 @@
 
 namespace uaro::bgfxc {
 
+// Triple buffering (S. 20.12: 94 % of the small hitches' time was waiting in present): with vsync a frame that misses
+// the refresh no longer holds the next one up for a whole extra refresh. 0 = the driver's minimum (usually 2).
+constexpr uint8_t kBackBuffers = 3;
+
 // `flags` as the old API took them: BGFX_RESET_* with the MSAA bits. nwh: a new native window, or null.
 inline void reset(uint32_t width, uint32_t height, uint32_t flags, void* nwh = nullptr) {
 #if UARO_BGFX_SWAPCHAIN_API
@@ -23,6 +27,7 @@ inline void reset(uint32_t width, uint32_t height, uint32_t flags, void* nwh = n
     sc.width = width;
     sc.height = height;
     sc.flags = flags & BGFX_RESET_MSAA_MASK;  // the same bits as BGFX_SWAP_CHAIN_MSAA_*
+    sc.numBackBuffers = kBackBuffers;
     bgfx::reset(flags & ~BGFX_RESET_MSAA_MASK, &sc);
 #else
     (void)nwh;
@@ -37,11 +42,13 @@ inline void initWindow(bgfx::Init& init, void* nwh, void* ndt, uint32_t width, u
     init.swapChain.width = width;
     init.swapChain.height = height;
     init.swapChain.flags = flags & BGFX_RESET_MSAA_MASK;
+    init.swapChain.numBackBuffers = kBackBuffers;
     init.reset = flags & ~BGFX_RESET_MSAA_MASK;
 #else
     init.resolution.width = width;
     init.resolution.height = height;
     init.resolution.reset = flags;
+    init.resolution.numBackBuffers = kBackBuffers;
     init.platformData.nwh = nwh;
     init.platformData.ndt = ndt;
 #endif

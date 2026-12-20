@@ -93,6 +93,7 @@ private:
         bgfx::TextureHandle placeholder = BGFX_INVALID_HANDLE;  // 1x1 average colour (cutout: clear)
         bool half = false;  // a half-size copy: shared under 'M'
         bool up = false;    // the lazy x2 (shared under 'V'); a texture whose x2 is in takes no other copy
+        bool translucent = false;  // see-through (glass): its batches blend (markTranslucent)
     };
     std::vector<PendingTex> pendingTex_;
     // Textures load() found neither prepared nor shared (unlisted, or another map's copy freed since the prepare
@@ -108,6 +109,7 @@ private:
         u32 indexStart = 0;
         u32 indexCount = 0;
         std::string texName;  // data/texture/ name of the diffuse (to build its relief map on demand)
+        bool blend = false;   // a see-through texture (glass): drawn last, blended by its alpha (S. 20.12)
     };
     // A node that carries rotation keyframes (rotKeys) — e.g. an airship propeller. Its geometry is
     // baked in the node's REST space (scale/offset/mat3 only, NOT the animated rotation) into its own
@@ -182,6 +184,20 @@ private:
     mutable std::vector<u32> instUsed_;                   // the models with any (to clear them after)
     mutable std::vector<std::vector<Mat4>> instFar_;      // ... those past kNoReliefFar of the player (flat normal)
     mutable std::vector<u32> instFarUsed_;
+    // This frame's see-through batches (glass, S. 20.12): drawn after everything opaque, farthest first.
+    struct Glass {
+        Mat4 m;
+        const Batch* b = nullptr;
+        bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;
+        bgfx::IndexBufferHandle ibh = BGFX_INVALID_HANDLE;
+        f32 fade = 1.0f;
+        f32 d2 = 0.0f;  // squared distance to the camera
+        bool relief = true;
+    };
+    mutable std::vector<Glass> glass_;
+    mutable Vec3 glassCam_{};      // this frame's camera (the glass order)
+    mutable bool glassDefer_ = false;  // flushInstanced leaves the glass to render() (not in the water mirror)
+    void markTranslucent(const std::string& name);
     void flushInstanced(bgfx::ViewId view, u64 state, bool relief, std::vector<std::vector<Mat4>>& scratch,
                         std::vector<u32>& used) const;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;

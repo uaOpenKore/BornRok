@@ -37,5 +37,6 @@ void main()
         vec3 lit = u_ambient.rgb + u_lightColor.rgb * ndl;
         rgb *= lit;
     }
-    gl_FragColor = vec4(rgb, u_fade.x);
+    // u_fade.y = 1: a see-through texture (glass, S. 20.12) keeps its own alpha; else opaque (x = the camera fade)
+    gl_FragColor = vec4(rgb, u_fade.x * mix(1.0, t.a, u_fade.y));
 }

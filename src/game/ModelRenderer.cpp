@@ -126,7 +126,25 @@ struct PreparedTex {
     u8 avg[4] = {0, 0, 0, 0};  // its 1x1 mip: the placeholder until the upload
     std::string logLine;    // the modeltex diagnostic, logged by the game thread
     bool ok = false;
+    bool translucent = false;  // see-through (glass): enough texels with a partial alpha (isTranslucent)
 };
+
+// A see-through texture (S. 20.12, yuno_in03 museum glass: sageculti_00.tga is alpha ~200 all over, medium01.tga
+// ~170 on half of it): at least a tenth of its texels partly transparent. A cut-out's anti-aliased rim stays under.
+bool isTranslucent(const Image& img) {
+    const usize n = static_cast<usize>(img.width) * img.height;
+    usize semi = 0;
+    for (usize i = 0; i < n; ++i) {
+        const u8 a = img.rgba[i * 4 + 3];
+        if (a >= 16 && a <= 240) ++semi;
+    }
+    return n > 0 && semi * 10 >= n;
+}
+
+// The see-through textures met so far, by name (game thread only): a map that takes one resident for another map
+// marks its batches from here (S. 20.12).
+std::unordered_set<std::string> g_translucent;
+constexpr u32 kTranslucentBit = 0x80000000u;  // in texcache::Entry::keyed (a texel count, far below it)
 
 PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool compress = true, bool half = false) {
     PreparedTex out;
@@ -136,9 +154,10 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     if (cache) {
         ckey = texcache::keyOf('m', bytes.data(), bytes.size(),
                                static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(half) << 32) | (u64(compress) << 33) |
-                                   (u64(g_texCompress.load()) << 34));
+                                   (u64(g_texCompress.load()) << 34) | (u64(1) << 35));  // 35: has the glass flag
         if (auto e = texcache::global().get(ckey); e && e->w > 0 && e->h > 0 && (!e->chain.empty() || !e->rgba.empty())) {
-            out.keyed = e->keyed;
+            out.keyed = e->keyed & ~kTranslucentBit;
+            out.translucent = (e->keyed & kTranslucentBit) != 0;
             out.chain = std::move(e->chain);
             out.fmt = e->fmt;
             std::copy_n(e->avg, 4, out.avg);
@@ -155,6 +174,7 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     // dominant transparent key AND fade the anti-aliased pink halo a content maker's PNG foliage
     // leaves behind (S.: "вокруг листьев розовый контур"). Edge-local, so real purples survive.
     out.keyed = keyAndDespillMagenta(*img);
+    out.translucent = isTranslucent(*img);
     // Diagnostic (S.: magenta persists on foliage): prove which model textures hit the despill and how
     // many key texels were punched out. Also scan for OPAQUE magenta-ish pixels that SURVIVED all passes
     // and report the worst one's RGB — that pins the exact colour of the leftover pink so the key/despill
@@ -198,7 +218,7 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
         e.w = static_cast<u16>(out.img.width);
         e.h = static_cast<u16>(out.img.height);
         e.fmt = out.fmt;
-        e.keyed = static_cast<u32>(out.keyed);
+        e.keyed = static_cast<u32>(out.keyed) | (out.translucent ? kTranslucentBit : 0u);
         std::copy_n(out.avg, 4, e.avg);
         e.chain = out.chain;
         e.rgba = out.img.rgba;
@@ -378,6 +398,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 p.fmt = pt.fmt;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
                 p.placeholder = h;
+                p.translucent = pt.translucent;
                 p.half = half_;
                 if (half_) halfTex_[name] = h;
                 pendingTex_.push_back(std::move(p));
@@ -401,6 +422,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 p.h = static_cast<u16>(pt.img.height);
                 p.mips = !pt.chain.empty();
                 p.fmt = pt.fmt;
+                p.translucent = pt.translucent;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
                 return p;
             });
@@ -562,7 +584,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 // NB: BGFX_INVALID_HANDLE expands to a braced initializer { ... }, which can't be a
                 // ternary operand (MSVC C2059), so assign it plainly then overwrite.
                 bgfx::TextureHandle n = BGFX_INVALID_HANDLE;  // relief map: buildNormals() fills it in
-                out.push_back({bgfx::isValid(t) ? t : white_, n, rb.start, rb.count, rb.tex});
+                out.push_back({bgfx::isValid(t) ? t : white_, n, rb.start, rb.count, rb.tex,
+                               g_translucent.count(rb.tex) != 0});
             }
         };
         if (!verts.empty() && !indices.empty()) {
@@ -810,6 +833,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
                 p.fmt = pt.fmt;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
                 p.placeholder = old;  // swapped and let go when it is uploaded
+                p.translucent = pt.translucent;
                 pendingTex_.push_back(std::move(p));
                 continue;
             }
@@ -896,6 +920,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         if (auto t = texByName_.find(p.name); t != texByName_.end() && t->second.idx == p.placeholder.idx)
             t->second = shared;
         if (p.up) texUp_.insert(p.name);
+        if (p.translucent) markTranslucent(p.name);
         const auto t3 = Clk::now();
         auto swap = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
@@ -950,6 +975,18 @@ void ModelRenderer::dropTexture(bgfx::TextureHandle h) {
     bgfx::destroy(h);
 }
 
+void ModelRenderer::markTranslucent(const std::string& name) {
+    g_translucent.insert(name);
+    auto mark = [&](std::vector<Batch>& batches) {
+        for (Batch& b : batches)
+            if (b.texName == name) b.blend = true;
+    };
+    for (Model& m : models_) {
+        mark(m.batches);
+        for (AnimNode& an : m.animNodes) mark(an.batches);
+    }
+}
+
 void ModelRenderer::upscaled(const std::string& name, texcache::Entry&& e) {
     if (!ready_ || e.w == 0 || e.h == 0 || (e.chain.empty() && e.rgba.empty())) return;
     upWaiting_.push_back({name, std::move(e)});
@@ -980,7 +1017,8 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             const u64 plainKey =
                 bytes->size() >= 4096
                     ? texcache::keyOf('m', bytes->data(), bytes->size(),
-                                      static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(1) << 33) | (u64(bc) << 34))
+                                      static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(1) << 33) | (u64(bc) << 34) |
+                                          (u64(1) << 35))
                     : 0;
             upscale::Job j;
             j.group = upscale::kMap;
@@ -1134,6 +1172,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     const f32 lodR2 = lodR * lodR;
 
     const bool instOn = bgfx::isValid(programInst_);
+    glass_.clear();
+    glassCam_ = camPos;
     if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
     if (instOn && instFar_.size() != models_.size()) instFar_.assign(models_.size(), {});
     for (usize pi = 0; pi < placed_.size(); ++pi) {
@@ -1182,6 +1222,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         // x-ray fades every model; otherwise only the line occluders fade.
         const f32 fadeVal = xray ? forceFade : (occludes ? kFadeAlpha : 1.0f);
         const f32 fade[4] = {fadeVal, 0.0f, 0.0f, 0.0f};
+        const f32 fadeGlass[4] = {fadeVal, 1.0f, 0.0f, 0.0f};  // y: the texture's alpha counts (glass)
         const u64 state = (xray || occludes) ? fadeState : opaqueState;
 
         // Past 200 cells of the player no relief (S. 17.12: «нормали дальше 200 клеток не нужны»)
@@ -1195,6 +1236,11 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             sc[P.mi].push_back(place);
         } else
         for (const Batch& b : M.batches) {
+            if (b.blend && !xray && !occludes) {  // glass: after everything opaque (below)
+                const f32 dx = place.m[12] - camPos.x, dy = place.m[13] - camPos.y, dz = place.m[14] - camPos.z;
+                glass_.push_back({place, &b, M.vbh, M.ibh, 1.0f, dx * dx + dy * dy + dz * dz, !noRelief});
+                continue;
+            }
             bgfx::setTransform(place.m);
             bgfx::setVertexBuffer(0, M.vbh);
             bgfx::setIndexBuffer(M.ibh, b.indexStart, b.indexCount);
@@ -1208,8 +1254,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             bgfx::setUniform(lightDir_, lightDirV_);
             bgfx::setUniform(lightColor_, lightColorV_);
             bgfx::setUniform(ambient_, ambientV_);
-            bgfx::setUniform(fade_, fade);
-            bgfx::setState(state);
+            bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
+            bgfx::setState(b.blend ? fadeState : state);
             bgfx::submit(0, program_);
         }
 
@@ -1229,16 +1275,40 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 bgfx::setUniform(lightDir_, lightDirV_);
                 bgfx::setUniform(lightColor_, lightColorV_);
                 bgfx::setUniform(ambient_, ambientV_);
-                bgfx::setUniform(fade_, fade);
-                bgfx::setState(state);
+                bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
+                bgfx::setState(b.blend ? fadeState : state);
                 bgfx::submit(0, program_);
             }
         }
     }
     if (instOn) {
+        glassDefer_ = true;
         flushInstanced(0, opaqueState, true, instScratch_, instUsed_);
         flushInstanced(0, opaqueState, false, instFar_, instFarUsed_);
+        glassDefer_ = false;
     }
+    // The glass (S. 20.12, yuno_in03 museum cases): over everything opaque, farthest first, blended by the texture's
+    // alpha, depth-tested but not written (what stands behind another pane still shows through it).
+    std::sort(glass_.begin(), glass_.end(), [](const Glass& a, const Glass& b) { return a.d2 > b.d2; });
+    for (const Glass& g : glass_) {
+        const Batch& b = *g.b;
+        const bool hasNrm = g.relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+        const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, 0.0f, 0.0f};
+        const f32 fg[4] = {g.fade, 1.0f, 0.0f, 0.0f};
+        bgfx::setTransform(g.m.m);
+        bgfx::setVertexBuffer(0, g.vbh);
+        bgfx::setIndexBuffer(g.ibh, b.indexStart, b.indexCount);
+        bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
+        bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
+        bgfx::setUniform(nrmParams_, np);
+        bgfx::setUniform(lightDir_, lightDirV_);
+        bgfx::setUniform(lightColor_, lightColorV_);
+        bgfx::setUniform(ambient_, ambientV_);
+        bgfx::setUniform(fade_, fg);
+        bgfx::setState(fadeState);
+        bgfx::submit(0, program_);
+    }
+    glass_.clear();
 }
 
 // The placements collected in instScratch_, one draw per model and texture (vs_model_inst); a model met once draws
@@ -1257,6 +1327,13 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
             std::memcpy(idb.data, mats.data(), static_cast<usize>(n) * sizeof(Mat4));
         }
         for (const Batch& b : M.batches) {
+            if (b.blend && glassDefer_) {  // glass: drawn by render() after everything opaque
+                for (const Mat4& m : mats) {
+                    const f32 dx = m.m[12] - glassCam_.x, dy = m.m[13] - glassCam_.y, dz = m.m[14] - glassCam_.z;
+                    glass_.push_back({m, &b, M.vbh, M.ibh, 1.0f, dx * dx + dy * dy + dz * dz, relief});
+                }
+                continue;
+            }
             const bool hasNrm = relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
             const f32 np[4] = {hasNrm ? 1.0f : 0.0f, relief ? g_normalsFactor : 0.0f, 0.0f, 0.0f};
             for (u32 k = 0; k < (inst ? 1u : n); ++k) {

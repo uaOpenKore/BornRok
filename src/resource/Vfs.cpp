@@ -316,7 +316,8 @@ struct SlowReadLog {
         if (prof::g_background) return;
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         static std::atomic<int> logged{0};
-        if (ms < 5.0 || logged.fetch_add(1) >= 300) return;
+        // the long ones always (S. 21.12 log: a 1063 ms read in a frame after the 300 were used up by 5-18 ms ones)
+        if (ms < 5.0 || (logged.fetch_add(1) >= 300 && ms < 50.0)) return;
         const double waitMs = (prof::g_slots[prof::IoWait].us.load() - wait0) / 1000.0;
         log::info("slow vfs read {:.1f} ms ({:.1f} ms waiting for the archive lock): '{}' {} bytes", ms, waitMs, path,
                   bytes);

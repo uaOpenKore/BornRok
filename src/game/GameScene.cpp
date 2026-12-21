@@ -12194,14 +12194,22 @@ void GameScene::pumpNeighbourUpscale(Application& app) {
     for (StandbyMap& sm : standby_) {
         if (!sm.r || !sm.r->ready()) continue;
         const float cells = sm.beside ? standbyGap(sm) * 2.0f : 1e9f;
+        const auto t0 = std::chrono::steady_clock::now();
+        const char* did = nullptr;
         if (cells < 30.0f && !sm.r->upscaling()) {
             sm.r->startUpscale(app.vfs(), upscale::kPrioNeighbour);
+            did = "start";
             if (sm.r->upscaling()) log::info("upscale: neighbour '{}' {:.0f} cells away: its x2 queued", sm.name, cells);
         } else if (cells > 40.0f && sm.r->upscaling()) {
             sm.r->stopUpscale();
+            did = "stop";
             log::info("upscale: neighbour '{}' {} away: the rest of its x2 dropped from the queue", sm.name,
                       cells >= 1e8f ? std::string("not beside") : std::to_string(static_cast<int>(cells)) + " cells");
         }
+        // S. 21.12 log: "neighbour x2 174 ms" in one frame -- which call, which map
+        if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            did && ms >= 20.0)
+            log::info("upscale: neighbour '{}' x2 {} took {:.0f} ms on the game thread", sm.name, did, ms);
     }
 }
 
@@ -18863,6 +18871,7 @@ void GameScene::update(Application& app, double dt) {
         };
         requestName(plateGid_);
         if (attackTarget_ != hoveredGid_) requestName(attackTarget_);
+        prof::where("game: skill target");  // S. 21.12 log: 113-638 ms in "units hover" once each
         // Skill target-selection: while a single-target/ground skill is pending, the next world click
         // resolves it (cast on the unit/cell) instead of walking or attacking; Esc or the right button
         // cancels. Handled before the walk/attack routing so the click is consumed. The skill is armed
@@ -18880,6 +18889,7 @@ void GameScene::update(Application& app, double dt) {
             }
         }
         if (!in.mouseDown) leadSuppressedUntilUp_ = false;  // re-enable leading once the button lifts
+        prof::where("game: clicks");  // S. 21.12 log: 113-638 ms in "units hover" once each
         // Click-hold to LEAD the character toward the cursor, like dragging it around (S.: "курсор
         // как ведение"). While the left button stays held over walkable ground (no unit/UI/chat, not
         // attacking), keep the walk target glued to the cell under the pointer. Re-issue only when the
@@ -19104,6 +19114,7 @@ void GameScene::update(Application& app, double dt) {
             if (in.escape) followStop("Stopped following");
             else tickFollow();
         }
+        prof::where("game: attack upkeep");  // S. 21.12 log: 113-638 ms in "units hover" once each
         // Drive an in-progress skill chase: close on the target and fire the instant we're in range.
         if (pendingSkill_ && (in.escape || dead_)) pendingSkill_ = false;  // Esc / death aborts the chase
         tickPendingSkill();
@@ -19211,6 +19222,7 @@ void GameScene::update(Application& app, double dt) {
                 faceActor(best);
             }
         }
+        prof::where("game: auto pot + weight");  // S. 21.12 log: 113-638 ms in "units hover" once each
         // Auto-pot (#76): below the % threshold, use one item from the HP/SP basket at most every
         // 0.5s (S.). A non-empty basket = enabled; match a basket nameid to a bag item, CZ_USE_ITEM it.
         auto autoUse = [&](const std::vector<u16>& basket, i32 cur, i32 mx, int pct, double& last) {
@@ -19242,6 +19254,7 @@ void GameScene::update(Application& app, double dt) {
             activeStatus_.erase(35);
             activeStatus_.erase(36);
         }
+        prof::where("game: floor items");  // S. 21.12 log: 113-638 ms in "units hover" once each
         // Pick up the floor item we walked toward, once we're on or next to its cell. The server
         // replies with ZC_ITEM_DISAPPEAR (clears it) + ZC_ITEM_ADD (into the bag).
         if (pendingPickup_) {
@@ -19259,6 +19272,7 @@ void GameScene::update(Application& app, double dt) {
                 }
             }
         }
+        prof::where("game: item drag");  // S. 21.12 log: 113-638 ms in "units hover" once each
         // Item drag-and-drop (#61): a press on a bag/equip item becomes a drag once the cursor
         // moves; releasing resolves it — onto the equip window = wear, onto the bag = take off,
         // onto the map = drop (a stack opens the quantity dialog, a single drops immediately).
@@ -19396,6 +19410,7 @@ void GameScene::update(Application& app, double dt) {
                 dragActive_ = false;
             }
         }
+        prof::where("game: ping");  // S. 21.12 log: 113-638 ms in "units hover" once each
         // Only ping once we're actually IN-GAME. During Connecting/WaitAuth the very first packet the
         // map-server sees MUST be the 26-byte 0x009b map-login ALONE -- clif_guess_PacketVer checks the
         // whole receive buffer length against 26, so a tick pipelined right behind the login (on a map

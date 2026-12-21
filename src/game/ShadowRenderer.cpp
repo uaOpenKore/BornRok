@@ -64,7 +64,7 @@ bool ShadowRenderer::load(Application& app) {
     // vs_sprite3d, NOT vs_model: vs_model emits normal/tangent varyings fs_sprite3d doesn't read, so
     // that program fails to LINK on DX11 and shadows silently vanished (S. log). vs_sprite3d does the
     // same transform + exactly {v_texcoord0,v_color0}; its u_spriteBias nudge is zeroed at draw.
-    program_ = load_program(app.assetDir(), "vs_sprite3d", "fs_sprite3d");
+    program_ = acquire_program(app.assetDir(), "vs_sprite3d", "fs_sprite3d");
     if (!bgfx::isValid(program_)) {
         log::warn("ShadowRenderer: shader unavailable; no character shadows");
         return false;
@@ -101,7 +101,7 @@ void ShadowRenderer::destroy() {
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(fade_)) bgfx::destroy(fade_);
     if (bgfx::isValid(bias_)) bgfx::destroy(bias_);
-    if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(program_)) release_program(program_);
     tex_ = BGFX_INVALID_HANDLE;
     sampler_ = BGFX_INVALID_HANDLE;
     fade_ = BGFX_INVALID_HANDLE;

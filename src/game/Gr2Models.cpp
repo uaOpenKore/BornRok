@@ -95,7 +95,7 @@ void keyFlatBackground(Image& img) {
 }  // namespace
 
 bool Gr2Models::init(Application& app) {
-    program_ = load_program(app.assetDir(), "vs_model", "fs_model");
+    program_ = acquire_program(app.assetDir(), "vs_model", "fs_model");
     if (!bgfx::isValid(program_)) {
         log::warn("gr2: vs_model/fs_model program failed to load; 3D models disabled");
         return false;
@@ -143,7 +143,7 @@ void Gr2Models::destroy() {
     kill(ambient_); kill(fade_);
     if (bgfx::isValid(white_)) { bgfx::destroy(white_); white_ = BGFX_INVALID_HANDLE; }
     if (bgfx::isValid(flatNrm_)) { bgfx::destroy(flatNrm_); flatNrm_ = BGFX_INVALID_HANDLE; }
-    if (bgfx::isValid(program_)) { bgfx::destroy(program_); program_ = BGFX_INVALID_HANDLE; }
+    if (bgfx::isValid(program_)) { release_program(program_); program_ = BGFX_INVALID_HANDLE; }
 }
 
 const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsPath) {

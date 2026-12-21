@@ -3,6 +3,7 @@
 
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,53 @@ inline bgfx::ProgramHandle load_program(const std::string& baseDir,
     else
         log::error("render: createProgram {}+{} FAILED (profile '{}')", vsName, fsName, shader_profile_dir());
     return prog;
+}
+
+// One program per (vs, fs) for the whole client, counted: the per-map renderers (ground, models, water, grass, glow,
+// shadows) made their own each, ~200-350 createProgram a session, each standby map's on the game thread (S. 21.12
+// «шейдеры создаются заново для каждой карты»). release_program destroys it with the last user; a handle not from
+// here is destroyed at once.
+struct SharedProgram {
+    std::string key;
+    bgfx::ProgramHandle h = BGFX_INVALID_HANDLE;
+    int refs = 0;
+};
+inline std::mutex& shared_program_mutex() {
+    static std::mutex m;
+    return m;
+}
+inline std::vector<SharedProgram>& shared_programs() {
+    static std::vector<SharedProgram> v;
+    return v;
+}
+
+inline bgfx::ProgramHandle acquire_program(const std::string& baseDir, const std::string& vsName,
+                                           const std::string& fsName) {
+    const std::string key = vsName + "+" + fsName;
+    std::lock_guard lk(shared_program_mutex());
+    for (SharedProgram& p : shared_programs())
+        if (p.key == key) {
+            ++p.refs;
+            return p.h;
+        }
+    const bgfx::ProgramHandle h = load_program(baseDir, vsName, fsName);
+    if (bgfx::isValid(h)) shared_programs().push_back({key, h, 1});
+    return h;
+}
+
+inline void release_program(bgfx::ProgramHandle h) {
+    if (!bgfx::isValid(h)) return;
+    std::lock_guard lk(shared_program_mutex());
+    auto& v = shared_programs();
+    for (auto it = v.begin(); it != v.end(); ++it)
+        if (it->h.idx == h.idx) {
+            if (--it->refs <= 0) {
+                bgfx::destroy(it->h);
+                v.erase(it);
+            }
+            return;
+        }
+    bgfx::destroy(h);
 }
 
 } // namespace uaro

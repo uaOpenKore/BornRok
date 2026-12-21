@@ -86,10 +86,10 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     // u_spriteBias depth nudge is zeroed at draw time so the flat plane isn't pushed off its depth.
     // Dedicated water program (reflections). Fall back to the sprite shaders if it's missing so a
     // build without the new shaders still renders classic water (never worse than before). (#water)
-    program_ = load_program(app.assetDir(), "vs_water", "fs_water");
+    program_ = acquire_program(app.assetDir(), "vs_water", "fs_water");
     newShader_ = bgfx::isValid(program_);
     if (!newShader_) {
-        program_ = load_program(app.assetDir(), "vs_sprite3d", "fs_sprite3d");
+        program_ = acquire_program(app.assetDir(), "vs_sprite3d", "fs_sprite3d");
         if (bgfx::isValid(program_)) log::info("WaterRenderer: vs_water/fs_water missing -> classic sprite shader");
     }
     if (!bgfx::isValid(program_)) {
@@ -102,7 +102,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     const float waterY = -map.rsw.water().level * 0.1f;
     const u32 W = map.gnd.width(), H = map.gnd.height();
     if (W == 0 || H == 0 || map.ground.vertices.empty()) {
-        bgfx::destroy(program_);
+        release_program(program_);
         program_ = BGFX_INVALID_HANDLE;
         return false;
     }
@@ -115,7 +115,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     // is under every floor produce no qualifying cells, so they stay dry with no special-case.
     const auto& cubes = map.gnd.cubes();
     if (cubes.size() < static_cast<usize>(W) * H) {
-        bgfx::destroy(program_);
+        release_program(program_);
         program_ = BGFX_INVALID_HANDLE;
         return false;
     }
@@ -264,7 +264,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         log::info("WaterRenderer: no water. level={} threshold={} GND height range [{}..{}] "
                   "underwaterCells={} cellsWithTopTile={}",
                   level, threshold, minH, maxH, underCells, topCells);
-        bgfx::destroy(program_);
+        release_program(program_);
         program_ = BGFX_INVALID_HANDLE;
         return false;
     }
@@ -404,7 +404,7 @@ void WaterRenderer::destroy() {
     if (bgfx::isValid(reflParams_)) bgfx::destroy(reflParams_);
     if (bgfx::isValid(sky_)) bgfx::destroy(sky_);
     if (bgfx::isValid(rippleAnim_)) bgfx::destroy(rippleAnim_);
-    if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(program_)) release_program(program_);
     vbh_ = BGFX_INVALID_HANDLE;
     ibh_ = BGFX_INVALID_HANDLE;
     sampler_ = BGFX_INVALID_HANDLE;

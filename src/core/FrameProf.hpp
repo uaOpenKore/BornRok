@@ -85,9 +85,31 @@ namespace uaro::prof {
 // cheap marks along a frame's update; a watchdog thread names the last one when a frame runs past a second.
 inline std::atomic<const char*> g_where{"-"};
 inline std::atomic<int64_t> g_frameStartUs{0};  // 0 = between frames (steady clock, microseconds)
-inline void where(const char* w) { g_where.store(w, std::memory_order_relaxed); }
 inline int64_t nowUs() {
     return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
+// The time between the marks, this frame (game thread only): the hitch line names the longest parts of a long update
+// (S. 21.12: 20-30 ms updates with no asset loads, the cause not seen)
+inline constexpr int kSecMax = 64;
+inline const char* g_secName[kSecMax];
+inline int64_t g_secUs[kSecMax];
+inline int g_secN = 0;
+inline const char* g_secCur = nullptr;
+inline int64_t g_secT = 0;
+inline void where(const char* w) {
+    g_where.store(w, std::memory_order_relaxed);
+    const int64_t t = nowUs();
+    if (g_secCur && g_secN < kSecMax) g_secName[g_secN] = g_secCur, g_secUs[g_secN++] = t - g_secT;
+    g_secCur = w;
+    g_secT = t;
+}
+// a part that ENDS here (the updatePrefetch steps): its time since the last mark under its own name; the outer mark
+// goes on after it
+inline void done(const char* w) {
+    const int64_t t = nowUs();
+    if (g_secN < kSecMax) g_secName[g_secN] = w, g_secUs[g_secN++] = t - g_secT;
+    g_secT = t;
+}
+inline void sectionsReset() { g_secN = 0, g_secCur = nullptr; }
 }  // namespace uaro::prof

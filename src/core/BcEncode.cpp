@@ -26,7 +26,12 @@ void bc7EncodeLevel(const u8* rgba, u32 w, u32 h, u8* out) {
     bc7enc_compress_block_params p;
     bc7enc_compress_block_params_init(&p);
     bc7enc_compress_block_params_init_linear_weights(&p);  // sprites / UI: alpha and colour alike, no perceptual bias
-    p.m_uber_level = 1;  // ~235 ms a megapixel here (S. 20.12 bench), against ~8 s the upscale itself takes
+    // uber 0, 16 partitions, the mode 1/7 filterbank: 1.8-2.3x faster than uber 1 / 64 partitions for 0.4-0.5 dB PSNR
+    // (bench 21.12, 512x512 cut-out: 151 -> 65 ms smooth, 163 -> 90 ms noisy; 39.6 -> 39.1 dB). The BC7 of new maps'
+    // model textures was most of their background prepare: 169 s of thread time a session (S. 21.12 «оптимизация»)
+    p.m_uber_level = 0;
+    p.m_max_partitions = 16;
+    p.m_mode17_partition_estimation_filterbank = true;
     const u32 bw = std::max<u32>(1, (w + 3) / 4), bh = std::max<u32>(1, (h + 3) / 4);
     u8 blk[64];
     for (u32 by = 0; by < bh; ++by)

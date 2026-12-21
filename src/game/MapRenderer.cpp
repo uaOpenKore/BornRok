@@ -503,7 +503,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     }
     cellLight_ = std::move(prep->cellLight);
 
-    program_ = load_program(app.assetDir(), "vs_ground", "fs_ground");
+    program_ = acquire_program(app.assetDir(), "vs_ground", "fs_ground");
     if (!bgfx::isValid(program_))
         log::warn("MapRenderer: ground shader program unavailable (shaders not compiled?)");
 
@@ -1091,7 +1091,7 @@ void MapRenderer::destroy() {
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
-    if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(program_)) release_program(program_);
     if (bgfx::isValid(lightmap_)) bgfx::destroy(lightmap_);
     if (bgfx::isValid(lightmapSampler_)) bgfx::destroy(lightmapSampler_);
     if (bgfx::isValid(mapDim_)) bgfx::destroy(mapDim_);

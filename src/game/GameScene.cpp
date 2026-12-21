@@ -10883,6 +10883,7 @@ void GameScene::updatePrefetch(Application& app) {
         std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(), t = t0;
         std::string parts;
         void mark(const char* what) {
+            prof::done(what);  // the hitch line's longest parts (S. 21.12)
             const auto n = std::chrono::steady_clock::now();
             const double ms = std::chrono::duration<double, std::milli>(n - t).count();
             if (ms >= 1.0) {
@@ -11656,10 +11657,17 @@ void GameScene::placeNeighbors(Application& app) {
         }
         placeMsModels_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tm0).count();
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
-        log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}{}), docked {} cells closer by the "
-                  "walkable edges, raised {:.2f} (level by {}), {} of {} models left out as copies of ours",
-                  sm.srv, srv, p.dx, p.dz, how, sm.rot ? ", turned 180°" : "", dock, lift, levelBy, hiddenN,
-                  sm.hidden.size());
+        // only when it changed: every placing logged every neighbour again, up to 1700 lines a session (S. 21.12)
+        std::string line = srv + ' ' + std::to_string(std::lround(p.dx)) + ',' + std::to_string(std::lround(p.dz)) + ' ' +
+                           how + (sm.rot ? "r" : "") + ' ' + std::to_string(dock) + ' ' + std::to_string(std::lround(lift * 100.0f)) +
+                           ' ' + std::to_string(hiddenN) + '/' + std::to_string(sm.hidden.size());
+        if (std::string& last = nbPlaceLog_[sm.srv]; last != line) {
+            log::info("[seamless] neighbour '{}' drawn beside '{}' at {:.0f},{:.0f} cells ({}{}), docked {} cells closer by the "
+                      "walkable edges, raised {:.2f} (level by {}), {} of {} models left out as copies of ours",
+                      sm.srv, srv, p.dx, p.dz, how, sm.rot ? ", turned 180°" : "", dock, lift, levelBy, hiddenN,
+                      sm.hidden.size());
+            last = std::move(line);
+        }
     }
 }
 

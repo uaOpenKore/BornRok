@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "app/Application.hpp"
@@ -131,6 +134,14 @@ std::vector<u8> grassAtlasPixels() {
 
 // Mean colour over ALL pixels of a decoded texture (S.: the grass tone must equal the tile's average
 // of every pixel). Cheap — run once per ground texture at load.
+// each ground texture's mean colour, once a session by its name (S. 21.12: every map, standby ones too, summed all
+// pixels of every texture again -- 1k / 4k pack textures -- and logged it, 1500-2700 lines a session)
+struct AvgRgb {
+    float r, g, b;
+};
+std::mutex g_avgMu;
+std::unordered_map<std::string, AvgRgb> g_avgByName;
+
 void avgColor(const Image& img, float& ar, float& ag, float& ab) {
     ar = ag = ab = 0.0f;
     if (!img.valid()) return;
@@ -213,13 +224,26 @@ bool GrassRenderer::prepareClumps(const MapData& map, bool hasWater, std::vector
     for (usize ti = 0; ti < map.textures.size(); ++ti) {
         if (!map.textures[ti]) continue;
         float ar, ag, ab;
-        avgColor(*map.textures[ti], ar, ag, ab);
+        const std::string tname = ti < g.textures().size() ? g.textures()[ti] : std::string();
+        bool known = false;
+        if (!tname.empty()) {
+            std::lock_guard lk(g_avgMu);
+            if (const auto it = g_avgByName.find(tname); it != g_avgByName.end())
+                ar = it->second.r, ag = it->second.g, ab = it->second.b, known = true;
+        }
+        if (!known) {
+            avgColor(*map.textures[ti], ar, ag, ab);
+            if (!tname.empty()) {
+                std::lock_guard lk(g_avgMu);
+                g_avgByName[tname] = {ar, ag, ab};
+            }
+        }
         // Tint = the tile's EXACT mean colour (S.: match the average of all pixels, no brightening).
         const auto ch = [](float v) { return static_cast<u32>(std::clamp(v, 0.0f, 255.0f)); };
         texTint[ti] = ch(ar) | (ch(ag) << 8) | (ch(ab) << 16) | 0xff000000u;  // R | G<<8 | B<<16 | A<<24
         const bool gr = isGrassy(ar, ag, ab);
         if (gr) { grassy[ti] = true; ++grassyTex; }
-        if (ti < 20)
+        if (ti < 20 && !known)
             log::info("Grass: tex[{}] avg rgb=({},{},{}) grassy={}", ti,
                       static_cast<int>(ar), static_cast<int>(ag), static_cast<int>(ab), gr ? 1 : 0);
     }
@@ -380,10 +404,10 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
     // Instanced tufts (32 bytes each) where the GPU can; else the CPU-built crossed quads with vs_grass
     instanced_ = false;
     if (bgfxc::hasInstancing(bgfx::getCaps())) {
-        program_ = load_program(app.assetDir(), "vs_grass_inst", "fs_sprite3d");
+        program_ = acquire_program(app.assetDir(), "vs_grass_inst", "fs_sprite3d");
         instanced_ = bgfx::isValid(program_);
     }
-    if (!instanced_) program_ = load_program(app.assetDir(), "vs_grass", "fs_sprite3d");
+    if (!instanced_) program_ = acquire_program(app.assetDir(), "vs_grass", "fs_sprite3d");
     if (!bgfx::isValid(program_)) {
         log::warn("GrassRenderer: sprite shader unavailable; no grass");
         return false;
@@ -395,7 +419,7 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
         grassyTex = pre->grassyTex;
     } else if (!prepareClumps(map, hasWater, clumps_, grassyTex)) {
         clumps_.clear();
-        bgfx::destroy(program_); program_ = BGFX_INVALID_HANDLE; return false;
+        release_program(program_); program_ = BGFX_INVALID_HANDLE; return false;
     }
     const u32 W = map.gnd.width(), H = map.gnd.height();
     grassTex_ = makeGrassAtlas();  // 5 tuft variants side by side (UV picks one per clump)
@@ -580,7 +604,7 @@ void GrassRenderer::destroy() {
     if (bgfx::isValid(bias_)) bgfx::destroy(bias_);
     if (bgfx::isValid(wind_)) bgfx::destroy(wind_);
     if (bgfx::isValid(gfade_)) bgfx::destroy(gfade_);
-    if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(program_)) release_program(program_);
     if (bgfx::isValid(inst_)) bgfx::destroy(inst_);
     if (bgfx::isValid(unitVb_)) bgfx::destroy(unitVb_);
     if (bgfx::isValid(unitIb_)) bgfx::destroy(unitIb_);

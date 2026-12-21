@@ -407,6 +407,7 @@ int Application::run(const AppConfig& cfg) {
     while (platform_.pump(input_)) {
         const auto frameStart = std::chrono::steady_clock::now();
         prof::g_frameStartUs.store(prof::nowUs(), std::memory_order_relaxed);
+        prof::sectionsReset();
         prof::where("frame start");
 
         // While the OS has the title suspended (console sleep) OR the Android app is backgrounded
@@ -606,6 +607,21 @@ int Application::run(const AppConfig& cfg) {
                         } else {
                             gpu += gpu.empty() ? "no x2 tile" : ", no x2 tile";
                         }
+                    }
+                    // the longest parts between the marks (the update's sections), when the update itself was long
+                    if (ms(tUpd, tRender) >= 10.0) {
+                        int idx[prof::kSecMax];
+                        const int n = prof::g_secN;
+                        for (int i = 0; i < n; ++i) idx[i] = i;
+                        std::sort(idx, idx + n, [](int a, int b) { return prof::g_secUs[a] > prof::g_secUs[b]; });
+                        std::string parts;
+                        for (int k = 0; k < n && k < 4 && prof::g_secUs[idx[k]] >= 2000; ++k) {
+                            char b[96];
+                            std::snprintf(b, sizeof(b), "%s%s %.1f", parts.empty() ? "" : ", ", prof::g_secName[idx[k]],
+                                          prof::g_secUs[idx[k]] / 1000.0);
+                            parts += b;
+                        }
+                        if (!parts.empty()) gpu += " | longest: " + parts;
                     }
                     log::info("hitch: freeze {:.1f} ms (usual frame {:.1f} ms; pre {:.1f}, update {:.1f}, render {:.1f}, "
                               "present {:.1f}) | {} |{}{}",

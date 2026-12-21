@@ -29,10 +29,10 @@ bool LightGlowRenderer::load(Application& app) {
     // BEFORE load() on the first map (log: "156 glow(s)" prints before "vs_glow ok"), so the old
     // destroy() here wiped the 156 lights right after they were set -> lights_.empty() at render ->
     // no halos ever. Lights are map data; the program is a GPU resource. Keep them separate.
-    if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(program_)) release_program(program_);
     program_ = BGFX_INVALID_HANDLE;
     ready_ = false;
-    program_ = load_program(app.assetDir(), "vs_glow", "fs_glow");
+    program_ = acquire_program(app.assetDir(), "vs_glow", "fs_glow");
     if (!bgfx::isValid(program_)) {
         log::warn("LightGlowRenderer: glow shader unavailable -> dungeon light glows off");
         return false;
@@ -47,7 +47,7 @@ bool LightGlowRenderer::load(Application& app) {
 }
 
 void LightGlowRenderer::destroy() {
-    if (bgfx::isValid(program_)) bgfx::destroy(program_);
+    if (bgfx::isValid(program_)) release_program(program_);
     program_ = BGFX_INVALID_HANDLE;
     lights_.clear();
     ready_ = false;

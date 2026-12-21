@@ -1858,6 +1858,7 @@ private:
     };
     struct PopupPos { float x = 0.0f, y = 0.0f; bool placed = false; };
     std::unordered_map<int, PopupPos> popupPos_;
+    std::unordered_map<std::string, std::string> nbPlaceLog_;  // each neighbour's last placing line (logged on change)
     int draggingPopup_ = -1;                      // standalone dialog being dragged, or -1
     float popupGrabX_ = 0.0f, popupGrabY_ = 0.0f; // cursor offset from the dialog top-left
     bool windowsDirty_ = false;                   // a window moved/resized -> persist on mouse-up (S.)

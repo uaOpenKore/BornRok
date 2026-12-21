@@ -413,8 +413,8 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
 }
 
 bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep) {
-    program_ = load_program(app.assetDir(), "vs_model", "fs_model");
-    if (bgfxc::hasInstancing(bgfx::getCaps())) programInst_ = load_program(app.assetDir(), "vs_model_inst", "fs_model");
+    program_ = acquire_program(app.assetDir(), "vs_model", "fs_model");
+    if (bgfxc::hasInstancing(bgfx::getCaps())) programInst_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_model");
     if (!bgfx::isValid(program_)) {
         log::warn("ModelRenderer: model shader unavailable; objects not drawn");
         return false;
@@ -1235,8 +1235,8 @@ void ModelRenderer::destroy() {
     if (bgfx::isValid(flatNrm_)) bgfx::destroy(flatNrm_);  // was left behind on every map change
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(fade_)) bgfx::destroy(fade_);
-    if (bgfx::isValid(program_)) bgfx::destroy(program_);
-    if (bgfx::isValid(programInst_)) bgfx::destroy(programInst_);
+    if (bgfx::isValid(program_)) release_program(program_);
+    if (bgfx::isValid(programInst_)) release_program(programInst_);
     programInst_ = BGFX_INVALID_HANDLE;
     instScratch_.clear();
     instUsed_.clear();

@@ -32,6 +32,9 @@ Level level();
 // (WIN32 subsystem), this file is the only place the log survives. Call once at startup.
 void set_log_file(std::string_view path);
 
+// Lines are written on a background thread; this writes out whatever is still queued (crash handler, exit).
+void flush();
+
 // Raw sink — formats are expanded by the templated helpers below.
 void write(Level level, std::string_view message);
 

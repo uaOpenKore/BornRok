@@ -328,7 +328,7 @@ private:
         float gap = -1.0f;
         bool receding = false;
     };
-    double placeMsLift_ = 0.0, placeMsCopies_ = 0.0, placeMsModels_ = 0.0, placeMsPlace_ = 0.0, placeMsDock_ = 0.0;  // placeNeighbors' parts (log)
+    double placeMsLift_ = 0.0, placeMsCopies_ = 0.0, placeMsModels_ = 0.0, placeMsPlace_ = 0.0, placeMsDock_ = 0.0, placeMsWater_ = 0.0, placeMsLog_ = 0.0;  // placeNeighbors' parts (log)
     int standbyUploadTick_ = 0;    // frames since the last standby upload (kStandbyUploadEvery)
     std::string neighborsKey_;              // what placeNeighbors last placed (current + standby maps)
     // The rims rebuilt across the seams (S. 15.12, option 2): made on a worker for the current map and the ones beside

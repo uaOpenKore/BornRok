@@ -11411,15 +11411,17 @@ void GameScene::placeNeighbors(Application& app) {
             const auto t1 = std::chrono::steady_clock::now();
             s->startSeams();
             // S. 16.12 log: 220-265 ms frames right after the placing lines -- where does it go?
-            log::info("[seamless] placing took {} ms (world map {}, lift {}, dock+ {}, copies {}, models {}), seams start {} ms",
+            log::info("[seamless] placing took {} ms (world map {}, lift {}, dock {}, water {}, copies {}, models {}, log {}), "
+                      "seams start {} ms",
                       static_cast<int>(std::chrono::duration<double, std::milli>(t1 - t0).count()),
                       static_cast<int>(s->placeMsPlace_), static_cast<int>(s->placeMsLift_), static_cast<int>(s->placeMsDock_),
-                      static_cast<int>(s->placeMsCopies_), static_cast<int>(s->placeMsModels_),
+                      static_cast<int>(s->placeMsWater_), static_cast<int>(s->placeMsCopies_),
+                      static_cast<int>(s->placeMsModels_), static_cast<int>(s->placeMsLog_),
                       static_cast<int>(
                           std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count()));
         }
     } seamsAfter{this};
-    placeMsLift_ = placeMsCopies_ = placeMsModels_ = placeMsPlace_ = placeMsDock_ = 0.0;
+    placeMsLift_ = placeMsCopies_ = placeMsModels_ = placeMsPlace_ = placeMsDock_ = placeMsWater_ = placeMsLog_ = 0.0;
     for (auto& sm : standby_) sm.beside = false, sm.rot = false, sm.hidden.clear();
     renderer_.setOwnHidden({});
     if (standby_.empty() || !renderer_.ready() || !renderer_.data().gat) return;
@@ -11586,11 +11588,6 @@ void GameScene::placeNeighbors(Application& app) {
         int dock = 0;
         u8 ourSide = 0, theirSide = 0;
         const auto td = std::chrono::steady_clock::now();
-        struct DockMs {
-            double& acc;
-            std::chrono::steady_clock::time_point t0;
-            ~DockMs() { acc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
-        } dockMs{placeMsDock_, td};
         // A turned one lies edge to edge, whole (no seam is made with it); so does any beside a current map with no rim
         // (not on the world sheet: an interior, a dungeon -- no seam is cut there, startSeams leaves it all as loaded,
         // and docking moved the neighbour's uncut edge over our rooms, S. 20.12 payon_in02 + pay_arche).
@@ -11623,11 +11620,14 @@ void GameScene::placeNeighbors(Application& app) {
             } else if (alongX) t.x += ddx > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
             else t.z += ddz > 0 ? -static_cast<float>(dock) : static_cast<float>(dock);
         }
+        placeMsDock_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - td).count();
+        const auto tw = std::chrono::steady_clock::now();
         sm.offset = Mat4::translation(t);
         sm.beside = true;
         // Its own water level (S. 16.12: «пусть у соседа будет свой уровень воды, что бы сосед не влиял уровнем воды на
         // других» -- izlude beside a field showed no water at the field's level). Was one sea at ours (0.0.260).
         sm.r->setNeighborWaterY(std::nullopt);
+        placeMsWater_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tw).count();
         // Seam copies (uaRO Graphics' «двойная стена»): a field's painted copy of the town's wall by its edge and the
         // town's own wall drawn beside it -- the neighbour's copy of a file of ours by the seam left out.
         const auto tc = std::chrono::steady_clock::now();
@@ -11665,7 +11665,13 @@ void GameScene::placeNeighbors(Application& app) {
             // the current map's own models all stay (S. 15.12, 0.0.263: Izlude's bridge went where it spans the joint)
             (void)wn, (void)hn;
         }
-        placeMsModels_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tm0).count();
+        const auto tlog = std::chrono::steady_clock::now();
+        placeMsModels_ += std::chrono::duration<double, std::milli>(tlog - tm0).count();
+        struct LogMs {  // the line below (S. 21.12 log: 28 ms in "dock+" with dock, copies, models all 0)
+            double& acc;
+            std::chrono::steady_clock::time_point t0;
+            ~LogMs() { acc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+        } logMs{placeMsLog_, tlog};
         const usize hiddenN = static_cast<usize>(std::count(sm.hidden.begin(), sm.hidden.end(), u8{1}));
         // only when it changed: every placing logged every neighbour again, up to 1700 lines a session (S. 21.12)
         std::string line = srv + ' ' + std::to_string(std::lround(p.dx)) + ',' + std::to_string(std::lround(p.dz)) + ' ' +
@@ -17049,6 +17055,7 @@ bool GameScene::loadMapResponsive(Application& app, const std::string& name) {
     std::unique_ptr<MapPrep> prep = fut.get();
     const bool ok = prep && renderer_.finish(app, std::move(prep));
     if (ok) renderer_.startUpscale(app.vfs(), upscale::kPrioMap);  // the lazy x2 of the current map (S. 20.12)
+    app.markLiveLoading();  // a map load behind the loading screen: not a freeze in play (S. 21.12 log: 0.26-6 s lines)
     log::info("MapRenderer: '{}' loaded behind a live loading screen ({} ms, {} frame(s) drawn meanwhile)", name,
               static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()),
               frames);
@@ -18799,7 +18806,12 @@ void GameScene::update(Application& app, double dt) {
             }
             else
                 a.spriteTried = true;  // nothing to load (unknown view) -> don't spin on it
-            spawnLoadMs_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            const double unitMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            spawnLoadMs_ += unitMs;
+            // one unit's look taking a frame (S. 21.12 log: "game: units 236 ms" once): which one, on which path
+            if (unitMs >= 30.0)
+                log::info("game: unit {} look loaded on the game thread in {:.0f} ms ({} class {}, sprite '{}')",
+                          kv.first, unitMs, a.info.pc ? "player" : "unit", a.info.class_, a.spriteName);
             if (a.sprite.ready()) a.spriteTried = true;
             else {
                 a.spriteRetry.failed(time_);
@@ -18812,6 +18824,7 @@ void GameScene::update(Application& app, double dt) {
                               a.info.class_, kv.first, CharacterActor::probeSpriteFiles(app.vfs(), a.spriteName));
             }
         }
+        prof::where("game: units hover");
         // NOTE: no background preloading of effects/sprites/items/SFX (S. 2026-07-16: "убрать всю
         // предзагрузку — грузим лениво, держим в кеше"). Every asset now loads on first use and its
         // parsed/GPU result stays cached for the whole map-server session; the caches are freed only

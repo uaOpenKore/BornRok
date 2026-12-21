@@ -53,6 +53,7 @@ LONG WINAPI crashFilter(EXCEPTION_POINTERS* ep) {
         reinterpret_cast<const char*>(addr) - reinterpret_cast<const char*>(hm)) : 0ull;
     uaro::log::error("CRASH: exception 0x{:08x} at {} in '{}' +0x{:x} (BornRok {}) -- minidump BornRok_crash.dmp",
                      er ? static_cast<unsigned>(er->ExceptionCode) : 0u, addr, mod, off, UARO_VERSION_STR);
+    uaro::log::flush();  // lines are written on a thread: out to the disk before the process dies
     const std::string dmp = uaro::fs::data_dir() + "/BornRok_crash.dmp";
     if (HMODULE dbg = LoadLibraryA("dbghelp.dll")) {
         using Fn = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,

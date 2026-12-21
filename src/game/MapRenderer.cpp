@@ -479,10 +479,13 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     }
     prep->relief.clear();
     liftStats_ = prep->lift;
-    hasSea_ = false;  // up is -h: a corner above the level's number lies under the water (as WaterRenderer::decodeFrames)
+    // up is -h: a topped cell with a corner past (level - wave height) gets water -- WaterRenderer::load's own test
+    hasSea_ = false;
+    const float seaAt = map_.rsw.water().level - map_.rsw.water().waveHeight;
     for (const GndCube& c : map_.gnd.cubes()) {
+        if (c.tileUp < 0) continue;
         for (float h : c.height)
-            if (h > map_.rsw.water().level) { hasSea_ = true; break; }
+            if (h > seaAt) { hasSea_ = true; break; }
         if (hasSea_) break;
     }
 

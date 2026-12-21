@@ -1,6 +1,7 @@
 #include "game/WaterRenderer.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -86,6 +87,19 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     // u_spriteBias depth nudge is zeroed at draw time so the flat plane isn't pushed off its depth.
     // Dedicated water program (reflections). Fall back to the sprite shaders if it's missing so a
     // build without the new shaders still renders classic water (never worse than before). (#water)
+    // step times (S. 21.12 log: a neighbour's water 12-31 ms in one frame) -- logged when 8 ms or more
+    auto tLap = std::chrono::steady_clock::now();
+    double lapAll = 0.0;
+    std::string laps;
+    auto lap = [&](const char* what) {
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - tLap).count();
+        tLap = now;
+        lapAll += ms;
+        char b[48];
+        std::snprintf(b, sizeof(b), "%s%s %.1f", laps.empty() ? "" : ", ", what, ms);
+        laps += b;
+    };
     program_ = acquire_program(app.assetDir(), "vs_water", "fs_water");
     newShader_ = bgfx::isValid(program_);
     if (!newShader_) {
@@ -269,6 +283,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         return false;
     }
 
+    lap("program+mesh");
     animSpeed_ = map.rsw.water().animSpeed > 0 ? map.rsw.water().animSpeed : 3;
     const int type = std::clamp(map.rsw.water().type, 0, 7);
 
@@ -304,6 +319,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         return false;
     }
 
+    lap("frames");
     sampler_ = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
     reflSampler_ = bgfx::createUniform("s_refl", bgfx::UniformType::Sampler);  // reflection colour (slot 1)
     fade_ = bgfx::createUniform("u_spriteFade", bgfx::UniformType::Vec4);
@@ -326,10 +342,14 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     idx0_ = std::move(idx);
     cellIdx0_ = cellIdx_;
     strips0_ = strips_;
+    lap("upload");
 
     ready_ = true;
     stripsBuilt_ = false;
     setStripBlocks({});  // to the horizon on every side until told where other maps lie
+    lap("strips");
+    if (lapAll >= 8.0)
+        log::info("WaterRenderer: load {:.1f} ms ({}; {}x{} cells, {} quads)", lapAll, laps, W, H, verts.size() / 4);
     log::info("WaterRenderer: type {} ({} frames) at y={}, {} water cells on {}x{} + {} strips to the horizon "
               "(level={} GND height [{}..{}])",
               type, frames_.size(), waterY, verts.size() / 4 - edgeStrips, W, H, edgeStrips, level, minH, maxH);

@@ -111,9 +111,10 @@ struct Engine {
 Engine* g_engine = nullptr;
 bool g_gpuInstance = false;
 #if defined(UARO_UPSCALE_DML)
-// The DirectML engine: one session of the static 132x132 model (a 96 px tile + the 18 px the net crops per side).
-constexpr int kDmlTile = 96;
-constexpr int kDmlIn = kDmlTile + 2 * 18;  // == kPad below
+// The DirectML engine: two static models, a 96 px and a 64 px tile + the 18 px the net crops per side (132 / 100 in).
+// The game's frame leaves ~8 ms of GPU a frame on a 780M (S. 21.12): a 96 tile took 16-20 ms there, so the tile
+// steps down to 64 while tiles run long, like ncnn's (adaptTile), and back up to 96 when they are short.
+constexpr int kDmlTiles[2] = {96, 64};
 // OrtDmlApi's first entries (dml_provider_factory.h needs DirectML.h / d3d12.h; only these two are called)
 struct DmlDeviceOptions {
     std::uint32_t preference;  // OrtDmlPerformancePreference: 1 HighPerformance
@@ -131,9 +132,12 @@ struct Dml {
     void* lib = nullptr;
     const OrtApi* api = nullptr;
     OrtEnv* env = nullptr;
-    OrtSession* sess = nullptr;
+    struct Net {
+        int tile = 0;
+        OrtSession* sess = nullptr;
+        std::vector<float> in, out;  // 1x3x(tile+36)^2 -> 1x3x(2*tile)^2
+    } net[2];
     OrtMemoryInfo* mem = nullptr;
-    std::vector<float> in, out;
     std::string version;
 };
 Dml* g_dml = nullptr;
@@ -165,7 +169,8 @@ std::string libError() { const char* e = dlerror(); return e ? e : "?"; }
 void freeDml() {
     if (!g_dml) return;
     if (g_dml->api) {
-        if (g_dml->sess) g_dml->api->ReleaseSession(g_dml->sess);
+        for (auto& n : g_dml->net)
+            if (n.sess) g_dml->api->ReleaseSession(n.sess);
         if (g_dml->mem) g_dml->api->ReleaseMemoryInfo(g_dml->mem);
         if (g_dml->env) g_dml->api->ReleaseEnv(g_dml->env);
     }
@@ -173,10 +178,11 @@ void freeDml() {
     g_dml = nullptr;
 }
 
-// One tile through the session: g_dml->in (1x3x132x132) -> g_dml->out (1x3x192x192)
-bool runDml(std::string* why = nullptr) {
+// One tile through a session: n.in -> n.out
+bool runDml(Dml::Net& n, std::string* why = nullptr) {
     const OrtApi* api = g_dml->api;
-    const int64_t shape[4] = {1, 3, kDmlIn, kDmlIn};
+    const int64_t side = n.tile + 36;
+    const int64_t shape[4] = {1, 3, side, side};
     OrtValue* in = nullptr;
     OrtValue* out = nullptr;
     auto failed = [&](OrtStatus* st) {
@@ -187,13 +193,13 @@ bool runDml(std::string* why = nullptr) {
     };
     const char* inName = "Input1";
     const char* outName = "Eltwise4";
-    bool ok = !failed(api->CreateTensorWithDataAsOrtValue(g_dml->mem, g_dml->in.data(), g_dml->in.size() * sizeof(float),
+    bool ok = !failed(api->CreateTensorWithDataAsOrtValue(g_dml->mem, n.in.data(), n.in.size() * sizeof(float),
                                                           shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in)) &&
-              !failed(api->Run(g_dml->sess, nullptr, &inName, &in, 1, &outName, 1, &out));
+              !failed(api->Run(n.sess, nullptr, &inName, &in, 1, &outName, 1, &out));
     if (ok) {
         float* p = nullptr;
         ok = !failed(api->GetTensorMutableData(out, reinterpret_cast<void**>(&p))) && p;
-        if (ok) std::memcpy(g_dml->out.data(), p, g_dml->out.size() * sizeof(float));
+        if (ok) std::memcpy(n.out.data(), p, n.out.size() * sizeof(float));
     }
     if (out) api->ReleaseValue(out);
     if (in) api->ReleaseValue(in);
@@ -203,13 +209,14 @@ bool runDml(std::string* why = nullptr) {
 #if defined(_WIN32) && defined(UARO_UPSCALE_ML_TAG)
 // The exe's RCDATA (upscale_ml.rc, made by CMake) written out to dir, each file only when it differs from what the exe
 // carries (a newer exe brings a new tag = a new folder; an older client's files are left alone)
-constexpr int kResOrt = 7001, kResDml = 7002, kResModel = 7003;
+constexpr int kResOrt = 7001, kResDml = 7002, kResModel = 7003, kResModel64 = 7004;
 std::filesystem::path utf8Path(const std::string& s) { return std::filesystem::path(widen(s)); }  // (u8path: deprecated)
 bool writeOutResources(const std::string& dir, std::string& why) {
     std::error_code ec;
     std::filesystem::create_directories(utf8Path(dir), ec);
     const struct { int id; const char* name; } files[] = {
-        {kResOrt, "onnxruntime.dll"}, {kResDml, "DirectML.dll"}, {kResModel, "cunet_noise3_x2_132.onnx"}};
+        {kResOrt, "onnxruntime.dll"}, {kResDml, "DirectML.dll"}, {kResModel, "cunet_noise3_x2_132.onnx"},
+        {kResModel64, "cunet_noise3_x2_100.onnx"}};
     for (const auto& f : files) {
         HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(f.id), MAKEINTRESOURCEW(10));  // RT_RCDATA
         HGLOBAL g = r ? LoadResource(nullptr, r) : nullptr;
@@ -320,27 +327,33 @@ bool initDml(std::string& why, std::string& device) {
         ok = false;
 #endif
     }
-    if (ok) ok = !failed(api->CreateSession(d->env, widen(dir + "cunet_noise3_x2_132.onnx").c_str(), so, &d->sess), "model");
+    for (int k = 0; k < 2 && ok; ++k) {
+        auto& n = d->net[k];
+        n.tile = kDmlTiles[k];
+        const std::string file = "cunet_noise3_x2_" + std::to_string(n.tile + 36) + ".onnx";
+        ok = !failed(api->CreateSession(d->env, widen(dir + file).c_str(), so, &n.sess), "model");
+        n.in.assign(static_cast<usize>(3) * (n.tile + 36) * (n.tile + 36), 0.5f);
+        n.out.assign(static_cast<usize>(3) * n.tile * 2 * n.tile * 2, 0.0f);
+    }
     if (so) api->ReleaseSessionOptions(so);
     if (ok) ok = !failed(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &d->mem), "memory info");
     if (!ok) {
         freeDml();
         return false;
     }
-    d->in.assign(static_cast<usize>(3) * kDmlIn * kDmlIn, 0.5f);
-    d->out.assign(static_cast<usize>(3) * kDmlTile * 2 * kDmlTile * 2, 0.0f);
     // the first runs compile the graph for the GPU: done here, timed
     const auto t0 = std::chrono::steady_clock::now();
     std::string runWhy;
-    for (int i = 0; i < 3 && ok; ++i) ok = runDml(&runWhy);
+    for (int i = 0; i < 6 && ok; ++i) ok = runDml(d->net[i & 1], &runWhy);
     if (!ok) {
         why = "first run: " + runWhy;
         freeDml();
         return false;
     }
     device = "DirectML, onnxruntime " + d->version;
-    log::info("upscale: DirectML ready in {:.0f} ms (3 warm-up tiles of {} px)",
-              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), kDmlTile);
+    log::info("upscale: DirectML ready in {:.0f} ms (3 warm-up tiles each of {} and {} px)",
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), kDmlTiles[0],
+              kDmlTiles[1]);
     return true;
 }
 #endif
@@ -472,7 +485,7 @@ static void adaptTile(double ms) {
 #endif
 static int tileNow() {
 #if defined(UARO_UPSCALE_DML)
-    if (g_dml) return kDmlTile;
+    if (g_dml) return g_tile.load(std::memory_order_relaxed) >= kDmlTiles[0] ? kDmlTiles[0] : kDmlTiles[1];
 #endif
 #if defined(CLIENT_WITH_UPSCALE)
     return g_tile.load(std::memory_order_relaxed);
@@ -485,31 +498,36 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
 #if defined(CLIENT_WITH_UPSCALE)
 #if defined(UARO_UPSCALE_DML)
     if (g_dml && rgba && w > 0 && h > 0) {
-        // DirectML: every tile one shape (96 px + its 18 px context), the image's edge pixels repeated past it
+        // DirectML: tiles of the two static shapes (a band takes the size of the moment), the image's edge pixels
+        // repeated past it
         const int ow = w * kNet, oh = h * kNet;
         out.assign(static_cast<usize>(ow) * oh * 4, 255);
-        const usize plane = static_cast<usize>(kDmlIn) * kDmlIn;
-        const int outW = kDmlTile * kNet;
-        for (int y0 = 0; y0 < h; y0 += kDmlTile) {
-            for (int x0 = 0; x0 < w; x0 += kDmlTile) {
+        for (int y0 = 0, band = 0; y0 < h; y0 += band) {
+            Dml::Net& n = g_dml->net[g_tile.load(std::memory_order_relaxed) >= kDmlTiles[0] ? 0 : 1];
+            const int side = n.tile + 2 * kPad;
+            const usize plane = static_cast<usize>(side) * side;
+            const int outW = n.tile * kNet;
+            band = n.tile;
+            for (int x0 = 0; x0 < w; x0 += n.tile) {
                 if (mayGo && !mayGo()) return false;
-                const int tw = std::min(kDmlTile, w - x0), th = std::min(kDmlTile, h - y0);
+                const auto t0 = std::chrono::steady_clock::now();
+                const int tw = std::min(n.tile, w - x0), th = std::min(n.tile, h - y0);
                 for (int c = 0; c < 3; ++c)
-                    for (int yy = 0; yy < kDmlIn; ++yy) {
+                    for (int yy = 0; yy < side; ++yy) {
                         const int sy = std::clamp(y0 - kPad + yy, 0, h - 1);
                         const u8* row = rgba + static_cast<usize>(sy) * w * 4;
-                        float* dst = g_dml->in.data() + c * plane + static_cast<usize>(yy) * kDmlIn;
-                        for (int xx = 0; xx < kDmlIn; ++xx)
+                        float* dst = n.in.data() + c * plane + static_cast<usize>(yy) * side;
+                        for (int xx = 0; xx < side; ++xx)
                             dst[xx] = row[std::clamp(x0 - kPad + xx, 0, w - 1) * 4 + c] * (1.0f / 255.0f);
                     }
                 std::string why;
-                if (!runDml(&why)) {
+                if (!runDml(n, &why)) {
                     static std::atomic<int> warned{0};
                     if (warned.fetch_add(1) < 3) log::warn("upscale: DirectML tile failed: {}", why);
                     return false;
                 }
                 for (int c = 0; c < 3; ++c) {
-                    const float* src0 = g_dml->out.data() + static_cast<usize>(c) * outW * outW;
+                    const float* src0 = n.out.data() + static_cast<usize>(c) * outW * outW;
                     for (int yy = 0; yy < th * kNet; ++yy) {
                         const float* src = src0 + static_cast<usize>(yy) * outW;
                         u8* dst = out.data() + (static_cast<usize>(y0 * kNet + yy) * ow + x0 * kNet) * 4 + c;
@@ -517,6 +535,7 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
                             dst[xx * 4] = static_cast<u8>(std::clamp(src[xx] * 255.0f + 0.5f, 0.0f, 255.0f));
                     }
                 }
+                adaptTile(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
             }
         }
         bool opaque = true;

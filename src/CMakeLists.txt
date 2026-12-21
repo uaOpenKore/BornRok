@@ -445,14 +445,15 @@ if(_upscale_on AND WIN32 AND CLIENT_UPSCALE_DML AND NOT CMAKE_GENERATOR_PLATFORM
     file(REMOVE_RECURSE "${_upscale_ml_dir}/x")
     file(REMOVE "${_upscale_ml_dir}/ort.nupkg" "${_upscale_ml_dir}/dml.nupkg")  # 200 MB of other arches / pdbs
   endif()
-  file(COPY_FILE "${UARO_CLIENT_ROOT}/assets/upscale/cunet_noise3_x2_132.onnx"
-       "${_upscale_ml_dir}/cunet_noise3_x2_132.onnx" ONLY_IF_DIFFERENT)
+  foreach(_m cunet_noise3_x2_132.onnx cunet_noise3_x2_100.onnx)  # the 96 and the 64 px tile
+    file(COPY_FILE "${UARO_CLIENT_ROOT}/assets/upscale/${_m}" "${_upscale_ml_dir}/${_m}" ONLY_IF_DIFFERENT)
+  endforeach()
   target_compile_definitions(client_upscale PRIVATE UARO_UPSCALE_ML_TAG="ort${_ort_ver}-dml${_dml_ver}")
-  # IDs as Upscaler.cpp's kResOrt / kResDml / kResModel
+  # IDs as Upscaler.cpp's kResOrt / kResDml / kResModel / kResModel64
   file(TO_CMAKE_PATH "${_upscale_ml_dir}" _mlp)
   file(WRITE "${CMAKE_BINARY_DIR}/upscale_ml.rc"
        "7001 RCDATA \"${_mlp}/onnxruntime.dll\"\n7002 RCDATA \"${_mlp}/DirectML.dll\"\n"
-       "7003 RCDATA \"${_mlp}/cunet_noise3_x2_132.onnx\"\n")
+       "7003 RCDATA \"${_mlp}/cunet_noise3_x2_132.onnx\"\n7004 RCDATA \"${_mlp}/cunet_noise3_x2_100.onnx\"\n")
   message(STATUS "Lazy upscale: DirectML runtime from ${_upscale_ml_dir}, embedded in the exe")
 endif()
 

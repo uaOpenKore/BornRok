@@ -58,6 +58,8 @@ public:
     // Path to a card's illustration derived from the DROPPING MONSTER's sprite (cardbmp/ill_<sprite>_card
     // .bmp), which is how the real files are named; "" if the card isn't in the mob_db-derived table.
     std::string cardIllustPath(u32 id) const;
+    // cardbmp/<Korean card name>.bmp (classic cards in the texture packs: 루나틱카드), or empty.
+    std::string cardIllustKrPath(u32 id) const;
 
     // Multi-line item description ("^000088An HP recovery item...") for an id, or "" if unknown.
     // Colour codes (^RRGGBB) are kept; the caller strips/uses them. Lines joined with '\n'.

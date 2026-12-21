@@ -13,6 +13,7 @@
 #include "core/Lang.hpp"
 #include "core/Log.hpp"
 #include "resource/CardIllust.hpp"
+#include "resource/CardIllustKr.hpp"
 #include "resource/Vfs.hpp"
 
 namespace uaro {
@@ -374,6 +375,13 @@ std::string ItemDb::cardIllustPath(u32 id) const {
     // base sprite from the mob_db-derived table; the file is cardbmp/ill_<sprite>_card.bmp.
     if (const char* spr = cardIllustSprite(id))
         return "data/texture/" + kUiDir + "/cardbmp/ill_" + spr + "_card.bmp";
+    return {};
+}
+
+std::string ItemDb::cardIllustKrPath(u32 id) const {
+    // the classic cards are named after the Korean card name, underscores dropped (Lunatic Card 4006 ->
+    // cardbmp/루나틱카드.bmp; S. 22.12); CardIllustKr.cpp from tools/gen_card_illust_kr.py
+    if (const char* kr = cardIllustKr(id)) return "data/texture/" + kUiDir + "/cardbmp/" + kr + ".bmp";
     return {};
 }
 

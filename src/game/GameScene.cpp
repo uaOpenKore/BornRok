@@ -12928,6 +12928,7 @@ const ui::UiImage* GameScene::itemCollection(Application& app, u32 nameid) {
         std::vector<std::string> ps;
         for (std::string path : {app.itemDb().cardIllustPath(nameid),    // real cardbmp/ill_<mob>_card (cards only)
                                  noIll,                                  // HD pack: cardbmp/<mob>_card
+                                 app.itemDb().cardIllustKrPath(nameid),  // cardbmp/<Korean card name>
                                  app.itemDb().collectionPath(nameid),    // classic <유저인터페이스>/collection/
                                  app.itemDb().collectionPathHd(nameid),  // HD-pack flat data/texture/collection/
                                  app.itemDb().cardImagePath(nameid)})

@@ -144,8 +144,7 @@ struct Mat4 {
     // General 4x4 inverse (cofactor method). Returns identity if singular. Used to
     // unproject screen clicks back into the world for click-to-move.
     Mat4 inverse() const {
-        const f32* m = this->m;
-        f32 inv[16];
+        f32 inv[16];  // the cofactors read the member m[] directly (a local `m` shadowed it: MSVC C4458)
         inv[0] = m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10];
         inv[4] = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10];
         inv[8] = m[4]*m[9]*m[15] - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9];

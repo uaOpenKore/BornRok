@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <atomic>
 #include <random>
 #include <string>
+#include <thread>
 
 #include "platform/FileSystem.hpp"
 
@@ -34,11 +36,19 @@ inline std::filesystem::path path(const std::string& login) {
 
 inline void beat(const std::string& login) {
     if (login.empty()) return;
-    std::error_code ec;
-    const auto p = path(login);
-    std::filesystem::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
-    f << now() << ' ' << token() << '\n';
+    // On a thread (S. 21.12 log: 255 and 572 ms game-thread freezes in this write while the disk was busy with the
+    // texture caches); one at a time -- a beat still writing makes the next one wait its turn 5 s later.
+    static std::atomic<bool> busy{false};
+    if (busy.exchange(true)) return;
+    std::thread([p = path(login), stamp = now()]() {
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+        {
+            std::ofstream f(p, std::ios::trunc);
+            f << stamp << ' ' << token() << '\n';
+        }
+        busy.store(false);
+    }).detach();
 }
 
 inline void clear(const std::string& login) {

@@ -637,11 +637,20 @@ struct Service::Impl {
     usize historyBytes = 0;
     usize historyJobs = 0;
     bool historyFullLogged = false;
-    static constexpr usize kHistoryMaxBytes = 768ull << 20;  // sources kept in RAM for it
+    // sources kept in RAM for it: a 16th of the machine's memory, 512 MB to 4 GB (S. 21.12 log: 768 MB ran full on a
+    // 32 GB PC)
+    static usize historyMaxBytes() {
+        static const usize v = [] {
+            const i64 kb = readMemInfo().totalKb;
+            const u64 b = kb > 0 ? static_cast<u64>(kb) * 1024 / 16 : 768ull << 20;
+            return static_cast<usize>(std::clamp<u64>(b, 512ull << 20, 4ull << 30));
+        }();
+        return v;
+    }
     // a dropped job -> the history (under mu); false: not kept (full, unnamed, the x2 off)
     bool toHistory(Job& j) {
         if (j.key == 0 || j.group == kHistory || j.group == kUi) return false;
-        if (historyBytes + j.rgba.size() > kHistoryMaxBytes) {
+        if (historyBytes + j.rgba.size() > historyMaxBytes()) {
             if (!historyFullLogged) log::info("upscale: session history full ({} MB of sources): the rest dropped",
                                               historyBytes >> 20);
             historyFullLogged = true;

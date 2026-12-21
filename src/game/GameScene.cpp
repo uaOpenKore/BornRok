@@ -8736,6 +8736,14 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeGuildName(rx.data(), rx.size(), id, name)) {
                     guildId_ = id;
                     if (guildInfo_.name.empty()) guildInfo_.name = name;
+                    // its emblem id rides along (guildID.L emblemID.L): our own emblem asked for at login, not only
+                    // when the guild window asks for the guild info (S. 21.12 «эмблема своей гильдии грузится только
+                    // если я открываю окно гильдии»)
+                    if (rx.size() >= 10) {
+                        const u32 emblem = static_cast<u32>(rx[6]) | (static_cast<u32>(rx[7]) << 8) |
+                                           (static_cast<u32>(rx[8]) << 16) | (static_cast<u32>(rx[9]) << 24);
+                        if (id != 0 && emblem != 0) requestGuildEmblem(app, id, emblem);
+                    }
                 }
                 break;
             }

@@ -16933,7 +16933,9 @@ void GameScene::spawnMapEffects(Application& app) {
             // reads correctly without a bespoke frame-sequence loop. (#32, exe RE — docs/exe-fire-effects.md)
             if (const FxSeq* sq = effectFxSeq(e.id)) {
                 const float sx = hw - e.pos[0] * 0.1f, sz = e.pos[2] * 0.1f + hh;
-                mapStrFx_.push_back({Vec3{sx, -e.pos[1] * 0.1f, sz}, sq->frames[0]});
+                // a start of its own in the loop, from its place (the same each visit): the bubbles rise apart
+                const float hs = std::sin(sx * 12.9898f + sz * 78.233f + e.pos[1] * 3.17f) * 43758.5453f;
+                mapStrFx_.push_back({Vec3{sx, -e.pos[1] * 0.1f, sz}, sq->frames[0], hs - std::floor(hs)});
                 continue;
             }
             // Other RSW effect ids that map to a .str (via the exe EFFECTID table) loop in place
@@ -20872,7 +20874,7 @@ void GameScene::render(Application& app) {
             for (const MapStrFx& fx : mapStrFx_) {
                 if (StrEffect* e = skillEffect(app, fx.name)) {
                     const double dur = e->duration();
-                    e->render(pass, fx.pos, dur > 0.0 ? std::fmod(time_, dur) : time_);
+                    e->render(pass, fx.pos, dur > 0.0 ? std::fmod(time_ + fx.phase * dur, dur) : time_);
                 }
             }
             // Flat ground shadows under every character, drawn before the billboards so

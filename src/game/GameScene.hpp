@@ -1095,7 +1095,9 @@ private:
     std::set<u32> dynBlocked_;                          // cells the server blocked at runtime (Ice Wall,
                                                         // 0x192), key = (y<<16)|x; makes cellWalkable false
     std::vector<WarpUnit> mapEffects_;                  // RSW effect sprites (torch flames, ...)
-    struct MapStrFx { Vec3 pos; const char* name; };   // RSW .str effects (looped in place), #32
+    // RSW .str effects (looped in place), #32; phase: where in its loop it starts, a share of its duration (the
+    // underwater bubbles each their own, S. 21.12 «все синхронно работают»)
+    struct MapStrFx { Vec3 pos; const char* name; float phase = 0.0f; };
     std::vector<MapStrFx> mapStrFx_;
     std::unordered_map<u32, std::string> names_;       // gid -> name (from ZC_ACK_REQNAME)
     std::unordered_map<u32, std::string> charNames_;   // char id -> name (0x194): forgers / brewers of items

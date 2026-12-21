@@ -69,6 +69,7 @@ struct Load {
     // The GPU time a frame leaves free (ms): the frame interval (vsync step) minus the game's own GPU time, both
     // averaged; tiles go into it (S. 20.12: «апскейл в окне считает запас по видеокарте, а не по FPS»). <0: unknown
     std::atomic<float> gpuFreeMs{-1.0f};
+    std::atomic<float> gameGpuMs{-1.0f};  // the game's own GPU time a frame, averaged (tile frames left out); <0: unknown
     std::atomic<u64> tileFrame{0};       // the frame the last tile ran in: the game's GPU time is taken from the others
                                          // (a tile on the GPU at the same time stretches the game's own timers)
     std::atomic<float> lastTileMs{0.0f};  // how long the last tile took (the hitch line, S. 21.12)

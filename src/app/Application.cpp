@@ -528,6 +528,7 @@ int Application::run(const AppConfig& cfg) {
             upscale::load().headroom.store(avg * 1000.0 < frameMs / 0.95, std::memory_order_relaxed);
             upscale::load().gpuFreeMs.store(gpuAvg < 0.0 ? -1.0f : static_cast<float>(frameMs - gpuAvg),
                                             std::memory_order_relaxed);
+            upscale::load().gameGpuMs.store(static_cast<float>(gpuAvg), std::memory_order_relaxed);
             prevEnd = now;
         }
         upscale::load().frames.fetch_add(1, std::memory_order_relaxed);  // the lazy x2: one tile per frame

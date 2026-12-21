@@ -20005,7 +20005,11 @@ void GameScene::render(Application& app) {
             refl.alpha = 0.5f;
             refl.ripple = refl.mode == 2 ? 0.0015f : 0.00075f;  // ~5% of the initial 0.03/0.015
         }
-        renderer_.pumpUploads();  // the map textures load() deferred, a budget per frame
+        {   // the map textures load() deferred, a budget per frame: 24 MB while the GPU has room, 4 MB while the game's own
+            // GPU work fills most of a 60 Hz frame (S. 21.12 «да»: on a 780M prt_in's 175 relief maps went up beside 60-90 ms GPU frames)
+            const float gpuMs = upscale::load().gameGpuMs.load(std::memory_order_relaxed);
+            renderer_.pumpUploads(gpuMs > 12.0f ? (4ull << 20) : (24ull << 20));  // 12 ms: ~3/4 of a 60 Hz frame
+        }
         // Water is drawn after the units (below), not with the map: depth-tested against the sprites,
         // the surface covers the legs of anyone standing in it (S.: "мобы и чары ходят по воде, а не по
         // земле в воде"). Sprites discard transparent texels, so the water is cut only by the body.

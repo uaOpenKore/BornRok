@@ -415,9 +415,10 @@ endif()
 add_library(uaro::upscale ALIAS client_upscale)
 
 # DirectML for the upscale on Windows x64 (S. 21.12: 4.5-4.9 ms a tile on a 780M against ~13-14 ms on ncnn Vulkan).
-# ONNX Runtime is loaded at run time from <exe dir>/ml/ (onnxruntime.dll, DirectML.dll, the ONNX model); without
-# those files the client keeps ncnn Vulkan. The two DLLs come from the official NuGet packages (hash-checked), once
-# per build dir; only the C API header is in the tree (third_party/onnxruntime, MIT).
+# Only the exe is handed out (S. 21.12 «никаких доп папок»): onnxruntime.dll, DirectML.dll and the ONNX model go INTO
+# the exe as RCDATA resources; the client writes them out to <data dir>/cache/ml/<tag>/ and loads them from there.
+# The two DLLs come from the official NuGet packages (hash-checked), once per build dir; only the C API header is in
+# the tree (third_party/onnxruntime, MIT). Without them the client keeps ncnn Vulkan.
 set(_upscale_ml_dir "")
 option(CLIENT_UPSCALE_DML "Windows x64: the upscale on DirectML (ONNX Runtime beside the exe)" ON)
 if(_upscale_on AND WIN32 AND CLIENT_UPSCALE_DML AND NOT CMAKE_GENERATOR_PLATFORM MATCHES "ARM64|arm64"
@@ -446,7 +447,13 @@ if(_upscale_on AND WIN32 AND CLIENT_UPSCALE_DML AND NOT CMAKE_GENERATOR_PLATFORM
   endif()
   file(COPY_FILE "${UARO_CLIENT_ROOT}/assets/upscale/cunet_noise3_x2_132.onnx"
        "${_upscale_ml_dir}/cunet_noise3_x2_132.onnx" ONLY_IF_DIFFERENT)
-  message(STATUS "Lazy upscale: DirectML runtime in ${_upscale_ml_dir} (copied to <exe>/ml)")
+  target_compile_definitions(client_upscale PRIVATE UARO_UPSCALE_ML_TAG="ort${_ort_ver}-dml${_dml_ver}")
+  # IDs as Upscaler.cpp's kResOrt / kResDml / kResModel
+  file(TO_CMAKE_PATH "${_upscale_ml_dir}" _mlp)
+  file(WRITE "${CMAKE_BINARY_DIR}/upscale_ml.rc"
+       "7001 RCDATA \"${_mlp}/onnxruntime.dll\"\n7002 RCDATA \"${_mlp}/DirectML.dll\"\n"
+       "7003 RCDATA \"${_mlp}/cunet_noise3_x2_132.onnx\"\n")
+  message(STATUS "Lazy upscale: DirectML runtime from ${_upscale_ml_dir}, embedded in the exe")
 endif()
 
 # audio: SFX + BGM (#103) on plain SDL3 core audio + vendored dr_wav/dr_mp3 (single-header,
@@ -723,12 +730,9 @@ add_custom_command(TARGET UaRO POST_BUILD
   COMMENT "Copying fonts next to UaRO"
   VERBATIM)
 
-# The upscale's DirectML runtime (Windows x64): ml/ next to the exe (see CLIENT_UPSCALE_DML)
+# The upscale's DirectML runtime (Windows x64): inside the exe as resources (see CLIENT_UPSCALE_DML)
 if(_upscale_ml_dir)
-  add_custom_command(TARGET UaRO POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${_upscale_ml_dir}" "$<TARGET_FILE_DIR:UaRO>/ml"
-    COMMENT "Copying the upscale's DirectML runtime next to UaRO"
-    VERBATIM)
+  target_sources(UaRO PRIVATE "${CMAKE_BINARY_DIR}/upscale_ml.rc")
 endif()
 
 # UI text tables (i18n, #104): texts/<Language>.cfg next to the exe; base_dir() finds them.
@@ -957,9 +961,6 @@ if(MSVC AND NOT CLIENT_XBOX)
       COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:UaRO>" "${_msix_layout}/BornRok.exe"
       COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/AppxManifest.xml" "${_msix_layout}/AppxManifest.xml"
       COMMAND ${CMAKE_COMMAND} -E copy_directory "${UARO_CLIENT_ROOT}/uwp/Assets" "${_msix_layout}/Assets"
-      # the upscale's DirectML runtime (x64; an empty dir elsewhere -> nothing copied)
-      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:UaRO>/ml"
-      COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:UaRO>/ml" "${_msix_layout}/ml"
       # Bake the game-data packs into the MSIX just like the Steam/console packages (S. 2026-07-27:
       # "контент в MSIX собирался вместе с пакетом"). Client/content/*.zip|.grf are copied to
       # <pkg>/content/, and the client mounts every pack there at runtime (Application mountGameData

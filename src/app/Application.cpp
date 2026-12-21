@@ -208,7 +208,7 @@ int Application::run(const AppConfig& cfg) {
 #endif
     texcache::global().open((std::filesystem::path(fs::data_dir()) / "cache" / "warm" / "tex").string(), kTexCacheLimit);
     // the lazy x2 upscale's own cache (S. 20.12): never ages out, its size in Settings
-    upscale::g_runtimeDir = fs::base_dir();  // ml/ (DirectML) beside the exe
+    upscale::g_runtimeDir = fs::data_dir();  // cache/ml/: the DirectML runtime the exe carries is written out there
     if (upscale::available())
         upscale::Service::get().open((std::filesystem::path(fs::data_dir()) / "cache" / "upscale").string(),
                                      static_cast<u64>(upscaleCacheGb_) << 30);

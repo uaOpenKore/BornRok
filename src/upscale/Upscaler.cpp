@@ -36,6 +36,8 @@
 #include <dlfcn.h>
 #endif
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include "onnxruntime_c_api.h"
 #endif
 #endif
@@ -198,15 +200,73 @@ bool runDml(std::string* why = nullptr) {
     return ok;
 }
 
+#if defined(_WIN32) && defined(UARO_UPSCALE_ML_TAG)
+// The exe's RCDATA (upscale_ml.rc, made by CMake) written out to dir, each file only when it differs from what the exe
+// carries (a newer exe brings a new tag = a new folder; an older client's files are left alone)
+constexpr int kResOrt = 7001, kResDml = 7002, kResModel = 7003;
+bool writeOutResources(const std::string& dir, std::string& why) {
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+    const struct { int id; const char* name; } files[] = {
+        {kResOrt, "onnxruntime.dll"}, {kResDml, "DirectML.dll"}, {kResModel, "cunet_noise3_x2_132.onnx"}};
+    for (const auto& f : files) {
+        HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(f.id), MAKEINTRESOURCEW(10));  // RT_RCDATA
+        HGLOBAL g = r ? LoadResource(nullptr, r) : nullptr;
+        const char* data = g ? static_cast<const char*>(LockResource(g)) : nullptr;
+        const usize size = r ? SizeofResource(nullptr, r) : 0;
+        if (!data || size == 0) {
+            why = std::string("the exe carries no ") + f.name;
+            return false;
+        }
+        const auto path = std::filesystem::u8path(dir + f.name);
+        bool same = false;
+        if (std::filesystem::file_size(path, ec) == size && !ec) {
+            std::ifstream in(path, std::ios::binary);
+            std::vector<char> have(size);
+            same = in.read(have.data(), static_cast<std::streamsize>(size)) && std::memcmp(have.data(), data, size) == 0;
+        }
+        if (same) continue;
+        const auto tmp = std::filesystem::u8path(dir + f.name + ".part");
+        {
+            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            out.write(data, static_cast<std::streamsize>(size));
+            if (!out) {
+                why = std::string("could not write ") + f.name;
+                return false;
+            }
+        }
+        std::filesystem::rename(tmp, path, ec);  // in use by another window: that one is the same file anyway
+        if (ec) {
+            std::filesystem::remove(tmp, ec);
+            if (!std::filesystem::exists(path)) {
+                why = std::string("could not place ") + f.name;
+                return false;
+            }
+        }
+        log::info("upscale: {} written out ({:.1f} MB)", f.name, size / 1048576.0);
+    }
+    return true;
+}
+#endif
+
 bool initDml(std::string& why, std::string& device) {
     std::string dir = g_runtimeDir;
     if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+#if defined(_WIN32) && defined(UARO_UPSCALE_ML_TAG)
+    dir += "cache/ml/" UARO_UPSCALE_ML_TAG "/";
+    if (!writeOutResources(dir, why)) return false;
+#elif defined(UARO_UPSCALE_ORT_TEST)
     dir += "ml/";
+#else
+    why = "built without the DirectML runtime";
+    (void)device;
+    return false;
+#endif
     auto* d = new Dml;
     g_dml = d;
     d->lib = openLib(dir + kOrtLib);
     if (!d->lib) {
-        why = std::string("no ml/") + kOrtLib + " beside the exe (" + libError() + ")";
+        why = std::string("could not load ") + kOrtLib + " (" + libError() + ")";
         freeDml();
         return false;
     }

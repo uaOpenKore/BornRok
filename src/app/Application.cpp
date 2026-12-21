@@ -13,8 +13,11 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <sstream>
+#include <string>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -1295,16 +1298,10 @@ void Application::applyVideo() {
 }
 
 void Application::saveConfig() const {
-#if defined(CLIENT_CONSOLE)
-    // Consoles: serialise into a blob and hand it to the OS save container via ConsoleServices
-    // (the dedicated per-platform storage), instead of a loose file. (console-port-prep)
+    // Serialised into a string first: consoles hand it to the OS save container via ConsoleServices (console-port-prep),
+    // the rest write game.cfg; and the keys that changed since the last save go to the log (S. 21.12: a settings A/B
+    // test on prt_fild06 left only the water reflections in the log).
     std::ostringstream out;
-#else
-    std::error_code ec;
-    std::filesystem::create_directories(gameCfgPath().parent_path(), ec);
-    std::ofstream out(gameCfgPath(), std::ios::trunc);
-    if (!out) return;
-#endif
     out << "master " << masterVol_ << "\n"
         << "bgm " << bgmVol_ << "\n"
         << "sfx " << sfxVol_ << "\n"
@@ -1410,9 +1407,41 @@ void Application::saveConfig() const {
     if (!lastLogin_.empty()) out << "login " << lastLogin_ << "\n";
     if (!textureQuality_.empty()) out << "texquality " << textureQuality_ << "\n";  // #71 content quality
     if (!spriteQuality_.empty()) out << "sprquality " << spriteQuality_ << "\n";
-#if defined(CLIENT_CONSOLE)
     const std::string blob = out.str();
+    {
+        static std::string prev;  // the last saved text; before the first save this session: the file as it is
+#if !defined(CLIENT_CONSOLE)
+        if (prev.empty())
+            if (std::ifstream in(gameCfgPath()); in) prev.assign(std::istreambuf_iterator<char>(in), {});
+#endif
+        if (!prev.empty() && prev != blob) {
+            std::map<std::string, std::string> before;
+            std::istringstream pin(prev);
+            for (std::string line; std::getline(pin, line);)
+                if (const auto sp = line.find(' '); sp != std::string::npos) before[line.substr(0, sp)] = line.substr(sp + 1);
+            std::string changed;
+            std::istringstream nin(blob);
+            for (std::string line; std::getline(nin, line);) {
+                const auto sp = line.find(' ');
+                if (sp == std::string::npos) continue;
+                const std::string key = line.substr(0, sp), val = line.substr(sp + 1);
+                if (key == "login") continue;  // an account name: not for the log
+                const auto it = before.find(key);
+                if (it == before.end()) changed += " " + key + " =" + val;
+                else if (it->second != val) changed += " " + key + " " + it->second + "->" + val;
+            }
+            if (!changed.empty()) log::info("settings: changed{}", changed);
+        }
+        prev = blob;
+    }
+#if defined(CLIENT_CONSOLE)
     consoleServices().saveWrite("settings/game.cfg", std::vector<u8>(blob.begin(), blob.end()));
+#else
+    std::error_code ec;
+    std::filesystem::create_directories(gameCfgPath().parent_path(), ec);
+    std::ofstream file(gameCfgPath(), std::ios::trunc);
+    if (!file) return;
+    file << blob;
 #endif
 }
 

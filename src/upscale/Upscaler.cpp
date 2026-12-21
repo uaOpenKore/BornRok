@@ -204,9 +204,10 @@ bool runDml(std::string* why = nullptr) {
 // The exe's RCDATA (upscale_ml.rc, made by CMake) written out to dir, each file only when it differs from what the exe
 // carries (a newer exe brings a new tag = a new folder; an older client's files are left alone)
 constexpr int kResOrt = 7001, kResDml = 7002, kResModel = 7003;
+std::filesystem::path utf8Path(const std::string& s) { return std::filesystem::path(widen(s)); }  // (u8path: deprecated)
 bool writeOutResources(const std::string& dir, std::string& why) {
     std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+    std::filesystem::create_directories(utf8Path(dir), ec);
     const struct { int id; const char* name; } files[] = {
         {kResOrt, "onnxruntime.dll"}, {kResDml, "DirectML.dll"}, {kResModel, "cunet_noise3_x2_132.onnx"}};
     for (const auto& f : files) {
@@ -218,7 +219,7 @@ bool writeOutResources(const std::string& dir, std::string& why) {
             why = std::string("the exe carries no ") + f.name;
             return false;
         }
-        const auto path = std::filesystem::u8path(dir + f.name);
+        const auto path = utf8Path(dir + f.name);
         bool same = false;
         if (std::filesystem::file_size(path, ec) == size && !ec) {
             std::ifstream in(path, std::ios::binary);
@@ -226,7 +227,7 @@ bool writeOutResources(const std::string& dir, std::string& why) {
             same = in.read(have.data(), static_cast<std::streamsize>(size)) && std::memcmp(have.data(), data, size) == 0;
         }
         if (same) continue;
-        const auto tmp = std::filesystem::u8path(dir + f.name + ".part");
+        const auto tmp = utf8Path(dir + f.name + ".part");
         {
             std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
             out.write(data, static_cast<std::streamsize>(size));

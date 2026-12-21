@@ -501,8 +501,8 @@ int Application::run(const AppConfig& cfg) {
             static double avg = 0.0;
             const auto now = std::chrono::steady_clock::now();
             const double cap = fpsLimit_ > 0 ? fpsLimit_ : 60;
-            const double dt = std::min(0.5, std::chrono::duration<double>(now - prevEnd).count());
-            avg = avg <= 0.0 ? dt : avg * 0.9 + dt * 0.1;
+            const double frameDt = std::min(0.5, std::chrono::duration<double>(now - prevEnd).count());
+            avg = avg <= 0.0 ? frameDt : avg * 0.9 + frameDt * 0.1;
             // The frame the game itself makes: the cap's period, or the vsync step its own GPU work lands on (Prontera
             // with its neighbours on a 780M: 18-23 ms of GPU -> 33 ms frames, S. 20.12 log). The GPU time free in it goes
             // to the x2's tiles (S. 20.12 «апскейл в окне считает запас по видеокарте, а не по FPS»); the frames running
@@ -523,8 +523,8 @@ int Application::run(const AppConfig& cfg) {
                 const double budget = std::max(period, 1000.0 / 60.0);
                 float& nd = g_neighborDetail;
                 const float before = nd;
-                if (gpuAvg > 0.80 * budget) nd = std::max(0.25f, nd - static_cast<float>(0.5 * dt));
-                else if (gpuAvg < 0.55 * budget) nd = std::min(1.0f, nd + static_cast<float>(0.05 * dt));
+                if (gpuAvg > 0.80 * budget) nd = std::max(0.25f, nd - static_cast<float>(0.5 * frameDt));
+                else if (gpuAvg < 0.55 * budget) nd = std::min(1.0f, nd + static_cast<float>(0.05 * frameDt));
                 static int loggedStep = 4;  // quarters: 4 = full detail
                 const int step = static_cast<int>(std::ceil(nd * 4.0f - 0.001f));
                 if (step != loggedStep && (step < loggedStep ? nd < before : nd > before)) {

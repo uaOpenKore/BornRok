@@ -75,6 +75,7 @@ public:
     // is left at the new priority (a neighbour made current, the map left). Not for a half-size one.
     void startUpscale(Vfs& vfs, int prio);
     void stopUpscale();
+    bool upscaling() const { return upOwner_; }  // its x2 queued / being taken in
     void releaseTile(usize ti);
     bool halfTextures() const { return half_; }
     // The GPU half, on the main thread: buffers, uniforms, placeholders (the real textures follow through

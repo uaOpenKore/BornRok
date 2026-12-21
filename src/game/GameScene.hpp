@@ -407,6 +407,8 @@ private:
     i64 prefetchRss0_ = 0;  // process RSS when the running prepare began ([mem] log)
     void logStandbyMem(const std::string& name, const char* when);  // next time pumpStandbyFree may free a map
     void pumpStandbyFree(Application& app);
+    void pumpNeighbourUpscale(Application& app);
+    double nbUpT_ = 0.0;
     bool freeFarthestStandby(Application& app, const std::string& srv, bool anyOverCap);
     int graphDepth(const std::string& srv, const std::string& to) const;  // steps by portals + world-map edges (9 far)
     usize standbyCap() const;  // maps held: more while memory has room (kDeepRoom)

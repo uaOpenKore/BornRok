@@ -10569,7 +10569,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         // the lazy x2 (S. 20.12): the new current map's textures up to the location's priority, the map left down
         // to the neighbours' one
         renderer_.startUpscale(app.vfs(), upscale::kPrioMap);
-        if (!left.empty()) readyMap->startUpscale(app.vfs(), upscale::kPrioNeighbour);
+        // the map left: its x2 goes on only while he is near it (pumpNeighbourUpscale, S. 21.12)
+        if (!left.empty() && readyMap->upscaling()) readyMap->stopUpscale();
         for (StandbyMap& sm : standby_) sm.gap = -1.0f, sm.receding = false;  // measured afresh from the new map
         if (!left.empty()) {
             ++memEvents_;  // a footprint being measured now is not one map's alone
@@ -10954,7 +10955,7 @@ void GameScene::updatePrefetch(Application& app) {
                           "on the game thread",
                           name, bgMs, filesMs, cpuMs, gpuMs);
                 ++memEvents_;  // a footprint being measured now is not one map's alone
-                r->startUpscale(app.vfs(), upscale::kPrioNeighbour);  // the lazy x2, last in the queue (S. 20.12)
+                // its lazy x2 only once he comes within 30 cells of it (pumpNeighbourUpscale, S. 21.12)
                 standby_.push_back({name, std::move(r), time_, prefetchSrv_});
                 logStandbyMem(name, "ready");  // after the push: it is one of standby_ (0.0.282 logged none)
                 trimStandby(app, asciiLower(stripExt(app.session().mapName)));
@@ -11042,6 +11043,7 @@ void GameScene::updatePrefetch(Application& app) {
     if (!finishedThisFrame) {
         const usize before = standby_.size();
         pumpStandbyFree(app);  // one far map at a time (S. 16.12)
+        pumpNeighbourUpscale(app);
         steps.mark("free");
         if (standby_.size() == before) placeNeighbors(app);  // a free re-places next frame
         steps.mark("placing");
@@ -12153,6 +12155,26 @@ void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& p
         nbShedLog_ = shedLog;
         log::info("render: neighbours {} (GPU {:.1f} ms a frame)", shedLog.empty() ? std::string("drawn whole") : shedLog,
                   gpuMs);
+    }
+}
+
+// A neighbour's lazy x2 only near it (S. 21.12 «апскейленные текстуры нужны для объектов которые в 50 клетках ... или
+// даже в 30»): queued once he is within 30 cells of its edge, the rest of its queue dropped past 40 (the 10 between keep
+// it from going on and off at the line). What came in stays: far off the GPU reads its small mips anyway.
+void GameScene::pumpNeighbourUpscale(Application& app) {
+    if (time_ < nbUpT_) return;
+    nbUpT_ = time_ + 0.5;
+    for (StandbyMap& sm : standby_) {
+        if (!sm.r || !sm.r->ready()) continue;
+        const float cells = sm.beside ? standbyGap(sm) * 2.0f : 1e9f;
+        if (cells < 30.0f && !sm.r->upscaling()) {
+            sm.r->startUpscale(app.vfs(), upscale::kPrioNeighbour);
+            if (sm.r->upscaling()) log::info("upscale: neighbour '{}' {:.0f} cells away: its x2 queued", sm.name, cells);
+        } else if (cells > 40.0f && sm.r->upscaling()) {
+            sm.r->stopUpscale();
+            log::info("upscale: neighbour '{}' {} away: the rest of its x2 dropped from the queue", sm.name,
+                      cells >= 1e8f ? std::string("not beside") : std::to_string(static_cast<int>(cells)) + " cells");
+        }
     }
 }
 

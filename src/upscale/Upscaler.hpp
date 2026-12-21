@@ -45,7 +45,8 @@ enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kGroups = 3 };  // kUi: effe
 // Guild emblems (S. 20.12 «на 2 позицию») come before the location's textures: one queue per priority runs in order,
 // so sharing the location's place left them behind its hundreds of textures.
 // Mobs before the location's ground and models (S. 20.12 «спрайты мобов поставить выше текстур земли»).
-enum Prio : int { kPrioOwn = 0, kPrioEmblem = 1, kPrioMob = 2, kPrioMap = 3, kPrioNpc = 4, kPrioPc = 5, kPrioFx = 6,
+// NPCs before the location's textures, after the mobs (S. 21.12 «апскейл нпц нужно поставить над текстурами, за мобами»).
+enum Prio : int { kPrioOwn = 0, kPrioEmblem = 1, kPrioMob = 2, kPrioNpc = 3, kPrioMap = 4, kPrioPc = 5, kPrioFx = 6,
                   kPrioEmote = 7, kPrioNeighbour = 8 };
 // The priority a sprite frame drawn now is queued with: set by GameScene around each actor it draws (game thread).
 inline int g_spritePrio = kPrioFx;

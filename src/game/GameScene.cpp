@@ -11264,11 +11264,17 @@ void GameScene::updatePrefetch(Application& app) {
             diagSrv = n;
             sheetName = std::move(target);
         }
-        if (!diagSrv.empty()) sheetCells = std::sqrt(bestSheetD);
-        else if (!diagOnly.empty() && !best && memShare_ < kDiagonalRoom) {  // every side in: a diagonal, with room
+        // the order (S. 21.12 «у диагональных низкий и соседи по карте мира - низший приоритет»): the portal ones, then
+        // the diagonals (with room), the sides touching only on the world map last
+        if (!diagOnly.empty() && !best && memShare_ < kDiagonalRoom) {  // every portal one in: a diagonal, with room
             diagSrv = std::move(diagOnly);
             sheetName = std::move(diagName);
             sheetCells = std::sqrt(bestDiagD);
+        } else if (!diagSrv.empty() && (diagOnly.empty() || memShare_ >= kDiagonalRoom)) {
+            sheetCells = std::sqrt(bestSheetD);  // a side with no portal: after the diagonals
+        } else if (!diagSrv.empty()) {
+            diagSrv.clear();  // a diagonal waits for the portal ones; this side after it
+            sheetName.clear();
         } else if (kDeepNeighbours && diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < standbyCap() &&
                    bgfxTextures() < kDeepTexLoad() && time_ >= deepNextT_) {
             // every neighbour in and plenty of room (S. 17.12 «пусть будут отображаться соседи соседей по графу
@@ -11311,9 +11317,9 @@ void GameScene::updatePrefetch(Application& app) {
             if (!diagSrv.empty()) sheetCells = std::sqrt(bestDeepD), deepPick = true;
         }
     }
-    // the ones a portal leads to first (by distance among them), then a side one with no portal -- a neighbour's
-    // neighbour by the portals, Prontera's north -- then the diagonals (S. 17.12 «в пронтере стою в центре... восток, юг
-    // и запад приоритезируются по растоянию, у северной приоритет ниже ... диагональные ещё ниже»)
+    // the ones a portal leads to first (by distance among them), then the diagonals, then a side one with no portal --
+    // Prontera's north (S. 21.12 «у диагональных низкий и соседи по карте мира - низший приоритет»; on 17.12 the side
+    // came before the diagonals)
     if (best) diagSrv.clear();
     if (!diagSrv.empty()) bestName = std::move(sheetName);
     // an interior / dungeon behind our portal ranks with the portal sides, by distance, before a side with no portal and
@@ -12014,8 +12020,8 @@ void GameScene::trimStandby(Application& app, const std::string& srv, const std:
 }
 
 // How much a standby map matters (S. 17.12: «для диагональных локаций и локаций в графе дальше 1 снизить приоритет,
-// что бы они могли первыми выгрузится при нехватке памяти»): 0 a portal neighbour of the current map, 1 a side one
-// on the world map with no portal (a neighbour's neighbour by the portals: Prontera's north), 2 a diagonal one, 3 drawn
+// что бы они могли первыми выгрузится при нехватке памяти»): 0 a portal neighbour of the current map, 1 a diagonal
+// one, 2 a side one on the world map with no portal (Prontera's north; S. 21.12: below the diagonals), 3 drawn
 // beside but further on in the graph, 4 not drawn beside. Loaded in this order, freed in the reverse one (S. 17.12
 // «выгружаются карты в обратном порядке»).
 int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool withRecede) const {
@@ -12034,7 +12040,7 @@ int GameScene::standbyRank(const std::string& srv, const StandbyMap& sm, bool wi
     if (std::find(direct.begin(), direct.end(), sm.srv) == direct.end()) {
         const std::vector<std::string> sheet = sheet_touching_neighbors(srv);
         if (std::find(sheet.begin(), sheet.end(), sm.srv) == sheet.end()) rank = 3;
-        else rank = sheet_corner_only(srv, sm.srv) ? 2 : 1;
+        else rank = sheet_corner_only(srv, sm.srv) ? 1 : 2;  // S. 21.12: a diagonal before a side with no portal
     }
     // walked away from (S. 17.12 «снижать приоритет соседей, если от них отдаляешься»): one rank lower; a side
     // neighbour only once he is 100+ cells from it (by its rim it must stay)
@@ -12288,7 +12294,7 @@ void GameScene::checkMemLimits(Application& app) {
             if (far == standby_.end()) break;
             const double cost = mapFootShare(app, far->name, far->r->halfTextures());
             if (cost < 0.0 && freedN > 0) break;  // no footprint: it goes alone, in a later check
-            static const char* const kWhy[] = {"side", "side with no portal", "diagonal", "a neighbour's neighbour",
+            static const char* const kWhy[] = {"side", "diagonal", "side with no portal", "a neighbour's neighbour",
                                                "not drawn beside"};
             log::info("[seamless] freeing '{}' ({}{}, {:.0f} cells away; over the memory limit; {} in standby{})", far->name,
                       far->beside ? kWhy[standbyRank(srv, *far, false)]
@@ -12379,9 +12385,20 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
             }
         }
     }
-    if (pick == standby_.end() && anyOverCap)  // only real neighbours left and still over: the oldest
-        pick = std::min_element(standby_.begin(), standby_.end(),
-                                [](const StandbyMap& a, const StandbyMap& b) { return a.usedAt < b.usedAt; });
+    if (pick == standby_.end() && anyOverCap) {
+        // only real neighbours left and still over: the lowest priority first (S. 21.12) -- a side touching only on
+        // the world map, then a diagonal, then one behind a portal -- the oldest among them
+        std::set<std::string> byPortal;
+        for (const std::string& n : warp_neighbors(srv)) byPortal.insert(renderMapName(app.vfs(), n));
+        const auto rank = [&](const StandbyMap& sm) {
+            if (byPortal.count(sm.name)) return 0;
+            return sheet_corner_only(srv, sm.srv) ? 1 : 2;
+        };
+        pick = std::min_element(standby_.begin(), standby_.end(), [&](const StandbyMap& a, const StandbyMap& b) {
+            const int ra = rank(a), rb = rank(b);
+            return ra != rb ? ra > rb : a.usedAt < b.usedAt;
+        });
+    }
     if (pick == standby_.end()) return false;
     const int pd = depth[pick->name];
     const std::string steps = pd >= 9 ? std::to_string(kDeepSteps + 2) + "+" : std::to_string(pd);

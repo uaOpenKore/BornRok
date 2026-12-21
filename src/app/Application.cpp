@@ -356,6 +356,13 @@ int Application::run(const AppConfig& cfg) {
     // the on-screen counter keeps its own one-second window (the log line's period is configurable)
     auto ovT0 = perfT0;
     int ovFrames = 0;
+    // Smoothness (S. 21.12 «счетчик фпс не соответствует реальным ощущениям»): the average fps hides frames that missed
+    // the vsync step. Frame-to-frame intervals: how many ran past 25 ms (a 60 Hz frame shown twice or more) and the
+    // 1 % low, on the counter (each second) and in the perf line.
+    auto ivPrev = perfT0;
+    int ovLate = 0;
+    std::vector<float> perfIv;
+    perfIv.reserve(4096);
     double ovCpu0 = readProcessCpuSeconds();
     u64 ovRx0 = ~0ull, ovTx0 = 0;  // network byte totals at the last counter sample
     const unsigned ovCores = std::max(1u, std::thread::hardware_concurrency());
@@ -613,6 +620,14 @@ int Application::run(const AppConfig& cfg) {
         }
         ++perfFrames;
         ++ovFrames;
+        {
+            const float iv = static_cast<float>(std::chrono::duration<double, std::milli>(workEnd - ivPrev).count());
+            ivPrev = workEnd;
+            if (!input_.minimized) {
+                if (iv > 25.0f) ++ovLate;
+                if (perfIv.size() < 100000) perfIv.push_back(iv);
+            }
+        }
         if (const double ovSec = std::chrono::duration<double>(workEnd - ovT0).count(); ovSec >= 1.0) {
             const double cpu = readProcessCpuSeconds();
             const i64 rss = readProcessRssBytes();
@@ -641,6 +656,8 @@ int Application::run(const AppConfig& cfg) {
                 t += be + "    ";  // wider gaps (S. 18.12)
             }
             add("FPS %.0f", fps);
+            add(" (late %.0f)", static_cast<double>(ovLate));  // frames over 25 ms this second: the felt stutter
+            ovLate = 0;
             if (cpu >= 0.0 && ovCpu0 >= 0.0) add("    CPU %.0f%%", (cpu - ovCpu0) / (ovSec * ovCores) * 100.0);
             if (cpuT >= 0.0) add(" %.0f\xC2\xB0" "C", cpuT);
             if (rss >= 0) add("    RAM %.1f GB", static_cast<double>(rss) / 1073741824.0);
@@ -680,6 +697,19 @@ int Application::run(const AppConfig& cfg) {
                           g_textureClassBytes.load() / 1048576, gb(static_cast<double>(rss)), gb(static_cast<double>(priv)),
                           gb(mem.availKb < 0 ? -1.0 : static_cast<double>(mem.availKb) * 1024.0),
                           gb(mem.swapUsedKb < 0 ? -1.0 : static_cast<double>(mem.swapUsedKb) * 1024.0));
+                if (!perfIv.empty()) {
+                    std::vector<float> sorted = perfIv;
+                    std::sort(sorted.begin(), sorted.end());
+                    const usize n = sorted.size();
+                    const usize late = static_cast<usize>(sorted.end() - std::upper_bound(sorted.begin(), sorted.end(), 25.0f));
+                    const usize late50 = static_cast<usize>(sorted.end() - std::upper_bound(sorted.begin(), sorted.end(), 50.0f));
+                    const float p99 = sorted[std::min(n - 1, n * 99 / 100)];
+                    log::info("smooth: {} frames, {} over 25 ms ({:.1f}%), {} over 50 ms; 1% low {:.0f} fps (99th frame {:.1f} ms), "
+                              "median {:.1f} ms",
+                              n, late, 100.0 * static_cast<double>(late) / static_cast<double>(n), late50,
+                              p99 > 0.0f ? 1000.0 / p99 : 0.0, p99, sorted[n / 2]);
+                    perfIv.clear();
+                }
                 if (upscale::available() && (upscale::Service::get().enabled() || upscale::Service::get().broken()))
                     log::info("{}", upscale::Service::get().statusLine());
                 perfT0 = workEnd;

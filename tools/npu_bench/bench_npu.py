@@ -42,7 +42,14 @@ def winml_register():
     h = initialize(options=InitializeOptions.ON_NO_MATCH_SHOW_UI)
     h.__enter__()
     catalog = winml.ExecutionProviderCatalog.get_default()
-    for prov in catalog.find_all_providers():
+    provs = catalog.find_all_providers()
+    out(f"  catalog offers {len(provs)} provider(s)")
+    for prov in provs:
+        try:
+            st = getattr(prov, "ready_state", "?")
+            out(f"  catalog: {prov.name} ready_state={st}")
+        except Exception:
+            pass
         try:
             prov.ensure_ready_async().get()
             if prov.library_path:

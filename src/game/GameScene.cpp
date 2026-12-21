@@ -12920,8 +12920,14 @@ const ui::UiImage* GameScene::itemCollection(Application& app, u32 nameid) {
         // generic card every card shares (S. 22.12 «выводится только общее изображение карты, а картинка самой карты
         // нигде не показывается»); roBrowser draws a card from cardbmp/ too. Other items: the COLLECTION
         // illustration.
+        // The HD texture pack names them without the ill_ prefix (cardbmp/lunatic_card.webp, S. 22.12), the
+        // classic GRF with it (ill_farmiliar_card.bmp): both, ill_ first.
+        std::string noIll = app.itemDb().cardIllustPath(nameid);
+        if (const auto at = noIll.rfind("/ill_"); at != std::string::npos) noIll.erase(at + 1, 4);
+        else noIll.clear();
         std::vector<std::string> ps;
         for (std::string path : {app.itemDb().cardIllustPath(nameid),    // real cardbmp/ill_<mob>_card (cards only)
+                                 noIll,                                  // HD pack: cardbmp/<mob>_card
                                  app.itemDb().collectionPath(nameid),    // classic <유저인터페이스>/collection/
                                  app.itemDb().collectionPathHd(nameid),  // HD-pack flat data/texture/collection/
                                  app.itemDb().cardImagePath(nameid)})

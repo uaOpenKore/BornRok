@@ -118,7 +118,7 @@ public:
     // the cache); above kMaxRecords the oldest go.
     static constexpr i64 kStaleSecs = 180ll * 24 * 3600;
     static constexpr u32 kStaleSessions = 200;
-    static constexpr usize kMaxRecords = 800000;  // S. 17.12: ×4 (was 200 000)
+    static constexpr usize kMaxRecords = 1600000;  // S. 17.12: ×4 (was 200 000); S. 21.12: ×2 again («теплый кеш увеличим в 2 раза»)
 
     // Tests: a fixed clock instead of time(nullptr).
     void setClockForTest(i64 now) { testNow_ = now; }

@@ -20666,6 +20666,57 @@ void GameScene::render(Application& app) {
                 }
                 cfxBatch_.flush(pass);
             }
+            // Spirit spheres (Monk / Gunslinger / Soul Linker, 0x1d0 / 0x1e1): N yellow glow orbs on a slowly turning ring
+            // at the unit's head, in the world and depth tested (S. 21.12 «у соул линкера светящиеся сфорки вокруг него
+            // просвечиваются через всё»: drawn as a screen overlay they showed through walls and models)
+            if (!spiritBalls_.empty()) {
+        if (!orbTex_.valid()) {  // build the soft-glow orb once (white core -> transparent edge)
+            constexpr int S = 16;
+            std::vector<u8> px(static_cast<usize>(S) * S * 4);
+            for (int y = 0; y < S; ++y)
+                for (int x = 0; x < S; ++x) {
+                    const float dx = (x + 0.5f) / S * 2.0f - 1.0f, dy = (y + 0.5f) / S * 2.0f - 1.0f;
+                    const float a = std::clamp(1.0f - std::sqrt(dx * dx + dy * dy), 0.0f, 1.0f);
+                    u8* q = &px[(static_cast<usize>(y) * S + x) * 4];
+                    q[0] = q[1] = q[2] = 255;
+                    q[3] = static_cast<u8>(a * a * 255.0f + 0.5f);
+                }
+            orbTex_.w = S;
+            orbTex_.h = S;
+            orbTex_.tex.create(static_cast<u16>(S), static_cast<u16>(S), px.data(), /*smooth=*/true);
+        }
+                for (const auto& [gid, cnt] : spiritBalls_) {
+                    if (cnt == 0) continue;
+                    Vec3 base;
+                    float hiY = 0.0f;
+                    if (gid == app.session().accountId) {
+                        if (!player_.ready()) continue;
+                        base = playerPos_, hiY = player_.pickHiY();
+                    } else {
+                        const auto it = actors_.find(gid);
+                        if (it == actors_.end() || !it->second.sprite.ready()) continue;
+                        base = it->second.pos, hiY = it->second.sprite.pickHiY();
+                    }
+                    const Vec3 head = base + camUp_ * hiY;
+                    const float R = hiY * 0.34f, half = hiY * 0.15f;  // the overlay's sizes, by the sprite's height
+                    const int n = std::min<int>(cnt, 15);
+                    for (int i = 0; i < n; ++i) {
+                        const float ang = static_cast<float>(time_) * 1.6f + 6.2831853f * static_cast<float>(i) / static_cast<float>(n);
+                        const Vec3 c{head.x + std::cos(ang) * R, head.y, head.z + std::sin(ang) * R};  // round the head
+                        const Vec3 r = pass.right * half, u = pass.up * half;
+                        cfx::Quad q;
+                        q.p[0] = c - r + u, q.p[1] = c + r + u, q.p[2] = c - r - u, q.p[3] = c + r - u;
+                        q.u[0] = 0, q.u[1] = 1, q.u[2] = 0, q.u[3] = 1;
+                        q.v[0] = 0, q.v[1] = 0, q.v[2] = 1, q.v[3] = 1;
+                        q.abgr = cfx::packColor(255, 230, 120, 255);
+                        q.tex = &orbTex_.tex;
+                        q.src = cfx::kSrcAlpha, q.dst = cfx::kInvSrcAlpha;
+                        q.clamp = true;
+                        cfxBatch_.add(q);
+                    }
+                }
+                cfxBatch_.flush(pass);
+            }
             // Black Devil's spreading dark rings (EF_BLACKDEVIL; for the Devil status, not yet launched).
             if (!blackDevils_.empty()) {
                 std::erase_if(blackDevils_, [&](const BlackDevilFx& b) { return b.eff.finished(time_); });
@@ -30678,65 +30729,6 @@ void GameScene::render(Application& app) {
     // caster to each devoted ally. Both are 2D screen-space overlays like the emoticons above, using
     // each unit's projected position (S. packet audit: 0x1d0/0x1e1 spheres, 0x1cf devotion).
     // (Devotion / Marionette links: the client's tubes of light, drawn in the world pass)
-    if (!spiritBalls_.empty()) {
-        // Spirit spheres: N yellow glow orbs evenly spaced on a slowly-rotating ring around the unit.
-        if (!spiritBalls_.empty()) {
-            if (!orbTex_.valid()) {  // build the soft-glow orb once (white core -> transparent edge)
-                constexpr int S = 16;
-                std::vector<u8> px(static_cast<usize>(S) * S * 4);
-                for (int y = 0; y < S; ++y)
-                    for (int x = 0; x < S; ++x) {
-                        const float dx = (x + 0.5f) / S * 2.0f - 1.0f, dy = (y + 0.5f) / S * 2.0f - 1.0f;
-                        const float a = std::clamp(1.0f - std::sqrt(dx * dx + dy * dy), 0.0f, 1.0f);
-                        u8* q = &px[(static_cast<usize>(y) * S + x) * 4];
-                        q[0] = q[1] = q[2] = 255;
-                        q[3] = static_cast<u8>(a * a * 255.0f + 0.5f);
-                    }
-                orbTex_.w = S;
-                orbTex_.h = S;
-                orbTex_.tex.create(static_cast<u16>(S), static_cast<u16>(S), px.data(), /*smooth=*/true);
-            }
-            // Anchor the ring to the unit's HEAD in world space and size it off the sprite's
-            // on-screen height, so the spheres sit at head level and scale with camera zoom instead
-            // of being fixed screen pixels (S.: "будто привязаны к камере", "на высоте головы",
-            // "масштабироваться с зумом"). hpx = feet->head pixel span = the zoom scale.
-            const auto orbAnchor = [&](u32 gid, float& hx, float& hy, float& hpx) -> bool {
-                Vec3 base; float hiY;
-                if (gid == app.session().accountId) {
-                    if (!player_.ready()) return false;
-                    base = playerPos_; hiY = player_.pickHiY();
-                } else {
-                    const auto it = actors_.find(gid);
-                    if (it == actors_.end() || !it->second.sprite.ready()) return false;
-                    base = it->second.pos; hiY = it->second.sprite.pickHiY();
-                }
-                const Vec4 cf = lastVp_ * Vec4{base.x, base.y, base.z, 1.0f};          // feet
-                const Vec3 wh = base + camUp_ * hiY;                                    // head
-                const Vec4 ch = lastVp_ * Vec4{wh.x, wh.y, wh.z, 1.0f};
-                if (cf.w <= 0.0f || ch.w <= 0.0f) return false;
-                const float fy = (1.0f - (cf.y / cf.w * 0.5f + 0.5f)) * lastViewH_;
-                hx = (ch.x / ch.w * 0.5f + 0.5f) * lastViewW_;
-                hy = (1.0f - (ch.y / ch.w * 0.5f + 0.5f)) * lastViewH_;
-                hpx = std::abs(fy - hy);                                                // sprite height in px
-                return true;
-            };
-            for (const auto& [gid, cnt] : spiritBalls_) {
-                if (cnt == 0) continue;
-                float cx = 0.0f, cy = 0.0f, hpx = 0.0f;
-                if (!orbAnchor(gid, cx, cy, hpx)) continue;
-                const float R = hpx * 0.34f;   // ring radius as a fraction of on-screen sprite height
-                const float sz = hpx * 0.30f;  // orb ~2x the old apparent size, zoom-scaled
-                const int n = std::min<int>(cnt, 15);
-                for (int i = 0; i < n; ++i) {
-                    const float a = static_cast<float>(time_) * 1.6f +
-                                    6.2831853f * static_cast<float>(i) / static_cast<float>(n);
-                    const float ox = cx + std::cos(a) * R, oy = cy + std::sin(a) * R * 0.5f;
-                    ui::imageScaled(sb, orbTex_, ox - sz * 0.5f, oy - sz * 0.5f, sz, sz,
-                                    ui::rgba(255, 230, 120, 255));
-                }
-            }
-        }
-    }
     // few px off, nudge here (roBrowser hotspots: DEFAULT 1,19 · TALK/PICK 20,40 · WARP 10,32).
     // Hide the RO cursor in gamepad mode unless the Mouse overlay (L3) or the touchpad is driving it, so
     // an idle cursor doesn't clutter the screen while playing with the pad (S.). Keyboard/mouse always show.

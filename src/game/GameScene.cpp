@@ -12200,7 +12200,7 @@ void GameScene::pumpNeighbourUpscale(Application& app) {
             sm.r->startUpscale(app.vfs(), upscale::kPrioNeighbour);
             did = "start";
             if (sm.r->upscaling()) log::info("upscale: neighbour '{}' {:.0f} cells away: its x2 queued", sm.name, cells);
-        } else if (cells > 40.0f && sm.r->upscaling()) {
+        } else if (cells > 40.0f && sm.r->upscaling() && !sm.idleUp) {
             sm.r->stopUpscale();
             did = "stop";
             log::info("upscale: neighbour '{}' {} away: the rest of its x2 dropped from the queue", sm.name,
@@ -12210,6 +12210,27 @@ void GameScene::pumpNeighbourUpscale(Application& app) {
         if (const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
             did && ms >= 20.0)
             log::info("upscale: neighbour '{}' x2 {} took {:.0f} ms on the game thread", sm.name, did, ms);
+    }
+    // Nothing waits (S. 21.12 «чтобы не было простоев»): the nearest standby map not yet asked gets its x2 queued,
+    // whatever its distance; it stays queued while it is in standby (leaving standby hands the rest to the session
+    // history)
+    if (upscale::Service::get().enabled() && upscale::Service::get().pending() == 0) {
+        StandbyMap* best = nullptr;
+        float bestGap = 0.0f;
+        for (StandbyMap& sm : standby_) {
+            if (!sm.r || !sm.r->ready() || sm.r->upscaling() || sm.idleTried) continue;
+            const float g = standbyGap(sm);
+            if (!best || g < bestGap) best = &sm, bestGap = g;
+        }
+        if (best) {
+            best->idleTried = true;
+            best->r->startUpscale(app.vfs(), upscale::kPrioNeighbour);
+            if (best->r->upscaling()) {
+                best->idleUp = true;
+                log::info("upscale: queue empty -- neighbour '{}' ({}) x2 queued", best->name,
+                          bestGap >= 1e8f ? std::string("not beside") : std::to_string(static_cast<int>(bestGap * 2.0f)) + " cells");
+            }
+        }
     }
 }
 

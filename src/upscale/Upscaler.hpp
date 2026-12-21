@@ -45,7 +45,10 @@ inline u64 sourceId(const std::string& name) {
 }
 
 // What the owners ask for. A group's results are taken by its owner; dropGroup forgets the group's queue.
-enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kGroups = 3 };  // kUi: effects / icons / UI art
+// kUi: effects / icons / UI art. kHistory (internal): the session history (S. 21.12 «если локация меняется, то была
+// история для этой сессии для апскейла») -- what an owner dropped (a location left, the sprite cache cleared) is not
+// thrown away but runs last, when nothing else waits; its results only go to the disk cache (no owner takes them).
+enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kHistory = 3, kGroups = 4 };
 
 // Queue order (S. 20.12, lower first): 1 the own character's sprites, 2 the location's textures (ground + models),
 // 3 its mobs, 4 its NPCs, 5 other players seen, 6 icons and effects, 7 emotions, 8 the neighbour maps' assets.
@@ -59,7 +62,8 @@ enum Prio : int { kPrioOwn = 0, kPrioEmblem = 1, kPrioPc = 2, kPrioMob = 3, kPri
                   kPrioFx = 7, kPrioEmote = 8, kPrioNeighbour = 9,
                   // everything else used in the game -- the window art, the minimap, NPC illustrations, the world map:
                   // after the neighbour maps (S. 21.12 «за соседними картами остальные ассеты»)
-                  kPrioRest = 10 };
+                  kPrioRest = 10,
+                  kPrioHistory = 100 };  // the session history: after everything (internal)
 // The priority a sprite frame drawn now is queued with: set by GameScene around each actor it draws (game thread).
 inline int g_spritePrio = kPrioFx;
 
@@ -109,6 +113,7 @@ struct Done {
 
 struct Stats {
     u64 queued = 0, done = 0, cached = 0, failed = 0, dropped = 0;
+    u64 history = 0;  // session-history results kept on disk (S. 21.12)
     u64 waitMs = 0;   // time spent waiting for the machine to have room
     u64 workMs = 0;   // time spent upscaling
     u64 pixels = 0;   // source pixels upscaled

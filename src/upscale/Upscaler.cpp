@@ -631,7 +631,37 @@ struct Service::Impl {
     std::map<int, std::deque<std::pair<u32, Job>>> jobs;  // prio -> (epoch, job)
     std::set<std::string> tags[kGroups];
     std::vector<Done> done[kGroups];
-    u32 epochs[kGroups] = {1, 1};
+    u32 epochs[kGroups] = {1, 1, 1, 1};
+    // the session history (kHistory): its jobs' keys (an owner asking for one again takes it back) and source bytes
+    std::unordered_map<u64, int> historyKeys;
+    usize historyBytes = 0;
+    usize historyJobs = 0;
+    bool historyFullLogged = false;
+    static constexpr usize kHistoryMaxBytes = 768ull << 20;  // sources kept in RAM for it
+    // a dropped job -> the history (under mu); false: not kept (full, unnamed, the x2 off)
+    bool toHistory(Job& j) {
+        if (j.key == 0 || j.group == kHistory || j.group == kUi) return false;
+        if (historyBytes + j.rgba.size() > kHistoryMaxBytes) {
+            if (!historyFullLogged) log::info("upscale: session history full ({} MB of sources): the rest dropped",
+                                              historyBytes >> 20);
+            historyFullLogged = true;
+            return false;
+        }
+        if (!tags[kHistory].insert(j.tag).second) return false;
+        historyBytes += j.rgba.size();
+        ++historyJobs;
+        ++historyKeys[j.key];
+        j.group = kHistory;
+        j.prio = kPrioHistory;
+        probe.emplace_back(epochs[kHistory], std::move(j));
+        return true;
+    }
+    // a history job left the queue (run, from the cache, or taken back)
+    void historyGone(const Job& j) {
+        historyBytes -= std::min(historyBytes, j.rgba.size());
+        if (historyJobs) --historyJobs;
+        if (auto it = historyKeys.find(j.key); it != historyKeys.end() && --it->second <= 0) historyKeys.erase(it);
+    }
     Stats st;
     std::string device;
     std::string why;
@@ -734,6 +764,19 @@ void Service::push(Job j) {
         j.scale = j.scale == 4 ? 4 : scale();
         std::lock_guard lk(m->mu);
         if (!m->tags[j.group].insert(j.tag).second) return;
+        if (m->historyKeys.count(j.key)) {  // in the session history: the owner's job replaces it
+            auto same = [&](const std::pair<u32, Job>& pj) {
+                if (pj.second.group != kHistory || pj.second.key != j.key) return false;
+                m->tags[kHistory].erase(pj.second.tag);
+                m->historyGone(pj.second);
+                return true;
+            };
+            std::erase_if(m->probe, same);
+            if (auto it = m->jobs.find(kPrioHistory); it != m->jobs.end()) {
+                std::erase_if(it->second, same);
+                if (it->second.empty()) m->jobs.erase(it);
+            }
+        }
         const u32 ep = m->epochs[j.group];
         m->probe.emplace_back(ep, std::move(j));
         ++m->st.queued;
@@ -760,6 +803,10 @@ void Service::keepRun() {
         m->tags[k.d.group].erase(k.d.tag);
         if (m->stop || m->epochs[k.d.group] != k.d.epoch) continue;
         ++m->st.done;
+        if (k.d.group == kHistory) {  // only kept on disk: nobody takes it
+            ++m->st.history;
+            continue;
+        }
         m->done[k.d.group].push_back(std::move(k.d));
     }
 }
@@ -795,6 +842,10 @@ void Service::probeRun() {
                 std::lock_guard lk(m->mu);
                 ++m->st.cached;
                 m->tags[j.group].erase(j.tag);
+                if (j.group == kHistory) {
+                    m->historyGone(j);
+                    continue;
+                }
                 if (m->stop || m->epochs[j.group] != ep) continue;
                 ++m->st.done;
                 m->done[j.group].push_back(Done{j.group, ep, j.tag, std::move(*e), true});
@@ -803,7 +854,10 @@ void Service::probeRun() {
         {
             std::lock_guard lk(m->mu);
             if (m->stop) break;
-            if (broken_ || !enabled_ || m->epochs[j.group] != ep) continue;  // dropped meanwhile (its tag went too)
+            if (broken_ || !enabled_ || m->epochs[j.group] != ep) {  // dropped meanwhile (its tag went too)
+                if (j.group == kHistory) m->historyGone(j);
+                continue;
+            }
             const int prio = j.prio;
             m->jobs[prio].emplace_back(ep, std::move(j));
         }
@@ -838,21 +892,33 @@ void Service::dropTags(u32 group, const std::string& prefix) {
     Impl* m = impl_;
     std::lock_guard lk(m->mu);
     auto mine = [&](const std::string& tag) { return tag.compare(0, prefix.size(), prefix) == 0; };
+    std::vector<Job> moved;  // to the session history
     {
         const usize before = m->probe.size();
-        std::erase_if(m->probe, [&](const auto& pj) { return pj.second.group == group && mine(pj.second.tag); });
+        std::erase_if(m->probe, [&](auto& pj) {
+            if (pj.second.group != group || !mine(pj.second.tag)) return false;
+            moved.push_back(std::move(pj.second));
+            return true;
+        });
         m->st.dropped += before - m->probe.size();
     }
     for (auto it = m->jobs.begin(); it != m->jobs.end();) {
         auto& q = it->second;
         const usize before = q.size();
         q.erase(std::remove_if(q.begin(), q.end(),
-                               [&](const auto& pj) { return pj.second.group == group && mine(pj.second.tag); }),
+                               [&](auto& pj) {
+                                   if (pj.second.group != group || !mine(pj.second.tag)) return false;
+                                   moved.push_back(std::move(pj.second));
+                                   return true;
+                               }),
                 q.end());
         m->st.dropped += before - q.size();
         it = q.empty() ? m->jobs.erase(it) : std::next(it);
     }
     std::erase_if(m->tags[group], mine);
+    if (enabled_ && !broken_)
+        for (Job& j : moved) m->toHistory(j);
+    m->probeCv.notify_one();
     auto& d = m->done[group];
     d.erase(std::remove_if(d.begin(), d.end(), [&](const Done& x) { return mine(x.tag); }), d.end());
 }
@@ -862,20 +928,34 @@ u32 Service::dropGroup(u32 group) {
     Impl* m = impl();
     std::lock_guard lk(m->mu);
     const u32 ep = ++m->epochs[group];
+    std::vector<Job> moved;  // to the session history
     {
         const usize before = m->probe.size();
-        std::erase_if(m->probe, [&](const auto& pj) { return pj.second.group == group; });
+        std::erase_if(m->probe, [&](auto& pj) {
+            if (pj.second.group != group) return false;
+            moved.push_back(std::move(pj.second));
+            return true;
+        });
         m->st.dropped += before - m->probe.size();
     }
     for (auto it = m->jobs.begin(); it != m->jobs.end();) {
         auto& q = it->second;
         const usize before = q.size();
-        q.erase(std::remove_if(q.begin(), q.end(), [&](const auto& pj) { return pj.second.group == group; }), q.end());
+        q.erase(std::remove_if(q.begin(), q.end(),
+                               [&](auto& pj) {
+                                   if (pj.second.group != group) return false;
+                                   moved.push_back(std::move(pj.second));
+                                   return true;
+                               }),
+                q.end());
         m->st.dropped += before - q.size();
         it = q.empty() ? m->jobs.erase(it) : std::next(it);
     }
     m->tags[group].clear();
     m->done[group].clear();
+    if (enabled_ && !broken_)
+        for (Job& j : moved) m->toHistory(j);
+    m->probeCv.notify_one();
     return ep;
 }
 
@@ -890,7 +970,7 @@ usize Service::pending() const {
     std::lock_guard lk(impl_->mu);
     usize n = 0;
     for (const auto& [p, q] : impl_->jobs) n += q.size();
-    return n + impl_->probe.size();
+    return n + impl_->probe.size() - std::min(n + impl_->probe.size(), impl_->historyJobs);  // the history apart
 }
 
 Stats Service::stats() const {
@@ -903,12 +983,23 @@ std::string Service::statusLine() const {
     const Stats s = stats();
     std::string state = !available() ? "not in this build" : broken_ ? "off (" + (impl_ ? impl_->why : "") + ")"
                          : !enabled_ ? "off" : ready_ ? (scale() == 4 ? "on x4" : "on x2") : "starting";
-    char buf[400];
+    std::string hist;  // the session history (S. 21.12)
+    {
+        usize hq = 0;
+        if (impl_) {
+            std::lock_guard lk(impl_->mu);
+            hq = impl_->historyJobs;
+        }
+        if (hq || s.history)
+            hist = "session history " + std::to_string(hq) + " queued / " + std::to_string(s.history) + " done, ";
+    }
+    char buf[520];
     std::snprintf(buf, sizeof buf,
                   "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed, %llu expired), %.1f Mpx, work %.1f s, "
+                  "%s"
                   "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d, frames skipped now %d, tiles a frame %d, gpu free %.1f ms a frame, tile ~%.0f ms), %.2f GB kept of %.0f GB",
                   state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
-                  static_cast<unsigned long long>(s.failed), static_cast<unsigned long long>(s.expired), s.pixels / 1e6, s.workMs / 1000.0, s.waitMs / 1000.0,
+                  static_cast<unsigned long long>(s.failed), static_cast<unsigned long long>(s.expired), s.pixels / 1e6, s.workMs / 1000.0, hist.c_str(), s.waitMs / 1000.0,
                   static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(), impl_ ? impl_->skip : 0, impl_ ? impl_->perFrame : 1,
                   static_cast<double>(load().gpuFreeMs.load()), impl_ ? impl_->tileEstMs : 0.0,
                   store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
@@ -953,6 +1044,7 @@ void Service::run() {
             j = std::move(it->second.front().second);
             it->second.pop_front();
             if (it->second.empty()) m->jobs.erase(it);
+            if (j.group == kHistory) m->historyGone(j);
         }
         auto stale = [&] {
             std::lock_guard lk(m->mu);
@@ -1036,7 +1128,11 @@ void Service::run() {
             std::lock_guard lk(m->mu);
             m->tags[j.group].erase(j.tag);
             if (!m->stop && m->epochs[j.group] == ep && enabled_) ++m->st.failed;
-            else ++m->st.dropped;
+            else {
+                ++m->st.dropped;
+                // its owner dropped it mid-way (a location left): the session history takes it (S. 21.12)
+                if (!m->stop && enabled_ && !broken_ && m->epochs[j.group] != ep && m->toHistory(j)) m->probeCv.notify_one();
+            }
             continue;
         }
         Done d;

@@ -3,6 +3,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <string>
 #include <vector>
 
 #include "core/Types.hpp"

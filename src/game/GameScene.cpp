@@ -12645,7 +12645,7 @@ void GameScene::loadDmgDigits(Application& app) {
                         out.w = static_cast<int>(fr.width);
                         out.h = static_cast<int>(fr.height);
                         out.tex.createUp(fr.width, fr.height, rgba.data(), /*smooth=*/true,
-                                         upscale::sourceId("spr:" + file + "#" + std::to_string(frame)));
+                                         upscale::sourceId("spr:" + file + "#" + std::to_string(frame)), upscale::kPrioFx);
                         return;
                     }
                 }
@@ -12664,7 +12664,7 @@ void GameScene::loadDmgDigits(Application& app) {
         out.w = std::max(1, static_cast<int>(img->width / kScale));
         out.h = std::max(1, static_cast<int>(img->height / kScale));
         out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
-                       /*smooth=*/true, upscale::sourceId("img:" + dir));
+                       /*smooth=*/true, upscale::sourceId("img:" + dir), upscale::kPrioFx);
     };
     for (int i = 0; i < 10; ++i) loadFrame("\xbc\xfd\xc0\xda.spr", i, dmgDigit_[i]);  // 숫자.spr
     loadFrame("msg.spr", 0, dmgMiss_);     // "Miss"
@@ -12776,7 +12776,7 @@ int GameScene::codedFxTexId(Application& app, const char* effName, bool flipV, b
                 bgfx::copy(dec->rgba.data(), static_cast<u32>(dec->rgba.size())));
             if (bgfx::isValid(h)) {
                 texup::adopt(h, dec->rgba.data(), static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                             texup::kClamp, -1, upscale::sourceId(std::string("fx:") + effName));  // the lazy x2
+                             texup::kClamp, upscale::kPrioFx, upscale::sourceId(std::string("fx:") + effName));  // the lazy x2
                 fxTextures_.push_back(h);
                 idx = static_cast<int>(fxTextures_.size()) - 1;
             }

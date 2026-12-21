@@ -35,7 +35,7 @@ enum Mode : u8 { kPoint = 0, kClamp = 1, kWrap = 2, kWrapAniso = 3 };
 constexpr u8 kModeX4 = 0x80;    // or'ed into a mode: x4 whatever the setting (guild emblems, S. 20.12)
 constexpr u8 kModeMips = 0x40;  // or'ed: the result gets mips + anisotropic filtering (emblems on castle flags)
 // Opt-in sites (Texture::createUp, adopt) hand the pixels here; set by the game layer while the upscale is on.
-// prio: upscale::Prio, -1 = icons and effects (kPrioFx). src: the asset's upscale::sourceId (0 = unnamed), so its
+// prio: upscale::Prio, -1 = the rest (kPrioRest, after the neighbour maps). src: the asset's upscale::sourceId (0 = unnamed), so its
 // older x2 in the cache expires when the asset changes (S. 20.12).
 inline void (*g_queue)(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio,
                        u64 src) = nullptr;
@@ -107,7 +107,7 @@ public:
     }
     // create + queue its lazy neural x2 (effects, icons, UI art -- not generated / data textures): drawn in its
     // place once ready, same logical size (S. 20.12).
-    // `prio`: its queue place (upscale::Prio), -1 = icons and effects.
+    // `prio`: its queue place (upscale::Prio), -1 = the rest (kPrioRest).
     // `x4`: x4 whatever the Upscale Size setting; `mips`: the result is mipmapped and anisotropic (seen far and slanted).
     void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false, u64 src = 0, int prio = -1, bool x4 = false,
                   bool mips = false) {

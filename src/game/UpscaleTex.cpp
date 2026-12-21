@@ -76,7 +76,7 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 
     j.w = w;
     j.h = hgt;
     j.src = src;
-    j.prio = prio >= 0 ? prio : upscale::kPrioFx;  // default: icons and effects, after the location and its units
+    j.prio = prio >= 0 ? prio : upscale::kPrioRest;  // default: the rest, after the neighbour maps (S. 21.12)
     svc.push(std::move(j));
 }
 }  // namespace

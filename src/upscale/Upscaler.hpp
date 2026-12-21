@@ -49,7 +49,10 @@ enum Group : u32 { kSprites = 0, kMap = 1, kUi = 2, kGroups = 3 };  // kUi: effe
 // Other players before the mobs (S. 21.12 «других игроков над мобами»).
 // Item / skill / status icons after the NPCs, before the location's textures; effects stay after them (S. 21.12).
 enum Prio : int { kPrioOwn = 0, kPrioEmblem = 1, kPrioPc = 2, kPrioMob = 3, kPrioNpc = 4, kPrioIcon = 5, kPrioMap = 6,
-                  kPrioFx = 7, kPrioEmote = 8, kPrioNeighbour = 9 };
+                  kPrioFx = 7, kPrioEmote = 8, kPrioNeighbour = 9,
+                  // everything else used in the game -- the window art, the minimap, NPC illustrations, the world map:
+                  // after the neighbour maps (S. 21.12 «за соседними картами остальные ассеты»)
+                  kPrioRest = 10 };
 // The priority a sprite frame drawn now is queued with: set by GameScene around each actor it draws (game thread).
 inline int g_spritePrio = kPrioFx;
 

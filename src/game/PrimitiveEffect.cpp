@@ -1229,7 +1229,7 @@ void pumpEffectTextures() {
     effectTexLoader().take(done);
     for (auto& d : done)
         d.out->createUp(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(), /*smooth=*/true,
-                        upscale::sourceId("fx:" + d.path));
+                        upscale::sourceId("fx:" + d.path), upscale::kPrioFx);
 }
 
 void cancelEffectTextures() { effectTexLoader().drain(); }

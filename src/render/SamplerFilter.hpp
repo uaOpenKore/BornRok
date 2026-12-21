@@ -109,5 +109,8 @@ inline int g_spriteTexBudgetMB = 768;
 // while they wait for the upload and in video memory after). The setting AND the GPU taking BC1+BC3; read
 // by the map prepare on its worker threads, so a change applies from the next map load.
 inline std::atomic<bool> g_texCompress{false};
+// ...and BC7 for the cut-outs (foliage, flags; S. 21.12 «я же тебе говорил, что бы у нас все картинки были в бц7»):
+// g_texCompress and the GPU taking BC7.
+inline std::atomic<bool> g_texBc7{false};
 
 }  // namespace uaro

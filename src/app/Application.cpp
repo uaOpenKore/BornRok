@@ -1313,8 +1313,9 @@ void Application::applyTexCompress() {
     };
     const bool gpu = has(bgfx::TextureFormat::BC1) && has(bgfx::TextureFormat::BC3);
     g_texCompress = texCompress_ && gpu;
-    log::info("textures: BC compression {} (setting {}, GPU {})", g_texCompress ? "on" : "off",
-              texCompress_ ? "on" : "off", gpu ? "takes BC1/BC3" : "has no BC1/BC3");
+    g_texBc7 = g_texCompress && has(bgfx::TextureFormat::BC7);
+    log::info("textures: BC compression {} (setting {}, GPU {}); cut-outs {}", g_texCompress ? "on" : "off",
+              texCompress_ ? "on" : "off", gpu ? "takes BC1/BC3" : "has no BC1/BC3", g_texBc7 ? "BC7" : "RGBA8");
 }
 
 void Application::applyVideo() {

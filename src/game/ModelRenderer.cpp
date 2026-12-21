@@ -171,7 +171,19 @@ std::vector<u8> cutoutMipChain(const u8* rgba0, u32 w, u32 h) {
     return out;
 }
 
-// A cut-out uploaded with its coverage-keeping mips (point sampled; data: its RGBA8 level 0).
+// A cut-out's chain as it is kept and uploaded: the coverage-keeping mips, BC7 when the GPU takes it (S. 21.12).
+void cutoutChain(const u8* rgba0, u32 w, u32 h, bool bc7, std::vector<u8>& chain, u8& fmt) {
+    chain = cutoutMipChain(rgba0, w, h);
+    fmt = static_cast<u8>(bc::Format::RGBA8);
+    if (!bc7 || w < 4 || h < 4 || (w & 3) != 0 || (h & 3) != 0) return;
+    prepstat::Timer pt(prepstat::Bc);
+    std::vector<u8> out = bc::encodeChain(chain, w, h, bc::Format::BC7);
+    if (out.size() != bc::chainBytes(w, h, bc::Format::BC7)) return;
+    chain.swap(out);
+    fmt = static_cast<u8>(bc::Format::BC7);
+}
+
+// A cut-out kept from before (RGBA8 level 0 only) uploaded with its coverage-keeping mips (point sampled).
 bgfx::TextureHandle createCutout(u16 w, u16 h, const u8* rgba) {
     const std::vector<u8> chain = cutoutMipChain(rgba, w, h);
     return bgfx::createTexture2D(w, h, true, 1, bgfx::TextureFormat::RGBA8,
@@ -254,7 +266,7 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     if (cache) {
         ckey = texcache::keyOf('m', bytes.data(), bytes.size(),
                                static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(half) << 32) | (u64(compress) << 33) |
-                                   (u64(g_texCompress.load()) << 34) | (u64(1) << 36));  // 36: the glass flag + its alpha
+                                   (u64(g_texCompress.load()) << 34) | (u64(1) << 36) | (u64(1) << 37));  // 36: the glass flag + its alpha; 37: cut-outs with mips (BC7)
         if (auto e = texcache::global().get(ckey); e && e->w > 0 && e->h > 0 && (!e->chain.empty() || !e->rgba.empty())) {
             out.keyed = e->keyed & ~kTranslucentBit;
             out.translucent = (e->keyed & kTranslucentBit) != 0;
@@ -311,6 +323,9 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
         std::copy_n(out.chain.end() - 4, 4, out.avg);
         if (compress) compressMipChain(out.chain, img->width, img->height, out.fmt);  // not relief maps (RGBA8)
         if (out.fmt != 0) img->rgba = std::vector<u8>();  // only the compressed chain is uploaded
+    } else {  // a cut-out: coverage-keeping mips, BC7 (S. 21.12); point sampled at the upload
+        cutoutChain(img->rgba.data(), img->width, img->height, compress && g_texBc7.load(), out.chain, out.fmt);
+        img->rgba = std::vector<u8>();  // level 0 is in the chain
     }
     out.img = std::move(*img);
     out.ok = true;
@@ -333,8 +348,9 @@ bgfx::TextureHandle uploadPrepared(const PreparedTex& t) {
     if (!t.logLine.empty()) log::info("{}", t.logLine);
     const u16 w = static_cast<u16>(t.img.width), h = static_cast<u16>(t.img.height);
     if (t.chain.empty()) return createCutout(w, h, t.img.rgba.data());
-    const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
-                      BGFX_SAMPLER_MAG_ANISOTROPIC;
+    const u64 flags = t.keyed > 8 ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT)
+                                  : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
+                                     BGFX_SAMPLER_MAG_ANISOTROPIC);
     return bgfx::createTexture2D(w, h, true, 1, texFormatOf(t.fmt), flags,
                                  bgfx::copy(t.chain.data(), static_cast<u32>(t.chain.size())));
 }
@@ -495,6 +511,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 p.w = static_cast<u16>(pt.img.width);
                 p.h = static_cast<u16>(pt.img.height);
                 p.mips = !pt.chain.empty();
+                p.cut = pt.keyed > 8;
                 p.fmt = pt.fmt;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
                 p.placeholder = h;
@@ -522,6 +539,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 p.w = static_cast<u16>(pt.img.width);
                 p.h = static_cast<u16>(pt.img.height);
                 p.mips = !pt.chain.empty();
+                p.cut = pt.keyed > 8;
                 p.fmt = pt.fmt;
                 p.translucent = pt.translucent;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
@@ -931,6 +949,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
                 p.w = static_cast<u16>(pt.img.width);
                 p.h = static_cast<u16>(pt.img.height);
                 p.mips = !pt.chain.empty();
+                p.cut = pt.keyed > 8;
                 p.fmt = pt.fmt;
                 p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
                 p.placeholder = old;  // swapped and let go when it is uploaded
@@ -988,6 +1007,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
             p.w = u.e.w;
             p.h = u.e.h;
             p.mips = !u.e.chain.empty();
+            p.cut = (u.e.keyed & ~kTranslucentBit) > 8;
             p.fmt = u.e.fmt;
             p.data = p.mips ? std::move(u.e.chain) : std::move(u.e.rgba);
             p.placeholder = cur;
@@ -1005,9 +1025,9 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         const auto t0 = Clk::now();
         PendingTex p = std::move(pendingTex_.back());
         pendingTex_.pop_back();
-        const u64 flags = p.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
-                                    BGFX_SAMPLER_MAG_ANISOTROPIC)
-                                 : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
+        const u64 flags = p.mips && !p.cut ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
+                                              BGFX_SAMPLER_MAG_ANISOTROPIC)
+                                           : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
         const usize pBytes = p.data.size();
         const bool cut = !p.mips && p.fmt == 0 && p.data.size() == static_cast<usize>(p.w) * p.h * 4;
         const bgfx::Memory* mem = cut ? nullptr : takeMemory(std::move(p.data));
@@ -1104,7 +1124,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
         if (bgfx::isValid(h) && !texUp_.count(n)) names.push_back(n);  // its x2 not in yet
     log::info("ModelRenderer: '{}': {} model textures queued for the lazy x2", mapName, names.size());
     std::thread([vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim, prio,
-                 bc = g_texCompress.load()]() {
+                 bc = g_texCompress.load(), bc7 = g_texBc7.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
         for (const std::string& name : names) {
             if (stop->load()) return;
@@ -1117,30 +1137,51 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             const usize keyed = keyAndDespillMagenta(*img);
             downscaleToMaxDim(*img, static_cast<u32>(std::max(0, g_texMaxDim)));
             if (std::max(img->width, img->height) * upscale::scale() > maxDim) continue;
-            const bool cutout = keyed > 8;  // foliage / flags: point-sampled RGBA, no mips (prepareTex)
+            const bool cutout = keyed > 8;  // foliage / flags: point sampled, coverage-keeping mips, BC7 (prepareTex)
             const u64 plainKey =
                 bytes->size() >= 4096
                     ? texcache::keyOf('m', bytes->data(), bytes->size(),
                                       static_cast<u64>(std::max(0, g_texMaxDim)) | (u64(1) << 33) | (u64(bc) << 34) |
-                                          (u64(1) << 36))
+                                          (u64(1) << 36) | (u64(1) << 37))
                     : 0;
             upscale::Job j;
             j.group = upscale::kMap;
             j.tag = mapName + "#m:" + name;
             j.src = upscale::sourceId("rsm:" + name);  // the texture file: new pixels / factor expire its old x2
-            j.key = texcache::keyOf('V', img->rgba.data(), img->rgba.size(),
-                                    img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
-                                        (u64(upscale::modelKey()) << 40) | (u64(cutout) << 48));
+            const u64 keyBits = img->width | (u64(img->height) << 16) | (u64(bc) << 33) |
+                                (u64(upscale::modelKey()) << 40) | (u64(cutout) << 48);
+            // a cut-out's x2 kept with its mips (BC7) since 0.0.820 (S. 21.12): its own key; one kept before as plain
+            // RGBA is converted here, on this thread, rather than upscaled again
+            j.key = texcache::keyOf('V', img->rgba.data(), img->rgba.size(), keyBits | (u64(cutout) << 49));
+            if (cutout) {
+                texcache::Store& st = upscale::Service::get().store();
+                if (!st.get(j.key)) {
+                    const u64 oldKey = texcache::keyOf('V', img->rgba.data(), img->rgba.size(), keyBits);
+                    if (auto old = st.get(oldKey); old && old->chain.empty() &&
+                                                   old->rgba.size() == static_cast<usize>(old->w) * old->h * 4) {
+                        texcache::Entry e = std::move(*old);
+                        cutoutChain(e.rgba.data(), e.w, e.h, bc7, e.chain, e.fmt);
+                        e.rgba.clear();
+                        if (st.put(j.key, e)) {
+                            st.remove(oldKey);
+                            if (plainKey) texcache::global().linkUp(plainKey, j.key);
+                        }
+                    }
+                }
+            }
             j.w = static_cast<int>(img->width);
             j.h = static_cast<int>(img->height);
             j.rgba = std::move(img->rgba);
             j.prio = prio;  // the location's textures: with its ground
-            j.finish = [cutout, keyed, plainKey, upKey = j.key](texcache::Entry& e) {
+            j.finish = [cutout, keyed, plainKey, bc7, upKey = j.key](texcache::Entry& e) {
                 e.keyed = static_cast<u32>(keyed);
                 if (!cutout) {
                     e.chain = buildMipChain(e.rgba, e.w, e.h);
                     if (e.chain.size() >= 4) std::copy_n(e.chain.end() - 4, 4, e.avg);
                     compressMipChain(e.chain, e.w, e.h, e.fmt);
+                    e.rgba.clear();
+                } else {  // coverage-keeping mips, BC7 (S. 21.12)
+                    cutoutChain(e.rgba.data(), e.w, e.h, bc7, e.chain, e.fmt);
                     e.rgba.clear();
                 }
                 if (plainKey) texcache::global().linkUp(plainKey, upKey);

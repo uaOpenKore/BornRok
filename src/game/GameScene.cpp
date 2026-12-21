@@ -12329,6 +12329,14 @@ double GameScene::mapFootShare(Application& app, const std::string& name, bool h
 void GameScene::pumpStandbyFree(Application& app) {
     if (standby_.empty() || time_ < standbyFreeT_) return;
     standbyFreeT_ = time_ + kStandbyFreeGap;
+    // only the current map's own neighbours are held (S. 21.12 «нужно убирать карты, если телепортировался далеко, тоесть
+    // держать только от текущей локации»): any other goes whatever the room, one a second (the new place's neighbours
+    // wait for the room under the cap), the farthest first
+    if (!kDeepNeighbours) {
+        if (freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > standbyCap()))
+            standbyFreeT_ = time_ + 1.0;
+        return;
+    }
     // plenty of room (S. 17.12 «если занятость ресурсов меньше 85% то устаревшие локации не выгружать»): they stay
     if (memShare_ < kDeepRoom && standby_.size() <= standbyCap() && bgfxTextures() < kDeepTexKeep()) return;
     freeFarthestStandby(app, asciiLower(stripExt(app.session().mapName)), standby_.size() > standbyCap());

@@ -11649,9 +11649,9 @@ void GameScene::placeNeighbors(Application& app) {
                 return (i >= d.rim.size() || d.rim[i] == 0) && i < cs.size() && cs[i].tileUp >= 0;
             };
             const std::vector<SeamModel> tm = sm.r->seamModels(standbyXf(sm));
-            for (usize k = 0; k < tm.size() && k < sm.hidden.size(); ++k)
-                if (real(od, wo, ho, static_cast<int>(std::floor(wo - tm[k].x)), static_cast<int>(std::floor(tm[k].z))))
-                    sm.hidden[k] = 1;
+            for (usize mi = 0; mi < tm.size() && mi < sm.hidden.size(); ++mi)
+                if (real(od, wo, ho, static_cast<int>(std::floor(wo - tm[mi].x)), static_cast<int>(std::floor(tm[mi].z))))
+                    sm.hidden[mi] = 1;
             // the current map's own models all stay (S. 15.12, 0.0.263: Izlude's bridge went where it spans the joint)
             (void)wn, (void)hn;
         }

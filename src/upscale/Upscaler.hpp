@@ -21,10 +21,13 @@ namespace uaro::upscale {
 
 // Bump when the model or the pre/post-processing changes: every kept result is then another key.
 constexpr u32 kModelVersion = 1;
-// Upscale factor, Settings "Upscale Size" (S. 20.12): x2 (default) or x4 = the x2 net run twice. Read when a job is
-// queued; results of the two are kept apart (modelKey).
-inline std::atomic<int> g_scale{2};
-inline int scale() { return g_scale.load(std::memory_order_relaxed) == 4 ? 4 : 2; }
+// Upscale factor, Settings "Upscale Size" (S. 20.12): x2, x4 = the x2 net run twice (the default since S. 22.12), x8 =
+// three times (S. 22.12). Read when a job is queued; results of each are kept apart (modelKey).
+inline std::atomic<int> g_scale{4};
+inline int scale() {
+    const int s = g_scale.load(std::memory_order_relaxed);
+    return s >= 8 ? 8 : s >= 4 ? 4 : 2;
+}
 // The engine (S. 21.12 «давай»): 0 Auto (DirectML on Windows when ml/ is beside the exe, else ncnn Vulkan), 1 ncnn
 // Vulkan, 2 DirectML. Read once when the engine starts (game.cfg `upscale_engine`; a change applies after a restart).
 inline std::atomic<int> g_backend{0};
@@ -33,7 +36,7 @@ inline std::atomic<int> g_backend{0};
 // service starts. (UARO_UPSCALE_ORT_TEST: <it>/ml/libonnxruntime.so + the model, no resources.)
 inline std::string g_runtimeDir;
 // What the owners fold into a result's cache key: the model version and the factor (x4 has its own entries).
-inline u32 modelKey() { return kModelVersion | (scale() == 4 ? 0x40u : 0u); }
+inline u32 modelKey() { return kModelVersion | (scale() == 8 ? 0x80u : scale() == 4 ? 0x40u : 0u); }
 // The block format the sprites' / effects' / UI's results are kept and uploaded in when their size is whole 4x4
 // blocks (a bc::Format): BC7 (S. 20.12 «Б», near-lossless, a quarter of RGBA8), BC3 on a GPU without BC7 (S. 20.12
 // «если БЦ7 не поддерживается использовать БЦ3»), 0 = RGBA8 (neither). Set by the game thread from bgfx caps.

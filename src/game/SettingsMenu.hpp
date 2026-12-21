@@ -773,12 +773,12 @@ public:
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, luy - 4.0f, 90.0f, 26.0f,
                                                app.lazyUpscale() ? tr("set.on") : tr("set.off"), 1.2f))
                     app.setLazyUpscale(!app.lazyUpscale());
-                // x2 / x4 (S. 20.12): x4 = the x2 net run twice, for strong PCs
+                // x2 / x4 / x8 (S. 20.12, x8 + x4 default S. 22.12): x4 = the x2 net run twice, x8 three times
                 const float usy = luy + 34.0f;
                 rowLabel(font, sb, cx, usy, 1.1f, ui::color::kWinText, tr("set.upscale_size"));
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, usy - 4.0f, 90.0f, 26.0f,
-                                               app.upscaleScale() == 4 ? "x4" : "x2", 1.2f))
-                    app.setUpscaleScale(app.upscaleScale() == 4 ? 2 : 4);
+                                               app.upscaleScale() == 8 ? "x8" : app.upscaleScale() == 4 ? "x4" : "x2", 1.2f))
+                    app.setUpscaleScale(app.upscaleScale() == 2 ? 4 : app.upscaleScale() == 4 ? 8 : 2);  // x8: S. 22.12
                 const float ucy = usy + 34.0f;
                 const int gb = app.upscaleCacheGb();
                 rowLabel(font, sb, cx, ucy, 1.1f, ui::color::kWinText, tr("set.upscale_cache"));

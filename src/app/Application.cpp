@@ -658,10 +658,6 @@ int Application::run(const AppConfig& cfg) {
             upscale::load().paused = false;  // minimized too (S. 20.12 «окно может быть свёрнуто»)
             if (upscaleHw_ < 0 && upscale::available()) applyUpscale();  // video memory known after the first frames
             if (static int sec = 0; ++sec % 60 == 0) growUpscaleCache();
-            if (!upscaleScale_ && upscale::scale() != upscaleScale()) {  // not chosen: follows the display (moved window)
-                upscale::g_scale = upscaleScale();
-                log::info("upscale: x{} (the window moved to a {} display)", upscaleScale(), display4k() ? "4K" : "smaller");
-            }
             const double cpuT = readCpuTempC(), gpuT = readGpuTempC();
             std::string t;
             char b[48];
@@ -1120,7 +1116,7 @@ void Application::loadConfig() {
             else if (key == "watertrail") fxWaterTrail_ = (v != 0.0f) ? 1 : 0;    // water wake trails (#watertrail)
             else if (key == "xbrupscale") xbr_ = (v != 0.0f) ? 1 : 0;
             else if (key == "lazyupscale") lazyUpscale_ = (v != 0.0f) ? 1 : 0;  // lazy x2 upscale (S. 20.12)
-            else if (key == "upscalescale") upscaleScale_ = v >= 4.0f ? 4 : 2;  // S. 20.12
+            else if (key == "upscalescale") upscaleScale_ = v >= 8.0f ? 8 : v >= 4.0f ? 4 : 2;  // S. 20.12 / 22.12
             else if (key == "upscaleengine") {  // S. 21.12: read when the engine starts
                 upscaleEngine_ = std::clamp(static_cast<int>(v), 0, 2);
                 upscale::g_backend.store(upscaleEngine_);
@@ -1715,7 +1711,7 @@ void Application::applyUpscale() {
                                                                                                     : u8(0);
     log::info("upscale: sprites / effects / UI kept as {}",
               upscale::g_upFmt == 7 ? "BC7" : upscale::g_upFmt == 3 ? "BC3 (no BC7 on this GPU)" : "RGBA8 (no BC7 / BC3)");
-    log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : display4k() ? "4K display" : "display under 4K");
+    log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : "the default");
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
     // effects / icons / UI art are data/texture files: they go with the texture quality -- never from the 1k originals
@@ -1740,7 +1736,7 @@ bool Application::display4k() const {
 void Application::setUpscaleScale(int s) {
     // Images queued from now on take the new factor; the ones already shown keep theirs until their map / sprite
     // cache is loaded again (the queue is not rebuilt).
-    upscaleScale_ = s >= 4 ? 4 : 2;
+    upscaleScale_ = s >= 8 ? 8 : s >= 4 ? 4 : 2;
     applyUpscale();
     saveConfig();
 }

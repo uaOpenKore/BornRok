@@ -762,6 +762,8 @@ void Service::push(Job j) {
     Impl* m = impl();
     {
         j.scale = j.scale == 4 ? 4 : scale();
+        // past the GPU's texture size (16384 on the PCs here) a factor step less: an x8 of a 2048+ image
+        while (j.scale > 2 && std::max(j.w, j.h) * j.scale > 16384) j.scale /= 2;
         std::lock_guard lk(m->mu);
         if (!m->tags[j.group].insert(j.tag).second) return;
         if (m->historyKeys.count(j.key)) {  // in the session history: the owner's job replaces it
@@ -982,7 +984,7 @@ Stats Service::stats() const {
 std::string Service::statusLine() const {
     const Stats s = stats();
     std::string state = !available() ? "not in this build" : broken_ ? "off (" + (impl_ ? impl_->why : "") + ")"
-                         : !enabled_ ? "off" : ready_ ? (scale() == 4 ? "on x4" : "on x2") : "starting";
+                         : !enabled_ ? "off" : ready_ ? "on x" + std::to_string(scale()) : "starting";
     std::string hist;  // the session history (S. 21.12)
     {
         usize hq = 0;
@@ -1119,9 +1121,10 @@ void Service::run() {
         const auto t0 = Clock::now();
         std::vector<u8> up;
         bool ok = upscaleNow(j.rgba.data(), j.w, j.h, up, mayGo);
-        if (ok && j.scale == 4) {  // x4 (S. 20.12): the x2 of the x2
+        // x4 (S. 20.12): the x2 of the x2; x8 (S. 22.12): once more
+        for (int f = kNet; ok && f < j.scale; f *= kNet) {
             std::vector<u8> up2;
-            ok = upscaleNow(up.data(), j.w * kNet, j.h * kNet, up2, mayGo);
+            ok = upscaleNow(up.data(), j.w * f, j.h * f, up2, mayGo);
             up = std::move(up2);
         }
         if (!ok) {

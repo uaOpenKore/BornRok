@@ -23112,8 +23112,8 @@ void GameScene::render(Application& app) {
                     emblemPickerOpen_ || homunRenameOpen_ || identifyOpen_ || slotOpen_ || warpOpen_ || whisperSelectOpen_;
 
     // A portrait for the NPC talking when its script shows none (S. 21.12 «делай портреты, хоть какие-нибудь, веселее
-    // будет»): by its sprite, only for the ones the scripts themselves give one portrait -- the Kafras and the city
-    // soldiers (the sprite -> portrait pairs the server's own cutin calls use most).
+    // будет»): by its sprite -- the Kafras and the city soldiers, then the sprites whose scripts show one character
+    // (the sprite -> portrait pairs the server's own cutin calls use most).
     if (cutinImage_.empty() || autoCutin_) {
         std::string want;
         if (dialogOpen_)
@@ -23128,6 +23128,55 @@ void GameScene::render(Application& app) {
                     case 707: want = "moc_soldier"; break;
                     case 708: want = "pay_soldier"; break;
                     case 705: want = "gef_soldier"; break;
+                    // characters' portraits on the other NPCs of their sprite, where that sprite has at most 30 more
+                    // (S. 21.12: «хоть какие-нибудь» -- a borrowed face; tools: the sprite's most used cutin in the scripts)
+                    case 48: want = "mami01"; break;
+                    case 51: want = "bard_eland02"; break;
+                    case 59: want = "job_huntermaster"; break;
+                    case 60: want = "wedding_bomars01"; break;
+                    case 69: want = "god_kukur02"; break;
+                    case 70: want = "hu_laura02"; break;
+                    case 71: want = "wedding_marry01"; break;
+                    case 81: want = "job_wizard_maria01"; break;
+                    case 122: want = "job_alche_vincent"; break;
+                    case 422: want = "g_cat_01"; break;
+                    case 451: want = "ep13_heslanta"; break;
+                    case 456: want = "moc2_rin02"; break;
+                    case 459: want = "ep13_captin_edq"; break;
+                    case 498: want = "ep13_cheshire_h"; break;
+                    case 543: want = "malaya_nursea01"; break;
+                    case 559: want = "mal_homnya_n"; break;
+                    case 560: want = "mal_homnya_n"; break;
+                    case 561: want = "mal_nyapic"; break;
+                    case 580: want = "malaya_ghost01"; break;
+                    case 724: want = "job_dancer_eir01"; break;
+                    case 725: want = "job_black_hucke01"; break;
+                    case 741: want = "job_bard_aiolo01"; break;
+                    case 743: want = "job_sage_kayron"; break;
+                    case 803: want = "hu_alex01"; break;
+                    case 831: want = "zonda_01"; break;
+                    case 846: want = "kh_ellisia_port"; break;
+                    case 847: want = "ein_hicman"; break;
+                    case 858: want = "malaya_nursea05"; break;
+                    case 870: want = "lhz_macu07"; break;
+                    case 873: want = "fly_felrock"; break;
+                    case 877: want = "nyuang_1"; break;
+                    case 878: want = "orleans_5"; break;
+                    case 879: want = "siide1"; break;
+                    case 884: want = "mocseal_kid01"; break;
+                    case 885: want = "moc2_rin02"; break;
+                    case 886: want = "orleans_6"; break;
+                    case 894: want = "kh_ellisia"; break;
+                    case 895: want = "kh_elly01"; break;
+                    case 897: want = "heri1"; break;
+                    case 902: want = "kh_kiel01"; break;
+                    case 903: want = "kh_kyel02"; break;
+                    case 915: want = "ra_gwoman"; break;
+                    case 916: want = "ra_usti1"; break;
+                    case 920: want = "ra_nemma02"; break;
+                    case 932: want = "ra_gman"; break;
+                    case 936: want = "ra_bishop"; break;
+                    case 997: want = "ep13_shadow_edq"; break;
                     default: break;
                 }
         if (cutinMissing_.count(want)) want.clear();

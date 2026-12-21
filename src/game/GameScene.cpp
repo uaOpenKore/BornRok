@@ -3530,7 +3530,10 @@ bool GameScene::isNpcActor(u32 gid) const {
     // "button" is the map's 3D model) yet must be clickable to use. isHiddenNpc gating this predicate is
     // what broke it -- an invisible NPC still contacts by its cell in the official client. (S.)
     const net::ActorEntry& e = it->second.info;
-    return !e.pc && !isMobActor(gid) && !isPetActor(gid) && e.class_ != 45;
+    // Homunculi (6001-6016, 6048-6052) and mercenaries (6017-6046) are companions, not talk-to NPCs:
+    // no talk cursor / contact click / NPC sink for them (S. 21.12: «на гомункуле курсор как на нпц»).
+    const bool companion = isHomunClass(e.class_) || (e.class_ >= 6017 && e.class_ <= 6046);
+    return !e.pc && !isMobActor(gid) && !isPetActor(gid) && e.class_ != 45 && !companion;
 }
 
 bool GameScene::isWarpActor(u32 gid) const {

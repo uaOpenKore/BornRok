@@ -223,7 +223,7 @@ bool GrassRenderer::prepareClumps(const MapData& map, bool hasWater, std::vector
     u32 grassyTex = 0;
     for (usize ti = 0; ti < map.textures.size(); ++ti) {
         if (!map.textures[ti]) continue;
-        float ar, ag, ab;
+        float ar = 0.0f, ag = 0.0f, ab = 0.0f;
         const std::string tname = ti < g.textures().size() ? g.textures()[ti] : std::string();
         bool known = false;
         if (!tname.empty()) {

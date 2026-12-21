@@ -1913,6 +1913,11 @@ private:
     std::unordered_map<std::string, std::string> bgmTable_;   // map base -> BGM file (mp3nametable, #103)
     std::string skillDescName_;                  // skill (internal name) whose RMB info window is open ("" = none)
     int skillDescScroll_ = 0;                     // first visible line in the skill-info window (wheel scroll)
+    // item-info / its card window: first visible description line once the text outgrows the screen (S. 22.12
+    // Geographer/Merman/The Paper cards); reset when another item/card is shown
+    int itemDescScroll_ = 0, cardDescScroll_ = 0;
+    u32 itemDescScrollId_ = 0, cardDescScrollId_ = 0;
+    bool cardDescHover_ = false;  // the card window had the mouse last frame (its wheel is its own)
     u32 charMenuGid_ = 0;                         // player whose RMB context menu is open (0 = none)
     u16 padItemMenu_ = 0;                          // inv index of the usable whose gamepad context menu is open (0=none)
     u16 padItemMenuNameid_ = 0;                    // its nameid (for the Auto HP/SP baskets)

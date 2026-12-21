@@ -27584,8 +27584,15 @@ void GameScene::render(Application& app) {
                     }
                 }
                 const float cmpH = cmpLines > 0 ? static_cast<float>(cmpLines) * lh + 4.0f : 0.0f;
-                const float dh = ui::kTitleBarH + picBlock + makerH + static_cast<float>(lines.size()) * lh + pad +
-                                 4.0f + cardH + priceH + refineH + cmpH;
+                // Cap the window to the screen; a long description scrolls (wheel / bar) inside it (S. 22.12:
+                // «окно глючит по высоте - нужно добавлять скроллбар, если высоты не хватает»).
+                const float fixedH = ui::kTitleBarH + picBlock + makerH + pad + 4.0f + cardH + priceH + refineH + cmpH;
+                const int descTotal = static_cast<int>(lines.size());
+                const int descVis = std::min(descTotal, std::max(3, static_cast<int>(
+                                                                        (static_cast<float>(uiH) - 90.0f - fixedH) / lh)));
+                const float dh = fixedH + static_cast<float>(descVis) * lh;
+                if (itemDescScrollId_ != descItemId_) { itemDescScrollId_ = descItemId_; itemDescScroll_ = 0; }
+                const int descMax = std::max(0, descTotal - descVis);
                 float dx = 24.0f, dy = std::max(70.0f, (static_cast<float>(uiH) - dh) * 0.5f);
                 ScopedLayer layerPopup12(*this, sb, uin, 100 + (POPUP_ITEM_DESC), false);
                 float ty = popupWindow(POPUP_ITEM_DESC, dx, dy, dw, dh,
@@ -27598,9 +27605,30 @@ void GameScene::render(Application& app) {
                     font.draw(sb, dx + pad, ty, sc, ui::rgba(90, 150, 255, 255), maker);
                     ty += makerH;
                 }
-                for (const auto& ln : lines) {
-                    font.draw(sb, dx + pad, ty, sc, ui::color::kWinText, ln);
-                    ty += lh;
+                {
+                    const float linesY = ty, linesH = static_cast<float>(descVis) * lh;
+                    if (descMax > 0 && uin.wheel != 0.0f && app.input().hit(dx, dy, dw, dh) &&
+                        !(cardDescId_ != 0 && cardDescHover_))
+                        itemDescScroll_ -= static_cast<int>(uin.wheel);
+                    itemDescScroll_ = std::clamp(itemDescScroll_, 0, descMax);
+                    for (int i = 0; i < descVis; ++i) {
+                        const int idx = itemDescScroll_ + i;
+                        if (idx >= descTotal) break;
+                        font.draw(sb, dx + pad, ty, sc, ui::color::kWinText, lines[static_cast<usize>(idx)]);
+                        ty += lh;
+                    }
+                    ty = linesY + linesH;
+                    if (descMax > 0) {  // a thin scrollbar beside the description lines (as the skill info)
+                        const float trkX = dx + dw - 6.0f, trkY = linesY, trkH = linesH;
+                        ui::panel(sb, trkX, trkY, 4.0f, trkH, ui::rgba(0, 0, 0, 50));
+                        const float th = std::max(16.0f, trkH * static_cast<float>(descVis) / static_cast<float>(descTotal));
+                        auto thumbY = [&] {
+                            return trkY + (trkH - th) * static_cast<float>(itemDescScroll_) / static_cast<float>(descMax);
+                        };
+                        scrollbarInput(uin, app.input().hit(trkX - 4.0f, trkY, 10.0f, trkH), trkY, trkH, thumbY(), th,
+                                       itemDescScroll_, descMax);
+                        ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinButton);
+                    }
                 }
                 if (totalSlots > 0) {  // S. task 5: show ALL slots (filled cards + empty) with count filled/total
                     ty += 2.0f;
@@ -27695,7 +27723,13 @@ void GameScene::render(Application& app) {
                         if (cpicW > cmaxW) { const float s = cmaxW / cpicW; cpicW *= s; cpicH *= s; }
                     }
                     const float cpicBlock = cpicH > 0.0f ? cpicH + 6.0f : 0.0f;
-                    const float ch = ui::kTitleBarH + cpicBlock + static_cast<float>(clines.size()) * clh + cpad + 4.0f;
+                    const float cfixedH = ui::kTitleBarH + cpicBlock + cpad + 4.0f;
+                    const int cTotal = static_cast<int>(clines.size());
+                    const int cVis = std::min(cTotal, std::max(3, static_cast<int>(
+                                                                      (static_cast<float>(uiH) - 90.0f - cfixedH) / clh)));
+                    const float ch = cfixedH + static_cast<float>(cVis) * clh;
+                    if (cardDescScrollId_ != cardDescId_) { cardDescScrollId_ = cardDescId_; cardDescScroll_ = 0; }
+                    const int cMax = std::max(0, cTotal - cVis);
                     float cx = dx + dw + 8.0f;  // beside the parent; flip left if it would run off-screen
                     if (cx + cw > static_cast<float>(uiW)) cx = dx - cw - 8.0f;
                     if (cx < 4.0f) cx = 4.0f;
@@ -27707,10 +27741,30 @@ void GameScene::render(Application& app) {
                         ui::imageScaled(sb, *cpic, cx + (cw - cpicW) * 0.5f, cty, cpicW, cpicH);
                         cty += cpicH + 6.0f;
                     }
-                    for (const auto& ln : clines) {
-                        font.draw(sb, cx + cpad, cty, csc, ui::color::kWinText, ln);
-                        cty += clh;
+                    {
+                        const float cLinesY = cty, cLinesH = static_cast<float>(cVis) * clh;
+                        if (cMax > 0 && uin.wheel != 0.0f && app.input().hit(cx, cy, cw, ch))
+                            cardDescScroll_ -= static_cast<int>(uin.wheel);
+                        cardDescScroll_ = std::clamp(cardDescScroll_, 0, cMax);
+                        for (int i = 0; i < cVis; ++i) {
+                            const int idx = cardDescScroll_ + i;
+                            if (idx >= cTotal) break;
+                            font.draw(sb, cx + cpad, cty, csc, ui::color::kWinText, clines[static_cast<usize>(idx)]);
+                            cty += clh;
+                        }
+                        if (cMax > 0) {
+                            const float trkX = cx + cw - 6.0f, trkY = cLinesY, trkH = cLinesH;
+                            ui::panel(sb, trkX, trkY, 4.0f, trkH, ui::rgba(0, 0, 0, 50));
+                            const float th = std::max(16.0f, trkH * static_cast<float>(cVis) / static_cast<float>(cTotal));
+                            auto thumbY = [&] {
+                                return trkY + (trkH - th) * static_cast<float>(cardDescScroll_) / static_cast<float>(cMax);
+                            };
+                            scrollbarInput(uin, app.input().hit(trkX - 4.0f, trkY, 10.0f, trkH), trkY, trkH, thumbY(),
+                                           th, cardDescScroll_, cMax);
+                            ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinButton);
+                        }
                     }
+                    cardDescHover_ = app.input().hit(cx, cy, cw, ch);
                     uiBlockRects_.push_back({cx, cy, cw, ch});
                     const float cxb = 16.0f;
                     const bool cxClicked = ui::button(sb, font, app.input(), cx + cw - cxb - 4.0f,

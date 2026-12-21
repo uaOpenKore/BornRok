@@ -6,7 +6,10 @@ underscores dropped (Lunatic Card 4006: kRO name 루나틱_카드 -> cardbmp/루
 pack). Inputs: the server item_db (which ids are cards, type 6), OpenKore's kRO items.txt (Korean names)
 and optionally the uaRO HD build's server-cards.tsv (id -> illustration, wins where present).
 
-usage: gen_card_illust_kr.py <uAthena>/db <openkore>/tables/kRO/items.txt [server-cards.tsv] > out.cpp
+The official kRO data\\num2cardillustnametable.txt (id#name#, CP949; RO Classic Plus prerenewal.grf) wins
+over everything (copy: tools/data/num2cardillustnametable.txt): its spellings differ from the item names (4086 솔져스켈톤카드, item 솔져스켈레톤_카드).
+
+usage: gen_card_illust_kr.py <uAthena>/db <openkore>/tables/kRO/items.txt [server-cards.tsv] [num2cardillustnametable.txt]... > out.cpp
 (item_db.txt + item_db2.txt; item_db2 overrides, as on the server)
 """
 import os
@@ -14,6 +17,7 @@ import sys
 
 db_dir, kro_items = sys.argv[1], sys.argv[2]
 override = sys.argv[3] if len(sys.argv) > 3 else None
+officials = sys.argv[4:]
 
 itype = {}
 for fn in ('item_db.txt', 'item_db2.txt'):
@@ -35,6 +39,14 @@ if override:
         p = line.rstrip('\n').split('\t')
         if len(p) >= 2 and p[0].isdigit() and int(p[0]) in cards and p[1]:
             names[int(p[0])] = p[1]
+
+n_off = 0
+for fn in officials:  # later files win; pass the most complete one last
+    for line in open(fn, encoding='cp949', errors='replace'):
+        p = line.strip().split('#')
+        if len(p) >= 2 and p[0].isdigit() and int(p[0]) in cards and p[1]:
+            names[int(p[0])] = p[1]
+            n_off += 1
 
 def esc(s):
     try:

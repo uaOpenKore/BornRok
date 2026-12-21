@@ -161,6 +161,10 @@ static usize bgfxTextures() {
     const bgfx::Stats* st = bgfx::getStats();
     return st ? st->numTextures : 0;
 }
+// Neighbours' neighbours by the graph (S. 17.12-19.12) are off again (S. 21.12 «снизить глубину графов - убрать соседей
+// соседей, и вернуть лимит до 10 локаций»: on a 780M the neighbours drawn took ~10 ms of a field's frame): only the maps
+// a portal or the world map puts right beside the current one (and its diagonals) are loaded, 10 at most in any mode.
+constexpr bool kDeepNeighbours = false;
 constexpr double kStandbyFreeGap = 3.0;  // seconds between two maps freed (S. 16.12: выгружать поочерёдно, дальних первыми)
 
 // The maps touching this one on the world map with no portal between (the diagonal ones, S. 15.12: «нужно подгружать
@@ -10930,7 +10934,8 @@ void GameScene::updatePrefetch(Application& app) {
                        // a neighbour's neighbour (or 3 steps away) asked for with room to spare: still that near
                        // (S. 17.12 log: 77 of them dropped on arrival, moc_fild06 five times over)
                        if (!prefetchSrv_.empty() &&
-                           graphDepth(cur, prefetchSrv_) <= (memShare_ < kDeep3Room ? kDeepSteps : memShare_ < kDeepRoom ? 2 : 1))
+                           graphDepth(cur, prefetchSrv_) <=
+                               (!kDeepNeighbours ? 1 : memShare_ < kDeep3Room ? kDeepSteps : memShare_ < kDeepRoom ? 2 : 1))
                            return false;
                        return true;
                    }()) {
@@ -11264,7 +11269,7 @@ void GameScene::updatePrefetch(Application& app) {
             diagSrv = std::move(diagOnly);
             sheetName = std::move(diagName);
             sheetCells = std::sqrt(bestDiagD);
-        } else if (diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < standbyCap() &&
+        } else if (kDeepNeighbours && diagOnly.empty() && !best && memShare_ < kDeepLoad && standby_.size() < standbyCap() &&
                    bgfxTextures() < kDeepTexLoad() && time_ >= deepNextT_) {
             // every neighbour in and plenty of room (S. 17.12 «пусть будут отображаться соседи соседей по графу
             // глубже, до 85%»): a neighbour's neighbour on the world map, the nearest first, its footprint permitting;
@@ -11476,10 +11481,18 @@ void GameScene::placeNeighbors(Application& app) {
         ours.h = static_cast<int>(od.gat->height());
         ours.l = ot->l, ours.t = ot->t, ours.sw = ot->w, ours.sh = ot->h;
         std::set<std::string> names{srv};
+        // only the maps right beside ours are drawn (S. 21.12: no neighbours' neighbours); one a step further, still
+        // held from where he stood before, waits in memory undrawn until it is beside again or freed
+        std::set<std::string> beside;
+        if (!kDeepNeighbours) {
+            for (const std::string& n : warp_neighbors(srv)) beside.insert(n);
+            for (const std::string& n : sheet_touching_neighbors(srv)) beside.insert(n);
+        }
         for (std::size_t i = 0; i < standby_.size(); ++i) {
             const StandbyMap& sm = standby_[i];
             const ref::WorldTile* t = tileOf(sm.srv);
             if (!t || !sm.r->ready() || !sm.r->data().gat || t->w <= 0 || t->h <= 0) continue;
+            if (!kDeepNeighbours && !beside.count(sm.srv)) continue;
             worldplace::Map m;
             m.map = sm.srv;
             m.w = static_cast<int>(sm.r->data().gat->width());
@@ -11990,6 +12003,7 @@ int GameScene::graphDepth(const std::string& srv, const std::string& to) const {
 }
 
 usize GameScene::standbyCap() const {
+    if (!kDeepNeighbours) return kMaxStandby;  // 10 in any mode (S. 21.12)
     return memShare_ < kDeep3Room ? kMaxStandbyDeep3 : memShare_ < kDeepRoom ? kMaxStandbyDeep : kMaxStandby;
 }
 

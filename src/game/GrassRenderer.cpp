@@ -2,7 +2,9 @@
 #include "core/math/Frustum.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
+#include <cstdio>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -400,7 +402,26 @@ std::shared_ptr<GrassRenderer::Prepared> GrassRenderer::prepare(const MapData& m
     return p;
 }
 
+namespace {
+// a step's time since the last one (ms): where a 20-40 ms grass load / seam regrass goes (S. 21.12 «оптимизация»)
+struct Laps {
+    std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
+    double all = 0.0;
+    std::string parts;
+    void lap(const char* what) {
+        const auto n = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(n - t).count();
+        t = n;
+        all += ms;
+        char b[48];
+        std::snprintf(b, sizeof(b), "%s%s %.1f", parts.empty() ? "" : ", ", what, ms);
+        parts += b;
+    }
+};
+}  // namespace
+
 bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Prepared* pre) {
+    Laps laps;
     // Instanced tufts (32 bytes each) where the GPU can; else the CPU-built crossed quads with vs_grass
     instanced_ = false;
     if (bgfxc::hasInstancing(bgfx::getCaps())) {
@@ -421,6 +442,7 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
         clumps_.clear();
         release_program(program_); program_ = BGFX_INVALID_HANDLE; return false;
     }
+    laps.lap("clumps");
     const u32 W = map.gnd.width(), H = map.gnd.height();
     grassTex_ = makeGrassAtlas();  // 5 tuft variants side by side (UV picks one per clump)
     sampler_ = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
@@ -445,12 +467,15 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
         unitIb_ = bgfx::createIndexBuffer(bgfx::makeRef(kUnitIdx, sizeof(kUnitIdx)));
     }
     ready_ = true;
+    laps.lap("gpu objects");
     if (prepared) {  // the mesh made on the worker: upload only
         uploadMesh(std::move(pre->vb), std::move(pre->idx), std::move(pre->chunks), pre->frac, pre->flowers);
         pre->vb.clear(), pre->idx.clear();
     } else {
         buildMesh(g_grassHeightFrac);
     }
+    laps.lap(prepared ? "mesh upload" : "mesh build");
+    if (laps.all >= 8.0) log::info("GrassRenderer: load {:.1f} ms ({})", laps.all, laps.parts);
     log::info("GrassRenderer: {} tufts on {} grassy textures ({}x{}), height frac {}",
               clumps_.size(), grassyTex, W, H, g_grassHeightFrac);
     return true;
@@ -643,11 +668,15 @@ void GrassRenderer::regroundPrepared(Prepared& p, const Gnd& gnd) {
 
 void GrassRenderer::adopt(Prepared& p) {
     if (!ready_ || !p.ok || p.clumps.size() != clumps_.size()) return;
+    Laps laps;
     clumps_ = std::move(p.clumps);
+    laps.lap("clumps");
     if (p.frac == builtHeight_ && p.flowers == builtFlowers_)
         uploadMesh(std::move(p.vb), std::move(p.idx), std::move(p.chunks), p.frac, p.flowers);
     else if (builtHeight_ >= 0.0f)
         buildMesh(builtHeight_);  // the setting changed meanwhile
+    laps.lap("mesh");
+    if (laps.all >= 8.0) log::info("GrassRenderer: adopt {:.1f} ms ({}; {} tufts)", laps.all, laps.parts, clumps_.size());
 }
 
 void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd) {

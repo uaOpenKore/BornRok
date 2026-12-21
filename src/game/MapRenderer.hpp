@@ -137,7 +137,7 @@ public:
     // worker from data().cubesLoaded); the vertex/index buffers recreated. blended=false: back to the loaded ground.
     void applyGround(std::vector<GndCube> cubes, std::vector<GndSurface> surfaces, GroundMesh mesh, bool blended,
                      GrassRenderer::Prepared* grass = nullptr,  // grass: regrounded on the worker (null: here)
-                     const std::vector<u8>* lightmap = nullptr, int lmW = 0, int lmH = 0);  // lightmapChain of the cubes
+                     std::vector<u8>* lightmap = nullptr, int lmW = 0, int lmH = 0);  // lightmapChain of the cubes (taken)
     // The ground's lightmap atlas with its mips (as the prepare uploads it), for a GND.
     static std::vector<u8> lightmapChain(const Gnd& gnd, int& w, int& h);
     std::shared_ptr<GrassRenderer::Prepared> grassSnapshot() const { return grass_.snapshot(); }
@@ -199,6 +199,7 @@ private:
     MapData map_;
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
     bool deferExtras_ = false, extrasPending_ = false;
+    bool extrasWaterDone_ = false;  // loadExtras: the water went in, the grass next call
     std::vector<Image> deferredWater_;
     std::shared_ptr<GrassRenderer::Prepared> deferredGrass_;
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it
@@ -208,6 +209,12 @@ private:
     std::vector<u8> ownHidden_;   // setOwnHidden
     bool groundBlended_ = false;  // applyGround(blended=true) in effect
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
+    // The ground buffers handed to bgfx by reference after a seam rebuild (no copy on the game thread, S. 21.12: 20-25 ms
+    // "seams" frames): kept until bgfx has read them AND the mesh is replaced / freed (a count of 3: two refs + us)
+    struct GroundRef;
+    GroundRef* groundRef_ = nullptr;
+    void dropGroundRef();
+    static void groundRefRelease(void*, void* user);
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;

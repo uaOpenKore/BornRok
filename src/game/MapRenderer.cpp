@@ -523,6 +523,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
         deferredWater_ = std::move(prep->water);
         deferredGrass_ = std::move(prep->grass);
         extrasPending_ = true;
+        extrasWaterDone_ = false;
         grassLoaded_ = g_grassEnabled;  // syncGrass leaves it alone until then
         log::info("MapRenderer: '{}' loaded: files {:.0f} ms, cpu {:.0f} ms (prepare) + gpu {:.0f} ms (ground {:.0f}, "
                   "lightmap/normals {:.0f}, models {:.0f}); water and grass later",
@@ -732,12 +733,19 @@ void MapRenderer::syncNormals(Application& app) {
 // Off used to only skip the draw -- the clumps, mesh and texture were built at every map load and kept.
 void MapRenderer::loadExtras(Application& app) {
     if (!ready_ || !extrasPending_) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    // the water in one call, the grass in the next (S. 21.12 log: both in one frame took 19-75 ms)
+    if (!extrasWaterDone_) {
+        extrasWaterDone_ = true;
+        water_.load(app, map_, &deferredWater_);
+        deferredWater_.clear();
+        deferredWater_.shrink_to_fit();
+        log::info("MapRenderer: '{}' water in ({:.0f} ms)", map_.name,
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        return;
+    }
     extrasPending_ = false;
     deferExtras_ = false;
-    const auto t0 = std::chrono::steady_clock::now();
-    water_.load(app, map_, &deferredWater_);
-    deferredWater_.clear();
-    deferredWater_.shrink_to_fit();
     grassLoaded_ = false;
     if (deferredGrass_ && deferredGrass_->ok && g_grassEnabled) {
         grass_.load(app, map_, water_.ready(), deferredGrass_.get());
@@ -747,7 +755,7 @@ void MapRenderer::loadExtras(Application& app) {
     }
     deferredGrass_.reset();
     syncGrass(app);
-    log::info("MapRenderer: '{}' water and grass in ({:.0f} ms)", map_.name,
+    log::info("MapRenderer: '{}' grass in ({:.0f} ms)", map_.name,
               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
@@ -1059,7 +1067,7 @@ u8 MapRenderer::groundKind(float wx, float wz) const {
 }
 
 void MapRenderer::destroy() {
-    deferExtras_ = extrasPending_ = false;
+    deferExtras_ = extrasPending_ = extrasWaterDone_ = false;
     deferredWater_.clear();
     deferredGrass_.reset();
     sandCells_.clear();
@@ -1090,6 +1098,7 @@ void MapRenderer::destroy() {
     if (bgfx::isValid(white_)) bgfx::destroy(white_);
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
+    dropGroundRef();
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(program_)) release_program(program_);
     if (bgfx::isValid(lightmap_)) bgfx::destroy(lightmap_);
@@ -1121,12 +1130,44 @@ void MapRenderer::destroy() {
     ready_ = false;
 }
 
+struct MapRenderer::GroundRef {
+    std::atomic<int> refs{3};
+    std::vector<GroundVertex> v;
+    std::vector<u32> i;
+};
+
+void MapRenderer::groundRefRelease(void*, void* user) {
+    auto* g = static_cast<GroundRef*>(user);
+    if (g->refs.fetch_sub(1) == 1) delete g;
+}
+
+namespace {
+void heapBytesRelease(void*, void* user) { delete static_cast<std::vector<u8>*>(user); }
+}  // namespace
+
+// the mesh bgfx may still read: its buffers move into the GroundRef (their memory stays where it is), ours let go
+void MapRenderer::dropGroundRef() {
+    if (!groundRef_) return;
+    groundRef_->v = std::move(map_.ground.vertices);
+    groundRef_->i = std::move(map_.ground.indices);
+    groundRefRelease(nullptr, groundRef_);
+    groundRef_ = nullptr;
+}
+
 void MapRenderer::applyGround(std::vector<GndCube> cubes, std::vector<GndSurface> surfaces, GroundMesh mesh, bool blended,
                               GrassRenderer::Prepared* grass,
-                              const std::vector<u8>* lightmap, int lmW, int lmH) {
+                              std::vector<u8>* lightmap, int lmW, int lmH) {
     if (!ready_ || cubes.size() != map_.gnd.cubes().size()) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    auto lap = [t = t0]() mutable {
+        const auto n = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(n - t).count();
+        t = n;
+        return ms;
+    };
     map_.gnd.cubesMutable() = std::move(cubes);
     if (!surfaces.empty()) map_.gnd.surfacesMutable() = std::move(surfaces);
+    dropGroundRef();  // the last rebuilt mesh, if bgfx still reads it
     map_.ground = std::move(mesh);
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
@@ -1137,26 +1178,38 @@ void MapRenderer::applyGround(std::vector<GndCube> cubes, std::vector<GndSurface
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
         .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
         .end();
-    vbh_ = bgfx::createVertexBuffer(
-        bgfx::copy(map_.ground.vertices.data(), static_cast<u32>(map_.ground.vertices.size() * sizeof(GroundVertex))),
-        layout);
-    ibh_ = bgfx::createIndexBuffer(
-        bgfx::copy(map_.ground.indices.data(), static_cast<u32>(map_.ground.indices.size() * sizeof(u32))),
-        BGFX_BUFFER_INDEX32);
+    groundRef_ = new GroundRef;
+    vbh_ = bgfx::createVertexBuffer(bgfx::makeRef(map_.ground.vertices.data(),
+                                                  static_cast<u32>(map_.ground.vertices.size() * sizeof(GroundVertex)),
+                                                  groundRefRelease, groundRef_),
+                                    layout);
+    ibh_ = bgfx::createIndexBuffer(bgfx::makeRef(map_.ground.indices.data(),
+                                                 static_cast<u32>(map_.ground.indices.size() * sizeof(u32)), groundRefRelease,
+                                                 groundRef_),
+                                   BGFX_BUFFER_INDEX32);
+    const double msMesh = lap();
     groundBlended_ = blended;
-    water_.reshape(map_.gnd);  // the water of the cells that went (under the other map's ground) goes too
+    water_.reshape(map_.gnd);
+    const double msWater = lap();  // the water of the cells that went (under the other map's ground) goes too
     // the baked light by position follows the new tops (S. 15.12: the rim kept its old dark lightmap -- prt_fild08's
     // painted copy of Prontera's south wall showed as a black band)
     if (lightmap && !lightmap->empty() && lmW > 0 && lmH > 0) {
         if (bgfx::isValid(lightmap_)) bgfx::destroy(lightmap_);
+        auto* lm = new std::vector<u8>(std::move(*lightmap));  // by reference too, freed once bgfx has it
         lightmap_ = bgfx::createTexture2D(static_cast<u16>(lmW), static_cast<u16>(lmH), true, 1, bgfx::TextureFormat::RGBA8,
                                           BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
-                                          bgfx::copy(lightmap->data(), static_cast<u32>(lightmap->size())));
+                                          bgfx::makeRef(lm->data(), static_cast<u32>(lm->size()), heapBytesRelease, lm));
     }
+    const double msLight = lap();
     if (grass && grass->ok)
         grass_.adopt(*grass);  // its tufts on the new heights, set and meshed on the worker
     else
         grass_.reground(map_.gnd);
+    const double msGrass = lap();
+    const double all = msMesh + msWater + msLight + msGrass;
+    if (all >= 8.0)
+        log::info("MapRenderer: '{}' seam ground applied in {:.1f} ms (mesh {:.1f}, water {:.1f}, lightmap {:.1f}, grass {:.1f})",
+                  map_.name, all, msMesh, msWater, msLight, msGrass);
 }
 
 float MapRenderer::heightAt(float wx, float wz) const {

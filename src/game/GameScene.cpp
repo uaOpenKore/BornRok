@@ -10564,7 +10564,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     if (swapped) {
         const std::string left = mapBase_;
         std::swap(renderer_, *readyMap);
-        renderer_.loadExtras(app);  // the water and grass it was waiting for (S. 20.12)
+        renderer_.loadExtras(app);  // the water and grass it was waiting for (S. 20.12): both now (one each call)
+        renderer_.loadExtras(app);
         renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
         // the lazy x2 (S. 20.12): the new current map's textures up to the location's priority, the map left down
         // to the neighbours' one
@@ -11044,8 +11045,9 @@ void GameScene::updatePrefetch(Application& app) {
     if (!finishedThisFrame) {
         const usize before = standby_.size();
         pumpStandbyFree(app);  // one far map at a time (S. 16.12)
-        pumpNeighbourUpscale(app);
         steps.mark("free");
+        pumpNeighbourUpscale(app);
+        steps.mark("neighbour x2");
         if (standby_.size() == before) placeNeighbors(app);  // a free re-places next frame
         steps.mark("placing");
     }
@@ -12588,13 +12590,16 @@ void GameScene::retireMap(std::unique_ptr<MapRenderer> r) {
         retired_.push_back(std::move(r));
         return;
     }
-    r->destroy();
+    r->destroy();  // its GPU resources, here (bgfx's thread)
+    // its CPU copies freed off the game thread: tens of thousands of buffers (S. 21.12 log: 500-900 ms "free" frames)
+    std::thread([p = std::move(r)]() mutable { p.reset(); }).detach();
 }
 
 void GameScene::pumpRetired(bool all) {
     for (auto it = retired_.begin(); it != retired_.end();) {
         if (all || !(*it)->busy()) {
             (*it)->destroy();
+            if (!all) std::thread([p = std::move(*it)]() mutable { p.reset(); }).detach();  // as retireMap
             it = retired_.erase(it);
         } else {
             ++it;

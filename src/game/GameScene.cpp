@@ -23120,6 +23120,13 @@ void GameScene::render(Application& app) {
             // the name may come with its .bmp already. The flat texture/illust/ stays as the packs' fallback.
             // (S. 20.12: the portrait never showed — only the flat path was tried.)
             std::string file = cutinImage_;
+            // a script may name it with .png (rigel01.png, 4job_leticia_01.png): the content keeps the .bmp, and
+            // readPreferPng still finds a .png beside it (S. 21.12: those portraits never showed, "x.png.bmp")
+            if (file.size() >= 4) {
+                std::string ext = file.substr(file.size() - 4);
+                for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (ext == ".png" || ext == ".tga" || ext == ".jpg") file.erase(file.size() - 4);
+            }
             if (file.size() < 4 || (file.compare(file.size() - 4, 4, ".bmp") != 0 && file.compare(file.size() - 4, 4, ".BMP") != 0))
                 file += ".bmp";
             const std::string uiPath = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/illust/" + file;

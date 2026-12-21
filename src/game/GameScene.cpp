@@ -18392,7 +18392,8 @@ void GameScene::update(Application& app, double dt) {
             // lag below -- a double step is shared with the next frame. Off: applied at once, as before.
             const bool smooth = app.mouseSmooth() || app.smoothCamera();
             (smooth ? orbitPendAz_ : azimuth_) += in.mouseDX * 0.01f * sX;  // horizontal ALWAYS orbits
-            orbitMaxPitch_ = radians(app.cameraLockActive() ? 43.0f : (in.ctrl ? 45.0f : 30.0f));
+            // the full 45° tilt without holding Ctrl (S. 21.12 «разрешить максимальный наклон камеры без шифта и контрола»)
+            orbitMaxPitch_ = radians(app.cameraLockActive() ? 43.0f : 45.0f);
             if (!lockY || in.ctrl || in.shift) {  // Lock Y: vertical tilt only while Ctrl/Shift held
                 if (smooth) orbitPendPitch_ -= in.mouseDY * 0.005f * sY;
                 else pitch_ = std::clamp(pitch_ - in.mouseDY * 0.005f * sY, -orbitMaxPitch_, orbitMaxPitch_);

@@ -169,9 +169,9 @@ public:
         // Scale and God Rays toggles below its dropdowns).
         const float bodyH = panel_ == 0   ? static_cast<float>(search_.value.empty() ? rootCount : static_cast<int>(found.size()) + 1) * 40.0f + 34.0f
                             : panel_ == 1 ? 3 * 46.0f + 44.0f
-                            : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 28 * 34.0f + 84.0f +
+                            : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 29 * 34.0f + 84.0f +
                                                 (app.upscaleEligible() ? 3 * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Size + Upscale Cache (PC, S. 20.12)
-                                                // + Refresh rate (S. 21.12) + Bloom + AO + Normals + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
+                                                // + Refresh rate + Frame latency (S. 21.12) + Bloom + AO + Normals + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
                             : panel_ == 4 ? (helpTopic_ < 0
                                                  ? smhelp::kTopicCount * 42.0f + 44.0f  // Help topic menu
                                                  // Per-topic page: size to the ACTUAL line count (+header
@@ -597,7 +597,16 @@ public:
             // 3D render-scale (#111): one control for both directions -- FSR1 upscales below native
             // (performance), SSAA supersamples above native then downsamples (top quality). Cycles
             // Off -> Quality -> Balanced -> Performance -> SSAA 1.5x -> SSAA 2x. setFsr persists.
-            const float fy = rry + 34.0f;
+            // Frames queued ahead of the GPU (S. 21.12 «делай всё»: the present waits): default / 1 / 2 / 3, cycles
+            const float fly = rry + 34.0f;
+            {
+                const int cur = app.frameLatency();
+                rowLabel(font, sb, cx, fly, 1.1f, ui::color::kWinText, tr("set.frame_latency"));
+                const std::string ll = cur > 0 ? std::to_string(cur) : tr("set.auto");
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 130.0f, fly - 4.0f, 130.0f, 26.0f, ll, 1.2f))
+                    app.setFrameLatency((cur + 1) % 4);
+            }
+            const float fy = fly + 34.0f;
             const float f = app.fsr();
             const std::string fl = f >= 1.9f ? "SSAA 2x" : f >= 1.4f ? "SSAA 1.5x"
                              : f >= 0.999f ? tr("set.off") : f >= 0.72f ? tr("set.quality")

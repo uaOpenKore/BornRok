@@ -1082,6 +1082,10 @@ void Application::loadConfig() {
             else if (key == "fullscreen") fullscreen_ = (v != 0.0f);
             else if (key == "vsync") vsyncOn_ = (v != 0.0f);
             else if (key == "refresh") refreshHz_ = std::clamp(static_cast<int>(v), 0, 1000);
+            else if (key == "latency") {
+                frameLatency_ = std::clamp(static_cast<int>(v), 0, 3);
+                render_.setFrameLatency(frameLatency_);
+            }
             else if (key == "fpslimit") { fpsLimit_ = std::clamp(static_cast<int>(v), 0, 240); fpslimitInCfg = true; }
             else if (key == "worldfilter") worldFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "objfilter") objFilter_ = std::clamp(static_cast<int>(v), 0, 2);
@@ -1323,6 +1327,12 @@ void Application::setVideo(bool fullscreen, bool vsync, int fpsLimit, int worldF
     saveConfig();  // persist fullscreen/vsync/fps/filters (S.: "настройки фильтра не сохраняются")
 }
 
+void Application::setFrameLatency(int frames) {
+    frameLatency_ = std::clamp(frames, 0, 3);
+    render_.setFrameLatency(frameLatency_);
+    saveConfig();
+}
+
 void Application::setRefreshHz(int hz) {
     refreshHz_ = std::clamp(hz, 0, 1000);
     platform_.window().setFullscreen(fullscreen_, refreshHz_);
@@ -1366,6 +1376,7 @@ void Application::saveConfig() const {
         << "fullscreen " << (fullscreen_ ? 1 : 0) << "\n"
         << "vsync " << (vsyncOn_ ? 1 : 0) << "\n"
         << "refresh " << refreshHz_ << "\n"
+        << "latency " << frameLatency_ << "\n"
         << "fpslimit " << fpsLimit_ << "\n"
         << "worldfilter " << worldFilter_ << "\n"
         << "objfilter " << objFilter_ << "\n"

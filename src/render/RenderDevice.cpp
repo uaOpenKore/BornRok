@@ -824,6 +824,16 @@ void RenderDevice::setVsync(bool on) {
     bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
 }
 
+void RenderDevice::setFrameLatency(int frames) {
+    const uint8_t v = static_cast<uint8_t>(std::clamp(frames, 0, 3));
+    if (v == bgfxc::g_maxFrameLatency) return;
+    bgfxc::g_maxFrameLatency = v;
+    log::info("render: max frame latency {}", v == 0 ? std::string("default") : std::to_string(v));
+    if (!inited_) return;
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
+    bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
+}
+
 u32 RenderDevice::resetFlags() const {
     return (glNoMsaa_ ? 0u : msaaResetFlag(msaa_)) | (vsync_ ? BGFX_RESET_VSYNC : 0u);
 }

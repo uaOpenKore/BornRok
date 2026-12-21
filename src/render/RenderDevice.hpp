@@ -60,6 +60,7 @@ public:
     // from background the EGL surface it was bound to was destroyed, so rendering to the stale handle
     // gives a permanent black screen (S. 2026-08-06). No-op off Android.
     void reacquire(const NativeWindow& nw);
+    void setFrameLatency(int frames);  // 0 = default, 1..3 frames queued ahead (bgfxc::g_maxFrameLatency)
     void setVsync(bool on);  // toggle V-Sync at runtime (bgfx::reset); no-op if unchanged (#104)
     // Backbuffer MSAA (Settings -> Video -> MSAA): 0/2/4/8 samples, bgfx::reset at runtime. With
     // Bloom/AO/grade on, the 3D scene renders into a single-sample offscreen and only the UI lands in

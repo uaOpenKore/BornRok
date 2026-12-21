@@ -385,6 +385,13 @@ private:
     std::unordered_map<std::string, float> liftCache_;                  // "cur|neighbour" -> its level (placeNeighbors)
     std::unordered_map<std::string, std::vector<u8>> copiesCache_;      // "cur|neighbour|x,z" -> its seam copies left out
     double standbyFreeT_ = 0.0;
+    // Neighbour parts left out while the GPU is overloaded (S. 21.12 «у соседей при потери фпс поочерёдно отключались
+    // трава, вода, модели земля, сначала у дальних в графе, потом у диагональных, потом у дальних по расстоянию»):
+    // how many steps (a part of one neighbour each) are shed, when the next step may come, what was logged
+    int nbShed_ = 0;
+    double nbShedT_ = 0.0;
+    std::string nbShedLog_;
+    void drawNeighbours(Application& app, const Mat4& view, const Mat4& proj, const Vec3& eye, const Vec3& fadeTarget);
     // Memory limits (S. 17.12, Settings: Max RAM / Max VRAM): over either one the client frees a standby map every
     // check, halves the sprite cache and holds new prefetches until it is back under 90 % of the limit.
     void checkMemLimits(Application& app);

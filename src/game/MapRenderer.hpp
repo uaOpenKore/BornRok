@@ -121,7 +121,7 @@ public:
     // the current one -- its ground and models moved by `offset` (a translation into the current map's world). The
     // view transform is the current map's (render() set it this frame); camPos/playerPos in the current map's world.
     void renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time, const Vec3& camPos,
-                        const Vec3& playerPos, const std::vector<u8>* hiddenModels = nullptr) const;
+                        const Vec3& playerPos, const std::vector<u8>* hiddenModels = nullptr, int drawMask = 15) const;
     // Its models for the seam test (world/NeighborGround), moved by `offset` (identity: the current map's own).
     std::vector<SeamModel> seamModels(const Mat4& offset) const { return models_.seamModels(map_, offset); }
 

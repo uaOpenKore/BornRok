@@ -1189,8 +1189,11 @@ Vec3 MapRenderer::lightAt(float wx, float wz) const {
 }
 
 void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time,
-                                 const Vec3& camPos, const Vec3& playerPos, const std::vector<u8>* hiddenModels) const {
+                                 const Vec3& camPos, const Vec3& playerPos, const std::vector<u8>* hiddenModels,
+                                 int drawMask) const {
     if (!ready_ || !bgfx::isValid(program_)) return;
+    // what of it is drawn: 1 ground, 2 models, 4 grass, 8 water (the GPU-load shedding, S. 21.12; /nbdbg)
+    const int dm = g_neighborDrawMask & drawMask;
     const RswLight& L = map_.rsw.light();
     const float mapDim[4] = {static_cast<float>(map_.gnd.width()), static_cast<float>(map_.gnd.height()), 0.0f, 0.0f};
     const float kAmbMax = 0.55f;  // as render()
@@ -1218,7 +1221,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const Vec3 playerLocal = toLocal(playerPos);
     const float plx = playerLocal.x, plz = playerLocal.z;
     for (const auto& b : map_.ground.batches) {
-        if (!(g_neighborDrawMask & 1)) break;  // /nbdbg: no neighbour ground
+        if (!(dm & 1)) break;  // no neighbour ground
         if (!nfr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;  // a block outside the camera
         // no relief past 200 cells (S. 17.12: «нормали дальше 200 клеток не нужны»)
         const bool far = std::hypot(b.cx - plx, b.cz - plz) - b.radius > kNoReliefFar;
@@ -1253,9 +1256,9 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     }
     // The models: culled and faded in this map's own coordinates.
     const Vec3 camLocal = toLocal(camPos);
-    if (g_neighborDrawMask & 2) models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
+    if (dm & 2) models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
     // its grass too (S. 15.12), LOD-faded as ours; nearer on a busy GPU (g_neighborDetail, S. 21.12)
-    if (g_neighborDrawMask & 4)
+    if (dm & 4)
         grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail * std::clamp(g_neighborDetail, 0.25f, 1.0f));
     // and its water (S. 15.12), no mirror pass (that is the current map's); one sea: at the current map's water height
     // when both have water (S. 15.12: izlude's sea stood above prt_fild08's -- the levels differ, the maps are levelled
@@ -1264,7 +1267,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     if (neighborWaterY_) wofs.m[13] = *neighborWaterY_ + map_.rsw.water().level * 0.1f;  // its plane is at -level*0.1
     // only its own water cells: a neighbour's water never runs on past its edge, only the current map's does
     // (S. 16.12: «у соседей вода не должна выходить за край их локальной карты»)
-    if (g_neighborDrawMask & 8) water_.render(time, {}, wofs.m, 0x0f);
+    if (dm & 8) water_.render(time, {}, wofs.m, 0x0f);
 }
 
 void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const Vec3& camPos,

@@ -12077,6 +12077,64 @@ float GameScene::standbyFreeScore(const std::string& srv, const StandbyMap& sm) 
     return g + (sm.receding ? 25.0f : 0.0f);
 }
 
+// The neighbours beside us, drawn whole unless the GPU is overloaded: then their parts go one at a time -- grass, then
+// water, then models, then ground -- each first on the ones furthest by the graph (a side touching only on the world
+// map), then the diagonals, then the portal ones, the farthest first among the same kind (S. 21.12). One more step
+// every 0.5 s while the game's own GPU time is over 30 ms (below ~33 fps on vsync), one back every 2 s under 22 ms.
+void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& proj, const Vec3& eye,
+                               const Vec3& fadeTarget) {
+    std::vector<const StandbyMap*> order;
+    for (const StandbyMap& sm : standby_)
+        if (sm.beside && sm.r && sm.r->ready()) order.push_back(&sm);
+    const int n = static_cast<int>(order.size());
+    if (n > 0) {
+        const std::string srv = asciiLower(stripExt(app.session().mapName));
+        const std::vector<std::string> portal = warp_neighbors(srv);
+        auto kind = [&](const StandbyMap* sm) {  // 2 first to go
+            if (std::find(portal.begin(), portal.end(), sm->srv) != portal.end()) return 0;
+            return sheet_corner_only(srv, sm->srv) ? 1 : 2;
+        };
+        std::vector<std::pair<int, float>> key(standby_.size());
+        for (const StandbyMap* sm : order) key[static_cast<usize>(sm - standby_.data())] = {kind(sm), standbyGap(*sm)};
+        std::stable_sort(order.begin(), order.end(), [&](const StandbyMap* a, const StandbyMap* b) {
+            const auto& ka = key[static_cast<usize>(a - standby_.data())];
+            const auto& kb = key[static_cast<usize>(b - standby_.data())];
+            return ka.first != kb.first ? ka.first > kb.first : ka.second > kb.second;
+        });
+    }
+    const float gpuMs = upscale::load().gameGpuMs.load(std::memory_order_relaxed);
+    const int maxShed = 4 * n;
+    nbShed_ = std::min(nbShed_, maxShed);
+    if (gpuMs >= 0.0f && time_ >= nbShedT_ && !app.input().minimized) {
+        if (gpuMs > 30.0f && nbShed_ < maxShed) {
+            ++nbShed_;
+            nbShedT_ = time_ + 0.5;
+        } else if (gpuMs < 22.0f && nbShed_ > 0) {
+            --nbShed_;
+            nbShedT_ = time_ + 2.0;
+        }
+    }
+    static const int kPart[4] = {4, 8, 2, 1};  // grass, water, models, ground
+    static const char* const kPartName[4] = {"grass", "water", "models", "ground"};
+    std::string shedLog;
+    for (int i = 0; i < n; ++i) {
+        int mask = 15;
+        std::string gone;
+        for (int p = 0; p < 4; ++p)
+            if (n > 0 && (p < nbShed_ / n || (p == nbShed_ / n && i < nbShed_ % n))) {
+                mask &= ~kPart[p];
+                gone += gone.empty() ? kPartName[p] : std::string(", ") + kPartName[p];
+            }
+        if (!gone.empty()) shedLog += (shedLog.empty() ? "" : "; ") + order[i]->name + " without " + gone;
+        if (mask) order[i]->r->renderNeighbor(view, proj, standbyXf(*order[i]), time_, eye, fadeTarget, &order[i]->hidden, mask);
+    }
+    if (shedLog != nbShedLog_) {
+        nbShedLog_ = shedLog;
+        log::info("render: neighbours {} (GPU {:.1f} ms a frame)", shedLog.empty() ? std::string("drawn whole") : shedLog,
+                  gpuMs);
+    }
+}
+
 float GameScene::standbyGap(const StandbyMap& sm) const {
     if (!sm.beside || !sm.r || !sm.r->ready()) return 1e9f;
     const float x0 = sm.offset.m[12], z0 = sm.offset.m[14];
@@ -20144,8 +20202,7 @@ void GameScene::render(Application& app) {
         }
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
         // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).
-        for (const auto& sm : standby_)
-            if (sm.beside) sm.r->renderNeighbor(view, proj, standbyXf(sm), time_, eye, fadeTarget, &sm.hidden);
+        drawNeighbours(app, view, proj, eye, fadeTarget);
         bool waterDrawn = false;
         vp = proj * view;
         haveVp = true;

@@ -116,6 +116,69 @@ std::vector<u8> buildMipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
     return out;
 }
 
+// A cut-out's (foliage, flags) mip chain, RGBA8, that keeps its coverage (S. 21.12: their x2 had no mips, so a far
+// tree read the whole 4x texture -- ~10 ms of GPU on a 780M). Plain mips thinned them to "only stumps" far off, so
+// each level is the alpha-weighted average (no dark fringe from the keyed-out texels) with its alpha scaled until as
+// many texels pass the shader's a >= 0.5 test as in the full-size one (Castano's coverage-preserving mips). Point
+// sampled as before: the nearest level, crisp.
+std::vector<u8> cutoutMipChain(const u8* rgba0, u32 w, u32 h) {
+    prepstat::Timer pt(prepstat::Mips);
+    auto coverage = [](const std::vector<u8>& img, float scale) {
+        usize n = 0;
+        for (usize i = 3; i < img.size(); i += 4) n += static_cast<float>(img[i]) * scale >= 127.5f;
+        return static_cast<double>(n) / static_cast<double>(std::max<usize>(1, img.size() / 4));
+    };
+    std::vector<u8> prev(rgba0, rgba0 + static_cast<usize>(w) * h * 4);
+    const double cov0 = coverage(prev, 1.0f);
+    std::vector<u8> out(prev);
+    u32 pw = w, ph = h;
+    while (pw > 1 || ph > 1) {
+        const u32 nw = std::max<u32>(1, pw >> 1), nh = std::max<u32>(1, ph >> 1);
+        std::vector<u8> cur(static_cast<usize>(nw) * nh * 4);
+        for (u32 y = 0; y < nh; ++y)
+            for (u32 x = 0; x < nw; ++x) {
+                u32 sum[4] = {0, 0, 0, 0}, cnt = 0, plain[3] = {0, 0, 0};
+                for (u32 dy = 0; dy < 2; ++dy)
+                    for (u32 dx = 0; dx < 2; ++dx) {
+                        const u32 sx = std::min(pw - 1, x * 2 + dx), sy = std::min(ph - 1, y * 2 + dy);
+                        const u8* q = &prev[(static_cast<usize>(sy) * pw + sx) * 4];
+                        for (int c = 0; c < 3; ++c) {
+                            sum[c] += q[c] * q[3];
+                            plain[c] += q[c];
+                        }
+                        sum[3] += q[3];
+                        ++cnt;
+                    }
+                u8* d = &cur[(static_cast<usize>(y) * nw + x) * 4];
+                for (int c = 0; c < 3; ++c)
+                    d[c] = static_cast<u8>(sum[3] ? (sum[c] + sum[3] / 2) / sum[3] : (plain[c] + cnt / 2) / cnt);
+                d[3] = static_cast<u8>((sum[3] + cnt / 2) / cnt);
+            }
+        // the alpha scale that keeps the coverage (it only grows with the scale)
+        float lo = 0.0f, hi = 8.0f;
+        for (int it = 0; it < 12; ++it) {
+            const float mid = 0.5f * (lo + hi);
+            (coverage(cur, mid) < cov0 ? lo : hi) = mid;
+        }
+        std::vector<u8> scaled(cur);
+        for (usize i = 3; i < scaled.size(); i += 4)
+            scaled[i] = static_cast<u8>(std::min(255.0f, static_cast<float>(scaled[i]) * hi + 0.5f));
+        out.insert(out.end(), scaled.begin(), scaled.end());
+        prev.swap(cur);  // the next level from the unscaled one
+        pw = nw;
+        ph = nh;
+    }
+    return out;
+}
+
+// A cut-out uploaded with its coverage-keeping mips (point sampled; data: its RGBA8 level 0).
+bgfx::TextureHandle createCutout(u16 w, u16 h, const u8* rgba) {
+    const std::vector<u8> chain = cutoutMipChain(rgba, w, h);
+    return bgfx::createTexture2D(w, h, true, 1, bgfx::TextureFormat::RGBA8,
+                                 BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT,
+                                 bgfx::copy(chain.data(), static_cast<u32>(chain.size())));
+}
+
 // A model texture decoded and prepared on the CPU (decode, magenta key + despill, size cap, mip chain).
 // Pure CPU work with no bgfx calls, so a map's textures are prepared on all cores; the uploads stay on
 // the game thread (uploadPrepared). Prontera's 209 model textures took ~11 s one by one (S. 2026-11-30).
@@ -269,11 +332,7 @@ bgfx::TextureHandle uploadPrepared(const PreparedTex& t) {
     if (!t.ok) return BGFX_INVALID_HANDLE;
     if (!t.logLine.empty()) log::info("{}", t.logLine);
     const u16 w = static_cast<u16>(t.img.width), h = static_cast<u16>(t.img.height);
-    if (t.chain.empty()) {
-        const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT;
-        return bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA8, flags,
-                                     bgfx::copy(t.img.rgba.data(), static_cast<u32>(t.img.rgba.size())));
-    }
+    if (t.chain.empty()) return createCutout(w, h, t.img.rgba.data());
     const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                       BGFX_SAMPLER_MAG_ANISOTROPIC;
     return bgfx::createTexture2D(w, h, true, 1, texFormatOf(t.fmt), flags,
@@ -950,9 +1009,11 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
                                     BGFX_SAMPLER_MAG_ANISOTROPIC)
                                  : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
         const usize pBytes = p.data.size();
-        const bgfx::Memory* mem = takeMemory(std::move(p.data));
+        const bool cut = !p.mips && p.fmt == 0 && p.data.size() == static_cast<usize>(p.w) * p.h * 4;
+        const bgfx::Memory* mem = cut ? nullptr : takeMemory(std::move(p.data));
         const auto t1 = Clk::now();
-        const bgfx::TextureHandle real = bgfx::createTexture2D(p.w, p.h, p.mips, 1, texFormatOf(p.fmt), flags, mem);
+        const bgfx::TextureHandle real = cut ? createCutout(p.w, p.h, p.data.data())
+                                             : bgfx::createTexture2D(p.w, p.h, p.mips, 1, texFormatOf(p.fmt), flags, mem);
         const auto t2 = Clk::now();
         budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays

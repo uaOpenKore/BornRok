@@ -83,6 +83,13 @@ inline float g_neighborDetail = 1.0f;
 // What of the neighbour maps is drawn (a measuring switch, chat /nbdbg; S. 21.12: 4 portal neighbours took GPU frames
 // to 40-85 ms with their models and grass already cut): 1 ground, 2 models, 4 grass, 8 water. Not saved.
 inline int g_neighborDrawMask = 15;
+// A neighbour map's models drawn only this near the player (world units; 450 = 900 map cells), narrowed down to 150 (300
+// cells) while the GPU is overloaded (S. 21.12 «делай порог моделей соседа»; GameScene::drawNeighbours).
+inline float g_neighborModelFar = 450.0f;
+// What the neighbours' models cost, by the distance from the player (map cells: <100, <300, <600, more): placements and
+// triangles drawn, summed over frames until GameScene logs and clears them (S. 21.12: their models were ~10 ms of GPU).
+inline u64 g_nbModelPlaced[4] = {0, 0, 0, 0};
+inline u64 g_nbModelTris[4] = {0, 0, 0, 0};
 
 // Texture size cap (Settings -> Video -> Texture Size). Ground, model and water textures (and the
 // normal maps made from them) are shrunk at load until neither side exceeds this, like dropping the

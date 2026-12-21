@@ -12077,8 +12077,8 @@ float GameScene::standbyFreeScore(const std::string& srv, const StandbyMap& sm) 
     return g + (sm.receding ? 25.0f : 0.0f);
 }
 
-// The neighbours beside us, drawn whole unless the GPU is overloaded: then their parts go one at a time -- grass, then
-// water, then models, then ground -- each first on the ones furthest by the graph (a side touching only on the world
+// The neighbours beside us, drawn whole unless the GPU is overloaded: then their models' threshold narrows, and then
+// their parts go one at a time -- models, then ground, then water, then grass -- each first on the ones furthest by the graph (a side touching only on the world
 // map), then the diagonals, then the portal ones, the farthest first among the same kind (S. 21.12). One more step
 // every 0.5 s while the game's own GPU time is over 30 ms (below ~33 fps on vsync), one back every 2 s under 22 ms.
 void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& proj, const Vec3& eye,
@@ -12102,8 +12102,11 @@ void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& p
             return ka.first != kb.first ? ka.first > kb.first : ka.second > kb.second;
         });
     }
+    // One level: first the models' threshold narrows, 900 -> 300 cells by 100 (6 steps), then the parts go -- models,
+    // ground, water, grass (by their cost: S. 21.12 measured models ~10-12 ms, ground 0-4, water and grass ~0)
+    constexpr int kFarSteps = 6;
     const float gpuMs = upscale::load().gameGpuMs.load(std::memory_order_relaxed);
-    const int maxShed = 4 * n;
+    const int maxShed = kFarSteps + 4 * n;
     nbShed_ = std::min(nbShed_, maxShed);
     if (gpuMs >= 0.0f && time_ >= nbShedT_ && !app.input().minimized) {
         if (gpuMs > 30.0f && nbShed_ < maxShed) {
@@ -12114,19 +12117,37 @@ void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& p
             nbShedT_ = time_ + 2.0;
         }
     }
-    static const int kPart[4] = {4, 8, 2, 1};  // grass, water, models, ground
-    static const char* const kPartName[4] = {"grass", "water", "models", "ground"};
-    std::string shedLog;
+    const int farCells = 900 - 100 * std::min(nbShed_, kFarSteps);
+    g_neighborModelFar = static_cast<float>(farCells) * 0.5f;
+    const int shed = std::max(0, nbShed_ - kFarSteps);
+    static const int kPart[4] = {2, 1, 8, 4};  // models, ground, water, grass
+    static const char* const kPartName[4] = {"models", "ground", "water", "grass"};
+    std::string shedLog = farCells < 900 ? "models within " + std::to_string(farCells) + " cells" : std::string();
     for (int i = 0; i < n; ++i) {
         int mask = 15;
         std::string gone;
         for (int p = 0; p < 4; ++p)
-            if (n > 0 && (p < nbShed_ / n || (p == nbShed_ / n && i < nbShed_ % n))) {
+            if (p < shed / n || (p == shed / n && i < shed % n)) {
                 mask &= ~kPart[p];
                 gone += gone.empty() ? kPartName[p] : std::string(", ") + kPartName[p];
             }
         if (!gone.empty()) shedLog += (shedLog.empty() ? "" : "; ") + order[i]->name + " without " + gone;
         if (mask) order[i]->r->renderNeighbor(view, proj, standbyXf(*order[i]), time_, eye, fadeTarget, &order[i]->hidden, mask);
+    }
+    // what their models cost by distance, every 10 s (S. 21.12 «разобраться, почему модели соседей так дороги»)
+    ++nbStatFrames_;
+    if (time_ >= nbStatT_) {
+        nbStatT_ = time_ + 10.0;
+        if (nbStatFrames_ > 0 && n > 0) {
+            const double f = static_cast<double>(nbStatFrames_);
+            log::info("render: neighbour models a frame by distance: <100 cells {:.0f} ({:.0f}k tris), 100-300 {:.0f} "
+                      "({:.0f}k), 300-600 {:.0f} ({:.0f}k), 600+ {:.0f} ({:.0f}k); threshold {} cells, GPU {:.1f} ms",
+                      g_nbModelPlaced[0] / f, g_nbModelTris[0] / f / 1000.0, g_nbModelPlaced[1] / f,
+                      g_nbModelTris[1] / f / 1000.0, g_nbModelPlaced[2] / f, g_nbModelTris[2] / f / 1000.0,
+                      g_nbModelPlaced[3] / f, g_nbModelTris[3] / f / 1000.0, farCells, gpuMs);
+        }
+        for (int b = 0; b < 4; ++b) g_nbModelPlaced[b] = g_nbModelTris[b] = 0;
+        nbStatFrames_ = 0;
     }
     if (shedLog != nbShedLog_) {
         nbShedLog_ = shedLog;

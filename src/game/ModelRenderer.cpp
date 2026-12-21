@@ -1243,9 +1243,19 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             const f32 d2 = ox * ox + oz * oz, w = M.radiusXZ * 0.1f * P.sxz * 2.0f;
             if (d2 > smallFar2 && w < kNeighborSmallW) continue;
             if (d2 > far2 && w < kNeighborFarW) continue;  // past 400 cells (less on a busy GPU): the biggest only
+            if (d2 > g_neighborModelFar * g_neighborModelFar) continue;  // past the threshold: none (S. 21.12)
         }
         // Frustum cull (see above).
         if (P.cull && !frustum.sphereVisible(P.center, P.radius)) continue;
+        if (offset) {  // the neighbours' cost by distance (log)
+            const f32 ox = place0.m[12] - playerPos.x, oz = place0.m[14] - playerPos.z;
+            const f32 cells = std::sqrt(ox * ox + oz * oz) * 2.0f;
+            const int band = cells < 100.0f ? 0 : cells < 300.0f ? 1 : cells < 600.0f ? 2 : 3;
+            u64 tris = 0;
+            for (const Batch& b : M.batches) tris += b.indexCount / 3;
+            ++g_nbModelPlaced[band];
+            g_nbModelTris[band] += tris;
+        }
 
         // Occlusion test in the XZ plane: project the placement footprint (origin x/z) onto the
         // flattened cam->player line. Occludes when t in (0.05..1.0) (between the camera and the

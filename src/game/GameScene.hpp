@@ -391,6 +391,8 @@ private:
     int nbShed_ = 0;
     double nbShedT_ = 0.0;
     std::string nbShedLog_;
+    double nbStatT_ = 0.0;   // the neighbour models' cost line (log), every 10 s
+    u64 nbStatFrames_ = 0;
     void drawNeighbours(Application& app, const Mat4& view, const Mat4& proj, const Vec3& eye, const Vec3& fadeTarget);
     // Memory limits (S. 17.12, Settings: Max RAM / Max VRAM): over either one the client frees a standby map every
     // check, halves the sprite cache and holds new prefetches until it is back under 90 % of the limit.

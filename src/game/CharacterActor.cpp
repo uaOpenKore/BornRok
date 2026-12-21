@@ -117,8 +117,10 @@ std::shared_ptr<Sprite> loadSprOrPngdUncached(const Vfs& vfs, const std::string&
     if (frames.empty()) return nullptr;
     // The pack is authored at K× the 1k base (from the global sprite-quality config). Render at 1/K
     // logical size so a 2k/4k pack shrinks back to 1k while the full-res WebP stays the texture (crisp).
-    return std::make_shared<Sprite>(
+    auto made = std::make_shared<Sprite>(
         Sprite::fromRgbaFrames(std::move(frames), 1.0f / std::max(1.0f, g_contentSpriteScale), tcBase));
+    made->setSourceBase(base);  // its 1k original: the alpha of an opaque frame (alphaFromGuide)
+    return made;
 }
 std::unordered_map<std::string, std::shared_ptr<Sprite>> s_sprCache;
 std::unordered_map<std::string, std::shared_ptr<Action>> s_actCache;
@@ -187,8 +189,53 @@ std::shared_ptr<Sprite> dyeGuideSprite(const std::string& base) {
             spr = std::make_shared<Sprite>(std::move(*parsed));
     if (!spr) log::warn("dye: no 1k guide sprite for '{}' in {} -- this WebP part shows its default colour", base,
                         g_dyeGuide->path());
+    // every sprite can come here now (alphaFromGuide): a bound on the parsed 1k sprites kept, the next ones parse again
+    if (g_dyeGuideSpr.size() >= 256) g_dyeGuideSpr.clear();
     g_dyeGuideSpr.emplace(base, spr);
     return spr;
+}
+
+// An opaque frame of a WebP (synthetic) sprite -- exported flattened, no alpha -- takes its transparency from the same
+// frame of the 1k original, stretched to its size (S. 21.12: «с оригинальных только альфаканалы должны браться»; the
+// black-background key ate dark edge pixels). Only when the frame is exactly K times the original's. True if it did.
+void keyMagentaRgba(std::vector<u8>& px);  // below
+bool alphaFromGuide(const Sprite& sp, int idx, std::vector<u8>& rgba, int w, int h) {
+    if (!sp.synthetic() || sp.sourceBase().empty() || idx < 0) return false;
+    const int k = static_cast<int>(std::lround(g_contentSpriteScale));
+    if (k < 2) return false;
+    const auto g = dyeGuideSprite(sp.sourceBase());
+    if (!g) return false;
+    std::vector<u8> o;
+    int ow = 0, oh = 0;
+    const u32 tcb = sp.truecolorBase();
+    if (static_cast<u32>(idx) < tcb) {
+        if (static_cast<usize>(idx) >= g->indexedFrames().size()) return false;
+        ow = g->indexedFrames()[idx].width, oh = g->indexedFrames()[idx].height;
+        o = g->indexedToRgba(static_cast<usize>(idx));
+    } else {
+        const usize ti = static_cast<usize>(idx) - tcb;
+        if (ti >= g->rgbaFrames().size()) return false;
+        ow = g->rgbaFrames()[ti].width, oh = g->rgbaFrames()[ti].height;
+        o = g->rgbaFrames()[ti].pixels;
+        keyMagentaRgba(o);
+    }
+    if (ow <= 0 || oh <= 0 || w != ow * k || h != oh * k || o.size() < static_cast<usize>(ow) * oh * 4) return false;
+    if (!hasTransparentPixels(o)) return false;  // the original is opaque too: nothing to take
+    const float inv = 1.0f / static_cast<float>(k);
+    for (int y = 0; y < h; ++y) {
+        const float fy = std::clamp((y + 0.5f) * inv - 0.5f, 0.0f, static_cast<float>(oh - 1));
+        const int y0 = static_cast<int>(fy), y1 = std::min(y0 + 1, oh - 1);
+        const float ty = fy - y0;
+        for (int x = 0; x < w; ++x) {
+            const float fx = std::clamp((x + 0.5f) * inv - 0.5f, 0.0f, static_cast<float>(ow - 1));
+            const int x0 = static_cast<int>(fx), x1 = std::min(x0 + 1, ow - 1);
+            const float tx = fx - x0;
+            const auto a = [&](int xx, int yy) { return static_cast<float>(o[(static_cast<usize>(yy) * ow + xx) * 4 + 3]); };
+            const float v = (a(x0, y0) * (1 - tx) + a(x1, y0) * tx) * (1 - ty) + (a(x0, y1) * (1 - tx) + a(x1, y1) * tx) * ty;
+            rgba[(static_cast<usize>(y) * w + x) * 4 + 3] = static_cast<u8>(std::lround(v));
+        }
+    }
+    return true;
 }
 
 // Dye a WebP (synthetic) part with the palette `dye` through its 1k guide sprite. `remapBody` = the body's
@@ -594,13 +641,14 @@ void CharacterActor::setDyeGuide(const std::string& path) {
     const std::string human = "data/sprite/" + kHuman + "/";
     const std::string body = human + kBody + "/", head = human + kHead + "/";
     if (!z->open(path, [&](const std::string& n) {
-            return (n.rfind(body, 0) == 0 || n.rfind(head, 0) == 0) && n.size() > 4 &&
-                   n.compare(n.size() - 4, 4, ".spr") == 0;
+            // every sprite: bodies/heads for the dyes, all of them for the alpha of opaque WebP frames (S. 21.12)
+            return n.rfind("data/sprite/", 0) == 0 && n.size() > 4 && n.compare(n.size() - 4, 4, ".spr") == 0;
         })) {
         log::warn("dye: cannot open the 1k dye guide {} -- 2k bodies/heads show their default colours", path);
         return;
     }
-    log::info("dye: 1k dye guide {} ({} body/head sprites) -- dyes show on WebP sprites", path, z->entries().size());
+    log::info("dye: 1k guide {} ({} sprites) -- dyes and the alpha of opaque frames on WebP sprites", path,
+              z->entries().size());
     g_dyeGuide = std::move(z);
 }
 
@@ -1820,6 +1868,10 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
                 keyMagentaRgba(rgba);  // 이펙트/ effect .spr: magenta bg at a non-zero index -> transparent
             if (!indexed) {
                 keyMagentaRgba(rgba);  // truecolor peco/mount frames: 0xFF00FF -> transparent
+                if (!hasTransparentPixels(rgba) && alphaFromGuide(*sp, idx, rgba, fr.width, fr.height)) {
+                    static bool said = false;
+                    if (!said) said = true, log::info("sprites: opaque WebP frames take the alpha of their 1k original");
+                }
                 // PNG-sprite (#109) / webp-synthesized frames may be flattened opaque RGB with a solid
                 // BLACK background instead of alpha (S. 2026-08-07: black box around NPCs). Key it out.
                 // Safe on magenta sprites: keyMagentaRgba already zeroed their corner, so the alpha==255

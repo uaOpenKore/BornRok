@@ -70,6 +70,9 @@ public:
     u16 version() const { return version_; }
     bool synthetic() const { return version_ == 0x300; }
     u32 truecolorBase() const { return tcBase_; }  // see fromRgbaFrames
+    // synthetic sprites: the base path they were made for ("data/sprite/.../name"), to find the 1k original
+    const std::string& sourceBase() const { return sourceBase_; }
+    void setSourceBase(std::string b) { sourceBase_ = std::move(b); }
     float renderScale() const { return renderScale_; }
     const std::vector<SprFrame>& indexedFrames() const { return indexed_; }
     const std::vector<SprFrame>& rgbaFrames() const { return rgba_; }
@@ -113,6 +116,7 @@ public:
 
 private:
     u16 version_ = 0;
+    std::string sourceBase_;
     u32 tcBase_ = 0;  // synthetic sprites only: first rgba_ frame that was truecolor (see fromRgbaFrames)
     std::vector<SprFrame> indexed_;
     std::vector<SprFrame> rgba_;

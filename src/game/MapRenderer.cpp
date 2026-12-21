@@ -479,6 +479,12 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     }
     prep->relief.clear();
     liftStats_ = prep->lift;
+    hasSea_ = false;  // up is -h: a corner above the level's number lies under the water (as WaterRenderer::decodeFrames)
+    for (const GndCube& c : map_.gnd.cubes()) {
+        for (float h : c.height)
+            if (h > map_.rsw.water().level) { hasSea_ = true; break; }
+        if (hasSea_) break;
+    }
 
     lightmapSampler_ = bgfx::createUniform("s_lightmap", bgfx::UniformType::Sampler);
     mapDim_ = bgfx::createUniform("u_mapDim", bgfx::UniformType::Vec4);

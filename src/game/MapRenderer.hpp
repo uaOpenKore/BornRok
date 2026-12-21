@@ -130,6 +130,9 @@ public:
     // GameScene uses it to build the mirror camera for planar reflections (#water).
     float waterLevelY() const;
     bool hasWater() const { return water_.ready(); }
+    // ground below its water level anywhere: known from the map itself, before its (deferred) water is in (S. 21.12:
+    // alb2trea placed before its water loaded was levelled as dry land, 9 up over Alberta's sea, and cached so)
+    bool hasSea() const { return hasSea_; }
     const LiftStats& liftStats() const { return liftStats_; }  // made by the prepare (seamless levelling)
 
     const MapData& data() const { return map_; }
@@ -199,7 +202,8 @@ private:
     MapData map_;
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
     bool deferExtras_ = false, extrasPending_ = false;
-    bool extrasWaterDone_ = false;  // loadExtras: the water went in, the grass next call
+    bool extrasWaterDone_ = false;
+    bool hasSea_ = false;  // hasSea()  // loadExtras: the water went in, the grass next call
     std::vector<Image> deferredWater_;
     std::shared_ptr<GrassRenderer::Prepared> deferredGrass_;
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it

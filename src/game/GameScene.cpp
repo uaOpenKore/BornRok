@@ -11569,10 +11569,10 @@ void GameScene::placeNeighbors(Application& app) {
             } else {
                 // from the numbers each prepare made on its worker; the grounds themselves only if one has none
                 lift = renderer_.liftStats().valid && sm.r->liftStats().valid
-                           ? neighbor_lift_world(renderer_.liftStats(), renderer_.hasWater(), od.rsw.water().level,
-                                                 sm.r->liftStats(), sm.r->hasWater(), nd.rsw.water().level)
-                           : neighbor_lift_world(od.gnd, renderer_.hasWater(), od.rsw.water().level, nd.gnd,
-                                                 sm.r->hasWater(), nd.rsw.water().level);
+                           ? neighbor_lift_world(renderer_.liftStats(), renderer_.hasSea(), od.rsw.water().level,
+                                                 sm.r->liftStats(), sm.r->hasSea(), nd.rsw.water().level)
+                           : neighbor_lift_world(od.gnd, renderer_.hasSea(), od.rsw.water().level, nd.gnd,
+                                                 sm.r->hasSea(), nd.rsw.water().level);
                 liftCache_.emplace(lk, lift);
             }
             placeMsLift_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tl).count();

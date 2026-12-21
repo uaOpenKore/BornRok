@@ -1555,7 +1555,9 @@ void Application::applyUpscale() {
     log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : display4k() ? "4K display" : "display under 4K");
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
-    upscaletex::setEnabled(upscaleSprites());  // effects / icons / UI art with the sprites
+    // effects / icons / UI art are data/texture files: they go with the texture quality -- never from the 1k originals
+    // (S. 21.12: «для 1к ассетов апскейл вообще должен отключаться, это для слабых пк»)
+    upscaletex::setEnabled(upscaleTextures());
     svc.setEnabled(upscaleSprites() || upscaleTextures());
 }
 void Application::setLazyUpscale(bool on) {

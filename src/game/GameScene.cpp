@@ -25000,7 +25000,7 @@ void GameScene::render(Application& app) {
                     std::max(16.0f, areaH * static_cast<float>(kVis) / static_cast<float>(total));
                 const float ty = areaY + (areaH - th) * static_cast<float>(maxScroll - chatScroll_) /
                                              static_cast<float>(maxScroll);
-                ui::panel(sb, trkX, ty, 4.0f, th, ui::color::kWinButton);
+                ui::panel(sb, trkX, ty, 4.0f, th, ui::color::kWinSelect);
             }
             // Bottom bar: whisper-target field | select button | message input | collapse button.
             // A non-empty whisper field routes the message as a PM; the select button (always shown,
@@ -25397,7 +25397,7 @@ void GameScene::render(Application& app) {
             scrollbarInput(uin, app.input().hit(trackX, viewTop, 10.0f, trackH), viewTop, trackH, thumbY(), th,
                            dialogScroll_, maxScroll);
             ui::panel(sb, trackX, viewTop, 10.0f, trackH, ui::rgba(0, 0, 0, 60));
-            ui::panel(sb, trackX + 1.0f, thumbY(), 8.0f, th, ui::color::kWinButton);
+            ui::panel(sb, trackX + 1.0f, thumbY(), 8.0f, th, ui::color::kWinSelect);
         } else {
             dialogScroll_ = 0;
         }
@@ -25602,7 +25602,7 @@ void GameScene::render(Application& app) {
                 };
                 scrollbarInput(uin, app.input().hit(tx, listTop, 10.0f, listH), listTop, listH, thumbY(), th,
                                scroll, maxS);
-                ui::panel(sb, tx + 1.0f, thumbY(), 8.0f, th, ui::color::kWinButton);
+                ui::panel(sb, tx + 1.0f, thumbY(), 8.0f, th, ui::color::kWinSelect);
             };
             // Sell protection (uaRO-HD 3.0.24): an item with a card in it or refined +5 and up goes into the
             // cart only on a second add within 5 s; the first one arms it and says why at the bottom.
@@ -26306,7 +26306,7 @@ void GameScene::render(Application& app) {
         };
         scrollbarInput(uin, app.input().hit(trackX, trackY, 10.0f, trackH), trackY, trackH, thumbY(), th,
                        scroll, maxScroll);
-        ui::panel(sb, trackX + 1.0f, thumbY(), 8.0f, th, ui::color::kWinButton);  // thumb
+        ui::panel(sb, trackX + 1.0f, thumbY(), 8.0f, th, ui::color::kWinSelect);  // thumb
     };
     if (!dead_ && !menuOpen_ && !dialogOpen_ && shopMode_ == ShopMode::None) {
         // The window-toggle buttons (Status/Item/Equip/Skill) now live in the skinned BasicInfo
@@ -27627,7 +27627,7 @@ void GameScene::render(Application& app) {
                         };
                         scrollbarInput(uin, app.input().hit(trkX - 4.0f, trkY, 10.0f, trkH), trkY, trkH, thumbY(), th,
                                        itemDescScroll_, descMax);
-                        ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinButton);
+                        ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinSelect);
                     }
                 }
                 if (totalSlots > 0) {  // S. task 5: show ALL slots (filled cards + empty) with count filled/total
@@ -27761,7 +27761,7 @@ void GameScene::render(Application& app) {
                             };
                             scrollbarInput(uin, app.input().hit(trkX - 4.0f, trkY, 10.0f, trkH), trkY, trkH, thumbY(),
                                            th, cardDescScroll_, cMax);
-                            ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinButton);
+                            ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinSelect);
                         }
                     }
                     cardDescHover_ = app.input().hit(cx, cy, cw, ch);
@@ -27843,7 +27843,7 @@ void GameScene::render(Application& app) {
                     };
                     scrollbarInput(uin, app.input().hit(trkX - 4.0f, trkY, 10.0f, trkH), trkY, trkH, thumbY(), th,
                                    skillDescScroll_, maxScroll);
-                    ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinButton);
+                    ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinSelect);
                 }
                 uiBlockRects_.push_back({dx, dy, dw, dh});
                 const float xbw = 16.0f;
@@ -29926,7 +29926,7 @@ void GameScene::render(Application& app) {
                 scrollbarInput(uin, uin.hit(rxp + rw - 16.0f, trackY, 10.0f, trackH), trackY, trackH, thumbY(), th,
                                rentScroll_, maxRow);
                 ui::panel(sb, rxp + rw - 16.0f, trackY, 10.0f, trackH, ui::rgba(0, 0, 0, 60));
-                ui::panel(sb, rxp + rw - 15.0f, thumbY(), 8.0f, th, ui::color::kWinButton);
+                ui::panel(sb, rxp + rw - 15.0f, thumbY(), 8.0f, th, ui::color::kWinSelect);
             }
             const float timeX = rxp + rw - (maxRow > 0 ? 70.0f : 56.0f);
             float ly = top + 8.0f;

@@ -169,9 +169,9 @@ public:
         // Scale and God Rays toggles below its dropdowns).
         const float bodyH = panel_ == 0   ? static_cast<float>(search_.value.empty() ? rootCount : static_cast<int>(found.size()) + 1) * 40.0f + 34.0f
                             : panel_ == 1 ? 3 * 46.0f + 44.0f
-                            : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 27 * 34.0f + 84.0f +
+                            : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 28 * 34.0f + 84.0f +
                                                 (app.upscaleEligible() ? 3 * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Size + Upscale Cache (PC, S. 20.12)
-                                                // + Bloom + AO + Normals + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
+                                                // + Refresh rate (S. 21.12) + Bloom + AO + Normals + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
                             : panel_ == 4 ? (helpTopic_ < 0
                                                  ? smhelp::kTopicCount * 42.0f + 44.0f  // Help topic menu
                                                  // Per-topic page: size to the ACTUAL line count (+header
@@ -464,12 +464,12 @@ public:
         }
 
         // Panels 2 (Video) + 3 (General): dropdown selects.
-        static const int kFps[9] = {24, 25, 30, 45, 50, 60, 75, 90, 0};
+        static const int kFps[11] = {24, 25, 30, 45, 50, 60, 75, 90, 120, 144, 0};  // 120/144: S. 21.12 (144 Hz)
         int fpsIdx = 2;
-        for (int i = 0; i < 9; ++i) if (kFps[i] == app.fpsLimit()) fpsIdx = i;
+        for (int i = 0; i < 11; ++i) if (kFps[i] == app.fpsLimit()) fpsIdx = i;
         static const char* const kMode[2] = {"set.windowed", "set.fullscreen"};
         static const char* const kVs[2] = {"set.enabled", "set.disabled"};
-        static const char* const kFpsL[9] = {"24", "25", "30", "45", "50", "60", "75", "90", "set.no_limit"};
+        static const char* const kFpsL[11] = {"24", "25", "30", "45", "50", "60", "75", "90", "120", "144", "set.no_limit"};
         static const char* const kFilt[3] = {"set.disabled", "set.bilinear", "set.trilinear"};
         // Language: ISO code == texts/<code>.cfg base name (stored in game.cfg); the dropdown shows the
         // native name. Keep kLangCode and kLangName in lock-step. (S.: full multi-language list.)
@@ -497,7 +497,7 @@ public:
         if (panel_ == 2) {
             sels[0] = {"set.video_mode", kMode, 2, app.fullscreen() ? 1 : 0};
             sels[1] = {"set.v_sync", kVs, 2, app.vsyncOn() ? 0 : 1};
-            sels[2] = {"FPS-lock", kFpsL, 9, fpsIdx};
+            sels[2] = {"FPS-lock", kFpsL, 11, fpsIdx};
             sels[3] = {"set.world_filter", kFilt, 3, app.worldFilter()};
             sels[4] = {"set.objects_filter", kFilt, 3, app.objFilter()};
             nSel = 5;
@@ -578,10 +578,26 @@ public:
                 ui::button(sb, font, uin, cx + cw - 90.0f, hy - 4.0f, 90.0f, 26.0f,
                            app.hdr() ? tr("set.on") : tr("set.off"), 1.2f))
                 app.setHdr(!app.hdr());
+            // Full screen's refresh rate (S. 21.12 «для системы 60, а для игры 144»): the desktop's (borderless) or
+            // one the display offers, exclusive; cycles on click
+            const float rry = hy + 34.0f;
+            {
+                const std::vector<int> rates = app.refreshRates();
+                const int cur = app.refreshHz();
+                rowLabel(font, sb, cx, rry, 1.1f, ui::color::kWinText, tr("set.refresh_rate"));
+                const std::string rl = cur > 0 ? std::to_string(cur) + " Hz" : tr("set.refresh_desktop");
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 130.0f, rry - 4.0f, 130.0f, 26.0f, rl, 1.2f) &&
+                    !rates.empty()) {
+                    int next = 0;  // the desktop's after the highest
+                    for (int r : rates)
+                        if (r > cur) { next = r; break; }
+                    app.setRefreshHz(next);
+                }
+            }
             // 3D render-scale (#111): one control for both directions -- FSR1 upscales below native
             // (performance), SSAA supersamples above native then downsamples (top quality). Cycles
             // Off -> Quality -> Balanced -> Performance -> SSAA 1.5x -> SSAA 2x. setFsr persists.
-            const float fy = hy + 34.0f;
+            const float fy = rry + 34.0f;
             const float f = app.fsr();
             const std::string fl = f >= 1.9f ? "SSAA 2x" : f >= 1.4f ? "SSAA 1.5x"
                              : f >= 0.999f ? tr("set.off") : f >= 0.72f ? tr("set.quality")
@@ -1187,7 +1203,7 @@ public:
         }
         if (changed) {
             if (panel_ == 2)
-                app.setVideo(newSel[0] == 1, newSel[1] == 0, kFps[std::clamp(newSel[2], 0, 8)], newSel[3],
+                app.setVideo(newSel[0] == 1, newSel[1] == 0, kFps[std::clamp(newSel[2], 0, 10)], newSel[3],
                              newSel[4]);
             else
                 app.setGeneral(kLangCode[newSel[0]], newSel[1], newSel[2] == 1);

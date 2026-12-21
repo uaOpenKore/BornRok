@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>  // SDL_SetMainReady (declared here, not in SDL.h)
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -186,8 +187,42 @@ void Window::pixelSize(int& w, int& h) const {
     if (handle_) SDL_GetWindowSizeInPixels(static_cast<SDL_Window*>(handle_), &w, &h);
 }
 
-void Window::setFullscreen(bool on) {
-    if (handle_) SDL_SetWindowFullscreen(static_cast<SDL_Window*>(handle_), on);  // SDL3: bool arg (#104)
+void Window::setFullscreen(bool on, int refreshHz) {
+    if (!handle_) return;
+    SDL_Window* w = static_cast<SDL_Window*>(handle_);
+    bool exclusive = false;
+    if (on && refreshHz > 0) {
+        const SDL_DisplayID d = SDL_GetDisplayForWindow(w);
+        const SDL_DisplayMode* desk = d ? SDL_GetDesktopDisplayMode(d) : nullptr;
+        SDL_DisplayMode m{};
+        if (desk && SDL_GetClosestFullscreenDisplayMode(d, desk->w, desk->h, static_cast<float>(refreshHz), true, &m) &&
+            SDL_SetWindowFullscreenMode(w, &m)) {
+            exclusive = true;
+            log::info("video: full screen {}x{} at {:.2f} Hz (asked {} Hz; the desktop stays at {:.2f} Hz)", m.w, m.h,
+                      m.refresh_rate, refreshHz, desk->refresh_rate);
+        } else {
+            log::warn("video: no {} Hz mode for full screen ({}): the desktop's", refreshHz, SDL_GetError());
+        }
+    }
+    if (!exclusive) SDL_SetWindowFullscreenMode(w, nullptr);  // borderless at the desktop's mode
+    SDL_SetWindowFullscreen(w, on);  // SDL3: bool arg (#104)
+}
+
+std::vector<int> Window::refreshRates() const {
+    std::vector<int> out;
+    if (!handle_) return out;
+    const SDL_DisplayID d = SDL_GetDisplayForWindow(static_cast<SDL_Window*>(handle_));
+    const SDL_DisplayMode* desk = d ? SDL_GetDesktopDisplayMode(d) : nullptr;
+    int n = 0;
+    SDL_DisplayMode** modes = d ? SDL_GetFullscreenDisplayModes(d, &n) : nullptr;
+    for (int i = 0; modes && i < n; ++i)
+        if (desk && modes[i]->w == desk->w && modes[i]->h == desk->h && modes[i]->refresh_rate > 1.0f) {
+            const int hz = static_cast<int>(modes[i]->refresh_rate + 0.5f);
+            if (std::find(out.begin(), out.end(), hz) == out.end()) out.push_back(hz);
+        }
+    SDL_free(modes);
+    std::sort(out.begin(), out.end());
+    return out;
 }
 
 int Window::askChoice(const char* title, const char* text, const std::vector<std::string>& labels, int defaultIdx) {

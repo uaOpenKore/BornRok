@@ -95,6 +95,10 @@ public:
     bool fullscreen() const { return fullscreen_; }
     bool vsyncOn() const { return vsyncOn_; }
     int fpsLimit() const { return fpsLimit_; }
+    // Full screen's refresh rate (Hz; 0 = the desktop's, borderless): S. 21.12 «для системы 60, а для игры 144»
+    int refreshHz() const { return refreshHz_; }
+    void setRefreshHz(int hz);
+    std::vector<int> refreshRates();
     int worldFilter() const { return worldFilter_; }
     int objFilter() const { return objFilter_; }
     void setVideo(bool fullscreen, bool vsync, int fpsLimit, int worldFilter, int objFilter);
@@ -453,6 +457,7 @@ private:
           sfxVol_ = kPcMacDefaults ? 0.3f : 1.0f;  // sound config (PC/Mac 20/30/30%, else 100%) (#104)
     double resizedAt_ = -1.0;  // seconds (frame clock) of the last window resize: the reset is applied again after it
     int resizeAgain_ = 0;      // the re-reset steps still to come (4: nudge, restore at 0.3 s; nudge, restore at 1 s)
+    int refreshHz_ = 0;  // full screen's refresh rate, 0 = the desktop's (game.cfg `refresh`)
     bool fullscreen_ = kPcMacDefaults, vsyncOn_ = true;  // video config: full screen on PC/Mac, else windowed; vsync on (#104)
     // Windows and Linux desktops: the sprite / effect frame interpolation on by default (S. 2026-11-23; the 60 fps
     // default of then is back to 30, S. 2026-11-24); elsewhere no interpolation, as before.

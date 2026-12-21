@@ -62,7 +62,8 @@ void Window::pixelSize(int& w, int& h) const {
     h = 1080;
 }
 
-void Window::setFullscreen(bool /*on*/) { /* N/A: the OS owns the display mode on console. */ }
+void Window::setFullscreen(bool /*on*/, int /*refreshHz*/) { /* N/A: the OS owns the display mode on console. */ }
+std::vector<int> Window::refreshRates() const { return {}; }
 
 void Window::setTextInput(bool on) {
     if (on == textInputOn_) return;

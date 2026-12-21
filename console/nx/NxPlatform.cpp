@@ -110,9 +110,11 @@ void Window::pixelSize(int& w, int& h) const {
     h = gPixelHeight;
 }
 
-void Window::setFullscreen(bool /*on*/) {
+void Window::setFullscreen(bool /*on*/, int /*refreshHz*/) {
     // N/A: the OS owns display mode (docked vs handheld).
 }
+
+std::vector<int> Window::refreshRates() const { return {}; }
 
 void Window::setTextInput(bool on) {
     if (on == textInputOn_) return;

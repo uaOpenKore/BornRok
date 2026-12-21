@@ -35,7 +35,11 @@ public:
 
     NativeWindow native() const;
     void pixelSize(int& w, int& h) const;
-    void setFullscreen(bool on);  // borderless-desktop fullscreen toggle (#104)
+    // Full screen: borderless at the desktop's mode (#104), or with refreshHz > 0 exclusive at the desktop's size and
+    // the nearest refresh rate the display has (S. 21.12: «для системы 60, а для игры 144»).
+    void setFullscreen(bool on, int refreshHz = 0);
+    // The refresh rates the window's display offers at the desktop's size (Hz, ascending; empty: not settable).
+    std::vector<int> refreshRates() const;
     // A native modal box with one button per label (before the renderer starts). Returns the pressed index,
     // -1 when closed / unsupported. defaultIdx answers Enter and Esc.
     int askChoice(const char* title, const char* text, const std::vector<std::string>& labels, int defaultIdx);

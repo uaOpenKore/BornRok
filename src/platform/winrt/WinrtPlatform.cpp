@@ -405,7 +405,8 @@ void Window::pixelSize(int& w, int& h) const {
     h = g.height;
 }
 
-void Window::setFullscreen(bool /*on*/) { /* UWP apps are always full-screen on Xbox — no-op. */ }
+void Window::setFullscreen(bool /*on*/, int /*refreshHz*/) { /* UWP apps are always full-screen on Xbox — no-op. */ }
+std::vector<int> Window::refreshRates() const { return {}; }
 int Window::askChoice(const char*, const char*, const std::vector<std::string>&, int) { return -1; }
 
 void Window::setTextInput(bool on) {

@@ -11323,6 +11323,9 @@ void GameScene::updatePrefetch(Application& app) {
     // Prontera's north (S. 21.12 «у диагональных низкий и соседи по карте мира - низший приоритет»; on 17.12 the side
     // came before the diagonals)
     if (best) diagSrv.clear();
+    // a diagonal / a side with no portal only into a free standby place: at the cap it is the first freed again, and
+    // was loaded and freed in a loop (S. 21.12 log: prt_fild01 beside Prontera 146 times, ~0.8 s of a core each)
+    if (!diagSrv.empty() && !deepPick && standby_.size() >= standbyCap()) diagSrv.clear();
     if (!diagSrv.empty()) bestName = std::move(sheetName);
     // an interior / dungeon behind our portal ranks with the portal sides, by distance, before a side with no portal and
     // the diagonals (S. 17.12 «у них приоритет должен быть как у сторон ... раньше подгружать чем у соседей соседей и

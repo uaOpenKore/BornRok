@@ -1854,7 +1854,7 @@ private:
         POPUP_AUTOATTACK, POPUP_SHORTCUT, POPUP_STATUS_ALT, POPUP_EQUIP_ALT, POPUP_DEAD,
         POPUP_GUILD_INVITE, POPUP_POT_HP, POPUP_POT_SP, POPUP_MERC, POPUP_HOMUN, POPUP_RENT,
         POPUP_PET, POPUP_PET_EGG, POPUP_CARD_DESC, POPUP_SENSE, POPUP_AUTOSPELL, POPUP_PARTY_INVITE,
-        POPUP_GUILD_ALLY, POPUP_QTY, POPUP_IDENTIFY
+        POPUP_GUILD_ALLY, POPUP_QTY, POPUP_IDENTIFY, POPUP_NPC_DIALOG  // new ids at the end: saved by number
     };
     struct PopupPos { float x = 0.0f, y = 0.0f; bool placed = false; };
     std::unordered_map<int, PopupPos> popupPos_;

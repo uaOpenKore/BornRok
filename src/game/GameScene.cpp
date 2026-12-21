@@ -25185,12 +25185,36 @@ void GameScene::render(Application& app) {
             const usize sig = dialogText_.size() * 131u + dialogMenu_.size() * 7u + static_cast<usize>(dialogMode_);
             if (sig != dialogSig_) { dialogSig_ = sig; dialogScroll_ = 0; dialogSelSeen_ = dialogMenuSel_; }
         }
-        const float bx = (fW - bw) * 0.5f, by = fH - bh - 24.0f;
+        // bottom-centre until he drags it by its title bar (S. 21.12 «окно диалога не двигается»); then where he left
+        // it, kept with the other windows' places
+        float bx = (fW - bw) * 0.5f, by = fH - bh - 24.0f;
+        {
+            PopupPos& pp = popupPos_[POPUP_NPC_DIALOG];
+            if (draggingPopup_ == POPUP_NPC_DIALOG) {
+                if (uin.mouseDown) {
+                    pp.x = static_cast<float>(uin.mouseX) - popupGrabX_;
+                    pp.y = static_cast<float>(uin.mouseY) - popupGrabY_;
+                    pp.placed = true;
+                    windowsDirty_ = true;
+                } else {
+                    draggingPopup_ = -1;
+                }
+            }
+            if (pp.placed) bx = pp.x, by = pp.y;
+            bx = std::clamp(bx, 0.0f, std::max(0.0f, fW - bw));
+            by = std::clamp(by, 0.0f, std::max(0.0f, fH - bh));  // a taller page stays on the screen
+        }
         std::string title;  // the NPC name sits in the window's title bar
         if (const auto nit = names_.find(dialogNpc_); nit != names_.end()) title = nit->second;
         ScopedLayer layerNpc(*this, sb, uin, kLayerNpcDialog, false);
         layersNow_.push_back({kLayerNpcDialog, bx, by, bw, bh});
         float y = skinWindow(app, bx, by, bw, bh, title);
+        if (draggingPopup_ < 0 && draggingWin_ < 0 && resizingWin_ < 0 && uin.mousePressed &&
+            uin.hit(bx, by, bw - ui::kTitleBarH - 6.0f, ui::kTitleBarH)) {  // the title bar, not its x
+            draggingPopup_ = POPUP_NPC_DIALOG;
+            popupGrabX_ = static_cast<float>(uin.mouseX) - bx;
+            popupGrabY_ = static_cast<float>(uin.mouseY) - by;
+        }
         // Block the world under the dialog so a click on it (esp. the Close/Next button) can't also
         // walk: without this the dialog only gated the world via dialogOpen_, so clicking Close (which
         // clears dialogOpen_) let the still-held mouse start a hold-walk next frame (S.: "клик по

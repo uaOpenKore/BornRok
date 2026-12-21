@@ -12579,6 +12579,22 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
         while (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
         return true;
     }
+    if (cmd == "/nbdbg") {  // measuring switch (S. 21.12): what of the neighbour maps is drawn, the GPU time in the log
+        std::string arg = msg.size() > 7 ? msg.substr(7) : std::string();
+        for (char& c : arg) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const int bit = arg == "ground" ? 1 : arg == "models" ? 2 : arg == "grass" ? 4 : arg == "water" ? 8 : 0;
+        if (bit) g_neighborDrawMask ^= bit;
+        else if (arg == "off") g_neighborDrawMask = 0;
+        else g_neighborDrawMask = 15;  // "all" / anything else: everything back
+        const int m = g_neighborDrawMask;
+        const std::string state = std::string("neighbours drawn: ground ") + ((m & 1) ? "on" : "off") + ", models " +
+                                  ((m & 2) ? "on" : "off") + ", grass " + ((m & 4) ? "on" : "off") + ", water " +
+                                  ((m & 8) ? "on" : "off");
+        log::info("nbdbg: {}", state);
+        chatLog_.push_back({state + "  (/nbdbg ground|models|grass|water|off|all)", kChatServer});
+        while (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
+        return true;
+    }
     if (cmd == "/hunt") {  // the Hunt panel (damage / exp / zeny per hour, kills)
         huntOpen_ = !huntOpen_;
         if (huntOpen_) huntReset();

@@ -80,6 +80,9 @@ inline float g_lodRadius = 0.0f;  // 0 off / 25 / 40 / 60 / 80
 // budget and climbs back while there is room. It shortens the distances past which a neighbour draws only its bigger
 // models and its grass; the current map is never touched. 1 = as before.
 inline float g_neighborDetail = 1.0f;
+// What of the neighbour maps is drawn (a measuring switch, chat /nbdbg; S. 21.12: 4 portal neighbours took GPU frames
+// to 40-85 ms with their models and grass already cut): 1 ground, 2 models, 4 grass, 8 water. Not saved.
+inline int g_neighborDrawMask = 15;
 
 // Texture size cap (Settings -> Video -> Texture Size). Ground, model and water textures (and the
 // normal maps made from them) are shrunk at load until neither side exceeds this, like dropping the

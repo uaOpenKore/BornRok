@@ -23431,17 +23431,7 @@ void GameScene::render(Application& app) {
                 cutinImage_.clear();
             }
         }
-        if (cutinTex_.valid()) {
-            // scaled with the screen (S. 20.12 «масштабировать по размеру экрана»): its .bmp size stands for a 768-high
-            // screen (the classic client's), and it never takes more than 3/4 of the height
-            float k = static_cast<float>(uiH) / 768.0f;
-            k = std::min(k, 0.75f * static_cast<float>(uiH) / std::max(1.0f, static_cast<float>(cutinTex_.h)));
-            const float iw = static_cast<float>(cutinTex_.w) * k, ih = static_cast<float>(cutinTex_.h) * k;
-            float ix = 0.0f;
-            if (cutinType_ == 1) ix = (static_cast<float>(uiW) - iw) * 0.5f;
-            else if (cutinType_ == 2) ix = static_cast<float>(uiW) - iw;
-            ui::imageScaled(sb, cutinTex_, ix, static_cast<float>(uiH) - ih, iw, ih);
-        }
+        // drawn over the minimap and the MVP timers, under the windows (below, after drawMvpTimers; S. 21.12)
     }
 
     // Movable-window bookkeeping. Rebuild the click-block list each frame as panels draw
@@ -24333,6 +24323,19 @@ void GameScene::render(Application& app) {
     drawClock(app);        // uaRO-HD clock under the minimap (off by default)
     drawStatusIcons(app);  // active buff/debuff icons under the minimap (S.)
     drawMvpTimers(app);    // below the status icons (S. 2026-11-24: it sat under them, unreadable)
+    // the NPC's portrait over the minimap and the MVP timers (S. 21.12 «портрет нпц нужно показывать над мвп таймером и
+    // картой»), still under the NPC dialog and the windows drawn after
+    if (!cutinImage_.empty() && cutinTex_.valid()) {
+        // scaled with the screen (S. 20.12 «масштабировать по размеру экрана»): its .bmp size stands for a 768-high
+        // screen (the classic client's), and it never takes more than 3/4 of the height
+        float k = static_cast<float>(uiH) / 768.0f;
+        k = std::min(k, 0.75f * static_cast<float>(uiH) / std::max(1.0f, static_cast<float>(cutinTex_.h)));
+        const float iw = static_cast<float>(cutinTex_.w) * k, ih = static_cast<float>(cutinTex_.h) * k;
+        float ix = 0.0f;
+        if (cutinType_ == 1) ix = (static_cast<float>(uiW) - iw) * 0.5f;
+        else if (cutinType_ == 2) ix = static_cast<float>(uiW) - iw;
+        ui::imageScaled(sb, cutinTex_, ix, static_cast<float>(uiH) - ih, iw, ih);
+    }
     if (!dead_ && !menuOpen_) drawTargetCard(app);
     if (!menuOpen_) drawPartyFrames(app);
     if (huntOpen_) drawHuntPanel(app);

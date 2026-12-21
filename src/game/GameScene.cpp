@@ -16070,16 +16070,16 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
                 std::unordered_map<u16, float> xOf;
                 int row = 0;
                 for (int li = 0; li < layers; ++li) {
-                    auto& cs = layer[static_cast<std::size_t>(li)];
+                    auto& lay = layer[static_cast<std::size_t>(li)];
                     std::vector<std::pair<float, Cell*>> want;  // wished column
                     if (li == 0) {
-                        std::stable_sort(cs.begin(), cs.end(), lubOrder);
-                        std::stable_partition(cs.begin(), cs.end(), [&](const Cell* c) { return kids[c->id] > 0; });
-                        for (std::size_t k = 0; k < cs.size(); ++k)
-                            want.push_back({static_cast<float>(k % kTreeCols), cs[k]});
+                        std::stable_sort(lay.begin(), lay.end(), lubOrder);
+                        std::stable_partition(lay.begin(), lay.end(), [&](const Cell* c) { return kids[c->id] > 0; });
+                        for (std::size_t k = 0; k < lay.size(); ++k)
+                            want.push_back({static_cast<float>(k % kTreeCols), lay[k]});
                     } else {
-                        std::stable_sort(cs.begin(), cs.end(), lubOrder);
-                        for (Cell* c : cs) {
+                        std::stable_sort(lay.begin(), lay.end(), lubOrder);
+                        for (Cell* c : lay) {
                             float sx = 0.0f;
                             int nx = 0;
                             for (const auto& nd : c->need)
@@ -16092,19 +16092,19 @@ void GameScene::drawSkillTree(Application& app, SpriteBatch& sb, Font& font, Inp
                     }
                     // place the row(s): at most kTreeCols a row, each as near its wished column as the order allows
                     for (std::size_t from = 0; from < want.size(); from += kTreeCols) {
-                        const std::size_t n = std::min<std::size_t>(kTreeCols, want.size() - from);
-                        std::vector<int> col(n);
+                        const std::size_t cnt = std::min<std::size_t>(kTreeCols, want.size() - from);
+                        std::vector<int> col(cnt);
                         int prev = -1;
-                        for (std::size_t k = 0; k < n; ++k) {
+                        for (std::size_t k = 0; k < cnt; ++k) {
                             col[k] = std::max(prev + 1, static_cast<int>(std::lround(want[from + k].first)));
                             prev = col[k];
                         }
-                        for (std::size_t k = n; k-- > 0;) {  // pushed past the right edge: back left
-                            const int maxCol = kTreeCols - static_cast<int>(n - k);
+                        for (std::size_t k = cnt; k-- > 0;) {  // pushed past the right edge: back left
+                            const int maxCol = kTreeCols - static_cast<int>(cnt - k);
                             if (col[k] > maxCol) col[k] = maxCol;
-                            if (k + 1 < n && col[k] >= col[k + 1]) col[k] = col[k + 1] - 1;
+                            if (k + 1 < cnt && col[k] >= col[k + 1]) col[k] = col[k + 1] - 1;
                         }
-                        for (std::size_t k = 0; k < n; ++k) {
+                        for (std::size_t k = 0; k < cnt; ++k) {
                             Cell* c = want[from + k].second;
                             c->row = row;
                             c->col = col[k];
@@ -20219,8 +20219,8 @@ void GameScene::render(Application& app) {
             struct Rect { float x0, z0, x1, z1; MapRenderer* r; };
             std::vector<Rect> rects;
             const auto rectOf = [](MapRenderer& r, const Mat4& off) {
-                const float W = static_cast<float>(r.data().gnd.width()), H = static_cast<float>(r.data().gnd.height());
-                return Rect{off.m[12], off.m[14], off.m[12] + W, off.m[14] + H, &r};
+                const float gw = static_cast<float>(r.data().gnd.width()), gh = static_cast<float>(r.data().gnd.height());
+                return Rect{off.m[12], off.m[14], off.m[12] + gw, off.m[14] + gh, &r};
             };
             if (renderer_.ready()) rects.push_back(rectOf(renderer_, Mat4::identity()));
             for (auto& sm : standby_)
@@ -20706,11 +20706,11 @@ void GameScene::render(Application& app) {
                         base = it->second.pos, hiY = it->second.sprite.pickHiY();
                     }
                     const Vec3 head = base + camUp_ * hiY;
-                    const float R = hiY * 0.34f, half = hiY * 0.15f;  // the overlay's sizes, by the sprite's height
+                    const float ringR = hiY * 0.34f, half = hiY * 0.15f;  // the overlay's sizes, by the sprite's height
                     const int n = std::min<int>(cnt, 15);
                     for (int i = 0; i < n; ++i) {
                         const float ang = static_cast<float>(time_) * 1.6f + 6.2831853f * static_cast<float>(i) / static_cast<float>(n);
-                        const Vec3 c{head.x + std::cos(ang) * R, head.y, head.z + std::sin(ang) * R};  // round the head
+                        const Vec3 c{head.x + std::cos(ang) * ringR, head.y, head.z + std::sin(ang) * ringR};  // round the head
                         const Vec3 r = pass.right * half, u = pass.up * half;
                         cfx::Quad q;
                         q.p[0] = c - r + u, q.p[1] = c + r + u, q.p[2] = c - r - u, q.p[3] = c + r - u;
@@ -24078,13 +24078,13 @@ void GameScene::render(Application& app) {
         if (mob && ait->second.info.level > 0)
             label += "  Lv." + std::to_string(ait->second.info.level);
         // Outlined text instead of a dark pill behind the plate (S.: remove the bg).
-        auto outlined = [&](float tx, float ty, float sc, u32 c, const std::string& s) {
+        auto outlined = [&](float tx, float ty, float sc, u32 col, const std::string& s) {
             const u32 o = ui::rgba(0, 0, 0, 210);
             font.draw(sb, tx - 1.0f, ty, sc, o, s);
             font.draw(sb, tx + 1.0f, ty, sc, o, s);
             font.draw(sb, tx, ty - 1.0f, sc, o, s);
             font.draw(sb, tx, ty + 1.0f, sc, o, s);
-            font.draw(sb, tx, ty, sc, c, s);
+            font.draw(sb, tx, ty, sc, col, s);
         };
         const float tw = font.width(label, 1.5f);
         // Distinct name colours (S.: mobs were green like NPCs -> looked like NPCs, esp. the ones whose
@@ -24363,8 +24363,6 @@ void GameScene::render(Application& app) {
     drawGamepadModeStrip(app);  // bottom-screen active-modes line (#102/#115)
     if (app.session().walkMode && !(app.input().pad.connected && app.gamepadMode())) {
         // Walk mode badge (S. 2026-11-23: "показывать какой режим включён"), where the pad's mode strip goes.
-        SpriteBatch& sb = app.sprites();
-        Font& font = app.font();
         const std::string s = chatFocused_ ? "WALK MODE  (paused while typing)" : "WALK MODE  W A S D  (` to exit)";
         const float scale = 1.1f, pad = 10.0f, h = 22.0f;
         const float tw = font.width(s, scale);
@@ -25996,8 +25994,8 @@ void GameScene::render(Application& app) {
                 vendAddQtyField_.maxLen = 6;
                 if (!vendPricesLoaded_) vendPricesLoad();
                 {
-                    auto vp = vendPrices_.find(it.nameid);  // the price it had last time (uaRO-HD 3.0.24)
-                    vendAddPriceField_.value = vp != vendPrices_.end() ? std::to_string(vp->second) : std::string();
+                    auto lastPrice = vendPrices_.find(it.nameid);  // the price it had last time (uaRO-HD 3.0.24)
+                    vendAddPriceField_.value = lastPrice != vendPrices_.end() ? std::to_string(lastPrice->second) : std::string();
                 }
                 vendAddPriceField_.caret = vendAddPriceField_.value.size();
                 vendAddPriceField_.maxLen = 9;
@@ -26051,8 +26049,8 @@ void GameScene::render(Application& app) {
                         vendAddQtyField_.maxLen = 6;
                         if (!vendPricesLoaded_) vendPricesLoad();
                         {
-                            auto vp = vendPrices_.find(dit.nameid);  // the price it had last time (uaRO-HD 3.0.24)
-                            vendAddPriceField_.value = vp != vendPrices_.end() ? std::to_string(vp->second) : std::string();
+                            auto lastPrice = vendPrices_.find(dit.nameid);  // the price it had last time (uaRO-HD 3.0.24)
+                            vendAddPriceField_.value = lastPrice != vendPrices_.end() ? std::to_string(lastPrice->second) : std::string();
                         }
                         vendAddPriceField_.caret = vendAddPriceField_.value.size();
                         vendAddPriceField_.maxLen = 9;
@@ -26683,41 +26681,41 @@ void GameScene::render(Application& app) {
 #else
             const float S = 1.5f;
 #endif
-            const float W = 292.0f * S;  // the right column as wide as the middle one, the first one's gaps halved (S. 20.12)
+            const float colW = 292.0f * S;  // the right column as wide as the middle one, the first one's gaps halved (S. 20.12)
             const float P = 12.0f * S;
             const float titleH = kSkinTitleH;  // the same title bar as every window (S. 18.12)
             const float rowH = 17.0f * S;
             // no character name line, the margins over and under the rows as small as the frames allow (S. 20.12)
-            const float H = titleH + 6.0f * rowH + 8.0f * S;
+            const float winH = titleH + 6.0f * rowH + 8.0f * S;
             // Default position: below the expanded BasicInfo/main-menu panel (top-left), as before.
             const ui::UiImage* biBg = app.uiSkin().get("basewin_bg.bmp");
             const float biBottom = 12.0f + (biBg && biBg->valid() ? static_cast<float>(biBg->h) : 120.0f);
             winPlace(WIN_STATUS, 12.0f, biBottom + 4.0f);
             WinPos& wp = winPos_[WIN_STATUS];
-            wp.x = std::clamp(wp.x, 0.0f, std::max(0.0f, static_cast<float>(uiW) - W));
+            wp.x = std::clamp(wp.x, 0.0f, std::max(0.0f, static_cast<float>(uiW) - colW));
             wp.y = std::clamp(wp.y, 0.0f, std::max(0.0f, static_cast<float>(uiH) - titleH));
             const float bx = wp.x, wy = wp.y;
             winRect_[WIN_STATUS][0] = bx; winRect_[WIN_STATUS][1] = wy;
-            winRect_[WIN_STATUS][2] = W;  winRect_[WIN_STATUS][3] = H;
+            winRect_[WIN_STATUS][2] = colW;  winRect_[WIN_STATUS][3] = winH;
             winShown_[WIN_STATUS] = true;
             ScopedLayer deafStatus(*this, sb, uin, WIN_STATUS, false);
 
             // RO-in-HD chrome (S. 18.12): blue title band with the title + the close box, white body.
-            ui::frameTitled(sb, font, bx, wy, W, H, titleH, tr("win.stats"));
+            ui::frameTitled(sb, font, bx, wy, colW, winH, titleH, tr("win.stats"));
             const float clSz = titleH - 2.0f;  // as ui::titleBar's close box
-            const float clX = bx + W - clSz - 4.0f, clY = wy + 1.0f;
+            const float clX = bx + colW - clSz - 4.0f, clY = wy + 1.0f;
             const bool clHov = uin.hit(clX, clY, clSz, clSz);
             ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
             bool closeIt = false;
             if (clHov && uin.mousePressed) { ui::markButtonClicked(); closeIt = true; }
             // Drag by the title band (minus the close button).
             if (draggingWin_ < 0 && uin.mousePressed && !closeIt &&
-                uin.hit(bx, wy, W - clSz - 8.0f, titleH)) {
+                uin.hit(bx, wy, colW - clSz - 8.0f, titleH)) {
                 draggingWin_ = WIN_STATUS;
                 dragGrabX_ = static_cast<float>(uin.mouseX) - wp.x;
                 dragGrabY_ = static_cast<float>(uin.mouseY) - wp.y;
             }
-            winBlock(bx, wy, W, H);
+            winBlock(bx, wy, colW, winH);
 
             const float tl = 0.72f * S;  // label font
             const float tv = 0.78f * S;  // value font
@@ -28660,11 +28658,11 @@ void GameScene::render(Application& app) {
                                     const u32 sy0 = static_cast<u32>(static_cast<u64>(yy) * ih / sm.h);
                                     const u32 sy1 = std::max(sy0 + 1, static_cast<u32>(static_cast<u64>(yy + 1) * ih / sm.h));
                                     for (int xx = 0; xx < sm.w; ++xx) {
-                                        const u32 sx0 = static_cast<u32>(static_cast<u64>(xx) * iw / sm.w);
-                                        const u32 sx1 = std::max(sx0 + 1, static_cast<u32>(static_cast<u64>(xx + 1) * iw / sm.w));
+                                        const u32 sxa = static_cast<u32>(static_cast<u64>(xx) * iw / sm.w);
+                                        const u32 sx1 = std::max(sxa + 1, static_cast<u32>(static_cast<u64>(xx + 1) * iw / sm.w));
                                         u32 acc[4] = {0, 0, 0, 0}, n = 0;  // box filter: the minimap is ~4-8x bigger than its tile
                                         for (u32 sy = sy0; sy < sy1 && sy < ih; ++sy)
-                                            for (u32 sx = sx0; sx < sx1 && sx < iw; ++sx, ++n)
+                                            for (u32 sx = sxa; sx < sx1 && sx < iw; ++sx, ++n)
                                                 for (int c = 0; c < 4; ++c) acc[c] += dec->rgba[(static_cast<std::size_t>(sy) * iw + sx) * 4 + c];
                                         if (!n) continue;
                                         u8* o = &sm.rgba[(static_cast<std::size_t>(yy) * sm.w + xx) * 4];
@@ -29004,15 +29002,15 @@ void GameScene::render(Application& app) {
                 cy2 += 6.0f;
                 line(T("dropped_by"), gold);
                 struct By { const ref::Mob* m; int rate; int kind; };
-                std::vector<By> by;
+                std::vector<By> byList;
                 for (std::size_t i = 0; i < nMob; ++i) {
                     const ref::Drop* d = ref::drops() + kM[i].drop0;
                     for (int k = 0; k < kM[i].dropN; ++k)
-                        if (d[k].item == refSel_) by.push_back({&kM[i], d[k].rate, d[k].kind});
+                        if (d[k].item == refSel_) byList.push_back({&kM[i], d[k].rate, d[k].kind});
                 }
-                std::sort(by.begin(), by.end(), [](const By& a, const By& b) { return a.rate > b.rate; });
-                if (by.empty()) line("  " + T("no_mob"), dim);
-                for (const By& b : by) {
+                std::sort(byList.begin(), byList.end(), [](const By& a, const By& b) { return a.rate > b.rate; });
+                if (byList.empty()) line("  " + T("no_mob"), dim);
+                for (const By& b : byList) {
                     char pc[32];
                     std::snprintf(pc, sizeof(pc), "%.2f%%", b.rate / 100.0);
                     line("  " + std::string(b.m->name) + " (Lv." + std::to_string(b.m->lv) + ")  " + pc +
@@ -29148,8 +29146,8 @@ void GameScene::render(Application& app) {
                             m.accountId != 0 && partyFrames_.size() < 8 &&
                             std::none_of(partyFrames_.begin(), partyFrames_.end(),
                                          [&](const PartyFrame& f) { return f.aid == m.accountId; })) {
-                            const float n = static_cast<float>(partyFrames_.size());
-                            partyFrames_.push_back({m.accountId, 20.0f + n * 12.0f, 200.0f + n * 52.0f});
+                            const float nf = static_cast<float>(partyFrames_.size());
+                            partyFrames_.push_back({m.accountId, 20.0f + nf * 12.0f, 200.0f + nf * 52.0f});
                         }
                         if (uin.mousePressed && uin.hit(cx, ry, fw - 12.0f, rowH)) {
                             friendSel_ = idx;

@@ -413,8 +413,8 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
             if (ti < map_.textures.size() && map_.textures[ti] && map_.textures[ti]->valid()) {
                 asyncGround_.push_back(std::async(std::launch::async, [ti, img = *map_.textures[ti], half = half_]() {
                     prof::g_background = true;  // not a frame's work
-                    MapPrep::Tile t = groundTile(img);
-                    return PendingGround{ti, t.w, t.h, t.fmt, std::move(t.chain), half};
+                    MapPrep::Tile gt = groundTile(img);
+                    return PendingGround{ti, gt.w, gt.h, gt.fmt, std::move(gt.chain), half};
                 }));
             }
         }

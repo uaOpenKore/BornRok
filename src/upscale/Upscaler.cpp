@@ -1082,8 +1082,8 @@ void Service::run() {
             const auto t0 = Clock::now();
             // Tiles go into the GPU time the game's frame leaves free (Load::gpuFreeMs, S. 20.12 «апскейл в окне считает
             // запас по видеокарте, а не по FPS»): the next one in this frame while it fits in 80 % of that, else after
-            // the next frame. No room for a whole tile (or the frames run over 10 % late): one every 2, 4 .. 16 frames,
-            // halved again once there is room.
+            // the next frame. Frames over 10 % late: one every 2, 4 .. 16 frames, halved again once there is room; a
+            // tile longer than a frame's room: one every as many frames as it needs of that room.
             if (load().minimized.load()) {
                 m->skip = 0;
             } else {
@@ -1092,8 +1092,13 @@ void Service::run() {
                 const bool late = load().late.load();
                 const bool fits = !late && freeMs >= 0.0f && spentMs + m->tileEstMs <= 0.8 * freeMs;
                 if (!fits) {
-                    if (late || freeMs < 0.0f || m->tileEstMs > 0.8 * freeMs)
+                    // late frames / no figure: back off 2, 4 .. 16 frames. A tile just longer than a frame's free time
+                    // (the frames on time): as many frames as its time takes of that, not the 16 -- S. 22.12 log: a
+                    // 14 ms tile against 13.9 ms free ran one tile every 17 frames for minutes (2-3 tiles a second)
+                    if (late || freeMs < 0.0f)
                         m->skip = std::min(16, std::max(1, m->skip * 2));
+                    else if (m->tileEstMs > 0.8 * freeMs)
+                        m->skip = std::clamp(static_cast<int>(std::ceil(m->tileEstMs / std::max(0.8 * freeMs, 1.0))), 1, 16);
                     else
                         m->skip /= 2;
                     const u64 until = lastFrame + 1 + static_cast<u64>(m->skip);

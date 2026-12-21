@@ -12916,12 +12916,14 @@ const ui::UiImage* GameScene::itemIcon(Application& app, u32 nameid) {
 const ui::UiImage* GameScene::itemCollection(Application& app, u32 nameid) {
     // read + decoded on a background thread (S. 17.12): null until it is in
     return itemCollections_.get(app.vfs(), nameid, [&] {
-        // the item COLLECTION illustration first, then the CARD illustration (cardbmp/) -- a card is an item, and
-        // roBrowser draws its image from cardbmp/, not collection/ (S.: "карты в инфо должны показывать карту")
+        // A card: its own CARD illustration (cardbmp/ill_<mob>_card) first -- its collection/ picture is the one
+        // generic card every card shares (S. 22.12 «выводится только общее изображение карты, а картинка самой карты
+        // нигде не показывается»); roBrowser draws a card from cardbmp/ too. Other items: the COLLECTION
+        // illustration.
         std::vector<std::string> ps;
-        for (std::string path : {app.itemDb().collectionPath(nameid),    // classic <유저인터페이스>/collection/
+        for (std::string path : {app.itemDb().cardIllustPath(nameid),    // real cardbmp/ill_<mob>_card (cards only)
+                                 app.itemDb().collectionPath(nameid),    // classic <유저인터페이스>/collection/
                                  app.itemDb().collectionPathHd(nameid),  // HD-pack flat data/texture/collection/
-                                 app.itemDb().cardIllustPath(nameid),    // real cardbmp/ill_<mob>_card
                                  app.itemDb().cardImagePath(nameid)})
             if (!path.empty()) ps.push_back(std::move(path));
         return ps;

@@ -47,6 +47,7 @@ void PatcherScene::onEnter(Application& app) {
     const std::string selfExe = app.selfExePath();
     // Content quality (#71) chosen in the ESC menu, persisted in game.cfg; the runner downloads the
     // matching <q>/texture.zip + <q>/sprite.zip. "" -> the runner resolves the platform default.
+    app.applyLowSpecQualityDefault();  // a small screen / video card: 1k before anything is fetched (S. 21.12)
     const std::string texQ = app.textureQuality();
     const std::string sprQ = app.spriteQuality();
     // Writable content cache: the events/*.zip rows from the MAIN downloads.list are written here (flat)

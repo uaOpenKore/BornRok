@@ -275,6 +275,10 @@ public:
     // Until the player sets it himself: off on a PC under 1.5 GB of video memory or 4 GB of RAM (S. 17.12). Once the
     // driver has reported its memory (a few frames in); no-op after the first call.
     void applyLowSpecPrefetchDefault();
+    // First run on a PC/Mac with a screen under Full HD or a video card under 1 GB: textures and sprites 1k (S. 21.12).
+    // Only while the player's settings/game.cfg names no quality; called by the patcher (before it fetches the packs)
+    // and again in the game (video memory is reported after the first frames).
+    void applyLowSpecQualityDefault();
     // Footprints on sand behind walking units (uaRO-HD 3.0.25).
     bool footprints() const { return footprints_; }
     void setFootprints(bool on) { footprints_ = on; saveConfig(); }
@@ -552,6 +556,8 @@ private:
     bool warpPrefetch_ = true;    // see warpPrefetch()
     bool warpPrefetchUser_ = false;  // set in Settings (game.cfg "warpprefetchuser 1"): no low-spec default over it
     bool lowSpecChecked_ = false;
+    bool qualityPinned_ = false;     // settings/game.cfg had texquality / sprquality at start
+    bool lowSpecQualityDone_ = false;  // lowered to 1k this session
     bool footprints_ = true;
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)

@@ -882,7 +882,30 @@ void Application::applyDyeGuide(bool detect) {
     CharacterActor::setDyeGuide(guide);
 }
 
+void Application::applyLowSpecQualityDefault() {
+    if (!kPcMacDefaults || qualityPinned_ || lowSpecQualityDone_) return;
+    int w = 0, h = 0;
+#if !defined(CLIENT_CONSOLE)
+    sysinfo::windowDisplayPixels(platform_.window().sdlWindow(), w, h);
+#endif
+    const bgfx::Stats* st = bgfx::getStats();
+    const double vramMb = st && st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1048576.0 : 0.0;
+    const bool smallScreen = w > 0 && h > 0 && (std::max(w, h) < 1920 || std::min(w, h) < 1080);
+    const bool smallGpu = vramMb > 0.0 && vramMb < 1024.0;
+    if (!smallScreen && !smallGpu) return;
+    lowSpecQualityDone_ = true;
+    log::info("content: screen {}x{}, video memory {} MB{} -> textures and sprites 1k (under Full HD or 1 GB)", w, h,
+              static_cast<int>(vramMb), vramMb > 0.0 ? "" : " (not reported)");
+    if (textureQuality_ == "1k" && spriteQuality_ == "1k") return;
+    textureQuality_ = "1k";
+    spriteQuality_ = "1k";
+    saveConfig();
+    applyDyeGuide(false);
+    applyUpscale();
+}
+
 void Application::applyLowSpecPrefetchDefault() {
+    applyLowSpecQualityDefault();  // the video memory is known by now (S. 21.12)
     if (lowSpecChecked_) return;
     lowSpecChecked_ = true;
     if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
@@ -930,6 +953,7 @@ void Application::loadConfig() {
     }
 #endif
 
+    qualityPinned_ = userCfg.find("texquality") != std::string::npos || userCfg.find("sprquality") != std::string::npos;
     std::string cfgText = contentCfg;
     if (!userCfg.empty()) {           // пользовательские ключи идут ПОСЛЕ контентных -> перетирают их
         cfgText += '\n';

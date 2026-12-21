@@ -181,7 +181,7 @@ public:
 
                             : panel_ == 5 ? 2 * 24.0f + 5 * 30.0f + 28.0f + 44.0f + 44.0f
                                                 + 24.0f + 6 * 30.0f + 6.0f                 // + Vibration header + 6 toggles
-                                          : 3.0f * rowH + 40.0f + 30.0f + generalQualityH + 24.0f + 43 * 30.0f + 44.0f;  // 3 sels + Scale UI + Control + Quality content (2 rows, hidden on bundled) + Camera header + rows (5 toggles + damage numbers (+ 12K, no MISS, opacity, motion) + party buffs + skill on cursor + seamless warp + neighbour maps + footprints)
+                                          : 3.0f * rowH + 40.0f + 30.0f + generalQualityH + 24.0f + 45 * 30.0f + 44.0f;  // 3 sels + Scale UI + Control + Quality content (2 rows, hidden on bundled) + Camera header + rows (5 toggles + damage numbers (+ 12K, no MISS, opacity, motion) + party buffs + skill on cursor + seamless warp + neighbour maps + footprints)
         // Scroll (S.): when the panel is taller than the screen, cap the window and wheel-scroll
         // the content. The wheel is consumed over the window so the camera doesn't zoom.
         const float whFull = 28.0f + bodyH + 14.0f;
@@ -895,6 +895,20 @@ public:
                     if (selOpen_ < 0 &&
                         ui::button(sb, font, uin, cx + cw - 70.0f, y, 70.0f, 24.0f, cf ? tr("set.on") : tr("set.off"), 1.1f))
                         app.setCameraFade(!cf);
+                    y += 30.0f;
+                }
+                {   // Quick Spell (/q1 /q2; S. 21.12: options, off by default)
+                    const bool q1 = app.quickSpell();
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.quickspell"));
+                    if (selOpen_ < 0 &&
+                        ui::button(sb, font, uin, cx + cw - 70.0f, y, 70.0f, 24.0f, q1 ? tr("set.on") : tr("set.off"), 1.1f))
+                        app.setQuickSpell(!q1);
+                    y += 30.0f;
+                    const bool q2 = app.quickSpell2();
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.quickspell2"));
+                    if (selOpen_ < 0 &&
+                        ui::button(sb, font, uin, cx + cw - 70.0f, y, 70.0f, 24.0f, q2 ? tr("set.on") : tr("set.off"), 1.1f))
+                        app.setQuickSpell2(!q2);
                     y += 30.0f;
                 }
                 {

@@ -12522,6 +12522,24 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
         }
         return true;
     }
+    if (cmd == "/quickspell" || cmd == "/quickspell1" || cmd == "/q1" || cmd == "/quickspell2" || cmd == "/q2" ||
+        cmd == "/quickspell3" || cmd == "/q3") {  // official Quick Spell toggles (rbl 5ec9223); the settings rows too
+        const bool one = cmd == "/quickspell" || cmd == "/quickspell1" || cmd == "/q1";
+        const bool two = cmd == "/quickspell2" || cmd == "/q2";
+        if (one || two) {
+            const bool on = one ? !app.quickSpell() : !app.quickSpell2();
+            if (one) app.setQuickSpell(on);
+            else app.setQuickSpell2(on);
+            chatLog_.push_back({std::string(one ? "Quick Spell" : "Quick Spell 2") + (on ? " ON" : " OFF"), kChatServer});
+        } else {  // /q3: both on, or both off when both were on
+            const bool on = !(app.quickSpell() && app.quickSpell2());
+            app.setQuickSpell(on);
+            app.setQuickSpell2(on);
+            chatLog_.push_back({std::string("Quick Spell 1 & 2") + (on ? " ON" : " OFF"), kChatServer});
+        }
+        while (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
+        return true;
+    }
     if (cmd == "/hunt") {  // the Hunt panel (damage / exp / zeny per hour, kills)
         huntOpen_ = !huntOpen_;
         if (huntOpen_) huntReset();
@@ -12533,6 +12551,7 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
         chatLog_.push_back({"/sit /stand - sit or stand. /w <name> <text> - whisper a player.", kChatServer});
         chatLog_.push_back({"/where - show your current map and cell. /memo - save a Warp Portal point.", kChatServer});
         chatLog_.push_back({"/hunt - the Hunt panel: damage per second, exp and zeny per hour, kills.", kChatServer});
+        chatLog_.push_back({"/q1 - right click casts F9. /q2 - mouse wheel casts F7/F8. /q3 - both.", kChatServer});
         chatLog_.push_back({"/invite <name> - invite a player to your party.", kChatServer});
         chatLog_.push_back({"Right-click a player: deal / 1:1 chat / add friend / reject whispers.", kChatServer});
         while (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
@@ -16506,6 +16525,11 @@ void GameScene::drawHotbar(Application& app) {
                 }
         }
     };
+    // Quick Spell (/q1 /q2): the F-row slot the right click / the wheel asked for
+    if (quickSlotCol_ >= 0) {
+        if (quickSlotCol_ < 12) useHotSlot(0, quickSlotCol_);
+        quickSlotCol_ = -1;
+    }
     // A press on the panel starts a POTENTIAL drag; it only becomes a real drag once the cursor
     // moves, so a plain click on a slot USES it instead of nudging the panel (S.: "клик по слоту
     // не юзает"; "берусь за край -> срабатывает клик по локации").
@@ -18371,7 +18395,11 @@ void GameScene::update(Application& app, double dt) {
             const float regH = static_cast<float>(chatVisLines_) * 15.0f + 4.0f;  // as the chat block below
             overChatLog = in.hit(fbx - 2.0f, fby - regH - 2.0f, fbw + 4.0f, regH + 2.0f + fbh);
         }
-        if (in.wheel != 0.0f && !pointerOverUi_ && !overChatLog) {  // only zoom when NOT over a window — a window
+        // Quick Spell 2 (/q2, an option): the wheel casts F8 (up) / F7 (down) instead of zooming
+        if (app.quickSpell2() && in.wheel != 0.0f && !pointerOverUi_ && !overChatLog && !dialogOpen_ && !dead_ &&
+            !chatFocused_) {
+            quickSlotCol_ = in.wheel > 0.0f ? 7 : 6;
+        } else if (in.wheel != 0.0f && !pointerOverUi_ && !overChatLog) {  // only zoom when NOT over a window — a window
             camAnim_ = false;  // consumes the wheel to scroll its list (S.: "скрол не должен зумать")
             if (app.smoothCamera())  // uaRO-HD smooth camera: the zoom eases there (below)
                 zoomPend_ = std::clamp(zoom_ + zoomPend_ - in.wheel * 0.15f, 0.125f, 4.0f) - zoom_;
@@ -18418,6 +18446,7 @@ void GameScene::update(Application& app, double dt) {
         // RMB click (as opposed to an orbit drag) on an NPC opens its dialog. We treat
         // a release with little accumulated motion as a click.
         if (in.rightDown) {
+            if (!rightWasDown_) rightPressHadSkill_ = skillTargeting_;  // this press cancels the targeting (below)
             const int adx = in.mouseDX < 0 ? -in.mouseDX : in.mouseDX;
             const int ady = in.mouseDY < 0 ? -in.mouseDY : in.mouseDY;
             rightDragDist_ += static_cast<float>(adx + ady);
@@ -18434,7 +18463,11 @@ void GameScene::update(Application& app, double dt) {
                 const bool mercCmd = mercActive_ && mercInfo_.gid != 0;
                 const bool petCmd = homunActive_ || mercCmd;
                 const u32 ctrlMob = (in.ctrl && petCmd) ? pickActor(in.mouseX, in.mouseY, kCursorMagnet) : 0;
-                if (ctrlMob && isMobActor(ctrlMob)) {
+                // Quick Spell (/q1, an option; official client): a plain right click casts the F9 slot -- not with
+                // Ctrl/Shift held, and not the click that cancelled a skill's targeting
+                if (app.quickSpell() && !in.ctrl && !in.shift && !rightPressHadSkill_) {
+                    quickSlotCol_ = 8;
+                } else if (ctrlMob && isMobActor(ctrlMob)) {
                     if (homunActive_) {
                         conn_.send(net::buildHomAttack(ctrlMob));  // Ctrl+RMB on a mob -> sic the homun on it
                         homunManualTarget_ = ctrlMob;  // lock the AI onto it until it dies (S.)

@@ -2013,6 +2013,8 @@ private:
     void followStop(const char* why);
     void tickFollow();
     float rightDragDist_ = 0.0f;           // RMB drag accumulated while held (px)
+    bool rightPressHadSkill_ = false;      // the RMB press cancelled a skill's targeting: no Quick Spell on its release
+    int quickSlotCol_ = -1;                // Quick Spell: the F-row slot to use on the next hotbar pass (-1 none)
     double lastRightClickAt_ = -1.0;       // last RMB click time (double-click -> reset camera)
 
     bool dead_ = false;  // player is dead: show the respawn window, block world input

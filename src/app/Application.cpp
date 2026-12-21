@@ -1126,6 +1126,8 @@ void Application::loadConfig() {
             else if (key == "padinvry") padInvertRY_ = (v != 0.0f);
             else if (key == "mouseinvx") mouseInvertX_ = (v != 0.0f);
             else if (key == "mousesmooth") mouseSmooth_ = (v != 0.0f);  // RMB camera-orbit options (ESC>General)
+            else if (key == "quickspell") quickSpell_ = (v != 0.0f);    // RMB casts F9 (/q1)
+            else if (key == "quickspell2") quickSpell2_ = (v != 0.0f);  // wheel casts F7/F8 (/q2)
             else if (key == "redcell") redCell_ = (v != 0.0f);  // red non-walkable cell under the mouse
             else if (key == "partybuffs") partyBuffs_ = (v != 0.0f);  // buff icons in the party list
             else if (key == "skillcursor") skillOnCursor_ = (v != 0.0f);  // skill key casts at the cursor
@@ -1386,6 +1388,8 @@ void Application::saveConfig() const {
         << "padinvry " << (padInvertRY_ ? 1 : 0) << "\n"
         << "mouseinvx " << (mouseInvertX_ ? 1 : 0) << "\n"
         << "mousesmooth " << (mouseSmooth_ ? 1 : 0) << "\n"
+        << "quickspell " << (quickSpell_ ? 1 : 0) << "\n"
+        << "quickspell2 " << (quickSpell2_ ? 1 : 0) << "\n"
         << "redcell " << (redCell_ ? 1 : 0) << "\n"
         << "dmgstyle " << dmgStyle_ << "\n"
         << "dmgshort " << (dmgShort_ ? 1 : 0) << "\n"

@@ -252,6 +252,12 @@ public:
     bool mouseInvertX() const { return mouseInvertX_; }
     bool mouseSmooth() const { return mouseSmooth_; }  // RMB orbit eased over ~9 ms (uaRO-HD), ESC>General
     void setMouseSmooth(bool on) { mouseSmooth_ = on; saveConfig(); }
+    // Quick Spell (official /quickspell, /q1 /q2 /q3; S. 21.12: an option, off by default): a right click without a drag
+    // casts the F9 slot; the mouse wheel casts F8 (up) / F7 (down) instead of zooming.
+    bool quickSpell() const { return quickSpell_; }
+    void setQuickSpell(bool on) { quickSpell_ = on; saveConfig(); }
+    bool quickSpell2() const { return quickSpell2_; }
+    void setQuickSpell2(bool on) { quickSpell2_ = on; saveConfig(); }
     bool redCell() const { return redCell_; }  // red square under the mouse on a cell you can't walk to (uaRO-HD)
     void setRedCell(bool on) { redCell_ = on; saveConfig(); }
     // Damage numbers: 0 = as in the game, 1 = black outline, 2 = gold (uaRO-HD 3.0.25, S. 2026-12-13)
@@ -560,6 +566,7 @@ private:
     bool lowSpecQualityDone_ = false;  // lowered to 1k this session
     bool footprints_ = true;
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
+    bool quickSpell_ = false, quickSpell2_ = false;  // /quickspell: RMB -> F9, wheel -> F7/F8 (off by default)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)
     int padRotateSens_ = 5;                           // gamepad turn sensitivity 1..10 (S.: default 5)

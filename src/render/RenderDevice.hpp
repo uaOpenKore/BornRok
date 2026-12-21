@@ -45,6 +45,9 @@ public:
     static bool rendererAvailable(int code);
     // The last frame's GPU time (ms, -1 unknown) and the game's video memory (MB: textures + render targets).
     void gpuStats(double& gpuMs, double& vramMb) const;
+    // The GPU time of the last frame bgfx measured, with its costliest views: "gpu 31.2 ms (0:28.1 4:1.2 2:0.5)";
+    // empty when not measured. For the hitch line (S. 21.12: present freezes -- the game's work or an x2 tile?).
+    std::string gpuFrameLine() const;
     static const char* rendererLabel(int code);
     void shutdown();
 

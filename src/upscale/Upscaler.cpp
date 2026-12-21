@@ -634,6 +634,7 @@ void Service::run() {
                 tileMs = msSince(lastTile);
                 m->tileEstMs = m->tileEstMs * 0.8 + tileMs * 0.2;
                 load().tileFrame.store(load().frames.load());
+                load().lastTileMs.store(static_cast<float>(tileMs));
                 std::lock_guard lk(m->mu);
                 ++m->st.tiles;
                 m->st.maxTileMs = std::max(m->st.maxTileMs, static_cast<u64>(tileMs));

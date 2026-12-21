@@ -251,6 +251,14 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
         p->ground[i] = groundTile(*img);
     });
 
+    auto tSec = LoadClock::now();  // the sections after the load, wall time on this thread (S. 21.12)
+    const auto sec = [&tSec] {
+        const auto now = LoadClock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - tSec).count();
+        tSec = now;
+        return ms;
+    };
+    const double msTiles = sec();
     // The per-tile relief maps exist only while Normals is on (see syncNormals).
     if (g_normalsFactor > 0.001f) {
         p->relief = buildReliefTiles(vfs, map, threads, half);
@@ -258,7 +266,9 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     }
 
     // Lightmap (baked shadows + coloured light) with its mips (trilinear, S.: "трилинейные мипы на лайтмапу").
+    const double msRelief = sec();
     p->lightmap = lightmapChain(map.gnd, p->lightmapW, p->lightmapH);
+    const double msLightmap = sec();
 
     // Per-cell environment light for tinting actors (#118): RSW ambient + diffuse * baked shadow, so a
     // sprite standing in a building's shadow is dimmed (RO does this). Same world->cell mapping as
@@ -304,10 +314,19 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     p->radius = std::max(maxx - minx, maxz - minz) * 0.6f;
     if (p->radius < 1.0f) p->radius = 100.0f;
 
+    const double msCellLight = sec();
     buildSandMask(map, mapName.rfind("xmas", 0) == 0, p->sandCells, p->sandW, p->sandH);  // Lutie: xmas*
+    const double msSand = sec();
     p->models = ModelRenderer::prepareTextures(vfs, map, threads);
+    const double msModels = sec();
     p->water = WaterRenderer::decodeFrames(vfs, p->map);
+    const double msWater = sec();
     p->grass = GrassRenderer::prepare(p->map, !p->water.empty());  // the tufts + their mesh (CPU), off the game thread
+    const double msGrass = sec();
+    log::info("MapRenderer: '{}' prepare steps ms (wall): load {:.0f} (see 'load steps'), ground tiles {:.0f}, relief "
+              "{:.0f}, lightmap {:.0f}, cell light + bounds {:.0f}, sand {:.0f}, model textures {:.0f}, water {:.0f}, grass "
+              "{:.0f}",
+              mapName, p->msRead, msTiles, msRelief, msLightmap, msCellLight, msSand, msModels, msWater, msGrass);
     p->msCpu = std::chrono::duration<double, std::milli>(LoadClock::now() - t1).count();
     {  // S. 17.12 («делай замер»): what a disk cache of converted textures would save -- thread time by kind
         const auto ms = [&](prepstat::Kind k) { return static_cast<double>(pst.ns[k].load()) / 1e6; };

@@ -2,6 +2,7 @@
 #include "world/NeighborGround.hpp"
 
 #include <algorithm>
+#include <chrono>
 
 #include <map>
 
@@ -13,6 +14,17 @@ namespace uaro {
 std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, bool healFiller) {
     MapData m;
     m.name = mapName;
+    // where a map's load goes (S. 21.12 «делай»: «the rest» was 70-85% of a prepare, not broken down)
+    using Clock = std::chrono::steady_clock;
+    auto tLap = Clock::now();
+    const auto lap = [&tLap] {
+        const auto now = Clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - tLap).count();
+        tLap = now;
+        return ms;
+    };
+    double msRsw = 0, msGnd = 0, msGat = 0, msRim = 0, msMesh = 0, msTexRead = 0, msTexDecode = 0, msRsmRead = 0,
+           msRsmParse = 0;
 
     auto rswBytes = vfs.read("data/" + mapName + ".rsw");
     if (!rswBytes) {
@@ -38,6 +50,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
         }
     }
 
+    msRsw = lap();
     auto gndBytes = vfs.read("data/" + m.rsw.gndFile());
     if (!gndBytes) {
         log::error("map: GND '{}' not found", m.rsw.gndFile());
@@ -46,6 +59,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     auto gnd = Gnd::parse(*gndBytes);
     if (!gnd) return std::nullopt;
     m.gnd = std::move(*gnd);
+    msGnd = lap();
 
     // The GAT the client loads for a map is NOT chosen by the server or any table -- it is the filename
     // written inside this map's own .rsw header (m.rsw.gatFile()). The server sends only the map NAME; the
@@ -55,6 +69,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     if (auto gatBytes = vfs.read("data/" + m.rsw.gatFile())) m.gat = Gat::parse(*gatBytes);
     else log::error("map '{}': GAT '{}' (named by {}.rsw) not found in GRF -- no collision map",
                     mapName, m.rsw.gatFile(), mapName);
+    msGat = lap();
 
     if (healFiller) {
         m.rim = gnd_rim(m.gnd, m.gat ? &*m.gat : nullptr);  // before healing: it reads the filler's pictures
@@ -69,7 +84,9 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
         log::info("map '{}': {} rim cells by the edge (rebuilt across the seam on a side with a neighbour)", mapName,
                   static_cast<usize>(std::count_if(m.rim.begin(), m.rim.end(), [](u8 r) { return r != 0; })));
     }
+    msRim = lap();
     m.ground = GroundMesh::build(m.gnd);
+    msMesh = lap();
 
     // Ground textures live under data/texture/.
     m.textures.reserve(m.gnd.textures().size());
@@ -79,10 +96,13 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
         // Log WHERE each ground texture resolves (loose folder / which GRF / png override / MISSING) so a
         // content maker can tell if their override actually won (S.: "с какой грф он берёт или с папки").
         log::debug("map texture: {} <- {}", tpath, vfs.whence(tpath));  // per-texture diag -> debug (S.: не спамить лог)
-        if (auto bytes = vfs.readPreferPng(tpath))
+        auto bytes = vfs.readPreferPng(tpath);
+        msTexRead += lap();
+        if (bytes)
             m.textures.push_back(decodeImage(*bytes));  // BMP/PNG/TGA/JPG by magic
         else
             m.textures.push_back(std::nullopt);
+        msTexDecode += lap();
     }
 
     // Models live under data/model/, deduplicated by filename.
@@ -94,8 +114,12 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
         if (it != cache.end()) {
             idx = it->second;
         } else {
-            if (auto bytes = vfs.read("data/model/" + obj.filename)) {
-                if (auto rsm = Rsm::parse(*bytes)) {
+            auto bytes = vfs.read("data/model/" + obj.filename);
+            msRsmRead += lap();
+            if (bytes) {
+                auto rsm = Rsm::parse(*bytes);
+                msRsmParse += lap();
+                if (rsm) {
                     idx = static_cast<int>(m.rsmCache.size());
                     m.rsmCache.push_back(std::move(*rsm));
                 } else {
@@ -115,6 +139,9 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     log::info("map {}: ground {} verts, {} textures, {} placements ({} unique models)",
               mapName, m.ground.vertices.size(), m.textures.size(), m.placements.size(),
               m.rsmCache.size());
+    log::info("map {}: load steps ms: rsw {:.0f}, gnd {:.0f}, gat {:.0f}, rim {:.0f}, ground mesh {:.0f}, ground textures "
+              "read {:.0f} + decode {:.0f}, models read {:.0f} + parse {:.0f}",
+              mapName, msRsw, msGnd, msGat, msRim, msMesh, msTexRead, msTexDecode, msRsmRead, msRsmParse);
     return m;
 }
 

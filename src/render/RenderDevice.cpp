@@ -852,6 +852,45 @@ void RenderDevice::gpuStats(double& gpuMs, double& vramMb) const {
     if (tex + rt > 0.0) vramMb = (tex + rt) / 1048576.0;
 }
 
+std::string RenderDevice::gpuFrameLine() const {
+    if (!inited_) return {};
+    const bgfx::Stats* st = bgfx::getStats();
+    if (!st || st->gpuTimerFreq <= 0 || st->gpuTimeEnd <= st->gpuTimeBegin) return {};
+    const auto toMs = [st](i64 t) { return static_cast<double>(t) * 1000.0 / static_cast<double>(st->gpuTimerFreq); };
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "gpu %.1f ms", toMs(st->gpuTimeEnd - st->gpuTimeBegin));
+    std::string line = buf;
+    double gms[256] = {};
+#if BGFX_API_VERSION >= 176
+    const u16 nViews = st->numViewStats;
+#else
+    const u16 nViews = st->numViews;
+#endif
+    for (u16 i = 0; i < nViews; ++i) {
+        const bgfx::ViewStats& vs = st->viewStats[i];
+        if (vs.gpuTimeEnd > vs.gpuTimeBegin) gms[vs.view & 0xff] += toMs(vs.gpuTimeEnd - vs.gpuTimeBegin);
+    }
+    int top[3] = {-1, -1, -1};
+    for (int v = 0; v < 256; ++v) {
+        if (gms[v] < 0.05) continue;
+        for (int k = 0; k < 3; ++k)
+            if (top[k] < 0 || gms[v] > gms[top[k]]) {
+                for (int m = 2; m > k; --m) top[m] = top[m - 1];
+                top[k] = v;
+                break;
+            }
+    }
+    if (top[0] >= 0) {
+        line += " (";
+        for (int k = 0; k < 3 && top[k] >= 0; ++k) {
+            std::snprintf(buf, sizeof(buf), "%s%d:%.1f", k ? " " : "", top[k], gms[top[k]]);
+            line += buf;
+        }
+        line += ")";
+    }
+    return line;
+}
+
 std::string RenderDevice::statsLine() const {
     if (!inited_) return {};
     const bgfx::Stats* st = bgfx::getStats();

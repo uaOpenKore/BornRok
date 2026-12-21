@@ -565,10 +565,25 @@ int Application::run(const AppConfig& cfg) {
                                           ps.us[c] / 1000.0);
                         loads += b;
                     }
+                    // what the GPU did meanwhile (S. 21.12: the present freezes -- the game's own work or an x2 tile?):
+                    // the last measured frame's GPU time by view (bgfx's timers lag a frame or two), and the last tile
+                    std::string gpu = render_.gpuFrameLine();
+                    {
+                        const u64 fr = upscale::load().frames.load(std::memory_order_relaxed);
+                        const u64 tf = upscale::load().tileFrame.load(std::memory_order_relaxed);
+                        if (tf > 0 && fr >= tf && fr - tf <= 3) {
+                            char b[80];
+                            std::snprintf(b, sizeof(b), "%sx2 tile %d frame(s) ago, %.0f ms", gpu.empty() ? "" : ", ",
+                                          static_cast<int>(fr - tf), upscale::load().lastTileMs.load());
+                            gpu += b;
+                        } else {
+                            gpu += gpu.empty() ? "no x2 tile" : ", no x2 tile";
+                        }
+                    }
                     log::info("hitch: freeze {:.1f} ms (usual frame {:.1f} ms; pre {:.1f}, update {:.1f}, render {:.1f}, "
-                              "present {:.1f}) |{}{}",
+                              "present {:.1f}) | {} |{}{}",
                               workMs, avgBefore, ms(frameStart, tUpd), ms(tUpd, tRender), ms(tRender, tPresent), ms(tPresent, tDone),
-                              loads.empty() ? std::string(" no asset loads") : loads,
+                              gpu, loads.empty() ? std::string(" no asset loads") : loads,
                               hitchDropped > 0 ? " | +" + std::to_string(hitchDropped) + " more hitches not logged" : "");
                     hitchDropped = 0;
                 } else {

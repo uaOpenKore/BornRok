@@ -71,6 +71,7 @@ struct Load {
     std::atomic<float> gpuFreeMs{-1.0f};
     std::atomic<u64> tileFrame{0};       // the frame the last tile ran in: the game's GPU time is taken from the others
                                          // (a tile on the GPU at the same time stretches the game's own timers)
+    std::atomic<float> lastTileMs{0.0f};  // how long the last tile took (the hitch line, S. 21.12)
     std::atomic<u64> frames{0};          // frames presented: a few tiles a frame at most, as many as the fps allows
                                          // (the GPU is shared with the game: back-to-back tiles held its frames
                                          // 30-110 ms, S. 20.12 log)

@@ -2,16 +2,22 @@
 #include "world/NeighborGround.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
 
 #include <map>
 
 #include "core/Log.hpp"
+#include "core/PrepStats.hpp"
 #include "formats/ImageIO.hpp"
 
 namespace uaro {
 
-std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, bool healFiller) {
+std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, bool healFiller, unsigned threads) {
     MapData m;
     m.name = mapName;
     // where a map's load goes (S. 21.12 «делай»: «the rest» was 70-85% of a prepare, not broken down)
@@ -88,22 +94,40 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     m.ground = GroundMesh::build(m.gnd);
     msMesh = lap();
 
-    // Ground textures live under data/texture/.
-    m.textures.reserve(m.gnd.textures().size());
-    for (const auto& name : m.gnd.textures()) {
-        // Prefer a hi-res .png sibling over the .bmp GND texture (S.); decodeImage sniffs the format.
-        const std::string tpath = "data/texture/" + name;
-        // Log WHERE each ground texture resolves (loose folder / which GRF / png override / MISSING) so a
-        // content maker can tell if their override actually won (S.: "с какой грф он берёт или с папки").
-        log::debug("map texture: {} <- {}", tpath, vfs.whence(tpath));  // per-texture diag -> debug (S.: не спамить лог)
-        auto bytes = vfs.readPreferPng(tpath);
-        msTexRead += lap();
-        if (bytes)
-            m.textures.push_back(decodeImage(*bytes));  // BMP/PNG/TGA/JPG by magic
-        else
-            m.textures.push_back(std::nullopt);
-        msTexDecode += lap();
+    // Ground textures live under data/texture/. Read + decoded on the prepare's own thread budget (S. 21.12 «да»:
+    // the decode was 300-1400 ms a map on one thread while the model textures already used several); the order of
+    // m.textures stays the GND's. read/decode in the log = the threads' summed busy time, not wall time.
+    const auto& texNames = m.gnd.textures();
+    m.textures.assign(texNames.size(), std::nullopt);
+    std::atomic<u64> nsRead{0}, nsDecode{0};
+    {
+        std::atomic<usize> next{0};
+        const auto work = [&] {
+            for (usize i; (i = next.fetch_add(1)) < texNames.size();) {
+                // Prefer a hi-res .png sibling over the .bmp GND texture (S.); decodeImage sniffs the format.
+                const std::string tpath = "data/texture/" + texNames[i];
+                // Log WHERE each ground texture resolves (loose folder / which GRF / png override / MISSING) so a
+                // content maker can tell if their override actually won (S.: "с какой грф он берёт или с папки").
+                log::debug("map texture: {} <- {}", tpath, vfs.whence(tpath));  // per-texture diag -> debug
+                const auto t0 = Clock::now();
+                auto bytes = vfs.readPreferPng(tpath);
+                const auto t1 = Clock::now();
+                if (bytes) m.textures[i] = decodeImage(*bytes);  // BMP/PNG/TGA/JPG by magic
+                const auto t2 = Clock::now();
+                nsRead += static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
+                nsDecode += static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count());
+            }
+        };
+        std::vector<std::thread> pool;
+        prepstat::Stats* const ps = prepstat::t_cur;  // the helpers count for the same prepare
+        for (unsigned t = 1; t < threads && t < texNames.size(); ++t)
+            pool.emplace_back([&work, ps] { prepstat::onHelper(ps, work); });
+        work();
+        for (auto& t : pool) t.join();
     }
+    msTexRead = static_cast<double>(nsRead.load()) / 1e6;
+    msTexDecode = static_cast<double>(nsDecode.load()) / 1e6;
+    const double msTexWall = lap();
 
     // Models live under data/model/, deduplicated by filename.
     std::map<std::string, int> cache;
@@ -140,8 +164,9 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
               mapName, m.ground.vertices.size(), m.textures.size(), m.placements.size(),
               m.rsmCache.size());
     log::info("map {}: load steps ms: rsw {:.0f}, gnd {:.0f}, gat {:.0f}, rim {:.0f}, ground mesh {:.0f}, ground textures "
-              "read {:.0f} + decode {:.0f}, models read {:.0f} + parse {:.0f}",
-              mapName, msRsw, msGnd, msGat, msRim, msMesh, msTexRead, msTexDecode, msRsmRead, msRsmParse);
+              "read {:.0f} + decode {:.0f} ({:.0f} wall, {} thread(s)), models read {:.0f} + parse {:.0f}",
+              mapName, msRsw, msGnd, msGat, msRim, msMesh, msTexRead, msTexDecode, msTexWall,
+              std::min<usize>(std::max(1u, threads), std::max<usize>(1, texNames.size())), msRsmRead, msRsmParse);
     return m;
 }
 

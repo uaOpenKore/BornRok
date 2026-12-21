@@ -14,7 +14,9 @@ class MapLoader {
 public:
     // healFiller: the makers' black filler at the map's edge healed to the nearest real ground before the mesh is
     // built (seamless warps draw neighbour maps beyond the edge; world/NeighborGround).
-    static std::optional<MapData> load(Vfs& vfs, const std::string& mapName, bool healFiller = false);
+    // threads: the ground textures are read + decoded on this many threads (this one included).
+    static std::optional<MapData> load(Vfs& vfs, const std::string& mapName, bool healFiller = false,
+                                       unsigned threads = 1);
 };
 
 } // namespace uaro

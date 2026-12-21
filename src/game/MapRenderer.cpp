@@ -199,7 +199,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
         for (std::size_t i = 0; i < n && !onSheet; ++i) onSheet = key == tiles[i].map && tiles[i].w > 0 && tiles[i].h > 0;
         healFiller = onSheet;
     }
-    auto md = MapLoader::load(vfs, mapName, healFiller);
+    auto md = MapLoader::load(vfs, mapName, healFiller, threads);
     if (!md) {
         log::error("MapRenderer: failed to load map '{}'", mapName);
         return nullptr;

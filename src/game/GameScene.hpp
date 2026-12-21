@@ -1970,6 +1970,13 @@ private:
     std::set<std::string> cutinMissing_;  // our portraits the content does not have
     bool autoCutin_ = false;              // cutinImage_ is the client's own portrait for the NPC talking (S. 21.12)
     ui::UiImage cutinTex_;                // lazily decoded illust image for cutinImage_
+    // its read + decode on a worker (S. 21.12 log: a hi-res portrait's PNG decode froze the frame 130-250 ms)
+    struct CutinDecoded {
+        std::optional<Image> img;
+        int logW = 0, logH = 0;  // the original .bmp's size (0 = none)
+    };
+    std::future<CutinDecoded> cutinJob_;
+    std::string cutinJobName_;  // the cutinImage_ that job is for
     // Spirit spheres (0x1d0/0x1e1) + devotion links (0x1cf): per-unit visual overlays (S. packet audit).
     std::unordered_map<u32, u16> spiritBalls_;  // gid -> orbiting spirit-sphere count (Monk/Gunslinger)
     struct DevotionLink { u32 target[5]{}; bool marionette = false; };

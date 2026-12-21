@@ -23476,8 +23476,10 @@ void GameScene::render(Application& app) {
     // BEHIND the windows at the bottom of the screen (type 0 left / 1 centre / 2 right). Lazy-decoded
     // from data/texture/illust/<name>.bmp, magenta-keyed; a missing/bad image clears itself (no retry).
     if (!cutinImage_.empty()) {
-        if (!cutinTex_.valid()) {
-            bool ok = false;
+        if (!cutinTex_.valid() && !cutinJob_.valid()) {
+            // one job at a time (replacing a running std::async future would wait for it); one for an older name is
+            // dropped below when it is done, and the next frame starts the current name's
+            cutinJobName_ = cutinImage_;
             // where the client keeps them: data/texture/<유저인터페이스>/illust/ (roBrowser NPC.js, DB.INTERFACE_PATH);
             // the name may come with its .bmp already. The flat texture/illust/ stays as the packs' fallback.
             // (S. 20.12: the portrait never showed — only the flat path was tried.)
@@ -23491,32 +23493,45 @@ void GameScene::render(Application& app) {
             }
             if (file.size() < 4 || (file.compare(file.size() - 4, 4, ".bmp") != 0 && file.compare(file.size() - 4, 4, ".BMP") != 0))
                 file += ".bmp";
-            const std::string uiPath = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/illust/" + file;
-            std::optional<std::vector<u8>> b = app.vfs().readPreferPng(uiPath);
-            std::string usedPath = uiPath;
-            if (!b) b = app.vfs().readPreferPng("data/texture/illust/" + file), usedPath = "data/texture/illust/" + file;
-            // its logical size = the original .bmp's (S. 20.12: a pack's hi-res picture was drawn at its own pixel size,
-            // over the whole screen); the .bmp header only (width @18, height @22)
-            int logW = 0, logH = 0;
-            if (auto ob = app.vfs().readQuiet(usedPath); ob && ob->size() >= 26 && (*ob)[0] == 'B' && (*ob)[1] == 'M') {
-                auto rd = [&](usize o) {
-                    return static_cast<i32>((*ob)[o] | ((*ob)[o + 1] << 8) | ((*ob)[o + 2] << 16) | ((*ob)[o + 3] << 24));
-                };
-                logW = std::abs(rd(18)), logH = std::abs(rd(22));
-            }
-            if (!b) log::warn("cutin: no illust '{}'", file);
-            if (b)
-                if (auto dec = decodeImage(*b); dec && dec->valid()) {  // hi-res .png over .bmp (S.)
-                    applyMagentaKey(*dec);
-                    cutinTex_.w = logW > 0 && logH > 0 ? logW : static_cast<int>(dec->width);
-                    cutinTex_.h = logW > 0 && logH > 0 ? logH : static_cast<int>(dec->height);
-                    cutinTex_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                                         dec->rgba.data(), /*smooth=*/true, upscale::sourceId("cutin:" + cutinImage_));
-                    ok = true;
+            const Vfs& vfs = app.vfs();
+            cutinJob_ = std::async(std::launch::async, [&vfs, file]() {
+                CutinDecoded r;
+                const std::string uiPath =
+                    "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/illust/" + file;
+                std::optional<std::vector<u8>> b = vfs.readPreferPng(uiPath);
+                std::string usedPath = uiPath;
+                if (!b) b = vfs.readPreferPng("data/texture/illust/" + file), usedPath = "data/texture/illust/" + file;
+                // its logical size = the original .bmp's (S. 20.12: a pack's hi-res picture was drawn at its own pixel
+                // size, over the whole screen); the .bmp header only (width @18, height @22)
+                if (auto ob = vfs.readQuiet(usedPath); ob && ob->size() >= 26 && (*ob)[0] == 'B' && (*ob)[1] == 'M') {
+                    auto rd = [&](usize o) {
+                        return static_cast<i32>((*ob)[o] | ((*ob)[o + 1] << 8) | ((*ob)[o + 2] << 16) | ((*ob)[o + 3] << 24));
+                    };
+                    r.logW = std::abs(rd(18)), r.logH = std::abs(rd(22));
                 }
-            if (!ok) {
-                if (autoCutin_) cutinMissing_.insert(cutinImage_);  // ours: not asked for again
-                cutinImage_.clear();
+                if (!b) log::warn("cutin: no illust '{}'", file);
+                if (b)
+                    if (auto dec = decodeImage(*b); dec && dec->valid()) {  // hi-res .png over .bmp (S.)
+                        applyMagentaKey(*dec);
+                        r.img = std::move(dec);
+                    }
+                return r;
+            });
+        }
+        if (!cutinTex_.valid() && cutinJob_.valid() &&
+            cutinJob_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            CutinDecoded r = cutinJob_.get();
+            if (cutinJobName_ == cutinImage_) {
+                if (r.img) {
+                    const Image& dec = *r.img;
+                    cutinTex_.w = r.logW > 0 && r.logH > 0 ? r.logW : static_cast<int>(dec.width);
+                    cutinTex_.h = r.logW > 0 && r.logH > 0 ? r.logH : static_cast<int>(dec.height);
+                    cutinTex_.tex.createUp(static_cast<u16>(dec.width), static_cast<u16>(dec.height), dec.rgba.data(),
+                                           /*smooth=*/true, upscale::sourceId("cutin:" + cutinImage_));
+                } else {
+                    if (autoCutin_) cutinMissing_.insert(cutinImage_);  // ours: not asked for again
+                    cutinImage_.clear();
+                }
             }
         }
         // drawn over the minimap and the MVP timers, under the windows (below, after drawMvpTimers; S. 21.12)

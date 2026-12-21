@@ -80,7 +80,7 @@ inline float g_lodRadius = 0.0f;  // 0 off / 25 / 40 / 60 / 80
 // budget and climbs back while there is room. It shortens the distances past which a neighbour draws only its bigger
 // models and its grass; the current map is never touched. 1 = as before.
 inline float g_neighborDetail = 1.0f;
-// What of the neighbour maps is drawn (a measuring switch, chat /nbdbg; S. 21.12: 4 portal neighbours took GPU frames
+// What of the neighbour maps is drawn (was the measuring switch /nbdbg, removed for the release; S. 21.12: 4 portal neighbours took GPU frames
 // to 40-85 ms with their models and grass already cut): 1 ground, 2 models, 4 grass, 8 water. Not saved.
 inline int g_neighborDrawMask = 15;
 // A neighbour map's models drawn only this near the player (world units; 450 = 900 map cells), narrowed down to 150 (300

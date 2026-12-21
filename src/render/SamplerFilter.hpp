@@ -75,6 +75,11 @@ inline bool g_charDye = true;
 // Off (S. 20.12, a player found it distracting): they stay opaque. Camera Lock's x-ray is separate.
 inline bool g_cameraFade = true;
 inline float g_lodRadius = 0.0f;  // 0 off / 25 / 40 / 60 / 80
+// Neighbour maps' detail, 0.25..1 (S. 21.12 «да»: on a 780M the main pass took 20-60 ms with the neighbours drawn).
+// Set each frame by Application from the game's own GPU time: it sinks while a frame's GPU work runs past the vsync
+// budget and climbs back while there is room. It shortens the distances past which a neighbour draws only its bigger
+// models and its grass; the current map is never touched. 1 = as before.
+inline float g_neighborDetail = 1.0f;
 
 // Texture size cap (Settings -> Video -> Texture Size). Ground, model and water textures (and the
 // normal maps made from them) are shrunk at load until neither side exceeds this, like dropping the

@@ -1213,6 +1213,10 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     const f32 lodR = g_lodRadius;
     const bool lodOn = lodR > 0.5f;
     const f32 lodR2 = lodR * lodR;
+    // a busy GPU draws a neighbour's small things from nearer on (g_neighborDetail, S. 21.12)
+    const f32 nd = std::clamp(g_neighborDetail, 0.25f, 1.0f);
+    const f32 smallFar2 = (kNeighborSmallFar * nd) * (kNeighborSmallFar * nd);
+    const f32 far2 = (kNeighborFar * nd) * (kNeighborFar * nd);
 
     const bool instOn = bgfx::isValid(programInst_);
     glass_.clear();
@@ -1237,8 +1241,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         if (offset) {
             const f32 ox = place0.m[12] - playerPos.x, oz = place0.m[14] - playerPos.z;
             const f32 d2 = ox * ox + oz * oz, w = M.radiusXZ * 0.1f * P.sxz * 2.0f;
-            if (d2 > kNeighborSmallFar * kNeighborSmallFar && w < kNeighborSmallW) continue;
-            if (d2 > kNeighborFar * kNeighborFar && w < kNeighborFarW) continue;  // past 400 cells: the biggest only
+            if (d2 > smallFar2 && w < kNeighborSmallW) continue;
+            if (d2 > far2 && w < kNeighborFarW) continue;  // past 400 cells (less on a busy GPU): the biggest only
         }
         // Frustum cull (see above).
         if (P.cull && !frustum.sphereVisible(P.center, P.radius)) continue;

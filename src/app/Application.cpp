@@ -505,6 +505,22 @@ int Application::run(const AppConfig& cfg) {
             if (gpuMs >= 0.0 && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
                 gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
             const double period = 1000.0 / cap;
+            // The neighbour maps' detail follows the game's own GPU time (S. 21.12 «да»: 276 of 442 freezes on a 780M were
+            // the main pass over the frame with the neighbours drawn): it sinks fast while the GPU work runs past 80 % of a
+            // 60 Hz frame and climbs back slowly under 55 %; the gap between keeps it from swinging.
+            if (gpuAvg >= 0.0 && !input_.minimized) {
+                const double budget = std::max(period, 1000.0 / 60.0);
+                float& nd = g_neighborDetail;
+                const float before = nd;
+                if (gpuAvg > 0.80 * budget) nd = std::max(0.25f, nd - static_cast<float>(0.5 * dt));
+                else if (gpuAvg < 0.55 * budget) nd = std::min(1.0f, nd + static_cast<float>(0.05 * dt));
+                static int loggedStep = 4;  // quarters: 4 = full detail
+                const int step = static_cast<int>(std::ceil(nd * 4.0f - 0.001f));
+                if (step != loggedStep && (step < loggedStep ? nd < before : nd > before)) {
+                    loggedStep = step;
+                    log::info("render: neighbour maps' detail {:.0f}% (GPU {:.1f} ms a frame)", nd * 100.0f, gpuAvg);
+                }
+            }
             const double steps = gpuAvg < 0.0 ? 1.0 : std::max(1.0, std::ceil(gpuAvg / (0.95 * period)));
             const double frameMs = steps * period;
             upscale::load().frameMs.store(static_cast<float>(frameMs), std::memory_order_relaxed);

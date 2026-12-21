@@ -1253,7 +1253,8 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     // The models: culled and faded in this map's own coordinates.
     const Vec3 camLocal = toLocal(camPos);
     models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
-    grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail);  // its grass too (S. 15.12), LOD-faded as ours
+    // its grass too (S. 15.12), LOD-faded as ours; nearer on a busy GPU (g_neighborDetail, S. 21.12)
+    grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail * std::clamp(g_neighborDetail, 0.25f, 1.0f));
     // and its water (S. 15.12), no mirror pass (that is the current map's); one sea: at the current map's water height
     // when both have water (S. 15.12: izlude's sea stood above prt_fild08's -- the levels differ, the maps are levelled
     // by the portal's ground)

@@ -21349,6 +21349,7 @@ void GameScene::render(Application& app) {
                     // repeating RISING afterimage silhouette of itself ("след от чара повторяющийся, как
                     // тень; спрайт чара чуть темнее"). Draw a few faded dark copies rising behind the char,
                     // then darken the char itself. (Self only -- Energy Coat is a self-cast buff.)
+                    upscale::g_spritePrio = upscale::kPrioOwn;  // the copies' first draw sets their x2 place too
                     if (activeStatus_.count(31)) {
                         const Vec3 ghost{0.34f, 0.12f, 0.18f};  // dark-red silhouette copies
                         for (int k = 1; k <= 4; ++k) {
@@ -26854,7 +26855,11 @@ void GameScene::render(Application& app) {
                 // Front-facing character preview in the centre strip (S.: "изображение чара фейсом
                 // в окне эквипа"), drawn under the slot labels. render() feet-anchors the body and
                 // faces south (toward the camera) so it shows the worn gear from the front.
-                if (player_.ready()) player_.render(sb, bx + 140.0f * S, by + 120.0f * S, 74.0f * S, 0, time_);
+                if (player_.ready()) {  // the own character's x2 priority: the frames are shared with the world's (S. 21.12)
+                    upscale::g_spritePrio = upscale::kPrioOwn;
+                    player_.render(sb, bx + 140.0f * S, by + 120.0f * S, 74.0f * S, 0, time_);
+                    upscale::g_spritePrio = upscale::kPrioFx;
+                }
                 // Slot centres: an even grid of 5 rows per column (S. 18.12: the per-slot nudges made for the
                 // old bitmap's ovals let the plates overlap). L{head_top,head_low,weapon,garment,acc}
                 // R{head_mid,armor,shield,shoes,acc}.

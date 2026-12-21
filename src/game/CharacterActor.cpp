@@ -2198,7 +2198,13 @@ void CharacterActor::renderScaled(SpriteBatch& sb, float x, float y, float scale
     (void)time;
     std::vector<ComposedQuad> quads;
     buildQuads(0, 0, quads);
+    // the character select's own characters: their frames (body, head, headgear) are shared with the game's, and a frame
+    // goes to the lazy x2 once, with the priority of its first draw -- the own character's, not the effects' (S. 21.12
+    // «головняки должны иметь тот же приоритет что и чары в апскейле»)
+    const int prio0 = upscale::g_spritePrio;
+    upscale::g_spritePrio = upscale::kPrioOwn;
     drawQuads(sb, quads, x, y, scale);
+    upscale::g_spritePrio = prio0;
 }
 
 bool CharacterActor::renderFit(SpriteBatch& sb, float x, float y, float w, float h, float maxScale) {

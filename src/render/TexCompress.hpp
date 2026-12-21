@@ -1,6 +1,6 @@
 #pragma once
 // The map texture compression step (S. 17.12) between the RGBA8 mip chain the prepare builds and its upload:
-// BC1 (opaque / cut-out) or BC3 (half-transparent texels) when g_texCompress is on, else untouched.
+// BC1 (opaque / cut-out) or BC7 / BC3 (half-transparent texels) when g_texCompress is on, else untouched.
 #include <bgfx/bgfx.h>
 
 #include <vector>
@@ -18,7 +18,10 @@ inline void compressMipChain(std::vector<u8>& chain, u32 w, u32 h, u8& fmt) {
     fmt = static_cast<u8>(bc::Format::RGBA8);
     if (!g_texCompress || w < 4 || h < 4 || (w & 3) != 0 || (h & 3) != 0) return;
     if (chain.size() < static_cast<usize>(w) * h * 4) return;
-    const bc::Format f = bc::pickFormat(chain.data(), static_cast<usize>(w) * h);
+    bc::Format f = bc::pickFormat(chain.data(), static_cast<usize>(w) * h);
+    // the half-transparent ones in BC7 when the GPU takes it, BC3 the fallback; BC1 (half the size) stays for the rest
+    // (S. 21.12 «BC7 использовать если видеокарта может, BC3 как резерв... BC1 можно оставить»)
+    if (f == bc::Format::BC3 && g_texBc7.load()) f = bc::Format::BC7;
     std::vector<u8> out = bc::encodeChain(chain, w, h, f);
     if (out.size() != bc::chainBytes(w, h, f)) return;  // a chain without all its levels: keep it as it is
     chain.swap(out);

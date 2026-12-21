@@ -1955,6 +1955,8 @@ private:
     std::string dialogText_;              // accumulated say text (cleared on next/menu)
     std::string cutinImage_;              // ZC_SHOW_IMAGE 0x1b3: illust .bmp basename ("" = none)
     u8 cutinType_ = 255;                  // 0 bottom-left, 1 bottom-mid, 2 bottom-right, 255 = cleared
+    std::set<std::string> cutinMissing_;  // our portraits the content does not have
+    bool autoCutin_ = false;              // cutinImage_ is the client's own portrait for the NPC talking (S. 21.12)
     ui::UiImage cutinTex_;                // lazily decoded illust image for cutinImage_
     // Spirit spheres (0x1d0/0x1e1) + devotion links (0x1cf): per-unit visual overlays (S. packet audit).
     std::unordered_map<u32, u16> spiritBalls_;  // gid -> orbiting spirit-sphere count (Monk/Gunslinger)

@@ -8202,6 +8202,7 @@ void GameScene::pumpStream(Application& app) {
                     img = img.c_str();  // trim at the first NUL
                     cutinTex_.tex.destroy();  // drop the old image; render reloads the new one
                     cutinTex_ = ui::UiImage{};
+                    autoCutin_ = false;  // the script's own portrait (or its clear) wins over ours
                     if (rx[66] == 255 || img.empty()) { cutinImage_.clear(); cutinType_ = 255; }
                     else { cutinImage_ = img; cutinType_ = rx[66]; }
                 }
@@ -23110,6 +23111,35 @@ void GameScene::render(Application& app) {
     layerModalUp_ = dropDialogOpen_ || vendAddOpen_ || phase_ == Phase::Failed || menuOpen_ || cardOpen_ ||
                     emblemPickerOpen_ || homunRenameOpen_ || identifyOpen_ || slotOpen_ || warpOpen_ || whisperSelectOpen_;
 
+    // A portrait for the NPC talking when its script shows none (S. 21.12 «делай портреты, хоть какие-нибудь, веселее
+    // будет»): by its sprite, only for the ones the scripts themselves give one portrait -- the Kafras and the city
+    // soldiers (the sprite -> portrait pairs the server's own cutin calls use most).
+    if (cutinImage_.empty() || autoCutin_) {
+        std::string want;
+        if (dialogOpen_)
+            if (auto it = actors_.find(dialogNpc_); it != actors_.end()) switch (it->second.info.class_) {
+                    case 117: want = "kafra_01"; break;
+                    case 116: want = "kafra_02"; break;
+                    case 115: want = "kafra_03"; break;
+                    case 114: want = "kafra_04"; break;
+                    case 113: want = "kafra_05"; break;
+                    case 105: want = "prt_soldier"; break;
+                    case 852: want = "ein_soldier"; break;
+                    case 707: want = "moc_soldier"; break;
+                    case 708: want = "pay_soldier"; break;
+                    case 705: want = "gef_soldier"; break;
+                    default: break;
+                }
+        if (cutinMissing_.count(want)) want.clear();
+        if (want != cutinImage_) {
+            cutinTex_.tex.destroy();
+            cutinTex_ = ui::UiImage{};
+            cutinImage_ = want;
+            cutinType_ = want.empty() ? 255 : 2;  // bottom-right, as the scripts show these
+            autoCutin_ = !want.empty();
+        }
+    }
+
     // NPC cutin illust (ZC_SHOW_IMAGE 0x1b3, S. packet audit): a portrait bitmap the NPC pushes, drawn
     // BEHIND the windows at the bottom of the screen (type 0 left / 1 centre / 2 right). Lazy-decoded
     // from data/texture/illust/<name>.bmp, magenta-keyed; a missing/bad image clears itself (no retry).
@@ -23152,7 +23182,10 @@ void GameScene::render(Application& app) {
                                          dec->rgba.data(), /*smooth=*/true, upscale::sourceId("cutin:" + cutinImage_));
                     ok = true;
                 }
-            if (!ok) cutinImage_.clear();
+            if (!ok) {
+                if (autoCutin_) cutinMissing_.insert(cutinImage_);  // ours: not asked for again
+                cutinImage_.clear();
+            }
         }
         if (cutinTex_.valid()) {
             // scaled with the screen (S. 20.12 «масштабировать по размеру экрана»): its .bmp size stands for a 768-high

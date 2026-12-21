@@ -208,6 +208,7 @@ int Application::run(const AppConfig& cfg) {
 #endif
     texcache::global().open((std::filesystem::path(fs::data_dir()) / "cache" / "warm" / "tex").string(), kTexCacheLimit);
     // the lazy x2 upscale's own cache (S. 20.12): never ages out, its size in Settings
+    upscale::g_runtimeDir = fs::base_dir();  // ml/ (DirectML) beside the exe
     if (upscale::available())
         upscale::Service::get().open((std::filesystem::path(fs::data_dir()) / "cache" / "upscale").string(),
                                      static_cast<u64>(upscaleCacheGb_) << 30);
@@ -1120,6 +1121,10 @@ void Application::loadConfig() {
             else if (key == "xbrupscale") xbr_ = (v != 0.0f) ? 1 : 0;
             else if (key == "lazyupscale") lazyUpscale_ = (v != 0.0f) ? 1 : 0;  // lazy x2 upscale (S. 20.12)
             else if (key == "upscalescale") upscaleScale_ = v >= 4.0f ? 4 : 2;  // S. 20.12
+            else if (key == "upscaleengine") {  // S. 21.12: read when the engine starts
+                upscaleEngine_ = std::clamp(static_cast<int>(v), 0, 2);
+                upscale::g_backend.store(upscaleEngine_);
+            }
             else if (key == "upscalecachegb") {
                 const int gb = static_cast<int>(v);
                 upscaleCacheGb_ = gb >= 200 ? 200 : gb >= 100 ? 100 : gb >= 60 ? 60 : 30;
@@ -1408,7 +1413,8 @@ void Application::saveConfig() const {
     out << "watertrail " << fxWaterTrail_ << "\n";
     out << "xbrupscale " << xbr_ << "\n";
     if (lazyUpscale_ >= 0) out << "lazyupscale " << lazyUpscale_ << "\n";
-    if (upscaleScale_) out << "upscalescale " << upscaleScale_ << "\n";  // only once chosen: else by the display
+    if (upscaleScale_) out << "upscalescale " << upscaleScale_ << "\n";
+    out << "upscaleengine " << upscaleEngine_ << "\n";  // only once chosen: else by the display
     out << "upscalecachegb " << upscaleCacheGb_ << "\n";
     if (lod_ >= 0) out << "lod " << lod_ << "\n";                              // -1 = auto (unsaved) (#lod)
     out << "msaa " << msaa_ << "\n";
@@ -1758,6 +1764,12 @@ void Application::growUpscaleCache() {
               upscaleCacheGb_, sp.available / 1073741824.0, next);
     upscaleGrowLogged_ = false;
     setUpscaleCacheGb(next);
+}
+
+void Application::setUpscaleEngine(int e) {
+    upscaleEngine_ = std::clamp(e, 0, 2);
+    upscale::g_backend.store(upscaleEngine_);  // the next start (the running engine stays)
+    saveConfig();
 }
 
 void Application::setUpscaleCacheGb(int gb) {

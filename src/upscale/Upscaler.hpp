@@ -25,6 +25,11 @@ constexpr u32 kModelVersion = 1;
 // queued; results of the two are kept apart (modelKey).
 inline std::atomic<int> g_scale{2};
 inline int scale() { return g_scale.load(std::memory_order_relaxed) == 4 ? 4 : 2; }
+// The engine (S. 21.12 «давай»): 0 Auto (DirectML on Windows when ml/ is beside the exe, else ncnn Vulkan), 1 ncnn
+// Vulkan, 2 DirectML. Read once when the engine starts (game.cfg `upscale_engine`; a change applies after a restart).
+inline std::atomic<int> g_backend{0};
+// The exe's folder (ml/onnxruntime.dll, ml/DirectML.dll, ml/cunet_noise3_x2_132.onnx); set before the service starts.
+inline std::string g_runtimeDir;
 // What the owners fold into a result's cache key: the model version and the factor (x4 has its own entries).
 inline u32 modelKey() { return kModelVersion | (scale() == 4 ? 0x40u : 0u); }
 // The block format the sprites' / effects' / UI's results are kept and uploaded in when their size is whole 4x4

@@ -19,6 +19,25 @@
 #if defined(CLIENT_WITH_UPSCALE)
 #include <gpu.h>
 #include <net.h>
+#if defined(_WIN32) || defined(UARO_UPSCALE_ORT_TEST)
+// DirectML through ONNX Runtime (S. 21.12: 4.5-4.9 ms a 64 px tile on a 780M against ~13-14 ms on ncnn Vulkan):
+// onnxruntime.dll is loaded at run time from ml/ beside the exe, so a build without those files still runs (ncnn).
+// (UARO_UPSCALE_ORT_TEST: the same code on Linux with libonnxruntime.so on the CPU -- the tests' check of the tiling)
+#define UARO_UPSCALE_DML 1
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+#include <cstring>
+#include "onnxruntime_c_api.h"
+#endif
 #endif
 
 namespace uaro::upscale {
@@ -89,6 +108,181 @@ struct Engine {
 };
 Engine* g_engine = nullptr;
 bool g_gpuInstance = false;
+#if defined(UARO_UPSCALE_DML)
+// The DirectML engine: one session of the static 132x132 model (a 96 px tile + the 18 px the net crops per side).
+constexpr int kDmlTile = 96;
+constexpr int kDmlIn = kDmlTile + 2 * 18;  // == kPad below
+// OrtDmlApi's first entries (dml_provider_factory.h needs DirectML.h / d3d12.h; only these two are called)
+struct DmlDeviceOptions {
+    std::uint32_t preference;  // OrtDmlPerformancePreference: 1 HighPerformance
+    std::uint32_t filter;      // OrtDmlDeviceFilter: 1 Gpu
+};
+struct DmlApiHead {
+    OrtStatus*(ORT_API_CALL* appendDml)(OrtSessionOptions*, int device_id);
+    void* appendDml1;
+    void* createGpuAllocation;
+    void* freeGpuAllocation;
+    void* getD3d12Resource;
+    OrtStatus*(ORT_API_CALL* appendDml2)(OrtSessionOptions*, DmlDeviceOptions*);
+};
+struct Dml {
+    void* lib = nullptr;
+    const OrtApi* api = nullptr;
+    OrtEnv* env = nullptr;
+    OrtSession* sess = nullptr;
+    OrtMemoryInfo* mem = nullptr;
+    std::vector<float> in, out;
+    std::string version;
+};
+Dml* g_dml = nullptr;
+
+#if defined(_WIN32)
+std::wstring widen(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<usize>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+constexpr const char* kOrtLib = "onnxruntime.dll";
+void* openLib(const std::string& path) {  // its own folder first: onnxruntime.dll finds DirectML.dll beside itself
+    return reinterpret_cast<void*>(LoadLibraryExW(widen(path).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH));
+}
+void* libSym(void* lib, const char* name) {
+    return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(lib), name));
+}
+std::string libError() { return std::to_string(GetLastError()); }
+#else
+std::string widen(const std::string& s) { return s; }
+constexpr const char* kOrtLib = "libonnxruntime.so";
+void* openLib(const std::string& path) { return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL); }
+void* libSym(void* lib, const char* name) { return dlsym(lib, name); }
+std::string libError() { const char* e = dlerror(); return e ? e : "?"; }
+#endif
+
+void freeDml() {
+    if (!g_dml) return;
+    if (g_dml->api) {
+        if (g_dml->sess) g_dml->api->ReleaseSession(g_dml->sess);
+        if (g_dml->mem) g_dml->api->ReleaseMemoryInfo(g_dml->mem);
+        if (g_dml->env) g_dml->api->ReleaseEnv(g_dml->env);
+    }
+    delete g_dml;  // the library stays loaded (its threads may still unwind)
+    g_dml = nullptr;
+}
+
+// One tile through the session: g_dml->in (1x3x132x132) -> g_dml->out (1x3x192x192)
+bool runDml(std::string* why = nullptr) {
+    const OrtApi* api = g_dml->api;
+    const int64_t shape[4] = {1, 3, kDmlIn, kDmlIn};
+    OrtValue* in = nullptr;
+    OrtValue* out = nullptr;
+    auto failed = [&](OrtStatus* st) {
+        if (!st) return false;
+        if (why) *why = api->GetErrorMessage(st);
+        api->ReleaseStatus(st);
+        return true;
+    };
+    const char* inName = "Input1";
+    const char* outName = "Eltwise4";
+    bool ok = !failed(api->CreateTensorWithDataAsOrtValue(g_dml->mem, g_dml->in.data(), g_dml->in.size() * sizeof(float),
+                                                          shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in)) &&
+              !failed(api->Run(g_dml->sess, nullptr, &inName, &in, 1, &outName, 1, &out));
+    if (ok) {
+        float* p = nullptr;
+        ok = !failed(api->GetTensorMutableData(out, reinterpret_cast<void**>(&p))) && p;
+        if (ok) std::memcpy(g_dml->out.data(), p, g_dml->out.size() * sizeof(float));
+    }
+    if (out) api->ReleaseValue(out);
+    if (in) api->ReleaseValue(in);
+    return ok;
+}
+
+bool initDml(std::string& why, std::string& device) {
+    std::string dir = g_runtimeDir;
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+    dir += "ml/";
+    auto* d = new Dml;
+    g_dml = d;
+    d->lib = openLib(dir + kOrtLib);
+    if (!d->lib) {
+        why = std::string("no ml/") + kOrtLib + " beside the exe (" + libError() + ")";
+        freeDml();
+        return false;
+    }
+    using GetBase = const OrtApiBase*(ORT_API_CALL*)();
+    const auto base = reinterpret_cast<GetBase>(libSym(d->lib, "OrtGetApiBase"));
+    d->api = base && base() ? base()->GetApi(ORT_API_VERSION) : nullptr;
+    if (base && base()) d->version = base()->GetVersionString();
+    if (!d->api) {
+        why = std::string("onnxruntime.dll ") + (base && base() ? base()->GetVersionString() : "?") +
+              " does not offer API " + std::to_string(ORT_API_VERSION);
+        freeDml();
+        return false;
+    }
+    const OrtApi* api = d->api;
+    auto failed = [&](OrtStatus* st, const char* what) {
+        if (!st) return false;
+        why = std::string(what) + ": " + api->GetErrorMessage(st);
+        api->ReleaseStatus(st);
+        return true;
+    };
+    OrtSessionOptions* so = nullptr;
+    const DmlApiHead* dml = nullptr;
+    bool ok = !failed(api->CreateEnv(ORT_LOGGING_LEVEL_WARNING, "BornRok", &d->env), "env") &&
+              !failed(api->CreateSessionOptions(&so), "options") &&
+              !failed(api->DisableMemPattern(so), "mem pattern") &&  // DirectML needs both of these
+              !failed(api->SetSessionExecutionMode(so, ORT_SEQUENTIAL), "sequential") &&
+              !failed(api->SetSessionGraphOptimizationLevel(so, ORT_ENABLE_ALL), "optimise") &&
+              !failed(api->SetIntraOpNumThreads(so, 1), "threads");
+    if (ok) {
+        OrtStatus* st = api->GetExecutionProviderApi("DML", ORT_API_VERSION, reinterpret_cast<const void**>(&dml));
+#if defined(UARO_UPSCALE_ORT_TEST)
+        if (st) api->ReleaseStatus(st), dml = nullptr;
+#else
+        ok = !failed(st, "DirectML provider");
+#endif
+    }
+    if (ok && dml) {
+        DmlDeviceOptions opt{1, 1};  // the high-performance GPU (a discrete one before the integrated)
+        OrtStatus* st = dml->appendDml2 ? dml->appendDml2(so, &opt) : dml->appendDml(so, 0);
+        if (st && dml->appendDml) {
+            api->ReleaseStatus(st);
+            st = dml->appendDml(so, 0);
+        }
+        ok = !failed(st, "DirectML device");
+    } else if (ok) {
+#if defined(UARO_UPSCALE_ORT_TEST)
+        log::info("upscale: (test) no DirectML provider -- ONNX Runtime on the CPU");
+#else
+        why = "no DirectML provider in onnxruntime.dll";
+        ok = false;
+#endif
+    }
+    if (ok) ok = !failed(api->CreateSession(d->env, widen(dir + "cunet_noise3_x2_132.onnx").c_str(), so, &d->sess), "model");
+    if (so) api->ReleaseSessionOptions(so);
+    if (ok) ok = !failed(api->CreateCpuMemoryInfo(OrtArenaAllocator, OrtMemTypeDefault, &d->mem), "memory info");
+    if (!ok) {
+        freeDml();
+        return false;
+    }
+    d->in.assign(static_cast<usize>(3) * kDmlIn * kDmlIn, 0.5f);
+    d->out.assign(static_cast<usize>(3) * kDmlTile * 2 * kDmlTile * 2, 0.0f);
+    // the first runs compile the graph for the GPU: done here, timed
+    const auto t0 = std::chrono::steady_clock::now();
+    std::string runWhy;
+    for (int i = 0; i < 3 && ok; ++i) ok = runDml(&runWhy);
+    if (!ok) {
+        why = "first run: " + runWhy;
+        freeDml();
+        return false;
+    }
+    device = "DirectML, onnxruntime " + d->version;
+    log::info("upscale: DirectML ready in {:.0f} ms (3 warm-up tiles of {} px)",
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), kDmlTile);
+    return true;
+}
+#endif
 constexpr int kTile = 96;     // source pixels per tile side: short GPU bursts (780M: ~16 ms each, 128 was ~30 ms and showed
                               // as 30-110 ms present waits in S.'s 20.12 log), same throughput; the gate is asked between them
 constexpr int kPad = 18;      // context around a tile: waifu2x cunet x2 crops 18 px per side itself
@@ -122,9 +316,24 @@ bool available() {
 #endif
 }
 
+const char* engineName() {
+#if defined(UARO_UPSCALE_DML)
+    if (g_dml) return "DirectML";
+#endif
+    return "ncnn Vulkan";
+}
+
 bool initEngine(std::string& why, std::string& device) {
 #if defined(CLIENT_WITH_UPSCALE)
     if (g_engine && g_engine->ok) return true;
+#if defined(UARO_UPSCALE_DML)
+    if (g_dml) return true;
+    if (g_backend.load() != 1) {  // Auto or DirectML: DirectML first, ncnn Vulkan when it is not there
+        std::string dmlWhy;
+        if (initDml(dmlWhy, device)) return true;
+        log::info("upscale: DirectML not used ({}) -- ncnn Vulkan instead", dmlWhy);
+    }
+#endif
     if (!g_gpuInstance) {
         if (ncnn::create_gpu_instance() != 0) {
             why = "no Vulkan instance";
@@ -173,6 +382,9 @@ bool initEngine(std::string& why, std::string& device) {
 
 void shutdownEngine() {
 #if defined(CLIENT_WITH_UPSCALE)
+#if defined(UARO_UPSCALE_DML)
+    freeDml();
+#endif
     delete g_engine;
     g_engine = nullptr;
     if (g_gpuInstance) ncnn::destroy_gpu_instance();
@@ -198,6 +410,9 @@ static void adaptTile(double ms) {
 }
 #endif
 static int tileNow() {
+#if defined(UARO_UPSCALE_DML)
+    if (g_dml) return kDmlTile;
+#endif
 #if defined(CLIENT_WITH_UPSCALE)
     return g_tile.load(std::memory_order_relaxed);
 #else
@@ -207,6 +422,48 @@ static int tileNow() {
 
 bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo) {
 #if defined(CLIENT_WITH_UPSCALE)
+#if defined(UARO_UPSCALE_DML)
+    if (g_dml && rgba && w > 0 && h > 0) {
+        // DirectML: every tile one shape (96 px + its 18 px context), the image's edge pixels repeated past it
+        const int ow = w * kNet, oh = h * kNet;
+        out.assign(static_cast<usize>(ow) * oh * 4, 255);
+        const usize plane = static_cast<usize>(kDmlIn) * kDmlIn;
+        const int outW = kDmlTile * kNet;
+        for (int y0 = 0; y0 < h; y0 += kDmlTile) {
+            for (int x0 = 0; x0 < w; x0 += kDmlTile) {
+                if (mayGo && !mayGo()) return false;
+                const int tw = std::min(kDmlTile, w - x0), th = std::min(kDmlTile, h - y0);
+                for (int c = 0; c < 3; ++c)
+                    for (int yy = 0; yy < kDmlIn; ++yy) {
+                        const int sy = std::clamp(y0 - kPad + yy, 0, h - 1);
+                        const u8* row = rgba + static_cast<usize>(sy) * w * 4;
+                        float* dst = g_dml->in.data() + c * plane + static_cast<usize>(yy) * kDmlIn;
+                        for (int xx = 0; xx < kDmlIn; ++xx)
+                            dst[xx] = row[std::clamp(x0 - kPad + xx, 0, w - 1) * 4 + c] * (1.0f / 255.0f);
+                    }
+                std::string why;
+                if (!runDml(&why)) {
+                    static std::atomic<int> warned{0};
+                    if (warned.fetch_add(1) < 3) log::warn("upscale: DirectML tile failed: {}", why);
+                    return false;
+                }
+                for (int c = 0; c < 3; ++c) {
+                    const float* src0 = g_dml->out.data() + static_cast<usize>(c) * outW * outW;
+                    for (int yy = 0; yy < th * kNet; ++yy) {
+                        const float* src = src0 + static_cast<usize>(yy) * outW;
+                        u8* dst = out.data() + (static_cast<usize>(y0 * kNet + yy) * ow + x0 * kNet) * 4 + c;
+                        for (int xx = 0; xx < tw * kNet; ++xx)
+                            dst[xx * 4] = static_cast<u8>(std::clamp(src[xx] * 255.0f + 0.5f, 0.0f, 255.0f));
+                    }
+                }
+            }
+        }
+        bool opaque = true;
+        for (usize i = 3; i < static_cast<usize>(w) * h * 4 && opaque; i += 4) opaque = rgba[i] == 255;
+        if (!opaque) alphaX2(rgba, w, h, out);
+        return true;
+    }
+#endif
     if (!g_engine || !g_engine->ok || !rgba || w <= 0 || h <= 0) return false;
     const int ow = w * kNet, oh = h * kNet;
     out.assign(static_cast<usize>(ow) * oh * 4, 255);
@@ -601,8 +858,8 @@ void Service::run() {
             return;
         }
         ready_ = true;
-        log::info("upscale: waifu2x cunet x2 (denoise 3) ready on '{}' (ncnn Vulkan), cache {} ({:.1f} GB of {:.0f} GB)",
-                  dev, store_.dir(), store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
+        log::info("upscale: waifu2x cunet x2 (denoise 3) ready on '{}' ({}), cache {} ({:.1f} GB of {:.0f} GB)",
+                  dev, engineName(), store_.dir(), store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
     }
     for (;;) {
         u32 ep = 0;

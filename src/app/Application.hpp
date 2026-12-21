@@ -184,6 +184,9 @@ public:
     int upscaleScale() const { return upscaleScale_ ? upscaleScale_ : (display4k() ? 4 : 2); }
     bool display4k() const;
     void setUpscaleScale(int s);
+    // 0 Auto, 1 ncnn Vulkan, 2 DirectML (Windows; upscale::g_backend, applied at the next start -- S. 21.12)
+    int upscaleEngine() const { return upscaleEngine_; }
+    void setUpscaleEngine(int e);
     bool upscaleSprites() const;   // lazy upscale on and sprites above 1k
     bool upscaleTextures() const;  // lazy upscale on and textures above 1k
     // Object LOD (Settings -> Video -> LOD, #lod): 0 = off (draw all), else the world-unit radius
@@ -511,6 +514,7 @@ private:
     int fxWaterTrail_ = 1;                        // water wake trails on/off; default on (#watertrail)
     mutable int upscaleHw_ = -1;  // upscaleEligible's hardware check, once known (-1 = not measured yet)
     int lazyUpscale_ = -1;    // -1 = the default: on where the build has the upscale (S. 20.12)
+    int upscaleEngine_ = 0;    // game.cfg `upscaleengine`
     int upscaleScale_ = 0;     // the lazy upscale's factor: 2 or 4 as chosen, 0 = by the display (S. 20.12)
     int upscaleCacheGb_ = 60;
     void growUpscaleCache();       // once a minute: 95 % full -> the next step if the disk has room (S. 20.12)

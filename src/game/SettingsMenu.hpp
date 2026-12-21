@@ -19,6 +19,12 @@
 #include "upscale/Upscaler.hpp"  // the lazy x2 upscale rows (S. 20.12)
 
 namespace uaro {
+// the lazy upscale's rows in Video: on/off, size, cache (+ the engine on Windows, S. 21.12)
+#if defined(_WIN32)
+inline constexpr int kUpscaleRows = 4;
+#else
+inline constexpr int kUpscaleRows = 3;
+#endif
 // the baked-in UI text tables (app/EmbeddedTexts.cpp): the search reads the English one
 extern const char* embedded_text(const std::string& code, std::size_t& size);
 
@@ -170,7 +176,7 @@ public:
         const float bodyH = panel_ == 0   ? static_cast<float>(search_.value.empty() ? rootCount : static_cast<int>(found.size()) + 1) * 40.0f + 34.0f
                             : panel_ == 1 ? 3 * 46.0f + 44.0f
                             : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 29 * 34.0f + 84.0f +
-                                                (app.upscaleEligible() ? 3 * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Size + Upscale Cache (PC, S. 20.12)
+                                                (app.upscaleEligible() ? kUpscaleRows * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Size + Upscale Cache (PC, S. 20.12)
                                                 // + Refresh rate + Frame latency (S. 21.12) + Bloom + AO + Normals + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
                             : panel_ == 4 ? (helpTopic_ < 0
                                                  ? smhelp::kTopicCount * 42.0f + 44.0f  // Help topic menu
@@ -780,6 +786,22 @@ public:
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, ucy - 4.0f, 90.0f, 26.0f, gbLabel.c_str(), 1.2f))
                     app.setUpscaleCacheGb(gb >= 200 ? 30 : gb >= 100 ? 200 : gb >= 60 ? 100 : 60);
                 upEnd = ucy;
+#if defined(_WIN32)
+                // the engine (S. 21.12): Auto / ncnn Vulkan / DirectML; the running one changes after a restart
+                const float uey = ucy + 34.0f;
+                const int ue = app.upscaleEngine();
+                const std::string running = upscale::Service::get().device();
+                const bool onDml = running.rfind("DirectML", 0) == 0;
+                const bool pending = !running.empty() && ((ue == 2 && !onDml) || (ue == 1 && onDml));
+                rowLabel(font, sb, cx, uey, 1.1f, ui::color::kWinText, tr("set.upscale_engine"));
+                std::string ul = ue == 2 ? "DirectML" : ue == 1 ? "Vulkan" : tr("set.auto");
+                if (ue == 0 && !running.empty()) ul += onDml ? " (DirectML)" : " (Vulkan)";
+                if (pending) ul += " *";
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 170.0f, uey - 4.0f, 170.0f, 26.0f, ul, 1.1f))
+                    app.setUpscaleEngine((ue + 1) % 3);
+                if (pending) rowLabel(font, sb, cx, uey + 14.0f, 0.8f, ui::color::kWinText, tr("set.after_restart"));
+                upEnd = uey;
+#endif
             }
             // MSAA (backbuffer anti-aliasing): Off / x2 / x4, applied live. With Bloom/AO the scene renders
             // into a single-sample offscreen, so MSAA only smooths the UI there (Off on the Switch profile).

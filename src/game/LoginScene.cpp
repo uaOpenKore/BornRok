@@ -499,6 +499,7 @@ void LoginScene::render(Application& app) {
         block(L.ly + L.winH + 26.0f + static_cast<float>(botLines) * lh + 6.0f, tr("login.minlen"));
     }
 
+    constexpr u32 kEmerald = 0xff78c850u;  // #50C878 (ABGR): the version and the author (S. 21.12)
     // Version label (bottom-left) so the Alpha mark is visible even in fullscreen (S.).
     // Version label derives from the SINGLE source of truth (Client/VERSION -> UARO_VERSION_STR), so the
     // "Alpha N" here can never drift from the window title again (S.: "почему версия осталась 0.0.11").
@@ -511,11 +512,11 @@ void LoginScene::render(Application& app) {
             (p2 != std::string::npos)
                 ? ver.substr(p2 + 1, (p3 == std::string::npos ? ver.size() : p3) - (p2 + 1))
                 : ver;                                        // "12"
-        app.font().draw(sb, 8.0f, L.H - 20.0f, 1.0f, 0xffc8c8c8u, "BornRok Alpha" + patch);
+        app.font().draw(sb, 8.0f, L.H - 20.0f, 1.0f, kEmerald, "BornRok Alpha" + patch);
     }
     {  // the author (bottom-right), as the version on the left (S. 20.12)
         const std::string author = tr("login.author");
-        app.font().draw(sb, L.W - 8.0f - app.font().width(author, 1.0f), L.H - 20.0f, 1.0f, 0xffc8c8c8u, author);
+        app.font().draw(sb, L.W - 8.0f - app.font().width(author, 1.0f), L.H - 20.0f, 1.0f, kEmerald, author);
     }
 
     // "Menu" button (top-right) -> the Settings overlay (Sound / Video / General), so options are

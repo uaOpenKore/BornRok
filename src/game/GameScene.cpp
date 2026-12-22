@@ -8282,23 +8282,15 @@ void GameScene::pumpStream(Application& app) {
                     chatLog_.push_back({aid == app.session().accountId ? tr("msg.mvp_you") : trf("msg.mvp_other", {who}),
                                         kChatServer});
                     if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
-                    // MVP banner effect (S.): data/texture/effect/mvp pops over the winner and grows.
-                    // Locate the winner: the local player by accountId, else a visible actor by gid.
+                    // The MVP banner over the winner = EF_MVP (68) as the client plays it: mvp.str + st_mvp.wav (rbl
+                    // EffectTable 68). S. 22.12: our own particle with mvp.bmp showed it upside down.
                     Vec3 at = playerPos_;
                     bool have = (aid == app.session().accountId);
                     if (!have)
                         if (auto ait = actors_.find(aid); ait != actors_.end()) { at = ait->second.pos; have = true; }
                     if (have) {
-                        const int tex = codedFxTexId(app, "mvp.bmp");  // resolves the .webp sibling
-                        skillParticles_.setEmitter({at.x, at.y + 1.2f, at.z});  // just above the head
-                        Particle p;
-                        p.fxTex = tex;
-                        p.alphaBlend = true;  // a real banner image, NOT an additive glow
-                        p.r = p.g = p.b = 1.0f; p.a = 1.0f; p.da = -0.55f;  // hold then fade (~1.8s)
-                        p.size = 0.6f; p.growth = 1.4f;   // "jumps out" growing
-                        p.vel = {0.0f, 0.9f, 0.0f};        // rises
-                        p.life = 1.8f;
-                        skillParticles_.emit(p);
+                        skillFx_.push_back({at, time_, "mvp"});
+                        playWorldSfx(app, "effect/st_mvp.wav", at);
                     }
                 }
                 break;

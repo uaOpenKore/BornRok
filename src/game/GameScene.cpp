@@ -14948,9 +14948,6 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
             // EF_BLASTMINE, EF_TELEKHIT, EF_STOPRUN, EF_FLOWERCAST2/3, EF_ROLLINGCAST: the client draws nothing
             // (EF_RAIN 161 is our weather, handled before this)
             return true;
-        case 396:  // EF_PINKBODY (Body.js): the body pink (255, 89, 182) for good (Marionette Control's master)
-            bodyFlickers_[gid] = {time_, Vec3{1.0f, 89.0f / 255.0f, 182.0f / 255.0f}, 0, 99999, true};
-            return true;
         case 368:  // EF_REDBODY (Body.js): the body red (255, 100, 100) for good
             bodyFlickers_[gid] = {time_, Vec3{1.0f, 100.0f / 255.0f, 100.0f / 255.0f}, 0, 99999, true};
             return true;

@@ -7,7 +7,16 @@ namespace uaro::net {
 // internalName -> English display name, generated from roBrowser DB/Skills/SkillInfo.js
 // (its Name -> SkillName pairs). ASCII-only: a couple of untranslated entries that
 // carried raw EUC-KR names are dropped, so they fall back to the internal name.
+static std::unordered_map<std::string, std::string>& overrides() {
+    static std::unordered_map<std::string, std::string> m;
+    return m;
+}
+
+void setSkillNameOverrides(std::unordered_map<std::string, std::string> names) { overrides() = std::move(names); }
+
 std::string skillName(const std::string& internalName) {
+    if (const auto& ov = overrides(); !ov.empty())
+        if (auto it = ov.find(internalName); it != ov.end()) return it->second;
     static const std::unordered_map<std::string, const char*> kNames = {
         {"SN_WINDWALK", "Wind Walk"},
         {"AL_RUWACH", "Ruwach"},

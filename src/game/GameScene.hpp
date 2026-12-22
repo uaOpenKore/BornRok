@@ -1907,6 +1907,8 @@ private:
     u32 cardDescId_ = 0;                          // a card RMB'd inside the info popup -> its own description window (S.)
     std::unordered_map<std::string, std::string> skillDesc_;  // internalName -> English description (GRF)
     std::vector<std::string> msgTable_;  // msgstringtable.txt lines (0x291 clif_msg id -> text)
+    std::string langTextsFolder_ = "?";  // data/<folder>/ the skill / message / quest texts came from ("" = English)
+    void loadLangTexts(Application& app);  // (re)load them for the UI language (S. 22.12)
     // Frost Joke's / Scream's lines (data/ba_frostjoke.txt, data/dc_scream.txt), loaded on first use
     std::vector<std::string> jokeLines_, screamLines_;
     bool jokeLinesLoaded_ = false, screamLinesLoaded_ = false;

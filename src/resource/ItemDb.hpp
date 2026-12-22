@@ -21,6 +21,8 @@ public:
     // the content folder load() overlaid ("" = English only) -- for the language for <code>
     static std::string langFolder(const std::string& code);
     const std::string& folder() const { return folder_; }
+    // a localized table's text -> UTF-8: kept if it is UTF-8 already, else Windows-1252 (1254 for Turkish)
+    static std::string legacyToUtf8(const std::string& s, bool turkish);
     bool ready() const { return !names_.empty(); }
 
     // Display name ("Red Potion") for an item id, or "#<id>" if the id is unknown. A carded

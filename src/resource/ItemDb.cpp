@@ -119,7 +119,7 @@ static bool validUtf8(const std::string& s) {
     return true;
 }
 
-static std::string legacyToUtf8(const std::string& s, bool turkish) {
+std::string ItemDb::legacyToUtf8(const std::string& s, bool turkish) {
     if (validUtf8(s)) return s;
     // cp1252 0x80-0x9F (cp1254 is the same there); 0 = unused
     static const char16_t k80[32] = {0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,

@@ -10059,9 +10059,23 @@ void GameScene::pumpStream(Application& app) {
                 net::SkillEntry e;
                 if (net::decodeSkillEntry(rx.data(), rx.size(), e) != 0) {
                     if (e.unitId == net::UNT_WARP_WAITING || e.unitId == net::UNT_WARP_ACTIVE) {
-                        auto& w = warps_[e.gid];  // a warp portal -> draw the animated swirl
-                        w.pos = cellToWorld(e.x, e.y);
-                        if (!w.sprite.ready()) w.sprite.loadActorAsync(app.vfs(), "portal");
+                        // Warp Portal as roBrowserLegacy draws it (DB/Skills/SkillUnit.js), S. 22.12 «с РБЛ анимацию, а
+                        // не наш спрайт-заглушку»: the open portal (uAthena's UNT_WARP_WAITING 0x80, the one that
+                        // warps = rbl UNT_WARPPORTAL) is EF_PORTAL2, the ring clouds + wind arcs; the portal being
+                        // opened (UNT_WARP_ACTIVE 0x81 = rbl UNT_PRE_WARPPORTAL) EF_READYPORTAL2, the blue ripple with
+                        // EF_ReadyPortal.wav every 14 ticks.
+                        const Vec3 at = cellToWorld(e.x, e.y);
+                        const u32 seed = e.gid * 2654435761u + 0x80u;
+                        std::erase_if(portalClouds_, [&](const PortalCloudFx& p) { return p.unit && p.gid == e.gid; });
+                        std::erase_if(windArcs_, [&](const WindArcsFx& w) { return w.unit && w.gid == e.gid; });
+                        if (e.unitId == net::UNT_WARP_WAITING) {
+                            portalClouds_.push_back({cfx::PortalCloud(time_, false, seed), e.gid, at, true});
+                            windArcs_.push_back({cfx::WindArcs::portal(time_ + 2 * cfx::kTickSec, false, 9997), at, e.gid, true});
+                        } else {
+                            portalClouds_.push_back({cfx::PortalCloud(time_, false, seed, true), e.gid, at, true});
+                            for (int t = 0; t < 200; t += 14)
+                                timedSfx_.push_back({time_ + t * cfx::kTickSec, "effect/ef_readyportal.wav", e.gid, at});
+                        }
                     } else {
                         // Any other ground unit (Fire Wall, Sanctuary, Pneuma, Quagmire, traps, ...):
                         // loop the skill's ground .str at the cell until 0x120 removes it (S.: traps/
@@ -10109,6 +10123,9 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeSkillDisappear(rx.data(), rx.size(), gid) != 0) {
                     warps_.erase(gid);
                     groundUnits_.erase(gid);
+                    std::erase_if(portalClouds_, [&](const PortalCloudFx& p) { return p.unit && p.gid == gid; });
+                    std::erase_if(windArcs_, [&](const WindArcsFx& w) { return w.unit && w.gid == gid; });
+                    std::erase_if(timedSfx_, [&](const TimedSfx& t) { return t.gid == gid && !actors_.count(gid); });
                 }
                 break;
             }
@@ -17964,26 +17981,6 @@ void GameScene::update(Application& app, double dt) {
             }
         }
     }
-    // Warp Portal rising-particle composite (#137): the original portal is a swirl sprite PLUS a column
-    // of blue-cyan motes spiralling up out of it. The swirl sprite is drawn in render(); here we feed the
-    // rising particles, throttled per portal.
-    for (auto& kv : warps_) {
-        if (time_ - kv.second.lastEmit < 0.08) continue;
-        kv.second.lastEmit = time_;
-        const int glow = codedFxTexId(app, "alpha_center.tga");
-        const Vec3& c = kv.second.pos;
-        const float phase = static_cast<float>(time_) * 2.2f;
-        for (int i = 0; i < 6; ++i) {
-            const float a = static_cast<float>(i) / 6 * 6.2831853f + phase;
-            const float rad = 0.55f;
-            skillParticles_.setEmitter(Vec3{c.x + std::cos(a) * rad, c.y + 0.1f, c.z + std::sin(a) * rad});
-            Particle p;
-            p.vel = Vec3{std::cos(a) * 0.3f, 1.6f + 0.4f * std::fabs(std::sin(a)), std::sin(a) * 0.3f};  // spiral up
-            p.r = 0.45f; p.g = 0.7f; p.b = 1.0f; p.a = 0.75f; p.da = -0.8f;  // blue-cyan portal glow
-            p.size = 0.07f; p.growth = -0.006f; p.life = 0.9f; p.fxTex = glow;
-            skillParticles_.emit(p);
-        }
-    }
     prof::where("game: effects");
     skillParticles_.update(static_cast<float>(dt));  // advance coded skill-effect particles
     footprintsOn_ = app.footprints();
@@ -20875,12 +20872,6 @@ void GameScene::render(Application& app) {
                 return faceDir(worldOct < 0 ? 0 : static_cast<u8>(worldOct));
             };
             const bool fxInterp = app.fxInterp();  // effect frame interpolation (S.)
-            for (auto& kv : warps_) {  // warp-portal swirls, under the units that stand on them
-                if (kv.second.sprite.ready()) {
-                    kv.second.sprite.setFrameInterp(fxInterp);
-                    kv.second.sprite.renderWorld(pass, kv.second.pos, 0, Anim::Effect, time_);
-                }
-            }
             // Ground skill units (Fire Wall / Sanctuary / Pneuma / Quagmire / ...): loop the skill's
             // ground .str at the cell for the unit's lifetime. unitId -> skillId -> skillFxDef .str;
             // units without a mapped ground effect (traps/songs) draw nothing yet (need sprites).
@@ -21306,7 +21297,7 @@ void GameScene::render(Application& app) {
             // Ganbantein's wind arcs (EF_WIND), at the cell.
             if (!windArcs_.empty()) {
                 std::erase_if(windArcs_, [&](const WindArcsFx& w) {
-                    return w.eff.finished(time_) || (w.eff.lasting() && w.gid != 0 && w.gid != app.session().accountId &&
+                    return w.eff.finished(time_) || (!w.unit && w.eff.lasting() && w.gid != 0 && w.gid != app.session().accountId &&
                                                      !actors_.count(w.gid));
                 });
                 for (WindArcsFx& w : windArcs_) {
@@ -23079,7 +23070,8 @@ void GameScene::render(Application& app) {
             // The portals' ring clouds (EF_PORTAL2 / 3), on their unit while it is there.
             if (!portalClouds_.empty()) {
                 std::erase_if(portalClouds_, [&](const PortalCloudFx& p) {
-                    return p.eff.finished(time_) || (p.gid != 0 && p.gid != app.session().accountId && !actors_.count(p.gid));
+                    return p.eff.finished(time_) ||
+                           (!p.unit && p.gid != 0 && p.gid != app.session().accountId && !actors_.count(p.gid));
                 });
                 for (PortalCloudFx& p : portalClouds_) {
                     if (p.gid == app.session().accountId) p.pos = playerPos_;

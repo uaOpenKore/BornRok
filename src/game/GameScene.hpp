@@ -787,7 +787,7 @@ private:
     std::vector<LineLinkFx> lineLinks_;  // Soul Change's tube of light (EF_LINELINK2)
     struct LineStreaksFx { cfx::LineStreaks eff; u32 gid = 0; Vec3 pos; double soundAt = 0.0; const char* sound = nullptr; const char* tex = "line3y.tga"; };
     std::vector<LineStreaksFx> lineStreaks_;  // Chain Crush's streaks (EF_CHEMICAL2DASH)
-    struct WindArcsFx { cfx::WindArcs eff; Vec3 pos; u32 gid = 0; };
+    struct WindArcsFx { cfx::WindArcs eff; Vec3 pos; u32 gid = 0; bool unit = false; };
     std::vector<WindArcsFx> windArcs_;  // Ganbantein's wind arcs (EF_WIND)
     struct SplineDrainFx { cfx::SplineDrain eff; u32 gid = 0; Vec3 pos; };
     std::vector<SplineDrainFx> splineDrains_;  // Soul Drain's particles (EF_ENERGYDRAIN)
@@ -807,7 +807,7 @@ private:
     struct AbsorbRingsFx { cfx::AbsorbRings eff; u32 gid = 0; Vec3 pos; };
     struct PulseBandsFx { cfx::PulseBands eff; u32 gid = 0; Vec3 pos; };
     std::vector<PulseBandsFx> pulseBands_;
-    struct PortalCloudFx { cfx::PortalCloud eff; u32 gid = 0; Vec3 pos; };
+    struct PortalCloudFx { cfx::PortalCloud eff; u32 gid = 0; Vec3 pos; bool unit = false; };  // unit: gid is a skill unit (Warp Portal)
     std::vector<PortalCloudFx> portalClouds_;
     double lastSharpStreaksAt_ = -1.0;  // Sharp Shooting's EF_TRIPLEATTACK2 streaks, debounced per cast  // EF_PORTAL2 / EF_PORTAL3 (Portal.js), on their unit  // Heal.js's other columns (EF_HEAL4 / EXIT2 / ENTRY2 / GRADIUS_LASER)
     std::vector<AbsorbRingsFx> absorbRings_;  // Absorb Spirits' rings (EF_ABSORBSPIRITS)

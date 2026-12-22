@@ -5448,6 +5448,13 @@ void GameScene::pumpStream(Application& app) {
                     srvConfirmX_ = mv.toX;
                     srvConfirmY_ = mv.toY;
                     haveSrvConfirm_ = true;
+                    if (srvOffLogged_ && time_ - lastOffWalkLog_ >= 2.0) {  // out of step: what the server walks
+                        lastOffWalkLog_ = time_;
+                        u16 qx = 0, qy = 0;
+                        worldToCell(playerPos_, qx, qy);
+                        log::info("server position: walk ack {},{} -> {},{} while we show {},{} (glide {}, predicted {})",
+                                  mv.fromX, mv.fromY, mv.toX, mv.toY, qx, qy, playerMove_.active, predActive_);
+                    }
                     noteServerWalk(mv.fromX, mv.fromY, mv.toX, mv.toY);
                     const bool progressed = mv.toX != lastDstX_ || mv.toY != lastDstY_;
                     sitting_ = false;  // moving stands us up (the server does the same)
@@ -20067,6 +20074,14 @@ void GameScene::tickServerRing(Application& app) {
             srvOffLogged_ = true;
             log::warn("server position: {} cell(s) off for 3 s (seen at {},{}, server {},{}), ping {} ms", off, vx, vy,
                       sx, sy, net::g_netPingMs.load());
+            // what the walk state was (S. 22.12: a player's char and the server 24 cells apart for 9 min after a
+            // same-map Fly Wing, "the camera came off the char")
+            log::warn("server position: state: auth {},{} confirmed {},{} (have {}), walk to {},{} (want {}), glide {} "
+                      "predicted {} awaiting {} ({:.1f} s since the request), last dst {},{}, server path {} cell(s) "
+                      "from {},{} {:.1f} s ago, map '{}'",
+                      auth_.x, auth_.y, srvConfirmX_, srvConfirmY_, haveSrvConfirm_, walkTargetX_, walkTargetY_,
+                      haveWalkTarget_, playerMove_.active, predActive_, awaitingMoveConfirm_, time_ - moveReqAt_,
+                      lastDstX_, lastDstY_, srvPath_.size(), srvCellX_, srvCellY_, time_ - srvPathAt_, mapBase_);
         }
     } else {
         if (srvOffLogged_)

@@ -336,7 +336,7 @@ bool Platform::pump(InputState& state) {
     state.keyInventory = state.keyEquip = state.keyStatus = state.keySkills = false;
     state.keyBasicInfo = state.keyCart = state.keyBinds = state.keyFriends = false;
     state.keyChatRoom = state.keyGuild = state.keyBuyStore = state.keyParty = false;
-    state.keyQuest = state.keyChatToggle = false;
+    state.keyQuest = state.keyChatToggle = state.keyPet = false;
     state.altDigit = -1;
     state.numDigit = -1;
     state.mousePressed = state.mouseReleased = state.mouseDoubleClick = false;
@@ -459,6 +459,7 @@ bool Platform::pump(InputState& state) {
                         case SDL_SCANCODE_Z: state.keyParty = true; break;  // Alt+Z -> party tab (#78)
                         case SDL_SCANCODE_U: state.keyQuest = true; break;  // Alt+U -> quest journal (#136)
                         case SDL_SCANCODE_X: state.keyChatToggle = true; break;  // Alt+X -> collapse/expand chat (S.)
+                        case SDL_SCANCODE_J: state.keyPet = true; break;  // Alt+J -> pet window
                         // Alt+1..9/0 -> fire that chat bind (top number row + keypad)
                         case SDL_SCANCODE_1: case SDL_SCANCODE_KP_1: state.altDigit = 1; break;
                         case SDL_SCANCODE_2: case SDL_SCANCODE_KP_2: state.altDigit = 2; break;

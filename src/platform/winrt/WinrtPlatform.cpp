@@ -91,7 +91,7 @@ WinrtState g;
 // RO Alt-hotkey slots (mirror InputState fields). Index used into g.hk[].
 enum HotIdx {
     HK_Inv, HK_Equip, HK_Status, HK_Skills, HK_Basic, HK_Cart, HK_Binds, HK_Friends, HK_ChatRoom,
-    HK_Guild, HK_BuyStore, HK_Party, HK_Quest, HK_ChatToggle, HK_COUNT
+    HK_Guild, HK_BuyStore, HK_Party, HK_Quest, HK_ChatToggle, HK_Pet, HK_COUNT
 };
 
 // The physical-pixel scale: CoreWindow reports DIPs, bgfx swaps at raw pixels. On a 1080p Xbox this
@@ -143,6 +143,7 @@ bool mapAltHotkey(VirtualKey vk) {
         case VirtualKey::Z: g.hk[HK_Party] = true; return true;     // Alt+Z party
         case VirtualKey::U: g.hk[HK_Quest] = true; return true;     // Alt+U quest
         case VirtualKey::X: g.hk[HK_ChatToggle] = true; return true;// Alt+X chat toggle
+        case VirtualKey::J: g.hk[HK_Pet] = true; return true;       // Alt+J pet
         default: return false;
     }
 }
@@ -501,6 +502,7 @@ bool Platform::pump(InputState& state) {
     state.keyParty = g.hk[HK_Party];
     state.keyQuest = g.hk[HK_Quest];
     state.keyChatToggle = g.hk[HK_ChatToggle];
+    state.keyPet = g.hk[HK_Pet];
     state.altDigit = g.altDigit;
     state.hotkeyRow = g.hotkeyRow;
     state.hotkeyCol = g.hotkeyCol;

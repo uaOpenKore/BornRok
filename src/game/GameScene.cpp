@@ -18345,6 +18345,7 @@ void GameScene::update(Application& app, double dt) {
     if (in.keyEquip) equipOpen_ = !equipOpen_;              // Alt+Q
     if (in.keySkills) skillsOpen_ = !skillsOpen_;           // Alt+S
     if (in.keyQuest) questOpen_ = !questOpen_;              // Alt+U -> quest journal (#136)
+    if (in.keyPet && pet_.have) petOpen_ = !petOpen_;       // Alt+J -> pet window (S. 22.12)
     // Ctrl+L -> the Collection (cards, pets, kills; uaRO-HD 3.0.25)
     if (in.ctrl && in.hotkeyRow == 2 && in.hotkeyCol == 8 && !chatFocused_) {
         collOpen_ = !collOpen_;

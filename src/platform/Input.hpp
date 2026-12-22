@@ -69,6 +69,7 @@ struct InputState {
     bool keyParty = false;      // Alt+Z -> friend window on the Party tab (#78)
     bool keyQuest = false;      // Alt+U -> quest journal window (#136)
     bool keyChatToggle = false; // Alt+X -> collapse/expand chat (S.)
+    bool keyPet = false;        // Alt+J -> pet window (as the original client; S. 22.12 player report)
     int altDigit = -1;          // Alt+1..9 -> 1..9, Alt+0 -> 0 (fires that chat bind); -1 = none
     int numDigit = -1;          // numpad 1..9/0 (no Alt) -> fires that bind slot (S.); -1 = none
 

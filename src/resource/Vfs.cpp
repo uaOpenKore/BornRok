@@ -174,6 +174,13 @@ int Vfs::mountDataIni(const std::string& iniText, const std::string& baseDir) {
         const bool isZip = name.size() >= 4 &&
                            (name.compare(name.size() - 4, 4, ".zip") == 0 ||
                             name.compare(name.size() - 4, 4, ".ZIP") == 0);
+        // texture.orig / sprite_1k.dyeguide are ZIPs the client opens on its own (alpha source, dye guide), never
+        // mounted: as a GRF they only logged "GRF: bad signature" (S.'s LDPlayer logcat 22.12)
+        auto endsWith = [&](const char* sfx) {
+            const std::size_t n = std::char_traits<char>::length(sfx);
+            return name.size() >= n && name.compare(name.size() - n, n, sfx) == 0;
+        };
+        if (endsWith(".orig") || endsWith(".dyeguide")) continue;
         if (isZip ? mountZip(base + name) : mountGrf(base + name)) ++mounted;
     }
     return mounted;

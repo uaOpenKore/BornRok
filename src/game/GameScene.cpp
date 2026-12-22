@@ -12998,6 +12998,13 @@ void GameScene::loadDmgDigits(Application& app) {
               dmgBurst_.valid() ? "ok" : "MISSING", dmgBurst_.w, dmgBurst_.h, dmgLucky_.valid() ? "ok" : "MISSING", sq);
 }
 
+// An unidentified item's label (S. 22.12 «неопределённые вещи должны подписываться как "неизвестное"»): "Unknown" in
+// the UI language + the content's generic name for it (num2itemdisplaynametable: "Sword"), as the original shows it.
+std::string GameScene::unknownItemTitle(Application& app, u32 nameid) {
+    const std::string g = app.itemDb().unidentifiedName(nameid);
+    return g.empty() ? tr("item.unknown") : tr("item.unknown") + " " + g;
+}
+
 const ui::UiImage* GameScene::itemIcon(Application& app, u32 nameid) {
     // read + decoded on a background thread (S. 17.12): null until it is in; HD .webp/.png over the .bmp
     return itemIcons_.get(app.vfs(), nameid, [&] {
@@ -26029,8 +26036,9 @@ void GameScene::render(Application& app) {
             if (vit.amount > 1)
                 font.draw(sb, lpx + 6.0f, ry + isz - 6.0f, 0.85f, ui::color::kWinText,
                           std::to_string(vit.amount));
-            const std::string nm = (vit.refine > 0 ? "+" + std::to_string(vit.refine) + " " : "") +
-                                   itemTitle(app, vit.nameid, vit.cards);
+            const std::string nm = vit.identify == 0 ? unknownItemTitle(app, vit.nameid)
+                                                     : (vit.refine > 0 ? "+" + std::to_string(vit.refine) + " " : "") +
+                                                           itemTitle(app, vit.nameid, vit.cards);
             // Two lines per item (S.): name on top, price below, pinned to the right edge.
             font.draw(sb, lpx + 6.0f + isz + 6.0f, ry + 3.0f, 1.0f,
                       itemNameColor(vit.nameid, vit.cards, vit.identify != 0), nm);
@@ -26575,8 +26583,9 @@ void GameScene::render(Application& app) {
                     ui::imageScaled(sb, *ic, bx + 6.0f, ry + 3.0f, isz, isz);
                 if (it.amount > 1)
                     drawCountBW(sb, font, bx + 6.0f, ry + isz - 6.0f, 0.85f, std::to_string(it.amount));
-                const std::string label = (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : "") +
-                                           itemTitle(app, it.nameid, it.cards);
+                const std::string label = it.identified == 0 ? unknownItemTitle(app, it.nameid)
+                                                             : (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : "") +
+                                                                   itemTitle(app, it.nameid, it.cards);
                 font.draw(sb, bx + 6.0f + isz + 8.0f, ry + 8.0f, 1.2f,
                           itemNameColor(it.nameid, it.cards, it.identified != 0), label);  // element colour, grey if unidentified
                 drawMakerSuffix(sb, font, bx + 6.0f + isz + 8.0f + font.width(label, 1.2f), ry + 8.0f, 1.2f, it.cards);
@@ -26768,8 +26777,9 @@ void GameScene::render(Application& app) {
                     ui::imageScaled(sb, *ic, bx + 6.0f, ry + 3.0f, isz, isz);
                 if (it.amount > 1)
                     drawCountBW(sb, font, bx + 6.0f, ry + isz - 6.0f, 0.85f, std::to_string(it.amount));
-                const std::string label = (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : "") +
-                                           itemTitle(app, it.nameid, it.cards);
+                const std::string label = it.identified == 0 ? unknownItemTitle(app, it.nameid)
+                                                             : (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : "") +
+                                                                   itemTitle(app, it.nameid, it.cards);
                 font.draw(sb, bx + 6.0f + isz + 8.0f, ry + 8.0f, 1.2f,
                           itemNameColor(it.nameid, it.cards, it.identified != 0), label);  // element colour, grey if unidentified
                 drawMakerSuffix(sb, font, bx + 6.0f + isz + 8.0f + font.width(label, 1.2f), ry + 8.0f, 1.2f, it.cards);
@@ -26879,8 +26889,9 @@ void GameScene::render(Application& app) {
                     ui::imageScaled(sb, *ic, bx + 6.0f, ry + 3.0f, isz, isz);
                 if (it.amount > 1)
                     drawCountBW(sb, font, bx + 6.0f, ry + isz - 6.0f, 0.85f, std::to_string(it.amount));
-                const std::string label = (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : "") +
-                                           itemTitle(app, it.nameid, it.cards);
+                const std::string label = it.identified == 0 ? unknownItemTitle(app, it.nameid)
+                                                             : (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : "") +
+                                                                   itemTitle(app, it.nameid, it.cards);
                 font.draw(sb, bx + 6.0f + isz + 8.0f, ry + 8.0f, 1.2f,
                           itemNameColor(it.nameid, it.cards, it.identified != 0), label);
                 drawMakerSuffix(sb, font, bx + 6.0f + isz + 8.0f + font.width(label, 1.2f), ry + 8.0f, 1.2f, it.cards);
@@ -27759,8 +27770,12 @@ void GameScene::render(Application& app) {
                 const int descMax = std::max(0, descTotal - descVis);
                 float dx = 24.0f, dy = std::max(70.0f, (static_cast<float>(uiH) - dh) * 0.5f);
                 ScopedLayer layerPopup12(*this, sb, uin, 100 + (POPUP_ITEM_DESC), false);
+                const auto descInv = inventory_.find(descBagIndex_);
+                const bool descUnknown = descInv != inventory_.end() && descInv->second.nameid == descItemId_ &&
+                                         descInv->second.identified == 0;
                 float ty = popupWindow(POPUP_ITEM_DESC, dx, dy, dw, dh,
-                                       itemTitle(app, descItemId_, descCards_));
+                                       descUnknown ? unknownItemTitle(app, descItemId_)
+                                                   : itemTitle(app, descItemId_, descCards_));
                 if (picH > 0.0f) {  // centred illustration at the top of the body
                     ui::imageScaled(sb, *pic, dx + (dw - picW) * 0.5f, ty, picW, picH);
                     ty += picH + 6.0f;

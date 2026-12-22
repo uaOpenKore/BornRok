@@ -232,6 +232,11 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
     if (auto b = vfs.readFrom(ContentSource::Gro, "data/english/cardprefixnametable.txt"))
         for (auto& kv : parseTable(*b, true)) cardPrefix_.emplace(kv.first, kv.second);
 
+    // Unidentified items' generic names (S. 22.12: shown as "Unknown <generic>")
+    unidNames_.clear();
+    if (auto b = vfs.read("data/english/num2itemdisplaynametable.txt")) unidNames_ = parseTable(*b, true);
+    if (unidNames_.empty())
+        if (auto b = vfs.read("data/num2itemdisplaynametable.txt")) unidNames_ = parseTable(*b, true);
     // The UI language's own tables over the English ones (S. 22.12): what they lack stays English.
     if (!folder_.empty()) {
         const bool tr = folder_ == "turkish";
@@ -243,6 +248,9 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
         if (auto b = vfs.read(dir + "idnum2itemdesctable.txt"))
             for (auto& [id, v] : parseDescTable(*b))
                 if (!v.empty()) desc_[id] = legacyToUtf8(v, tr), ++nD;
+        if (auto b = vfs.read(dir + "num2itemdisplaynametable.txt"))
+            for (auto& [id, v] : parseTable(*b, true))
+                if (!v.empty()) unidNames_[id] = legacyToUtf8(v, tr);
         if (auto b = vfs.read(dir + "cardprefixnametable.txt"))
             for (auto& [id, v] : parseTable(*b, true))
                 if (!v.empty()) cardPrefix_[id] = legacyToUtf8(v, tr), ++nP;

@@ -211,7 +211,8 @@ private:
     void drawGroundOverlays(const InputState& in);     // hovered-cell cursor + walk-path line
     bool redCellOn_ = false;  // game.cfg redcell: red square on a non-walkable hovered cell (set each frame)
     bool handleChatCommand(Application& app, const std::string& msg);  // /sit etc.; true if handled
-    const ui::UiImage* itemIcon(Application& app, u32 nameid);  // shop icon (loaded+cached), or null
+    const ui::UiImage* itemIcon(Application& app, u32 nameid);
+    std::string unknownItemTitle(Application& app, u32 nameid);  // "Unknown Sword" for an unidentified item  // shop icon (loaded+cached), or null
     const ui::UiImage* itemCollection(Application& app, u32 nameid);  // large collection illustration (desc popup), or null
     const ui::UiImage* skillIcon(Application& app, const std::string& name);  // skill icon, cached
     const ui::UiImage* statusIcon(Application& app, u16 si);  // status-effect .tga icon, cached (or null)

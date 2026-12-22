@@ -21,6 +21,11 @@ public:
     // the content folder load() overlaid ("" = English only) -- for the language for <code>
     static std::string langFolder(const std::string& code);
     const std::string& folder() const { return folder_; }
+    // the unidentified item's generic name ("Sword"; num2itemdisplaynametable.txt), "" if the content has none
+    std::string unidentifiedName(u32 id) const {
+        const auto it = unidNames_.find(id);
+        return it == unidNames_.end() ? std::string() : it->second;
+    }
     // a localized table's text -> UTF-8: kept if it is UTF-8 already, else Windows-1252 (1254 for Turkish)
     static std::string legacyToUtf8(const std::string& s, bool turkish);
     bool ready() const { return !names_.empty(); }
@@ -96,6 +101,7 @@ public:
 
 private:
     std::string folder_;  // data/<folder>/ overlaid by load(), "" = none
+    std::unordered_map<u32, std::string> unidNames_;  // unidentified generic names (S. 22.12)
     std::unordered_map<u32, std::string> names_;  // id -> display name (spaces)
     std::unordered_map<u32, std::string> res_;    // id -> icon/sprite resource name (EUC-KR)
     std::unordered_map<u32, std::string> desc_;   // id -> multi-line description (raw colour codes)

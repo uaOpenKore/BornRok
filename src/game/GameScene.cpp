@@ -5291,6 +5291,9 @@ void GameScene::pumpStream(Application& app) {
                         haveWalkTarget_ = false;
                         dialogOpen_ = false;  // the death window takes over
                         triggerRumble(app, RumbleEvent::Death);  // double tick on own death (S.)
+                        // EF_DEVIL (devil.str) on our own death only, following us (rbl Entity.js onEntityVanish)
+                        if (skillEffect(app, "devil") || skillEffectPending(app, "devil"))
+                            skillFx_.push_back({playerPos_, time_, "devil", gid});
                     }
                     // The mercenary left (dismissed / expired / died) -> close its window (#79).
                     if (mercActive_ && gid == mercInfo_.gid) {
@@ -7349,6 +7352,11 @@ void GameScene::pumpStream(Application& app) {
             case net::PKT_ZC_SKILL_NODAMAGE: {  // a no-damage skill (buff/heal/debuff): play its .str
                 net::SkillNoDamage sn;                // effect at the target, reusing the level-up renderer
                 if (net::decodeSkillNoDamage(rx.data(), rx.size(), sn) != 0) {
+                    // Auto Guard / Parrying: the server sends this on the caster at the turning on AND at every block
+                    // (battle_calc_damage), just before the blow's 0x8a of 0 -- mark the unit guarding so that blow
+                    // shows EF_GUARD even when its 0x196 came before it was in sight
+                    if ((sn.skillId == 249 || sn.skillId == 8220 || sn.skillId == 356) && sn.src != 0)
+                        guardUnits_[sn.src] |= sn.skillId == 356 ? 4 : 2;
                     // The caster plays its skill motion even when the skill deals no damage and has
                     // no .str -- that motion IS the visible "animation" for self-buffs like Endure
                     // (S.: "у ендуре нету анимации"; it has no effect entry in roBrowser either).
@@ -10210,6 +10218,16 @@ void GameScene::pumpStream(Application& app) {
                                                                            false, 2, true), gid, at});
                                 bodyTints_[gid] = {time_, 544};
                             }
+                        } else if (type == 4 && have) {
+                            // Hiding on and off (rbl Entity.js, CGameActor::SetStatusStates): a puff of 이팩트\smoke where
+                            // the unit stands (AM_MAKE_SMOKE_FFECT), and EF_BASH on hiding for any job but the Ninja
+                            SpriteFx sm;
+                            sm.sprite = "smoke", sm.pos = at, sm.born = time_, sm.gid = 0, sm.animSpeed = 0, sm.life = 100000;
+                            spriteFxs_.push_back(sm);
+                            u16 cls = 0;
+                            if (gid == app.session().accountId) cls = app.session().charClass;
+                            else if (auto it = actors_.find(gid); it != actors_.end()) cls = it->second.info.class_;
+                            if (flag && cls != 25) playClientEffect(app, 16u, gid, at);
                         } else if (type == 159 && flag && have) {  // Esma ready: EF_SMA_READY, once (200 ticks)
                             risingBubbles_.push_back({cfx::RisingBubbles(time_, seed, 40, 120, 200), gid, at});
                         } else if (type == 198) {  // Sight Blaster: EF_SIGHT2's ring while on

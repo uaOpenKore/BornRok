@@ -12567,11 +12567,25 @@ bool GameScene::freeFarthestStandby(Application& app, const std::string& srv, bo
         log::info("[seamless] freeing '{}' ({} cells off '{}', {} step(s) by the graph; {} in standby; memory {}%)",
                   pick->name, static_cast<int>(pickFar * 2.0f), srv, steps, standby_.size() - 1, sharePct);
     const std::string gone = pick->name;
+    // each part timed (S. 22.12 log: one 3.4 s "free" frame in valkyrie, between two [mem] lines): a slow one is named
+    using Clk = std::chrono::steady_clock;
+    const auto ms = [](Clk::time_point a, Clk::time_point b) {
+        return static_cast<int>(std::chrono::duration<double, std::milli>(b - a).count());
+    };
+    const auto t0 = Clk::now();
     const i64 rss0 = readProcessPrivateBytes();
+    const auto t1 = Clk::now();
     retireMap(std::move(pick->r));
+    const auto t2 = Clk::now();
     standby_.erase(pick);
+    const auto t3 = Clk::now();
     log::info("[mem] freed '{}': private {} MB", gone, (readProcessPrivateBytes() - rss0) / 1048576);
+    const auto t4 = Clk::now();
     logStandbyMem("", "after the free");
+    const auto t5 = Clk::now();
+    if (ms(t0, t5) >= 100)
+        log::info("[seamless] slow free of '{}': {} ms (memory read {}, retire {}, erase {}, log {}, mem log {})", gone,
+                  ms(t0, t5), ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, t4), ms(t4, t5));
     return true;
 }
 
@@ -12586,12 +12600,20 @@ void GameScene::logStandbyMem(const std::string& name, const char* when) {
             log::info("[mem] '{}' {}: holds {} MB in RAM ({} MB); private {} MB more than when its prepare began", name,
                       when, b / 1048576, parts, (readProcessPrivateBytes() - prefetchRss0_) / 1048576);
     }
+    using Clk = std::chrono::steady_clock;
+    const auto tA = Clk::now();
     std::string curParts;
     const u64 cur = renderer_.ready() ? renderer_.cpuBytes(&curParts) : 0;
     log::info("[mem] {} standby map(s) hold {} MB, the current '{}' {} MB ({} MB); private {} MB, rss {} MB",
               standby_.size(), total / 1048576, mapBase_, cur / 1048576, curParts, readProcessPrivateBytes() / 1048576,
               readProcessRssBytes() / 1048576);
+    const auto tB = Clk::now();
     const shared_tex::Stats st = shared_tex::stats();
+    const auto tC = Clk::now();
+    if (const double w = std::chrono::duration<double, std::milli>(tC - tA).count(); w >= 100.0)
+        log::info("[mem] slow memory log: {} ms (sizes + process memory + log {}, shared texture stats {})",
+                  static_cast<int>(w), static_cast<int>(std::chrono::duration<double, std::milli>(tB - tA).count()),
+                  static_cast<int>(std::chrono::duration<double, std::milli>(tC - tB).count()));
     log::info("[mem] shared map textures: {} resident ({} MB; {} free, {} MB), {} reused by another map so far ({} MB not "
               "uploaded again; {} of them free ones taken back); {} unused freed by age ({} MB)",
               st.textures, st.bytes / 1048576, st.freeTextures, st.freeBytes / 1048576, st.hits, st.hitBytes / 1048576,

@@ -5866,7 +5866,12 @@ void GameScene::pumpStream(Application& app) {
                         if (ad.src == app.session().accountId) {
                             huntHit(ad.dst, static_cast<i64>(ad.damage) + ad.damage2);
                             playerAttackStart_ = time_;
-                            playerAttackUntil_ = time_ + kAttackAnimSecs;
+                            // The swing plays once, then the combat stance (Anim::Ready) -- not its last frame held
+                            // for the rest of the second (player report 22.12: a crusader's spear thrust "hangs").
+                            {
+                                const double swing = player_.attackMotionSecs();
+                                playerAttackUntil_ = time_ + (swing > 0.05 ? std::min(kAttackAnimSecs, swing) : kAttackAnimSecs);
+                            }
                             // (the weapon's swing sound now comes from the body ACT's "atk" frame, as the client)
                             // NOTE: no procedural "swing trail" particles. The real weapon trail is drawn by
                             // the weapon sprite's own attack-motion frames (texture frames) -- S.: an invented
@@ -5880,7 +5885,9 @@ void GameScene::pumpStream(Application& app) {
                                 time_ + (isMobActor(ad.src)
                                              ? (ad.amotion > 0 ? std::clamp(ad.amotion / 1000.0, 0.3, 1.0)
                                                                : 0.5)
-                                             : kAttackAnimSecs);
+                                             : (it->second.sprite.attackMotionSecs() > 0.05
+                                                    ? std::min(kAttackAnimSecs, it->second.sprite.attackMotionSecs())
+                                                    : kAttackAnimSecs));
                             // A monster's own swing SFX <sprite>_attack.wav, like the original client
                             // (wolf_attack.wav / spore_attack.wav). Silent no-op if the wav is absent. (S. #103)
                             // (its attack sound now comes from its ACT's frame sounds, as the client)

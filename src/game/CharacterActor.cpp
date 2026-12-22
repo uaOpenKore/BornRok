@@ -2293,6 +2293,16 @@ double CharacterActor::attackHitSecs(float pcFrame) const {
     return frame * delayMs / 1000.0;
 }
 
+double CharacterActor::attackMotionSecs() const {
+    if (!ready() || act_[0]->actions().empty()) return 0.0;
+    const int action = (isPlayer_ ? attackMotion_ : 2) * 8;
+    if (action >= static_cast<int>(act_[0]->actions().size())) return 0.0;
+    const ActAction& aa = act_[0]->actions()[action];
+    const int nf = std::max(1, static_cast<int>(aa.frames.size()));
+    const double delayMs = (aa.delay > 0.0f ? aa.delay * 25.0 : 150.0) * attackScale_;
+    return nf * delayMs / 1000.0;
+}
+
 double CharacterActor::effectFrameTime(int action, int frame) const {
     const int nf = actionFrames(action);
     if (nf <= 0) return 0.0;

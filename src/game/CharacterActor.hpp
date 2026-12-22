@@ -191,6 +191,8 @@ public:
     // attack motion `pcFrame`, clamped to the action; a monster's frame with the "atk" sound, else its next to
     // last) times the attack action's frame time (with the speed factor).
     double attackHitSecs(float pcFrame) const;
+    // The whole attack motion at the current attack speed (its frames x its delay x the aspd scale); 0 unknown
+    double attackMotionSecs() const;
     double effectFrameTime(int action, int frame) const;
     // Like ready(), but also requires the body sprite to actually have renderable frames. The mouse
     // cursor uses this: a broken/empty 'cursors' texture (e.g. an undecodable quality-pack override on

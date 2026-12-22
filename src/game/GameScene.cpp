@@ -5445,6 +5445,7 @@ void GameScene::pumpStream(Application& app) {
                     // The server confirmed a walk -> remember its destination as the authoritative cell
                     // and clear the desync guard (it only fires when confirms STOP coming).
                     awaitingMoveConfirm_ = false;
+                    resyncPending_ = false;
                     srvConfirmX_ = mv.toX;
                     srvConfirmY_ = mv.toY;
                     haveSrvConfirm_ = true;
@@ -5517,6 +5518,7 @@ void GameScene::pumpStream(Application& app) {
                         auth_.x = sx;
                         auth_.y = sy;
                         noteServerCell(sx, sy);
+                        resyncPending_ = false;
                         // The fixpos cell is authoritative -> use it for the prediction desync guard.
                         srvConfirmX_ = sx;
                         srvConfirmY_ = sy;
@@ -5576,6 +5578,7 @@ void GameScene::pumpStream(Application& app) {
                         haveWalkTarget_ = false;
                         awaitingMoveConfirm_ = false;
                         predActive_ = false;
+                        resyncPending_ = false;
                     } else if (auto it = actors_.find(id); it != actors_.end()) {
                         it->second.pos = cellToWorld(sx, sy);
                         it->second.move.active = false;
@@ -10925,6 +10928,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     predActive_ = false;
     awaitingMoveConfirm_ = false;
     haveSrvConfirm_ = false;
+    resyncPending_ = false;
     predSuppressUntil_ = 0.0;
     navWalking_ = false;
     faceLocked_ = false;
@@ -19691,11 +19695,12 @@ void GameScene::update(Application& app, double dt) {
         predActive_ = false;
         awaitingMoveConfirm_ = false;
         u16 rvx = 0, rvy = 0;
-        if (worldToCell(playerPos_, rvx, rvy)) {
+        if (resyncUnanswered() || !worldToCell(playerPos_, rvx, rvy)) {
+            snapToServerCell("walks not confirmed");
+        } else {
             conn_.send(net::buildWalkRequest(rvx, rvy));
             lastResyncAt_ = time_;
-        } else {
-            playerPos_ = cellToWorld(srvConfirmX_, srvConfirmY_);
+            resyncPending_ = true;
         }
         predSuppressUntil_ = time_ + 0.5;  // brief: let the queued route resume soon
     }
@@ -19731,7 +19736,12 @@ void GameScene::update(Application& app, double dt) {
         haveSrvConfirm_ && time_ - lastResyncAt_ > 2.0) {
         u16 vx = 0, vy = 0;
         if (worldToCell(playerPos_, vx, vy) && (vx != srvConfirmX_ || vy != srvConfirmY_)) {
-            conn_.send(net::buildWalkRequest(vx, vy));
+            if (resyncUnanswered()) {
+                snapToServerCell("idle resync not confirmed");
+            } else {
+                conn_.send(net::buildWalkRequest(vx, vy));
+                resyncPending_ = true;
+            }
             lastResyncAt_ = time_;
         }
     }
@@ -20044,6 +20054,28 @@ void GameScene::noteServerCell(u16 x, u16 y) {
     srvKnown_ = true;
     srvCellX_ = x, srvCellY_ = y;
     srvPath_.clear();
+}
+
+// A resync (a walk to the cell we show) sent over a second ago and never confirmed: the server cannot path there
+// (its walk search only reaches MAX_WALKPATH 32 cells around it) and asking again changes nothing. S. 22.12: a
+// player walked locally 24 cells off the server for 9 min after a same-map Fly Wing, every walk rejected.
+bool GameScene::resyncUnanswered() const {
+    return resyncPending_ && time_ - lastResyncAt_ > 1.0;
+}
+
+// Give up on bringing the server to us: put the char on the cell the server has him on, drop the route.
+void GameScene::snapToServerCell(const char* why) {
+    u16 qx = 0, qy = 0;
+    worldToCell(playerPos_, qx, qy);
+    log::warn("server position: {} -> the char snaps from {},{} to the server's cell {},{}", why, qx, qy,
+              srvConfirmX_, srvConfirmY_);
+    playerPos_ = cellToWorld(srvConfirmX_, srvConfirmY_);
+    playerMove_.active = false;
+    predActive_ = false;
+    awaitingMoveConfirm_ = false;
+    haveWalkTarget_ = false;
+    resyncPending_ = false;
+    auth_.x = srvConfirmX_, auth_.y = srvConfirmY_;
 }
 
 void GameScene::tickServerRing(Application& app) {

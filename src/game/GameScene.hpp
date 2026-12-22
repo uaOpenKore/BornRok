@@ -1494,6 +1494,9 @@ private:
     void noteServerWalk(u16 fx, u16 fy, u16 tx, u16 ty);
     void noteServerCell(u16 x, u16 y);
     void tickServerRing(Application& app);
+    bool resyncPending_ = false;  // a resync walk sent, no 0x87/0x88 since (see resyncUnanswered)
+    bool resyncUnanswered() const;
+    void snapToServerCell(const char* why);
     double lastOffWalkLog_ = -10.0;  // the walk acks logged while out of step with the server, 1 per 2 s
     struct PartyMark { u16 x = 0, y = 0; double until = 0.0; bool target = false; std::string label; };
     std::vector<PartyMark> partyMarks_;  // uaRO-HD party marks on this map (ring + minimap dot, 10 s)

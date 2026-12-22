@@ -6812,18 +6812,20 @@ void GameScene::pumpStream(Application& app) {
                                              sd.skillId == 148 ? 5 : 1);  // Charge Arrow: 5x more particles (S.)
                         }
                     }
-                    // CR_SHIELDBOOMERANG (251): hurl the equipped shield as a flying sprite from the
-                    // caster to the target (data/sprite/아이템/cr_shieldboomerang.spr/.act; the throw
-                    // animation is in the .act). S. 2026-07-29: "у скила шилд бумеранг нету спрайта".
-                    // Single target -> one 0x1de; debounce a single throw per cast.
+                    // CR_SHIELDBOOMERANG (251): the thrown shield (S. 2026-07-29: "у скила шилд бумеранг нету
+                    // спрайта"). Single target -> one 0x1de; debounce a single throw per cast.
                     if (haveDst && sd.skillId == 251 &&
                         (sd.skillId != lastFxSkill_ || time_ - lastBurstAt_ > 0.3)) {
                         lastFxSkill_ = sd.skillId; lastBurstAt_ = time_;
                         Vec3 casterP = playerPos_;
                         if (sd.src != app.session().accountId)
                             if (auto si = actors_.find(sd.src); si != actors_.end()) casterP = si->second.pos;
-                        boomerangs_.push_back({Vec3{casterP.x, casterP.y + 0.9f, casterP.z},
-                                               Vec3{dstPos.x, dstPos.y + 0.9f, dstPos.z}, time_, 0.35});
+                        // EF_SHIELDBOOMERANG as rbl Rag/ShieldBoomerang.js (S. 22.12, player report: wrong look): the
+                        // shield_boomerang.bmp thrown from the crusader to the target and back, with its sound
+                        const Vec3 to{-(dstPos.x - casterP.x) / cfx::kWorldPerUnit, -(dstPos.y - casterP.y) / cfx::kWorldPerUnit,
+                                      (dstPos.z - casterP.z) / cfx::kWorldPerUnit};
+                        thrown_.push_back({cfx::ThrownItem(cfx::ThrownItem::Kind::Shield, time_, to), casterP});
+                        playWorldSfx(app, "effect/cru_shield boomerang.wav", casterP);
                     }
                     logSkillCastFx(sd.skillId, "0x1de");  // #144 report wiring gaps to testers
                     if (haveDst) playSkillCastSfx(app, sd.skillId, dstPos);  // #144 native cast sound
@@ -23190,6 +23192,10 @@ void GameScene::render(Application& app) {
                 static const std::string kItems = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/item/";
                 for (ThrownFx& t : thrown_) {
                     t.eff.advance(time_);
+                    if (t.eff.kind() == cfx::ThrownItem::Kind::Shield) {
+                        t.eff.draw(cfxBatch_, fxTexture(app, "data/texture/effect/shield_boomerang.bmp"), t.from, pass.right, pass.up);
+                        continue;
+                    }
                     if (t.eff.kind() == cfx::ThrownItem::Kind::Coin) {
                         t.eff.draw(cfxBatch_, fxTexture(app, "data/texture/effect/coin_a.bmp"), t.from, pass.right, pass.up);
                         continue;

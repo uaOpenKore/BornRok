@@ -7748,9 +7748,27 @@ void RisingBubbles::draw(QuadBatch& out, const Texture* const tex[2], const Vec3
 
 // ---- Thrown item --------------------------------------------------------------------------------------------------
 
+namespace {
+// the client's Get_Angle: the heading of (x, z) in whole degrees (the first angle whose cosine x reaches)
+int shieldHeading(float x, float z) {
+    const float len = std::sqrt(x * x + z * z);
+    if (len <= 0.0f) return 0;
+    const int a = static_cast<int>(std::ceil(std::acos(std::clamp(x / len, -1.0f, 1.0f)) * 180.0f / 3.14159265f - 1e-3f));
+    return z / len >= 0.0f ? a : (360 - a) % 360;
+}
+}  // namespace
+
 ThrownItem::ThrownItem(Kind kind, double born, const Vec3& to, int count) : kind_(kind), born_(born) {
     const float length = std::sqrt(to.x * to.x + to.z * to.z);
     places_[0].alpha = 255;
+    if (kind == Kind::Shield) {
+        size_ = 7, step_ = 2;
+        reach_ = length;
+        rise_ = length > 0.0f ? step_ / length * to.y : 0.0f;
+        places_[0].at = {0.0f, -8.0f, 0.0f};
+        way_ = shieldHeading(to.x, to.z);
+        return;
+    }
     if (kind == Kind::Shuriken || kind == Kind::Kunai || kind == Kind::Huuma || kind == Kind::Coin ||
         kind == Kind::VenomKnife) {
         size_ = 4, step_ = 3, arc_ = 1, turnSpeed_ = 45, places_[0].turn = 330;
@@ -7778,6 +7796,32 @@ ThrownItem::ThrownItem(Kind kind, double born, const Vec3& to, int count) : kind
 
 void ThrownItem::advance(double now) {
     const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
+    if (kind_ == Kind::Shield) {
+        while (process_ < due && process_ < 400) {
+            ++process_;
+            if (process_ % 3 == 0)  // the trail moves up, each place dimmer
+                for (int at = 3; at > 0; --at) {
+                    places_[at] = places_[at - 1];
+                    places_[at].alpha = places_[at - 1].alpha - (at == 1 ? 150 : 25);
+                }
+            Place& item = places_[0];
+            item.turn = (item.turn - 15 + 360) % 360;
+            if (phase_ == 0) {
+                if (reach_ < step_ * process_) phase_ = 1;
+                item.at.y += rise_;
+            } else if (phase_ == 1) {
+                const int back = shieldHeading(-item.at.x, -item.at.z);
+                if (way_ < back - 4 || way_ > back + 4) way_ = (way_ + 5) % 360;
+                else phase_ = 2;
+            } else {
+                item.alpha = std::max(0, item.alpha - 12);
+                item.at.y -= rise_;
+            }
+            item.at.x += step_ * cosDeg(static_cast<float>(way_));
+            item.at.z += step_ * sinDeg(static_cast<float>(way_));
+        }
+        return;
+    }
     while (process_ < due && process_ < 400) {
         ++process_;
         if (process_ % 2 == 1)  // the trail moves up

@@ -3041,7 +3041,10 @@ public:
     // turning 45 degrees a tick from 330, pink-white 255,200,255): Shuriken EF_THROWITEM7 수리검.bmp, Kunai
     // EF_THROWITEM8 쿠나이_독.bmp, Huuma EF_THROWITEM9 풍마_열화.bmp, Coin EF_THROWITEM10 effect/coin_a.bmp.
     // VenomKnife: EF_THROWITEM6 베넘나이프.bmp, spun like the ninja throws
-    enum class Kind { Stone, Bottle, Potion, Berserk, Shuriken, Kunai, Huuma, Coin, VenomKnife };
+    // Shield: EF_SHIELDBOOMERANG (rbl Rag/ShieldBoomerang.js Boomerang): effect/shield_boomerang.bmp, 7 across, turning
+    // 15 degrees a tick, from 8 up 2 a tick to the target, then turning 5 a tick back toward the thrower and home,
+    // fading 12 a tick; its trail moves up every third tick
+    enum class Kind { Stone, Bottle, Potion, Berserk, Shuriken, Kunai, Huuma, Coin, VenomKnife, Shield };
     ThrownItem(Kind kind, double born, const Vec3& to, int count = 0);
     Kind kind() const { return kind_; }
     void advance(double now);
@@ -3056,6 +3059,8 @@ private:
     float size_ = 2, step_ = 2, arc_ = 10, height_ = -8, rise_ = 0;
     int turnSpeed_ = 10, steps_ = 0, process_ = 0;
     int r_ = 255, g_ = 255, b_ = 255;
+    float reach_ = 0;           // Shield: how far the target is
+    int way_ = 0, phase_ = 0;   // Shield: its heading in degrees; 0 out, 1 turning back, 2 home
     Vec3 dir_{};
     Place places_[4];
 };

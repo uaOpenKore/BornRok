@@ -8104,6 +8104,31 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeGroundSkill(rx.data(), rx.size(), gs) != 0) {
                     groundSkillByCaster_[gs.src] = gs.skillId;  // remember the real skill for the shared 0x86 unit
                     const Vec3 cell = cellToWorld(gs.x, gs.y);
+                    // Snap (MO_BODYRELOCATION): the server moved the caster with unit_movepos and sends only this
+                    // poseffect at the new cell -- it is what moves the unit on the client (rbl Skill.js: fastMoveTo
+                    // 15 ms a cell). Without it a monk / monster that snapped stayed where it was.
+                    if (gs.skillId == 264) {
+                        if (gs.src == app.session().accountId) {
+                            u16 fx0 = 0, fy0 = 0;
+                            worldToCell(playerPos_, fx0, fy0);
+                            startMove(playerMove_, playerPos_, fx0, fy0, gs.x, gs.y, /*route=*/false, 15);
+                            auth_.x = gs.x, auth_.y = gs.y;
+                            noteServerCell(gs.x, gs.y);
+                            srvConfirmX_ = gs.x, srvConfirmY_ = gs.y;
+                            haveSrvConfirm_ = true;
+                            haveWalkTarget_ = false;
+                            awaitingMoveConfirm_ = false;
+                            predActive_ = false;
+                            resyncPending_ = false;
+                        } else if (auto it = actors_.find(gs.src); it != actors_.end()) {
+                            MapActor& sa = it->second;
+                            u16 fx0 = sa.info.x, fy0 = sa.info.y;
+                            worldToCell(sa.pos, fx0, fy0);
+                            startMove(sa.move, sa.pos, fx0, fy0, gs.x, gs.y, /*route=*/false, 15);
+                            sa.info.x = sa.info.toX = gs.x;
+                            sa.info.y = sa.info.toY = gs.y;
+                        }
+                    }
                     {
                         const SkillFxDef fx = skillFxDef(gs.skillId);
                         if (fx.str)

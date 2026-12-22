@@ -47,6 +47,7 @@ void SpriteBatch::begin(int screenW, int screenH, bgfx::ViewId viewId, int logic
     screenH_ = logicalH > 0 ? logicalH : screenH;
     pixelScale_ = screenW_ > 0 ? static_cast<float>(screenW) / static_cast<float>(screenW_) : 1.0f;
     viewId_ = viewId;
+    multiply_ = false;
     verts_.clear();
     indices_.clear();
     curTex_ = BGFX_INVALID_HANDLE;
@@ -150,7 +151,7 @@ void SpriteBatch::flush() {
         bgfx::setVertexBuffer(0, &tvb);
         bgfx::setIndexBuffer(&tib);
         bgfx::setTexture(0, sampler_, curTex_);
-        bgfx::setState(kState2D);
+        bgfx::setState(multiply_ ? (BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_MULTIPLY) : kState2D);
         bgfx::submit(viewId_, program_);
     } else {
         log::warn("SpriteBatch::flush: not enough transient buffer space ({} verts)", numVerts);

@@ -4932,6 +4932,16 @@ void GameScene::fireAilmentOnset(Application& app, const Vec3& at, u16 o1o, u16 
     if (fresh & 0x0010) playWorldSfx(app, "_blind.wav", at);    // BLIND
 }
 
+namespace {
+// The server's MVPs (mob_db MEXP > 0), tools/gen_mvp_ids.py
+bool isMvpClass(u16 cls) {
+    static const u16 kIds[] = {
+#include "game/MvpIds.inc"
+    };
+    return std::binary_search(std::begin(kIds), std::end(kIds), cls);
+}
+}  // namespace
+
 void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
     MapActor& a = actors_[e.gid];
     const bool isNew = !a.spriteTried;
@@ -5050,6 +5060,10 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
         // prop / unknown mob) attempted nothing, so they latch immediately.
         const bool wantSprite = (npcName != nullptr) || (!hiddenView && e.pc);
         a.spriteTried = !wantSprite || a.sprite.ready();
+        // An MVP comes in with the kRO client's champion aura (monster_size_effect_new.lub: every MVP gets
+        // EF_GREEN99_3 / 5 / 6; rbl MonsterSizeEffect.js) -- S. 22.12. The auras follow it and end with it.
+        if (!e.pc && isMvpClass(e.class_) && !hiddenView)
+            for (u32 ef : {678u, 679u, 680u}) playClientEffect(app, ef, e.gid, a.pos);
     }
 }
 
@@ -10190,7 +10204,7 @@ void GameScene::pumpStream(Application& app) {
                     // Track the player's active buff/debuff statuses for the on-screen icon row. Also track
                     // SI_AURABLADE(103, gold tint) and SI_TRICKDEAD(29, play-dead pose) even without an icon.
                     if (gid == app.session().accountId &&
-                        (statusDef(type) || type == 103 || type == 29 || type == 116 || isLookStatus(type))) {  // 116=WindWalk (yellow aura)
+                        (statusDef(type) || type == 103 || type == 29 || type == 116 || type == 149 || isLookStatus(type))) {  // 116=WindWalk (yellow aura)
                         if (flag) activeStatus_.insert(type);
                         else activeStatus_.erase(type);
                     }
@@ -17962,6 +17976,12 @@ void GameScene::update(Application& app, double dt) {
         const float step = static_cast<float>(dt) / kNightFade;
         nightLevel_ = nightLevel_ < target ? std::min(target, nightLevel_ + step)
                                             : std::max(target, nightLevel_ - step);
+        // Soul Link darkening (rbl ScreenEffectManager.setNight / CWeatherEffect::StartDarken): red and green of the
+        // world light 0.005 lower a frame at 60 fps down to 0.5 -- 0.3 a second, so 0..1 here in 1.67 s. The client
+        // never brightens back (a bug, S. 22.12): we climb back at the same pace when the link ends.
+        const float dstep = static_cast<float>(dt) * 0.6f;
+        const float dtarget = activeStatus_.count(149) ? 1.0f : 0.0f;
+        soulDark_ = soulDark_ < dtarget ? std::min(dtarget, soulDark_ + dstep) : std::max(dtarget, soulDark_ - dstep);
     }
     prof::where("game: ui input");
     const InputState& in = app.input();
@@ -24054,6 +24074,12 @@ void GameScene::render(Application& app) {
         const u8 a = static_cast<u8>(nightLevel_ * kNightPeak * 255.0f);
         // A clearer blue (more saturated than the old grey-blue) so night reads bluish, not just dim.
         sb.draw(0.0f, 0.0f, static_cast<float>(uiW), static_cast<float>(uiH), ui::rgba(20, 45, 115, a));
+    }
+    if (soulDark_ > 0.004f) {  // Soul Link: the world's red and green down to half (see update())
+        const u8 rg = static_cast<u8>((1.0f - 0.5f * soulDark_) * 255.0f);
+        sb.setMultiply(true);
+        sb.draw(0.0f, 0.0f, static_cast<float>(uiW), static_cast<float>(uiH), ui::rgba(rg, rg, 255, 255));
+        sb.setMultiply(false);
     }
 
     // Player sprites are billboarded in the 3D pass above. Here we add 2D markers

@@ -40,6 +40,13 @@ public:
     void drawRotated(f32 cx, f32 cy, f32 w, f32 h, f32 radians, u32 abgr, const Texture& tex);
     const Texture& whiteTexture() const { return white_; }  // for solid rotated bars (drawRotated)
     void end();
+    // Multiply blend (dst * src colour) for the quads drawn while on: a darkening veil (Soul Link). Flushes on change.
+    void setMultiply(bool on) {
+        if (on != multiply_) {
+            flush();
+            multiply_ = on;
+        }
+    }
 
     bool ready() const { return bgfx::isValid(program_); }
     // Physical pixels per logical unit of the current begin() (the UI scale; 1 = no magnification).
@@ -58,6 +65,7 @@ private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     Texture white_;
+    bool multiply_ = false;
 
     std::vector<Vertex> verts_;
     std::vector<u16> indices_;

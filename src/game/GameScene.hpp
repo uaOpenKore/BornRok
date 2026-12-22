@@ -1370,6 +1370,7 @@ private:
     double playerStoneAt_ = 0, playerFrozenAt_ = 0;  // as MapActor::stoneAt / frozenAt, for us
     u16 playerOpt1_ = 0, playerOpt2_ = 0;  // our own ailment state (opt1 body / opt2 health) for the status row
     bool night_ = false;           // server day/night state (SI_NIGHT via clif_status_load)
+    float soulDark_ = 0.0f;        // Soul Link darkening, eased 0..1 (SI_SPIRIT 149 on us)
     float nightLevel_ = 0.0f;      // eased 0..1 dim level toward night_, for a smooth dusk/dawn
     i32 playerSpeed_ = 150;        // our walk speed, ms/cell (ZC_PAR_CHANGE SP_SPEED); mount/buffs
     net::CharStatus cstat_;        // bulk status (6 stats + derived) from ZC_STATUS (0x00bd)

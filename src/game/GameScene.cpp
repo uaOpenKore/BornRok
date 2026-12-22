@@ -1026,6 +1026,7 @@ float effectRenderIntensity(const char* effect) {
 bool isLookStatus(u16 si) {
     switch (si) {
         case 2: case 25: case 68: case 86: case 107: case 110: case 161: case 188: case 207: return true;
+        case 97: return true;  // Undead Attribute Change: the virtue tint
         case 159: case 165: case 198: case 200: case 201: return true;  // Esma, Warmth, Sight Blaster, Close Confine
         default: return false;
     }
@@ -1143,6 +1144,20 @@ Vec3 applyStatusTint(Vec3 c, u16 opt1, u16 opt2) {
 // reads gold. Driven by the status on/off packet (0x196), so it lasts exactly the server's aura duration.
 Vec3 applyAuraBladeTint(Vec3 c, bool active) {
     if (active) { c.x *= 1.2f; c.y *= 1.08f; c.z *= 0.5f; }
+    return c;
+}
+
+// The body colour of the client's OPT3 "virtue" bits (rbl EntityState.js updateVirtue), by the unit's statuses:
+// Quicken (Two-Hand / Spear / One-Hand Quicken, SI 2 / 68 / 161) yellow (blue 0); Explosion Spirits (86) and
+// Overthrust (25, Max 188) reddish (green/blue 0.75); Undead Attribute Change (97) R 0.7 B 0.65. (LK Concentration's
+// red and Energy Coat keep S.'s own looks; Marionette is EF_PINKBODY.) S. 22.12, player report: no yellow on Spear
+// Quicken.
+template <class Has>
+Vec3 applyVirtueTint(Vec3 c, Has has) {
+    if (has(2) || has(68) || has(161)) c.z = 0.0f;
+    if (has(86)) c.y *= 0.75f, c.z *= 0.75f;
+    if (has(25) || has(188)) c.y *= 0.75f, c.z *= 0.75f;
+    if (has(97)) c.x *= 0.7f, c.z *= 0.65f;
     return c;
 }
 
@@ -21601,7 +21616,8 @@ void GameScene::render(Application& app) {
                 {
                     a.sprite.setFrameInterp(app.animInterp());  // char/mob frame interpolation (S.)
                     Vec3 aLight = hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
-                                                    bodyFlicker(kv.first, renderer_.lightAt(a.pos.x, a.pos.z)),
+                                                    applyVirtueTint(bodyFlicker(kv.first, renderer_.lightAt(a.pos.x, a.pos.z)),
+                                                                    [&](u16 si) { return statusOn(kv.first, false, si); }),
                                                     a.info.opt1, a.info.opt2),
                                                     statusOn(kv.first, false, 103)),
                                                     statusOn(kv.first, false, 105)),
@@ -21733,7 +21749,9 @@ void GameScene::render(Application& app) {
                 {
                     player_.setFrameInterp(app.animInterp());  // char frame interpolation (S.)
                     Vec3 meLight = hitFlashLight(applyConcentrationTint(applyAuraBladeTint(applyStatusTint(
-                                       bodyFlicker(app.session().accountId, renderer_.lightAt(playerPos_.x, playerPos_.z)),
+                                       applyVirtueTint(bodyFlicker(app.session().accountId,
+                                                                   renderer_.lightAt(playerPos_.x, playerPos_.z)),
+                                                       [&](u16 si) { return activeStatus_.count(si) != 0; }),
                                        playerOpt1_, playerOpt2_),
                                        activeStatus_.count(103) != 0),
                                        activeStatus_.count(105) != 0),

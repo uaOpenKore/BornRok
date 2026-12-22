@@ -391,16 +391,26 @@ add_library(uaro::render ALIAS client_render)
 
 # upscale: the lazy neural x2 (S. 20.12, docs/specs/2026-12-20-lazy-upscale-design.md) -- waifu2x cunet on ncnn's own
 # Vulkan device. PC only (Windows x64 / Linux / macOS / ChromeOS): with ncnn found (vcpkg ncnn[vulkan]) it is built
-# with CLIENT_WITH_UPSCALE, otherwise (Android, iOS, consoles, Windows ARM, no ncnn) the same API compiles as a no-op.
+# with CLIENT_WITH_UPSCALE, otherwise (Android, iOS, consoles, no ncnn) the same API compiles as a no-op. Windows ARM64
+# has no ncnn (vcpkg): there the upscale runs on DirectML alone (S. 22.12 «да нужен»), see CLIENT_UPSCALE_DML below.
 option(CLIENT_WITH_UPSCALE "Build the lazy neural upscale (needs ncnn with Vulkan)" ON)
 set(_upscale_sources upscale/Upscaler.cpp)
 set(_upscale_on OFF)
+set(_upscale_ncnn OFF)
+set(_win_arm64 OFF)
+if(WIN32 AND (CMAKE_GENERATOR_PLATFORM MATCHES "ARM64|arm64" OR CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64"))
+  set(_win_arm64 ON)
+endif()
 if(CLIENT_WITH_UPSCALE AND NOT ANDROID AND NOT IOS AND NOT CLIENT_XBOX AND NOT CLIENT_CONSOLE_BACKEND)
   find_package(ncnn CONFIG QUIET)
   if(ncnn_FOUND)
     set(_upscale_on ON)
+    set(_upscale_ncnn ON)
     list(APPEND _upscale_sources upscale/UpscaleModel.cpp upscale/UpscaleModel0.cpp upscale/UpscaleModel1.cpp
                                  upscale/UpscaleModel2.cpp)
+  elseif(_win_arm64 AND NOT WINDOWS_STORE AND (NOT DEFINED CLIENT_UPSCALE_DML OR CLIENT_UPSCALE_DML))
+    set(_upscale_on ON)  # DirectML only (the runtime below)
+    message(STATUS "Lazy upscale: Windows ARM64 -- DirectML only (no ncnn)")
   else()
     message(STATUS "Lazy upscale: ncnn not found -- built without it (vcpkg: ncnn[vulkan])")
   endif()
@@ -410,8 +420,11 @@ target_include_directories(client_upscale PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_upscale PUBLIC uaro::core uaro::resource)
 if(_upscale_on)
   target_compile_definitions(client_upscale PRIVATE CLIENT_WITH_UPSCALE=1)
-  target_link_libraries(client_upscale PRIVATE ncnn)
-  message(STATUS "Lazy upscale: on (ncnn ${ncnn_VERSION})")
+  if(_upscale_ncnn)
+    target_compile_definitions(client_upscale PRIVATE UARO_UPSCALE_NCNN=1)
+    target_link_libraries(client_upscale PRIVATE ncnn)
+    message(STATUS "Lazy upscale: on (ncnn ${ncnn_VERSION})")
+  endif()
 endif()
 add_library(uaro::upscale ALIAS client_upscale)
 
@@ -421,14 +434,24 @@ add_library(uaro::upscale ALIAS client_upscale)
 # The two DLLs come from the official NuGet packages (hash-checked), once per build dir; only the C API header is in
 # the tree (third_party/onnxruntime, MIT). Without them the client keeps ncnn Vulkan.
 set(_upscale_ml_dir "")
-option(CLIENT_UPSCALE_DML "Windows x64: the upscale on DirectML (ONNX Runtime beside the exe)" ON)
-if(_upscale_on AND WIN32 AND CLIENT_UPSCALE_DML AND NOT CMAKE_GENERATOR_PLATFORM MATCHES "ARM64|arm64"
-   AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64")
+option(CLIENT_UPSCALE_DML "Windows x64 / ARM64: the upscale on DirectML (ONNX Runtime inside the exe)" ON)
+if(_upscale_on AND WIN32 AND CLIENT_UPSCALE_DML)
   target_include_directories(client_upscale PRIVATE ${UARO_CLIENT_ROOT}/third_party/onnxruntime/include)
   set(_upscale_ml_dir "${CMAKE_BINARY_DIR}/ml-runtime")
   set(_ort_ver "1.24.4")  # must offer ORT_API_VERSION of third_party/onnxruntime/include (24)
   set(_dml_ver "1.15.4")
   set(_nuget "https://api.nuget.org/v3-flatcontainer")
+  # the same two packages carry both arches: runtimes/win-arm64/native + bin/arm64-win (S. 22.12)
+  if(_win_arm64)
+    set(_ort_rid "win-arm64")
+    set(_dml_rid "arm64-win")
+    set(_upscale_ml_dir "${CMAKE_BINARY_DIR}/ml-runtime-arm64")
+    set(_ml_tag_arch "-arm64")  # its own cache/ml/<tag>/ (x64 keeps its tag: no re-extract there)
+  else()
+    set(_ml_tag_arch "")
+    set(_ort_rid "win-x64")
+    set(_dml_rid "x64-win")
+  endif()
   if(NOT EXISTS "${_upscale_ml_dir}/onnxruntime.dll" OR NOT EXISTS "${_upscale_ml_dir}/DirectML.dll")
     message(STATUS "Lazy upscale: fetching ONNX Runtime ${_ort_ver} (DirectML) + DirectML ${_dml_ver} from NuGet")
     file(DOWNLOAD "${_nuget}/microsoft.ml.onnxruntime.directml/${_ort_ver}/microsoft.ml.onnxruntime.directml.${_ort_ver}.nupkg"
@@ -438,18 +461,18 @@ if(_upscale_on AND WIN32 AND CLIENT_UPSCALE_DML AND NOT CMAKE_GENERATOR_PLATFORM
          "${_upscale_ml_dir}/dml.nupkg" STATUS _st2
          EXPECTED_HASH SHA256=4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9)
     file(ARCHIVE_EXTRACT INPUT "${_upscale_ml_dir}/ort.nupkg" DESTINATION "${_upscale_ml_dir}/x"
-         PATTERNS "runtimes/win-x64/native/onnxruntime.dll")
+         PATTERNS "runtimes/${_ort_rid}/native/onnxruntime.dll")
     file(ARCHIVE_EXTRACT INPUT "${_upscale_ml_dir}/dml.nupkg" DESTINATION "${_upscale_ml_dir}/x"
-         PATTERNS "bin/x64-win/DirectML.dll")
-    file(COPY_FILE "${_upscale_ml_dir}/x/runtimes/win-x64/native/onnxruntime.dll" "${_upscale_ml_dir}/onnxruntime.dll")
-    file(COPY_FILE "${_upscale_ml_dir}/x/bin/x64-win/DirectML.dll" "${_upscale_ml_dir}/DirectML.dll")
+         PATTERNS "bin/${_dml_rid}/DirectML.dll")
+    file(COPY_FILE "${_upscale_ml_dir}/x/runtimes/${_ort_rid}/native/onnxruntime.dll" "${_upscale_ml_dir}/onnxruntime.dll")
+    file(COPY_FILE "${_upscale_ml_dir}/x/bin/${_dml_rid}/DirectML.dll" "${_upscale_ml_dir}/DirectML.dll")
     file(REMOVE_RECURSE "${_upscale_ml_dir}/x")
     file(REMOVE "${_upscale_ml_dir}/ort.nupkg" "${_upscale_ml_dir}/dml.nupkg")  # 200 MB of other arches / pdbs
   endif()
   foreach(_m cunet_noise3_x2_132.onnx cunet_noise3_x2_100.onnx)  # the 96 and the 64 px tile
     file(COPY_FILE "${UARO_CLIENT_ROOT}/assets/upscale/${_m}" "${_upscale_ml_dir}/${_m}" ONLY_IF_DIFFERENT)
   endforeach()
-  target_compile_definitions(client_upscale PRIVATE UARO_UPSCALE_ML_TAG="ort${_ort_ver}-dml${_dml_ver}")
+  target_compile_definitions(client_upscale PRIVATE UARO_UPSCALE_ML_TAG="ort${_ort_ver}-dml${_dml_ver}${_ml_tag_arch}")
   # IDs as Upscaler.cpp's kResOrt / kResDml / kResModel / kResModel64
   file(TO_CMAKE_PATH "${_upscale_ml_dir}" _mlp)
   file(WRITE "${CMAKE_BINARY_DIR}/upscale_ml.rc"
@@ -732,7 +755,7 @@ add_custom_command(TARGET UaRO POST_BUILD
   COMMENT "Copying fonts next to UaRO"
   VERBATIM)
 
-# The upscale's DirectML runtime (Windows x64): inside the exe as resources (see CLIENT_UPSCALE_DML)
+# The upscale's DirectML runtime (Windows x64 / ARM64): inside the exe as resources (see CLIENT_UPSCALE_DML)
 if(_upscale_ml_dir)
   target_sources(UaRO PRIVATE "${CMAKE_BINARY_DIR}/upscale_ml.rc")
 endif()

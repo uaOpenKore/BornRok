@@ -17,8 +17,10 @@
 #include "upscale/SourceIndex.hpp"
 
 #if defined(CLIENT_WITH_UPSCALE)
+#if defined(UARO_UPSCALE_NCNN)  // ncnn Vulkan (Windows x64 / Linux / macOS); Windows ARM64 = DirectML alone (S. 22.12)
 #include <gpu.h>
 #include <net.h>
+#endif
 #if defined(_WIN32) || defined(UARO_UPSCALE_ORT_TEST)
 // DirectML through ONNX Runtime (S. 21.12: 4.5-4.9 ms a 64 px tile on a 780M against ~13-14 ms on ncnn Vulkan):
 // onnxruntime.dll is loaded at run time from ml/ beside the exe, so a build without those files still runs (ncnn).
@@ -102,6 +104,7 @@ void alphaX2(const u8* src, int w, int h, std::vector<u8>& out) {
 }
 
 #if defined(CLIENT_WITH_UPSCALE)
+#if defined(UARO_UPSCALE_NCNN)
 // The engine lives on one thread (the service's): ncnn::Net with its own Vulkan device.
 struct Engine {
     ncnn::Net net;
@@ -110,6 +113,7 @@ struct Engine {
 };
 Engine* g_engine = nullptr;
 bool g_gpuInstance = false;
+#endif
 #if defined(UARO_UPSCALE_DML)
 // The DirectML engine: two static models, a 96 px and a 64 px tile + the 18 px the net crops per side (132 / 100 in).
 // The game's frame leaves ~8 ms of GPU a frame on a 780M (S. 21.12): a 96 tile took 16-20 ms there, so the tile
@@ -372,10 +376,12 @@ constexpr double kTileSlowMaxMs = 20.0;
 
 // The model, baked in by tools/gen_upscale_model.py: waifu2x cunet, denoise 3, x2 -- what S. made the HD packs with
 // (sprite_to_hd.ps1 / texture_to_hd.ps1: waifu2x-ncnn-vulkan -m models-cunet -n 3), so the client's x2 looks like them.
+#if defined(UARO_UPSCALE_NCNN)
 extern const unsigned char kModelParam[];
 extern const unsigned char* const kModelBinParts[];
 extern const std::size_t* const kModelBinPartSizes[];
 extern const std::size_t kModelBinPartCount;
+#endif
 
 Load& load() {
     static Load l;
@@ -394,11 +400,20 @@ const char* engineName() {
 #if defined(UARO_UPSCALE_DML)
     if (g_dml) return "DirectML";
 #endif
+#if defined(UARO_UPSCALE_NCNN)
     return "ncnn Vulkan";
+#else
+    return "none";
+#endif
 }
 
 bool initEngine(std::string& why, std::string& device) {
 #if defined(CLIENT_WITH_UPSCALE)
+#if !defined(UARO_UPSCALE_NCNN)
+    // DirectML is the only engine here (Windows ARM64): whatever the backend setting says
+    if (g_dml) return true;
+    return initDml(why, device);
+#else
     if (g_engine && g_engine->ok) return true;
 #if defined(UARO_UPSCALE_DML)
     if (g_dml) return true;
@@ -447,6 +462,7 @@ bool initEngine(std::string& why, std::string& device) {
     e->ok = true;
     g_engine = e;
     return true;
+#endif  // UARO_UPSCALE_NCNN
 #else
     why = "built without ncnn";
     device.clear();
@@ -459,10 +475,12 @@ void shutdownEngine() {
 #if defined(UARO_UPSCALE_DML)
     freeDml();
 #endif
+#if defined(UARO_UPSCALE_NCNN)
     delete g_engine;
     g_engine = nullptr;
     if (g_gpuInstance) ncnn::destroy_gpu_instance();
     g_gpuInstance = false;
+#endif
 #endif
 }
 
@@ -544,6 +562,10 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
         return true;
     }
 #endif
+#if !defined(UARO_UPSCALE_NCNN)
+    (void)mayGo;
+    return false;
+#else
     if (!g_engine || !g_engine->ok || !rgba || w <= 0 || h <= 0) return false;
     const int ow = w * kNet, oh = h * kNet;
     out.assign(static_cast<usize>(ow) * oh * 4, 255);
@@ -590,6 +612,7 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
     for (usize i = 3; i < static_cast<usize>(w) * h * 4 && opaque; i += 4) opaque = rgba[i] == 255;
     if (!opaque) alphaX2(rgba, w, h, out);
     return true;
+#endif  // UARO_UPSCALE_NCNN
 #else
     (void)rgba, (void)w, (void)h, (void)out, (void)mayGo;
     return false;

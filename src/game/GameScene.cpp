@@ -10228,6 +10228,11 @@ void GameScene::pumpStream(Application& app) {
                             if (gid == app.session().accountId) cls = app.session().charClass;
                             else if (auto it = actors_.find(gid); it != actors_.end()) cls = it->second.info.class_;
                             if (flag && cls != 25) playClientEffect(app, 16u, gid, at);
+                        } else if (type == 121) {  // Marionette Control, the master: EF_PINKBODY while on (rbl)
+                            if (flag && have) playClientEffect(app, 396u, gid, at);
+                            else if (auto bf = bodyFlickers_.find(gid); bf != bodyFlickers_.end() && bf->second.steady &&
+                                     bf->second.color.y < 0.4f && bf->second.color.x > 0.9f && bf->second.color.z > 0.6f)
+                                bodyFlickers_.erase(bf);
                         } else if (type == 159 && flag && have) {  // Esma ready: EF_SMA_READY, once (200 ticks)
                             risingBubbles_.push_back({cfx::RisingBubbles(time_, seed, 40, 120, 200), gid, at});
                         } else if (type == 198) {  // Sight Blaster: EF_SIGHT2's ring while on
@@ -14942,6 +14947,9 @@ bool GameScene::playClientEffect(Application& app, u32 effectId, u32 gid, const 
         case 105: case 198: case 443: case 489: case 490: case 837:
             // EF_BLASTMINE, EF_TELEKHIT, EF_STOPRUN, EF_FLOWERCAST2/3, EF_ROLLINGCAST: the client draws nothing
             // (EF_RAIN 161 is our weather, handled before this)
+            return true;
+        case 396:  // EF_PINKBODY (Body.js): the body pink (255, 89, 182) for good (Marionette Control's master)
+            bodyFlickers_[gid] = {time_, Vec3{1.0f, 89.0f / 255.0f, 182.0f / 255.0f}, 0, 99999, true};
             return true;
         case 368:  // EF_REDBODY (Body.js): the body red (255, 100, 100) for good
             bodyFlickers_[gid] = {time_, Vec3{1.0f, 100.0f / 255.0f, 100.0f / 255.0f}, 0, 99999, true};

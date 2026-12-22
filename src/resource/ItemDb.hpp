@@ -15,7 +15,12 @@ class Vfs;
 // nameid. PACKETVER 7 has no itemInfo.lua, so these txt tables are the source.
 class ItemDb {
 public:
-    void load(const Vfs& vfs);
+    // lang = the UI language: fr / de / tr overlay the content's data/french|german|turkish/ item names, descriptions
+    // and card prefixes over the English ones (S. 22.12 «из ресурсов игры использовать контент для языков»)
+    void load(const Vfs& vfs, const std::string& lang = {});
+    // the content folder load() overlaid ("" = English only) -- for the language for <code>
+    static std::string langFolder(const std::string& code);
+    const std::string& folder() const { return folder_; }
     bool ready() const { return !names_.empty(); }
 
     // Display name ("Red Potion") for an item id, or "#<id>" if the id is unknown. A carded
@@ -88,6 +93,7 @@ public:
     static std::unordered_map<u32, std::string> parseDescTable(const std::vector<u8>& bytes);
 
 private:
+    std::string folder_;  // data/<folder>/ overlaid by load(), "" = none
     std::unordered_map<u32, std::string> names_;  // id -> display name (spaces)
     std::unordered_map<u32, std::string> res_;    // id -> icon/sprite resource name (EUC-KR)
     std::unordered_map<u32, std::string> desc_;   // id -> multi-line description (raw colour codes)

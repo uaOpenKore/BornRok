@@ -890,7 +890,7 @@ void Application::reloadExternalData() {
     mountGameData();
     reloadClientInfo();
     uiSkin_.init(vfs_);
-    itemDb_.load(vfs_);
+    itemDb_.load(vfs_, language_);
     grfData_.load([this](const std::string& vpath) { return vfs_.read(vpath); });
     loadExeClassTables(vfs_);
     log::info("patcher: remounted VFS ({} GRF, {} ZIP, {} dir) + reloaded clientinfo/skin/itemdb",
@@ -1284,6 +1284,8 @@ void Application::loadConfig() {
 extern const char* embedded_text(const std::string& code, std::size_t& size);
 
 void Application::loadLanguage() {
+    // the item names / descriptions of the content's own language folder (S. 22.12): reload when it changes
+    if (ItemDb::langFolder(language_) != itemDb_.folder()) itemDb_.load(vfs_, language_);
     std::ifstream in(std::filesystem::path(fs::data_dir()) / "texts" / (language_ + ".cfg"));
     if (in) {  // on-disk override wins
         std::stringstream ss;

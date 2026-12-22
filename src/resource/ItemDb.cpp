@@ -106,7 +106,62 @@ static const uaro::ref::Item* serverItem(uaro::u32 id);
 struct ItemLook { std::uint32_t id; const char* res; };
 const ItemLook* embeddedItemLooks(std::size_t& n);  // EmbeddedItemLooks.cpp (tools/gen_item_looks.py)
 
-void ItemDb::load(const Vfs& vfs) {
+// The localized tables are in the Windows code page of their language; a UTF-8 file is kept as it is.
+static bool validUtf8(const std::string& s) {
+    for (usize i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        const usize n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
+        if (n == 0 || i + n > s.size()) return false;
+        for (usize k = 1; k < n; ++k)
+            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) return false;
+        i += n;
+    }
+    return true;
+}
+
+static std::string legacyToUtf8(const std::string& s, bool turkish) {
+    if (validUtf8(s)) return s;
+    // cp1252 0x80-0x9F (cp1254 is the same there); 0 = unused
+    static const char16_t k80[32] = {0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+                                     0x2039, 0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013,
+                                     0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
+    std::string out;
+    out.reserve(s.size() + s.size() / 8);
+    for (const char ch : s) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        char32_t u = c;
+        if (c >= 0x80 && c < 0xA0) u = k80[c - 0x80] ? k80[c - 0x80] : 0xFFFD;
+        if (turkish) switch (c) {  // cp1254 differs from Latin-1 in six places
+                case 0xD0: u = 0x011E; break;
+                case 0xDD: u = 0x0130; break;
+                case 0xDE: u = 0x015E; break;
+                case 0xF0: u = 0x011F; break;
+                case 0xFD: u = 0x0131; break;
+                case 0xFE: u = 0x015F; break;
+                default: break;
+            }
+        if (u < 0x80) out += static_cast<char>(u);
+        else if (u < 0x800) {
+            out += static_cast<char>(0xC0 | (u >> 6));
+            out += static_cast<char>(0x80 | (u & 0x3F));
+        } else {
+            out += static_cast<char>(0xE0 | (u >> 12));
+            out += static_cast<char>(0x80 | ((u >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (u & 0x3F));
+        }
+    }
+    return out;
+}
+
+std::string ItemDb::langFolder(const std::string& code) {
+    if (code == "fr") return "french";
+    if (code == "de") return "german";
+    if (code == "tr") return "turkish";
+    return {};
+}
+
+void ItemDb::load(const Vfs& vfs, const std::string& lang) {
+    folder_ = langFolder(lang);
     // Display NAMES: prefer the English table too (this GRF ships data/english/, data/french/,
     // data/german/… and the root table can be a non-English locale -> S. saw Italian/Spanish item
     // text). english/ first, root as the fallback. Resource (sprite) names are NOT localized, so they
@@ -177,6 +232,22 @@ void ItemDb::load(const Vfs& vfs) {
     if (auto b = vfs.readFrom(ContentSource::Gro, "data/english/cardprefixnametable.txt"))
         for (auto& kv : parseTable(*b, true)) cardPrefix_.emplace(kv.first, kv.second);
 
+    // The UI language's own tables over the English ones (S. 22.12): what they lack stays English.
+    if (!folder_.empty()) {
+        const bool tr = folder_ == "turkish";
+        const std::string dir = "data/" + folder_ + "/";
+        usize nN = 0, nD = 0, nP = 0;
+        if (auto b = vfs.read(dir + "idnum2itemdisplaynametable.txt"))
+            for (auto& [id, v] : parseTable(*b, true))
+                if (!v.empty()) names_[id] = legacyToUtf8(v, tr), ++nN;
+        if (auto b = vfs.read(dir + "idnum2itemdesctable.txt"))
+            for (auto& [id, v] : parseDescTable(*b))
+                if (!v.empty()) desc_[id] = legacyToUtf8(v, tr), ++nD;
+        if (auto b = vfs.read(dir + "cardprefixnametable.txt"))
+            for (auto& [id, v] : parseTable(*b, true))
+                if (!v.empty()) cardPrefix_[id] = legacyToUtf8(v, tr), ++nP;
+        log::info("ItemDb: '{}' from {}: {} names, {} descriptions, {} card prefixes", lang, dir, nN, nD, nP);
+    }
     log::info("ItemDb: {} item names, {} icon resnames, {} descriptions, {} slotted, {} card prefixes",
               names_.size(), res_.size(), desc_.size(), slots_.size(), cardPrefix_.size());
     // What the NPC shops sell that this content does not know (S. 2026-11-23: the Advanced Potion Merchant):

@@ -5894,6 +5894,20 @@ void GameScene::pumpStream(Application& app) {
                     // atkRange_ ~5, melee/spear <=3, so a bow whose view id isn't exactly 11 still draws
                     // (S.: "у лучника стрела не рисуется"). >=4 excludes spears (2-3). (#138)
                     // The arrow leaves at the swing's hit frame (releaseDelay); other players' bows too (rbl).
+                    // A blow blocked by Kyrie / Auto Guard / Parrying (rbl Entity.js onEntityAction): action 0, no
+                    // damage in either hand on a unit with one of them on -> EF_GUARD, the green cage, at the hit
+                    // (S. 22.12, player report: Guard blocked, the shield never showed).
+                    if (ad.type == 0 && ad.damage == 0 && ad.damage2 == 0 && ad.dst != 0 && ad.dst != ad.src &&
+                        guardUnits_.count(ad.dst)) {
+                        Vec3 gp;
+                        bool haveG = false;
+                        if (ad.dst == app.session().accountId) gp = playerPos_, haveG = true;
+                        else if (auto it = actors_.find(ad.dst); it != actors_.end()) gp = it->second.pos, haveG = true;
+                        if (haveG) {
+                            kyrieCages_.push_back({cfx::KyrieCage(time_ + hitDelay, 0, 200), ad.dst, gp});
+                            timedSfx_.push_back({time_ + hitDelay, "effect/kyrie_guard.wav", ad.dst, gp});
+                        }
+                    }
                     if (bowShot && ad.dst != 0 && ad.dst != ad.src) {
                         Vec3 sp, dp;
                         bool haveS = false, haveD = false;
@@ -10170,6 +10184,14 @@ void GameScene::pumpStream(Application& app) {
                                 }
                             }
                         }
+                    }
+                    // SI_KYRIE 19, SI_AUTOGUARD 58, SI_PARRYING 104 (rbl processBlockStatus): a blocked blow shows
+                    // EF_GUARD (see ZC_NOTIFY_ACT)
+                    if (type == 19 || type == 58 || type == 104) {
+                        const u8 bit = type == 19 ? 1 : type == 58 ? 2 : 4;
+                        if (flag) guardUnits_[gid] |= bit;
+                        else if (auto g = guardUnits_.find(gid); g != guardUnits_.end() && !(g->second &= u8(~bit)))
+                            guardUnits_.erase(g);
                     }
                     if (type == 95 && !flag) npcStops_.erase(gid);  // SI_STOP off: NPC Stop's sprite goes
                     {  // rbl StatusChangeEffects: Warmth, Esma, Sight Blaster, Close Confine

@@ -1264,6 +1264,7 @@ private:
     // SI_ on/off accurately — no duration guessing needed (S.: "длительность статусов можешь брать с
     // сервера" -> use the explicit flag=0). Track only aura-relevant SI_ per non-self gid; dropped on
     // flag-off / vanish (0x80) / map change. Self is driven by activeStatus_.
+    std::unordered_map<u32, u8> guardUnits_;  // gid -> Kyrie 1 / Auto Guard 2 / Parrying 4 on (EF_GUARD on a block)
     std::unordered_map<u32, std::set<u16>> unitStatus_;  // gid -> active aura / look SI_ (other units)
     // rbl EntityRender renderSecondBody: Assumptio's halo and the afterimage trail (EF_MAKEBLUR) of the quickens,
     // Overthrust, Explosion Spirits, Berserk (snapshots while walking, 80 ms apart, 5 kept, 400 ms each) and

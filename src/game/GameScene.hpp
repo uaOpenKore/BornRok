@@ -1568,6 +1568,15 @@ private:
     bool worldMapTried_ = false;
     ui::UiImage worldSheetImg_;    // the world made of the maps' minimaps (ref::worldSheet), built on the tab's first draw
     bool worldSheetTried_ = false;
+    // the world map's other sheets and the dungeon list (S. 22.12: renewal content, motr layout, uaro list first)
+    int worldSheet_ = 0;               // 0 Midgard (the minimap sheet), 1.. ref::atlasSheets()
+    ui::UiImage worldAtlasImg_[8];     // the game's sheet images, loaded on first view
+    bool worldAtlasTried_[8] = {};
+    bool worldDunList_ = false;        // the dungeon list beside the map
+    float worldDunScroll_ = 0.0f;
+    int worldDunOpen_ = -1;            // the expanded dungeon
+    int worldFlash_ = -1;              // the dungeon whose entrance pulses on the map ...
+    double worldFlashUntil_ = 0.0;     // ... until then
     struct WorldSheetBuild { int w = 0, h = 0, got = 0; bool cached = false; std::vector<u8> px; };
     std::future<WorldSheetBuild> worldSheetFuture_;  // the sheet being built on worker threads (S. 05.12: 38 s freeze)
     u32 refSel_ = 0;               // selected mob / item id

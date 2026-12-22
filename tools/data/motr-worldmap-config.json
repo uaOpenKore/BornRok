@@ -1,0 +1,2737 @@
+{
+    "worldmapImagesPath": "./images",
+    "mapImagesPath": "https://dbpic.motr-online.com/dbpic/maps2",
+    "databasePath": "https://motr-online.com/database/maps",
+    "worldmaps": {
+        "main": {
+            "description": "Мидгард",
+            "dungeons": {
+                "tha_t01": {
+                    "description": "Башня Танатоса",
+                    "position": [
+                        599,
+                        3
+                    ],
+                    "entrance": [
+                        735,
+                        27
+                    ],
+                    "maps": {
+                        "tha_t01": {
+                            "description": "Башня Танатоса 1"
+                        },
+                        "tha_t02": {
+                            "description": "Башня Танатоса 2"
+                        },
+                        "tha_t03": {
+                            "description": "Башня Танатоса 3"
+                        },
+                        "tha_t04": {
+                            "description": "Башня Танатоса 4"
+                        },
+                        "tha_t05": {
+                            "description": "Башня Танатоса 5"
+                        },
+                        "tha_t06": {
+                            "description": "Башня Танатоса 6"
+                        },
+                        "tha_t07": {
+                            "description": "Башня Танатоса 7"
+                        },
+                        "tha_t08": {
+                            "description": "Башня Танатоса 8"
+                        },
+                        "tha_t09": {
+                            "description": "Башня Танатоса 9"
+                        },
+                        "tha_t10": {
+                            "description": "Башня Танатоса 10"
+                        },
+                        "tha_t11": {
+                            "description": "Башня Танатоса 11"
+                        },
+                        "tha_t12": {
+                            "description": "Башня Танатоса 12"
+                        }
+                    }
+                },
+                "mag_dun01": {
+                    "description": "Подземелье магмы",
+                    "position": [
+                        499,
+                        45
+                    ],
+                    "entrance": [
+                        714,
+                        151
+                    ],
+                    "maps": {
+                        "mag_dun01": {
+                            "description": "Дорога Ногг 1"
+                        },
+                        "mag_dun02": {
+                            "description": "Дорога Ногг 2"
+                        }
+                    }
+                },
+                "ice_dun01": {
+                    "description": "Ледяная пещера",
+                    "position": [
+                        414,
+                        121
+                    ],
+                    "entrance": [
+                        322,
+                        144
+                    ],
+                    "maps": {
+                        "ice_dun01": {
+                            "description": "Ледяная пещера 1"
+                        },
+                        "ice_dun02": {
+                            "description": "Ледяная пещера 2"
+                        },
+                        "ice_dun03": {
+                            "description": "Ледяная пещера 3"
+                        }
+                    }
+                },
+                "ra_san01": {
+                    "description": "Святилище Рашеля",
+                    "position": [
+                        247,
+                        120
+                    ],
+                    "entrance": [
+                        264,
+                        278
+                    ],
+                    "maps": {
+                        "ra_san01": {
+                            "description": "Святилище Фреи 1"
+                        },
+                        "ra_san02": {
+                            "description": "Святилище Фреи 2"
+                        },
+                        "ra_san03": {
+                            "description": "Святилище Фреи 3"
+                        },
+                        "ra_san04": {
+                            "description": "Святилище Фреи 4"
+                        },
+                        "ra_san05": {
+                            "description": "Святилище Фреи 5"
+                        }
+                    }
+                },
+                "abyss_01": {
+                    "description": "Пещера Бездонного озера",
+                    "position": [
+                        985,
+                        10
+                    ],
+                    "entrance": [
+                        852,
+                        86
+                    ],
+                    "maps": {
+                        "abyss_01": {
+                            "description": "Бездонная Пещера 1"
+                        },
+                        "abyss_02": {
+                            "description": "Бездонная Пещера  2"
+                        },
+                        "abyss_03": {
+                            "description": "Бездонная Пещера 3"
+                        }
+                    }
+                },
+                "juperos_01": {
+                    "description": "Руины Юпероса",
+                    "position": [
+                        1015,
+                        48
+                    ],
+                    "entrance": [
+                        733,
+                        203
+                    ],
+                    "maps": {
+                        "juperos_01": {
+                            "description": "Руины Юпероса 1"
+                        },
+                        "juperos_02": {
+                            "description": "Руины Юпероса 2"
+                        },
+                        "jupe_core": {
+                            "description": "Центр Юпероса"
+                        },
+                        "ver_eju": {
+                            "description": "ver_eju"
+                        },
+                        "ver_tunn": {
+                            "description": "ver_tunn"
+                        },
+                        "verus03": {
+                            "description": "verus03"
+                        },
+                        "verus04": {
+                            "description": "verus04"
+                        }
+                    }
+                },
+                "kh_dun01": {
+                    "description": "Фабрика роботов",
+                    "position": [
+                        938,
+                        127
+                    ],
+                    "entrance": [
+                        785,
+                        204
+                    ],
+                    "maps": {
+                        "kh_dun01": {
+                            "description": "Фабрика роботов Эт1"
+                        },
+                        "kh_dun02": {
+                            "description": "Фабрика роботов Эт2"
+                        }
+                    }
+                },
+                "alde_dun01": {
+                    "description": "Часовая Башня",
+                    "position": [
+                        951,
+                        354
+                    ],
+                    "entrance": [
+                        853,
+                        330
+                    ],
+                    "maps": {
+                        "alde_dun01": {
+                            "description": "Часовая Башня Эт1б"
+                        },
+                        "alde_dun02": {
+                            "description": "Часовая Башня Эт2б"
+                        },
+                        "alde_dun03": {
+                            "description": "Часовая Башня Эт3б"
+                        },
+                        "alde_dun04": {
+                            "description": "Часовая Башня Эт4б"
+                        },
+                        "c_tower1": {
+                            "description": "Часовая Башня Эт1"
+                        },
+                        "c_tower2": {
+                            "description": "Часовая Башня Эт2"
+                        },
+                        "c_tower3": {
+                            "description": "Часовая Башня Эт3"
+                        },
+                        "c_tower4": {
+                            "description": "Часовая Башня Эт4"
+                        }
+                    }
+                },
+                "ein_dun01": {
+                    "description": "Шахты Айнбека",
+                    "position": [
+                        612,
+                        360
+                    ],
+                    "entrance": [
+                        617,
+                        257
+                    ],
+                    "maps": {
+                        "ein_dun01": {
+                            "description": "Шахта Эт1"
+                        },
+                        "ein_dun02": {
+                            "description": "Шахта Эт2"
+                        }
+                    }
+                },
+                "mjo_dun01": {
+                    "description": "Заброшенные шахты",
+                    "position": [
+                        528,
+                        413
+                    ],
+                    "entrance": [
+                        657,
+                        423
+                    ],
+                    "maps": {
+                        "mjo_dun01": {
+                            "description": "Заброшенная шахта Эт1"
+                        },
+                        "mjo_dun02": {
+                            "description": "Заброшенная шахта Эт2"
+                        },
+                        "mjo_dun03": {
+                            "description": "Заброшенная шахта Эт3"
+                        }
+                    }
+                },
+                "lhz_dun01": {
+                    "description": "Биолаборатория",
+                    "position": [
+                        428,
+                        372
+                    ],
+                    "entrance": [
+                        425,
+                        320
+                    ],
+                    "maps": {
+                        "lhz_dun01": {
+                            "description": "Биолаборатория Эт1"
+                        },
+                        "lhz_dun02": {
+                            "description": "Биолаборатория Эт2"
+                        },
+                        "lhz_dun03": {
+                            "description": "Биолаборатория Эт3"
+                        }
+                    }
+                },
+                "thor_v01": {
+                    "description": "Вулкан Тора",
+                    "position": [
+                        128,
+                        370
+                    ],
+                    "entrance": [
+                        136,
+                        439
+                    ],
+                    "maps": {
+                        "thor_v01": {
+                            "description": "Подземелье Вулкана Тор Эт1"
+                        },
+                        "thor_v02": {
+                            "description": "Подземелье Вулкана Тор Эт2"
+                        },
+                        "thor_v03": {
+                            "description": "Подземелье Вулкана Тор Эт3"
+                        }
+                    }
+                },
+                "gl_cas01": {
+                    "description": "Гласт Хайм",
+                    "position": [
+                        330,
+                        488
+                    ],
+                    "entrance": [
+                        444,
+                        506
+                    ],
+                    "maps": {
+                        "gl_cas01": {
+                            "description": "Замок Гласт Хайм Эт1"
+                        },
+                        "gl_cas02": {
+                            "description": "Замок Гласт Хайм Эт2"
+                        },
+                        "gl_church": {
+                            "description": "Монастырь Гласт Хайма"
+                        },
+                        "gl_chyard": {
+                            "description": "Кладбище Гласт Хайма"
+                        },
+                        "gl_dun01": {
+                            "description": "Под Гласт Хаймом 1"
+                        },
+                        "gl_dun02": {
+                            "description": "Под Гласт Хаймом 2"
+                        },
+                        "gl_in01": {
+                            "description": "Внутри Гласт Хайма"
+                        },
+                        "gl_knt01": {
+                            "description": "Казармы Гласт Хайма Эт1"
+                        },
+                        "gl_knt02": {
+                            "description": "Казармы Гласт Хайма Эт2"
+                        },
+                        "gl_prison": {
+                            "description": "Тюрьма Гласт Хайма Эт1"
+                        },
+                        "gl_prison1": {
+                            "description": "Тюрьма Гласт Хайма Эт2"
+                        },
+                        "gl_sew01": {
+                            "description": "Канализация Гласт Хайма Эт1"
+                        },
+                        "gl_sew02": {
+                            "description": "Канализация Гласт Хайма Эт2"
+                        },
+                        "gl_sew03": {
+                            "description": "Канализация Гласт Хайма Эт3"
+                        },
+                        "gl_sew04": {
+                            "description": "Канализация Гласт Хайма Эт4"
+                        },
+                        "gl_step": {
+                            "description": "Ступенчатое Подземелье Гласт Хайма"
+                        }
+                    }
+                },
+                "gef_dun00": {
+                    "description": "Подземелье Геффена",
+                    "position": [
+                        360,
+                        579
+                    ],
+                    "entrance": [
+                        617,
+                        564
+                    ],
+                    "maps": {
+                        "gef_dun00": {
+                            "description": "Подземелье Геффена Эт1"
+                        },
+                        "gef_dun01": {
+                            "description": "Подземелье Геффена Эт2"
+                        },
+                        "gef_dun02": {
+                            "description": "Подземелье Геффена Эт3"
+                        },
+                        "gef_dun03": {
+                            "description": "gef_dun03"
+                        }
+                    }
+                },
+                "gefenia01": {
+                    "description": "Геффения",
+                    "position": [
+                        455,
+                        649
+                    ],
+                    "entrance": [
+                        616,
+                        578
+                    ],
+                    "maps": {
+                        "gefenia01": {
+                            "description": "Геффения Эт1"
+                        },
+                        "gefenia02": {
+                            "description": "Геффения Эт2"
+                        },
+                        "gefenia03": {
+                            "description": "Геффения Эт3"
+                        },
+                        "gefenia04": {
+                            "description": "Геффения Эт4"
+                        }
+                    }
+                },
+                "niflheim": {
+                    "description": "Нифльхайм",
+                    "position": [
+                        235,
+                        661
+                    ],
+                    "entrance": [
+                        332,
+                        678
+                    ],
+                    "maps": {
+                        "niflheim": {
+                            "description": "Нифльхайм, страна мертвых"
+                        },
+                        "nif_fild01": {
+                            "description": "Скеллингтон, мертвая деревня в Нифльхайме"
+                        },
+                        "nif_fild02": {
+                            "description": "Долина Гиолл"
+                        }
+                    }
+                },
+                "orcsdun01": {
+                    "description": "Подземелье Орков",
+                    "position": [
+                        459,
+                        710
+                    ],
+                    "entrance": [
+                        599,
+                        677
+                    ],
+                    "maps": {
+                        "orcsdun01": {
+                            "description": "Подземелье орков Эт1"
+                        },
+                        "orcsdun02": {
+                            "description": "Подземелье орков Эт2"
+                        }
+                    }
+                },
+                "moc_pryd01": {
+                    "description": "Пирамида",
+                    "position": [
+                        494,
+                        759
+                    ],
+                    "entrance": [
+                        588,
+                        834
+                    ],
+                    "maps": {
+                        "moc_pryd01": {
+                            "description": "Пирамида Эт1"
+                        },
+                        "moc_pryd02": {
+                            "description": "Пирамида Эт2"
+                        },
+                        "moc_pryd03": {
+                            "description": "Пирамида Эт3"
+                        },
+                        "moc_pryd04": {
+                            "description": "Пирамида Эт4"
+                        },
+                        "moc_pryd05": {
+                            "description": "Пирамида Подвал 1"
+                        },
+                        "moc_pryd06": {
+                            "description": "Пирамида Подвал 2"
+                        }
+                    }
+                },
+                "in_sphinx1": {
+                    "description": "Сфинкс",
+                    "position": [
+                        494,
+                        798
+                    ],
+                    "entrance": [
+                        588,
+                        875
+                    ],
+                    "maps": {
+                        "in_sphinx1": {
+                            "description": "Сфинкс Эт1"
+                        },
+                        "in_sphinx2": {
+                            "description": "Сфинкс Эт2"
+                        },
+                        "in_sphinx3": {
+                            "description": "Сфинкс Эт3"
+                        },
+                        "in_sphinx4": {
+                            "description": "Сфинкс Эт4"
+                        },
+                        "in_sphinx5": {
+                            "description": "Сфинкс Эт5"
+                        }
+                    }
+                },
+                "prt_sewb1": {
+                    "description": "Канализация Пронтеры",
+                    "position": [
+                        765,
+                        773
+                    ],
+                    "entrance": [
+                        774,
+                        635
+                    ],
+                    "maps": {
+                        "prt_sewb1": {
+                            "description": "Канализация Пронтеры Эт1"
+                        },
+                        "prt_sewb2": {
+                            "description": "Канализация Пронтеры Эт2"
+                        },
+                        "prt_sewb3": {
+                            "description": "Канализация Пронтеры Эт3"
+                        },
+                        "prt_sewb4": {
+                            "description": "Канализация Пронтеры Эт4"
+                        }
+                    }
+                },
+                "iz_dun00": {
+                    "description": "Подземелье Байлана",
+                    "position": [
+                        1023,
+                        639
+                    ],
+                    "entrance": [
+                        949,
+                        663
+                    ],
+                    "maps": {
+                        "iz_dun00": {
+                            "description": "Подземелье Байлана Эт1"
+                        },
+                        "iz_dun01": {
+                            "description": "Подземелье Байлана Эт2"
+                        },
+                        "iz_dun02": {
+                            "description": "Подземелье Байлана Эт3"
+                        },
+                        "iz_dun03": {
+                            "description": "Подземелье Байлана Эт4"
+                        },
+                        "iz_dun04": {
+                            "description": "Подземелье Байлана Эт5"
+                        },
+                        "iz_dun05": {
+                            "description": "Подземелье Байлана Эт6"
+                        }
+                    }
+                },
+                "pay_dun00": {
+                    "description": "Пещеры Пайона",
+                    "position": [
+                        1104,
+                        692
+                    ],
+                    "entrance": [
+                        1009,
+                        712
+                    ],
+                    "maps": {
+                        "pay_dun00": {
+                            "description": "Пещеры Пайона Эт1"
+                        },
+                        "pay_dun01": {
+                            "description": "Пещеры Пайона Эт2"
+                        },
+                        "pay_dun02": {
+                            "description": "Пещеры Пайона Эт3"
+                        },
+                        "pay_dun03": {
+                            "description": "Пещеры Пайона Эт4"
+                        },
+                        "pay_dun04": {
+                            "description": "Пещеры Пайона Эт5"
+                        }
+                    }
+                },
+                "treasure01": {
+                    "description": "Затонувший корабль",
+                    "position": [
+                        1143,
+                        866
+                    ],
+                    "entrance": [
+                        1138,
+                        938
+                    ],
+                    "maps": {
+                        "treasure01": {
+                            "description": "Затонувший корабль Эт1"
+                        },
+                        "treasure02": {
+                            "description": "Затонувший корабль Эт2"
+                        }
+                    }
+                },
+                "tur_dun02": {
+                    "description": "Черепаший остров",
+                    "position": [
+                        1111,
+                        981
+                    ],
+                    "entrance": [
+                        1190,
+                        997
+                    ],
+                    "maps": {
+                        "tur_dun02": {
+                            "description": "Черепаший остров Эт2"
+                        },
+                        "tur_dun03": {
+                            "description": "Черепашья деревня"
+                        },
+                        "tur_dun04": {
+                            "description": "Черепаший дворец"
+                        },
+                        "tur_dun05": {
+                            "description": "tur_dun05"
+                        }
+                    }
+                },
+                "beach_dun": {
+                    "description": "Пещера Кару",
+                    "position": [
+                        174,
+                        901
+                    ],
+                    "entrance": [
+                        313,
+                        874
+                    ],
+                    "maps": {
+                        "beach_dun": {
+                            "description": "Кару, западная пещера"
+                        }
+                    }
+                },
+                "beach_dun2": {
+                    "description": "Пещера Раунд",
+                    "position": [
+                        240,
+                        944
+                    ],
+                    "entrance": [
+                        336,
+                        854
+                    ],
+                    "maps": {
+                        "beach_dun2": {
+                            "description": "Руанд, северная пещера"
+                        }
+                    }
+                },
+                "beach_dun3": {
+                    "description": "Пещера Мао",
+                    "position": [
+                        324,
+                        944
+                    ],
+                    "entrance": [
+                        357,
+                        874
+                    ],
+                    "maps": {
+                        "beach_dun3": {
+                            "description": "Мао, восточная пещера"
+                        }
+                    }
+                },
+                "anthell01": {
+                    "description": "Муравейник",
+                    "position": [
+                        383,
+                        981
+                    ],
+                    "entrance": [
+                        599,
+                        914
+                    ],
+                    "maps": {
+                        "anthell01": {
+                            "description": "Муравейник Эт1"
+                        },
+                        "anthell02": {
+                            "description": "Муравейник Эт2"
+                        }
+                    }
+                },
+                "abbey01": {
+                    "description": "Безымянный Остров",
+                    "position": [
+                        205,
+                        718
+                    ],
+                    "entrance": [
+                        134,
+                        737
+                    ],
+                    "maps": {
+                        "abbey01": {
+                            "description": "Проклятый Монастырь Эт1"
+                        },
+                        "abbey02": {
+                            "description": "Проклятый Монастырь Эт2"
+                        },
+                        "abbey03": {
+                            "description": "Проклятый Монастырь Эт3"
+                        }
+                    }
+                },
+                "prt_maze01": {
+                    "description": "Лесной Лабиринт",
+                    "position": [
+                        1005,
+                        597
+                    ],
+                    "entrance": [
+                        847,
+                        541
+                    ],
+                    "maps": {
+                        "prt_maze01": {
+                            "description": "Лесной Лабиринт Эт1"
+                        },
+                        "prt_maze02": {
+                            "description": "Лесной Лабиринт Эт2"
+                        },
+                        "prt_maze03": {
+                            "description": "Лесной Лабиринт Эт3"
+                        }
+                    }
+                },
+                "mal_dun01": {
+                    "description": "Звездная равнина",
+                    "position": [
+                        1189,
+                        512
+                    ],
+                    "entrance": [
+                        1188,
+                        609
+                    ],
+                    "maps": {
+                        "mal_dun01": {
+                            "description": "Звездная равнина"
+                        }
+                    }
+                }
+            },
+            "maps": {
+                "hugel": {
+                    "description": "Хугель",
+                    "position": [
+                        871,
+                        0,
+                        927,
+                        57
+                    ]
+                },
+                "hu_fild01": {
+                    "description": "Башня Танатоса",
+                    "position": [
+                        695,
+                        0,
+                        752,
+                        57
+                    ]
+                },
+                "hu_fild02": {
+                    "description": "Просторы Хугеля 2",
+                    "position": [
+                        753,
+                        0,
+                        811,
+                        57
+                    ]
+                },
+                "hu_fild04": {
+                    "description": "Просторы Хугеля 4",
+                    "position": [
+                        753,
+                        58,
+                        811,
+                        116
+                    ]
+                },
+                "hu_fild05": {
+                    "description": "Бездонное Озеро",
+                    "position": [
+                        812,
+                        58,
+                        870,
+                        116
+                    ]
+                },
+                "hu_fild06": {
+                    "description": "Просторы Хугеля 6",
+                    "position": [
+                        871,
+                        58,
+                        927,
+                        116
+                    ]
+                },
+                "ein_fild01": {
+                    "description": "Просторы Айнброка 1",
+                    "position": [
+                        576,
+                        58,
+                        635,
+                        116
+                    ]
+                },
+                "yuno_fild02": {
+                    "description": "Коттедж Киеля",
+                    "position": [
+                        753,
+                        117,
+                        811,
+                        173
+                    ]
+                },
+                "yuno_fild03": {
+                    "description": "Равнина Эль Мес 3",
+                    "position": [
+                        707,
+                        117,
+                        752,
+                        173
+                    ]
+                },
+                "yuno_fild04": {
+                    "description": "Равнина Эль Мес 4",
+                    "position": [
+                        636,
+                        137,
+                        694,
+                        173
+                    ]
+                },
+                "yuno_fild06": {
+                    "description": "Равнина Эль Мес",
+                    "position": [
+                        707,
+                        58,
+                        752,
+                        116
+                    ]
+                },
+                "yuno": {
+                    "description": "Юно",
+                    "position": [
+                        644,
+                        80,
+                        706,
+                        136
+                    ]
+                },
+                "rachel": {
+                    "description": "Рашель",
+                    "position": [
+                        224,
+                        292,
+                        282,
+                        351
+                    ]
+                },
+                "ra_temple": {
+                    "description": "Великий алтарь Фреи",
+                    "position": [
+                        236,
+                        261,
+                        271,
+                        291
+                    ]
+                },
+                "ra_fild01": {
+                    "description": "Просторы Аудумра 1",
+                    "position": [
+                        283,
+                        117,
+                        341,
+                        173
+                    ]
+                },
+                "ra_fild03": {
+                    "description": "Равнина Ида 3",
+                    "position": [
+                        224,
+                        174,
+                        282,
+                        234
+                    ]
+                },
+                "ra_fild04": {
+                    "description": "Просторы Аудумра 4",
+                    "position": [
+                        283,
+                        174,
+                        341,
+                        234
+                    ]
+                },
+                "ra_fild05": {
+                    "description": "Просторы Аудумра 5",
+                    "position": [
+                        342,
+                        174,
+                        400,
+                        234
+                    ]
+                },
+                "ra_fild08": {
+                    "description": "Равнина Ида 8",
+                    "position": [
+                        283,
+                        235,
+                        341,
+                        291
+                    ]
+                },
+                "ra_fild12": {
+                    "description": "Равнина Ида 12",
+                    "position": [
+                        283,
+                        292,
+                        341,
+                        351
+                    ]
+                },
+                "ra_fild06": {
+                    "description": "Лунные врата",
+                    "position": [
+                        401,
+                        174,
+                        459,
+                        234
+                    ]
+                },
+                "lighthalzen": {
+                    "description": "Лайтхальзен",
+                    "position": [
+                        401,
+                        292,
+                        459,
+                        346
+                    ]
+                },
+                "lhz_fild01": {
+                    "description": "Просторы Лайтхальзена 1",
+                    "position": [
+                        401,
+                        235,
+                        459,
+                        291
+                    ]
+                },
+                "lhz_fild02": {
+                    "description": "Просторы Лайтхальзена 2",
+                    "position": [
+                        460,
+                        235,
+                        517,
+                        291
+                    ]
+                },
+                "lhz_fild03": {
+                    "description": "Просторы Лайтхальзена 3",
+                    "position": [
+                        460,
+                        292,
+                        517,
+                        351
+                    ]
+                },
+                "ein_fild03": {
+                    "description": "Просторы Айнброка 3",
+                    "position": [
+                        460,
+                        174,
+                        517,
+                        234
+                    ]
+                },
+                "ein_fild04": {
+                    "description": "Просторы Айнброка 4",
+                    "position": [
+                        518,
+                        174,
+                        575,
+                        234
+                    ]
+                },
+                "ein_fild05": {
+                    "description": "Просторы Айнброка 5",
+                    "position": [
+                        576,
+                        174,
+                        635,
+                        234
+                    ]
+                },
+                "ein_fild06": {
+                    "description": "Просторы Айнброка 6",
+                    "position": [
+                        636,
+                        174,
+                        694,
+                        234
+                    ]
+                },
+                "ein_fild07": {
+                    "description": "Просторы Айнброка 7",
+                    "position": [
+                        636,
+                        235,
+                        694,
+                        291
+                    ]
+                },
+                "ein_fild08": {
+                    "description": "Просторы Айнброка 8",
+                    "position": [
+                        518,
+                        292,
+                        575,
+                        351
+                    ]
+                },
+                "ein_fild09": {
+                    "description": "Просторы Айнброка 9",
+                    "position": [
+                        576,
+                        292,
+                        635,
+                        351
+                    ]
+                },
+                "einbech": {
+                    "description": "Айнбек",
+                    "position": [
+                        576,
+                        245,
+                        635,
+                        291
+                    ]
+                },
+                "einbroch": {
+                    "description": "Айнброк",
+                    "position": [
+                        518,
+                        235,
+                        575,
+                        291
+                    ]
+                },
+                "yuno_fild01": {
+                    "description": "Пограничный пост",
+                    "position": [
+                        812,
+                        235,
+                        870,
+                        291
+                    ]
+                },
+                "yuno_fild07": {
+                    "description": "Ущелье Эль Мес",
+                    "position": [
+                        695,
+                        174,
+                        752,
+                        234
+                    ]
+                },
+                "yuno_fild08": {
+                    "description": "Академия Киеля",
+                    "position": [
+                        753,
+                        174,
+                        811,
+                        234
+                    ]
+                },
+                "yuno_fild09": {
+                    "description": "Шварцвальд: лагерь охраны",
+                    "position": [
+                        812,
+                        174,
+                        870,
+                        234
+                    ]
+                },
+                "yuno_fild11": {
+                    "description": "Просторы Юно 11",
+                    "position": [
+                        695,
+                        235,
+                        752,
+                        291
+                    ]
+                },
+                "yuno_fild12": {
+                    "description": "Пограничный пост",
+                    "position": [
+                        753,
+                        235,
+                        811,
+                        291
+                    ]
+                },
+                "alde_gld": {
+                    "description": "Замки Луины",
+                    "position": [
+                        753,
+                        292,
+                        811,
+                        351
+                    ]
+                },
+                "aldebaran": {
+                    "description": "Альдебаран",
+                    "position": [
+                        812,
+                        292,
+                        870,
+                        351
+                    ]
+                },
+                "mjolnir_12": {
+                    "description": "Горы Мьелльнир 12",
+                    "position": [
+                        812,
+                        352,
+                        870,
+                        410
+                    ]
+                },
+                "odin_tem01": {
+                    "description": "Святыня Одина Эт1",
+                    "position": [
+                        988,
+                        174,
+                        1043,
+                        234
+                    ]
+                },
+                "odin_tem02": {
+                    "description": "Святыня Одина Эт2",
+                    "position": [
+                        1044,
+                        174,
+                        1102,
+                        234
+                    ]
+                },
+                "odin_tem03": {
+                    "description": "Святыня Одина Эт3",
+                    "position": [
+                        1044,
+                        117,
+                        1102,
+                        173
+                    ]
+                },
+                "aru_gld": {
+                    "description": "Замки Рашеля",
+                    "position": [
+                        224,
+                        410,
+                        282,
+                        468
+                    ]
+                },
+                "veins": {
+                    "description": "Вейнс",
+                    "position": [
+                        161,
+                        528,
+                        218,
+                        585
+                    ]
+                },
+                "ve_fild01": {
+                    "description": "Просторы Вейнса 1",
+                    "position": [
+                        164,
+                        352,
+                        223,
+                        409
+                    ]
+                },
+                "ve_fild02": {
+                    "description": "Просторы Вейнса 2",
+                    "position": [
+                        224,
+                        352,
+                        282,
+                        409
+                    ]
+                },
+                "ve_fild03": {
+                    "description": "Вулкан Тора",
+                    "position": [
+                        107,
+                        410,
+                        163,
+                        468
+                    ]
+                },
+                "ve_fild04": {
+                    "description": "Просторы Вейнса 4",
+                    "position": [
+                        164,
+                        410,
+                        223,
+                        468
+                    ]
+                },
+                "ve_fild06": {
+                    "description": "Просторы Вейнса 6",
+                    "position": [
+                        164,
+                        485,
+                        223,
+                        527
+                    ]
+                },
+                "ve_fild07": {
+                    "description": "Неподалёку от Безымянного Острова",
+                    "position": [
+                        161,
+                        586,
+                        218,
+                        643
+                    ]
+                },
+                "mjolnir_01": {
+                    "description": "Горы Мьелльнир 1",
+                    "position": [
+                        576,
+                        411,
+                        635,
+                        468
+                    ]
+                },
+                "glast_01": {
+                    "description": "Гласт Хайм",
+                    "position": [
+                        408,
+                        469,
+                        459,
+                        527
+                    ]
+                },
+                "gef_fild04": {
+                    "description": "Просторы Геффена 4",
+                    "position": [
+                        576,
+                        469,
+                        635,
+                        527
+                    ]
+                },
+                "gef_fild05": {
+                    "description": "Просторы Геффена 5",
+                    "position": [
+                        518,
+                        469,
+                        575,
+                        527
+                    ]
+                },
+                "gef_fild06": {
+                    "description": "Просторы Геффена 6",
+                    "position": [
+                        460,
+                        469,
+                        517,
+                        527
+                    ]
+                },
+                "gef_fild07": {
+                    "description": "Просторы Геффена 7",
+                    "position": [
+                        518,
+                        528,
+                        575,
+                        586
+                    ]
+                },
+                "gef_fild08": {
+                    "description": "Просторы Геффена 8",
+                    "position": [
+                        460,
+                        528,
+                        517,
+                        586
+                    ]
+                },
+                "gef_fild09": {
+                    "description": "Просторы Геффена 9",
+                    "position": [
+                        576,
+                        587,
+                        635,
+                        643
+                    ]
+                },
+                "gef_fild10": {
+                    "description": "Деревня Орков",
+                    "position": [
+                        576,
+                        644,
+                        635,
+                        701
+                    ]
+                },
+                "gef_fild11": {
+                    "description": "Просторы Геффена 11",
+                    "position": [
+                        576,
+                        702,
+                        635,
+                        760
+                    ]
+                },
+                "gef_fild13": {
+                    "description": "Замки Бритонии",
+                    "position": [
+                        518,
+                        587,
+                        575,
+                        643
+                    ]
+                },
+                "geffen": {
+                    "description": "Геффен",
+                    "position": [
+                        576,
+                        528,
+                        635,
+                        586
+                    ]
+                },
+                "mjolnir_02": {
+                    "description": "Горы Мъёльнир 2",
+                    "position": [
+                        636,
+                        411,
+                        694,
+                        468
+                    ]
+                },
+                "mjolnir_03": {
+                    "description": "Горы Мъёльнир 3",
+                    "position": [
+                        695,
+                        411,
+                        752,
+                        468
+                    ]
+                },
+                "mjolnir_04": {
+                    "description": "Горы Мъёльнир 4",
+                    "position": [
+                        753,
+                        411,
+                        811,
+                        468
+                    ]
+                },
+                "mjolnir_05": {
+                    "description": "Горы Мъёльнир 5",
+                    "position": [
+                        812,
+                        411,
+                        870,
+                        468
+                    ]
+                },
+                "mjolnir_06": {
+                    "description": "Горы Мъёльнир 6",
+                    "position": [
+                        636,
+                        469,
+                        694,
+                        527
+                    ]
+                },
+                "mjolnir_07": {
+                    "description": "Горы Мъёльнир 7",
+                    "position": [
+                        695,
+                        469,
+                        752,
+                        527
+                    ]
+                },
+                "mjolnir_08": {
+                    "description": "Горы Мъёльнир 8",
+                    "position": [
+                        753,
+                        469,
+                        811,
+                        527
+                    ]
+                },
+                "mjolnir_09": {
+                    "description": "Горы Мъёльнир 9",
+                    "position": [
+                        753,
+                        528,
+                        811,
+                        586
+                    ]
+                },
+                "mjolnir_10": {
+                    "description": "Горы Мъёльнир 10",
+                    "position": [
+                        812,
+                        469,
+                        870,
+                        527
+                    ]
+                },
+                "mjolnir_11": {
+                    "description": "Горы Мъёльнир 11",
+                    "position": [
+                        871,
+                        469,
+                        927,
+                        527
+                    ]
+                },
+                "prt_fild00": {
+                    "description": "Просторы Пронтеры 0",
+                    "position": [
+                        695,
+                        528,
+                        752,
+                        586
+                    ]
+                },
+                "prt_fild01": {
+                    "description": "Просторы Пронтеры 1",
+                    "position": [
+                        812,
+                        528,
+                        870,
+                        586
+                    ]
+                },
+                "prt_fild02": {
+                    "description": "Просторы Пронтеры 2",
+                    "position": [
+                        871,
+                        528,
+                        927,
+                        586
+                    ]
+                },
+                "prt_fild03": {
+                    "description": "Просторы Пронтеры 3",
+                    "position": [
+                        928,
+                        528,
+                        986,
+                        570
+                    ]
+                },
+                "prt_monk": {
+                    "description": "Монастырь Св. Катарины",
+                    "position": [
+                        987,
+                        528,
+                        1042,
+                        570
+                    ]
+                },
+                "gef_fild00": {
+                    "description": "Просторы Геффена 0",
+                    "position": [
+                        636,
+                        528,
+                        694,
+                        586
+                    ]
+                },
+                "prt_fild04": {
+                    "description": "Просторы Пронтеры 4",
+                    "position": [
+                        695,
+                        587,
+                        752,
+                        643
+                    ]
+                },
+                "prt_fild05": {
+                    "description": "Просторы Пронтеры 5",
+                    "position": [
+                        753,
+                        587,
+                        811,
+                        643
+                    ]
+                },
+                "prt_fild06": {
+                    "description": "Просторы Пронтеры 6",
+                    "position": [
+                        871,
+                        587,
+                        927,
+                        643
+                    ]
+                },
+                "prt_fild07": {
+                    "description": "Просторы Пронтеры 7",
+                    "position": [
+                        753,
+                        644,
+                        811,
+                        701
+                    ]
+                },
+                "prt_fild08": {
+                    "description": "Просторы Пронтеры 8",
+                    "position": [
+                        812,
+                        644,
+                        870,
+                        701
+                    ]
+                },
+                "prt_fild09": {
+                    "description": "Просторы Пронтеры 9",
+                    "position": [
+                        753,
+                        702,
+                        811,
+                        760
+                    ]
+                },
+                "prt_fild10": {
+                    "description": "Просторы Пронтеры 10",
+                    "position": [
+                        695,
+                        702,
+                        752,
+                        760
+                    ]
+                },
+                "prt_fild11": {
+                    "description": "Просторы Пронтеры 11",
+                    "position": [
+                        636,
+                        702,
+                        694,
+                        760
+                    ]
+                },
+                "prontera": {
+                    "description": "Пронтера",
+                    "position": [
+                        812,
+                        587,
+                        870,
+                        643
+                    ]
+                },
+                "izlude": {
+                    "description": "Излюд",
+                    "position": [
+                        871,
+                        644,
+                        902,
+                        676
+                    ]
+                },
+                "izlu2dun": {
+                    "description": "Остров Байлан",
+                    "position": [
+                        928,
+                        644,
+                        948,
+                        665
+                    ]
+                },
+                "gef_fild01": {
+                    "description": "Просторы Геффена 1",
+                    "position": [
+                        636,
+                        587,
+                        694,
+                        643
+                    ]
+                },
+                "gef_fild02": {
+                    "description": "Просторы Геффена 2",
+                    "position": [
+                        695,
+                        644,
+                        752,
+                        701
+                    ]
+                },
+                "gef_fild03": {
+                    "description": "Просторы Геффена 3",
+                    "position": [
+                        636,
+                        644,
+                        694,
+                        701
+                    ]
+                },
+                "moc_fild01": {
+                    "description": "Пустыня Сограт 1",
+                    "position": [
+                        812,
+                        702,
+                        870,
+                        760
+                    ]
+                },
+                "pay_arche": {
+                    "description": "Деревня лучников",
+                    "position": [
+                        985,
+                        694,
+                        1030,
+                        745
+                    ]
+                },
+                "pay_fild04": {
+                    "description": "Пустыня Сограт 4",
+                    "position": [
+                        871,
+                        702,
+                        927,
+                        760
+                    ]
+                },
+                "nameless_n": {
+                    "description": "Безымянный Остров",
+                    "position": [
+                        94,
+                        698,
+                        157,
+                        760
+                    ]
+                },
+                "um_fild01": {
+                    "description": "Лес Лулука",
+                    "position": [
+                        239,
+                        776,
+                        296,
+                        834
+                    ]
+                },
+                "um_fild02": {
+                    "description": "Лес Хумга",
+                    "position": [
+                        297,
+                        776,
+                        356,
+                        834
+                    ]
+                },
+                "um_fild03": {
+                    "description": "Болото Калала",
+                    "position": [
+                        357,
+                        776,
+                        416,
+                        834
+                    ]
+                },
+                "um_fild04": {
+                    "description": "Джунгли Хумга",
+                    "position": [
+                        297,
+                        717,
+                        356,
+                        775
+                    ]
+                },
+                "umbala": {
+                    "description": "Умбала",
+                    "position": [
+                        308,
+                        660,
+                        356,
+                        716
+                    ]
+                },
+                "comodo": {
+                    "description": "Комодо",
+                    "position": [
+                        297,
+                        835,
+                        356,
+                        893
+                    ]
+                },
+                "cmd_fild01": {
+                    "description": "Лес Папучико",
+                    "position": [
+                        367,
+                        835,
+                        425,
+                        893
+                    ]
+                },
+                "cmd_fild02": {
+                    "description": "Пляж Кокомо 2",
+                    "position": [
+                        367,
+                        894,
+                        425,
+                        950
+                    ]
+                },
+                "cmd_fild03": {
+                    "description": "Болота Зенаи",
+                    "position": [
+                        426,
+                        835,
+                        483,
+                        893
+                    ]
+                },
+                "cmd_fild04": {
+                    "description": "Пляж Кокомо 4",
+                    "position": [
+                        426,
+                        894,
+                        483,
+                        950
+                    ]
+                },
+                "cmd_fild06": {
+                    "description": "Крепость Сандаруман (запад)",
+                    "position": [
+                        484,
+                        894,
+                        543,
+                        950
+                    ]
+                },
+                "cmd_fild07": {
+                    "description": "Маяк Фарос",
+                    "position": [
+                        484,
+                        951,
+                        543,
+                        1009
+                    ]
+                },
+                "cmd_fild08": {
+                    "description": "Крепость Сандаруман (восток)",
+                    "position": [
+                        544,
+                        894,
+                        602,
+                        950
+                    ]
+                },
+                "cmd_fild09": {
+                    "description": "Крепость Сандаруман (юг)",
+                    "position": [
+                        544,
+                        951,
+                        602,
+                        1009
+                    ]
+                },
+                "moc_fild07": {
+                    "description": "Пустыня Сограт 7",
+                    "position": [
+                        603,
+                        785,
+                        659,
+                        844
+                    ]
+                },
+                "moc_fild11": {
+                    "description": "Пустыня Сограт 11",
+                    "position": [
+                        660,
+                        894,
+                        717,
+                        950
+                    ]
+                },
+                "moc_fild12": {
+                    "description": "Пустыня Сограт 12",
+                    "position": [
+                        603,
+                        894,
+                        659,
+                        950
+                    ]
+                },
+                "moc_fild16": {
+                    "description": "Пустыня Сограт 16",
+                    "position": [
+                        718,
+                        939,
+                        776,
+                        996
+                    ]
+                },
+                "moc_fild17": {
+                    "description": "Пустыня Сограт 17",
+                    "position": [
+                        660,
+                        951,
+                        717,
+                        1009
+                    ]
+                },
+                "moc_fild18": {
+                    "description": "Пустыня Сограт 18",
+                    "position": [
+                        603,
+                        951,
+                        659,
+                        1009
+                    ]
+                },
+                "moc_fild19": {
+                    "description": "Сфинкс",
+                    "position": [
+                        567,
+                        849,
+                        602,
+                        881
+                    ]
+                },
+                "moc_ruins": {
+                    "description": "Руины Моррока",
+                    "position": [
+                        567,
+                        817,
+                        602,
+                        848
+                    ]
+                },
+                "morocc": {
+                    "description": "Моррок",
+                    "position": [
+                        606,
+                        845,
+                        655,
+                        893
+                    ]
+                },
+                "moc_fild02": {
+                    "description": "Пустыня Сограт 2",
+                    "position": [
+                        858,
+                        761,
+                        906,
+                        809
+                    ]
+                },
+                "moc_fild03": {
+                    "description": "Пустыня Сограт 3",
+                    "position": [
+                        883,
+                        810,
+                        935,
+                        868
+                    ]
+                },
+                "moc_fild13": {
+                    "description": "Пустыня Сограт 13",
+                    "position": [
+                        836,
+                        810,
+                        882,
+                        868
+                    ]
+                },
+                "payon": {
+                    "description": "Пайон",
+                    "position": [
+                        967,
+                        746,
+                        1013,
+                        803
+                    ]
+                },
+                "pay_fild01": {
+                    "description": "Леса Пайона 1",
+                    "position": [
+                        936,
+                        804,
+                        994,
+                        861
+                    ]
+                },
+                "pay_fild02": {
+                    "description": "Леса Пайона 2",
+                    "position": [
+                        960,
+                        869,
+                        1003,
+                        931
+                    ]
+                },
+                "pay_fild03": {
+                    "description": "Леса Пайона 3",
+                    "position": [
+                        1004,
+                        885,
+                        1058,
+                        931
+                    ]
+                },
+                "pay_fild06": {
+                    "description": "Леса Пайона 6",
+                    "position": [
+                        1004,
+                        932,
+                        1058,
+                        989
+                    ]
+                },
+                "pay_fild07": {
+                    "description": "Леса Пайона 7",
+                    "position": [
+                        995,
+                        804,
+                        1053,
+                        861
+                    ]
+                },
+                "pay_fild08": {
+                    "description": "Леса Пайона 8",
+                    "position": [
+                        1014,
+                        746,
+                        1053,
+                        803
+                    ]
+                },
+                "pay_fild09": {
+                    "description": "Леса Пайона 9",
+                    "position": [
+                        1054,
+                        746,
+                        1113,
+                        803
+                    ]
+                },
+                "pay_fild10": {
+                    "description": "Леса Пайона 10",
+                    "position": [
+                        1054,
+                        804,
+                        1113,
+                        861
+                    ]
+                },
+                "alberta": {
+                    "description": "Альберта",
+                    "position": [
+                        1059,
+                        913,
+                        1113,
+                        964
+                    ]
+                },
+                "alb2trea": {
+                    "description": "Остров",
+                    "position": [
+                        1114,
+                        920,
+                        1134,
+                        944
+                    ]
+                },
+                "tur_dun01": {
+                    "description": "Черепаший остров Эт1",
+                    "position": [
+                        1164,
+                        975,
+                        1191,
+                        1004
+                    ]
+                },
+                "malangdo": {
+                    "description": "Маландо",
+                    "position": [
+                        1158,
+                        587,
+                        1216,
+                        642
+                    ]
+                }
+            }
+        },
+        "dimensions": {
+            "description": "Новый Мир",
+            "dungeons": {
+                "ecl_tdun01": {
+                    "description": "Башня Бифрост",
+                    "position": [
+                        287,
+                        354
+                    ],
+                    "entrance": [
+                        439,
+                        333
+                    ],
+                    "maps": {
+                        "ecl_tdun01": {
+                            "description": "Башня Эклага 1"
+                        },
+                        "ecl_tdun02": {
+                            "description": "Башня Эклага 2"
+                        },
+                        "ecl_tdun03": {
+                            "description": "Башня Эклага 3"
+                        }
+                    }
+                },
+                "dic_dun01": {
+                    "description": "Подземелье Скарабея",
+                    "position": [
+                        866,
+                        753
+                    ],
+                    "entrance": [
+                        832,
+                        706
+                    ],
+                    "maps": {
+                        "dic_dun01": {
+                            "description": "Подземный проход в Камидал"
+                        },
+                        "dic_dun02": {
+                            "description": "Подземное гнездо Скарабея"
+                        },
+                        "dic_dun03": {
+                            "description": "Кошмарное Подземелье Скарабея"
+                        }
+                    }
+                },
+                "mora": {
+                    "description": "Мора",
+                    "position": [
+                        287,
+                        433
+                    ],
+                    "entrance": [
+                        436,
+                        436
+                    ],
+                    "maps": {
+                        "mora": {
+                            "description": "Мора"
+                        }
+                    }
+                },
+                "moro_cav": {
+                    "description": "Огненная Пещера",
+                    "position": [
+                        594,
+                        197
+                    ],
+                    "entrance": [
+                        446,
+                        242
+                    ],
+                    "maps": {
+                        "moro_cav": {
+                            "description": "Огненная Пещера"
+                        },
+                        "moro_vol": {
+                            "description": "Огненный Бассейн"
+                        }
+                    }
+                }
+            },
+            "maps": {
+                "eclage": {
+                    "description": "Эклаг, Лесная Деревня",
+                    "position": [
+                        392,
+                        184,
+                        480,
+                        274
+                    ]
+                },
+                "ecl_fild01": {
+                    "description": "Цветущий Край",
+                    "position": [
+                        392,
+                        275,
+                        480,
+                        363
+                    ]
+                },
+                "bif_fild02": {
+                    "description": "Мост Бифрост 2",
+                    "position": [
+                        392,
+                        365,
+                        480,
+                        453
+                    ]
+                },
+                "bif_fild01": {
+                    "description": "Мост Бифрост 1",
+                    "position": [
+                        392,
+                        456,
+                        480,
+                        543
+                    ]
+                },
+                "splendide": {
+                    "description": "Сплендид",
+                    "position": [
+                        392,
+                        544,
+                        480,
+                        633
+                    ]
+                },
+                "spl_fild01": {
+                    "description": "Просторы Сплендида 1",
+                    "position": [
+                        482,
+                        455,
+                        570,
+                        543
+                    ]
+                },
+                "spl_fild02": {
+                    "description": "Просторы Сплендида 2",
+                    "position": [
+                        482,
+                        546,
+                        570,
+                        633
+                    ]
+                },
+                "spl_fild03": {
+                    "description": "Просторы Сплендида 3",
+                    "position": [
+                        482,
+                        635,
+                        570,
+                        724
+                    ]
+                },
+                "mid_camp": {
+                    "description": "Лагерь экспедиции Мидгарда",
+                    "position": [
+                        571,
+                        546,
+                        659,
+                        633
+                    ]
+                },
+                "man_fild01": {
+                    "description": "Просторы Манука 1",
+                    "position": [
+                        661,
+                        546,
+                        749,
+                        633
+                    ]
+                },
+                "man_fild03": {
+                    "description": "Просторы Манука 3",
+                    "position": [
+                        661,
+                        636,
+                        749,
+                        724
+                    ]
+                },
+                "man_fild02": {
+                    "description": "Просторы Манука 2",
+                    "position": [
+                        752,
+                        546,
+                        839,
+                        633
+                    ]
+                },
+                "manuk": {
+                    "description": "Шахтерская деревня Манук",
+                    "position": [
+                        752,
+                        636,
+                        839,
+                        724
+                    ]
+                },
+                "dicastes02": {
+                    "description": "Просторы Плюмбельд Ёрг",
+                    "position": [
+                        977,
+                        450,
+                        1067,
+                        541
+                    ]
+                },
+                "dicastes01": {
+                    "description": "Эль Дикастес",
+                    "position": [
+                        977,
+                        543,
+                        1067,
+                        633
+                    ]
+                },
+                "dic_fild01": {
+                    "description": "Просторы Эль Дикастеса 1",
+                    "position": [
+                        977,
+                        635,
+                        1067,
+                        726
+                    ]
+                },
+                "dic_fild02": {
+                    "description": "Просторы Эль Дикастеса 2",
+                    "position": [
+                        977,
+                        728,
+                        1067,
+                        818
+                    ]
+                }
+            }
+        },
+        "Crack_of_Dimension1": {
+            "description": "Разлом Измерений",
+            "maps": {
+                "dali": {
+                    "description": "Разлом Измерений 1",
+                    "position": [
+                        276,
+                        553,
+                        437,
+                        710
+                    ]
+                },
+                "dali02": {
+                    "description": "Разлом Измерений 2",
+                    "position": [
+                        525,
+                        771,
+                        685,
+                        927
+                    ]
+                }
+            }
+        },
+        "localizing1": {
+            "description": "Путешествия 1",
+            "dungeons": {
+                "ama_dun01": {
+                    "description": "Подземелье Амацу",
+                    "position": [
+                        467,
+                        310
+                    ],
+                    "entrance": [
+                        320,
+                        313
+                    ],
+                    "maps": {
+                        "ama_dun01": {
+                            "description": "Лабиринт Татами Эт1"
+                        },
+                        "ama_dun02": {
+                            "description": "Поле боя в подземном лесу Эт2"
+                        },
+                        "ama_dun03": {
+                            "description": "Подземное святилище Амацу Эт3"
+                        }
+                    }
+                },
+                "gon_dun01": {
+                    "description": "Подземелье Гонрюна",
+                    "position": [
+                        837,
+                        70
+                    ],
+                    "entrance": [
+                        958,
+                        227
+                    ],
+                    "maps": {
+                        "gon_dun01": {
+                            "description": "Святилище королевы Гонрюна Эт1"
+                        }
+                    }
+                },
+                "gon_dun03": {
+                    "description": "Подземелье Гонрюна",
+                    "position": [
+                        1196,
+                        217
+                    ],
+                    "entrance": [
+                        1097,
+                        136
+                    ],
+                    "maps": {
+                        "gon_dun03": {
+                            "description": "Аркадия Эт3"
+                        }
+                    }
+                },
+                "lou_dun02": {
+                    "description": "Подземелье Лоянг",
+                    "position": [
+                        117,
+                        777
+                    ],
+                    "entrance": [
+                        201,
+                        728
+                    ],
+                    "maps": {
+                        "lou_dun02": {
+                            "description": "Королевская гробница Эт2"
+                        },
+                        "lou_dun03": {
+                            "description": "Дворец Ин Ян"
+                        }
+                    }
+                },
+                "ayo_dun01": {
+                    "description": "Древний храм Айотаи",
+                    "position": [
+                        1095,
+                        796
+                    ],
+                    "entrance": [
+                        953,
+                        793
+                    ],
+                    "maps": {
+                        "ayo_dun01": {
+                            "description": "Лабиринт древней святыни"
+                        },
+                        "ayo_dun02": {
+                            "description": "Внтури древней святыни"
+                        }
+                    }
+                }
+            },
+            "maps": {
+                "amatsu": {
+                    "description": "Амацу",
+                    "position": [
+                        282,
+                        258,
+                        366,
+                        343
+                    ]
+                },
+                "ama_fild01": {
+                    "description": "Просторы Амацу",
+                    "position": [
+                        334,
+                        167,
+                        417,
+                        251
+                    ]
+                },
+                "gonryun": {
+                    "description": "Гонрюн, остров отшельников",
+                    "position": [
+                        907,
+                        172,
+                        991,
+                        255
+                    ]
+                },
+                "gon_fild01": {
+                    "description": "Просторы Гонрюна",
+                    "position": [
+                        912,
+                        270,
+                        996,
+                        353
+                    ]
+                },
+                "gon_dun02": {
+                    "description": "Доска для игры в го Эт2",
+                    "position": [
+                        1031,
+                        102,
+                        1115,
+                        185
+                    ]
+                },
+                "louyang": {
+                    "description": "Лоянг, высокогорье",
+                    "position": [
+                        277,
+                        675,
+                        361,
+                        760
+                    ]
+                },
+                "lou_fild01": {
+                    "description": "Просторы Лоянга",
+                    "position": [
+                        277,
+                        770,
+                        361,
+                        854
+                    ]
+                },
+                "lou_dun01": {
+                    "description": "Королевская гробница",
+                    "position": [
+                        179,
+                        672,
+                        262,
+                        757
+                    ]
+                },
+                "ayothaya": {
+                    "description": "Айотая",
+                    "position": [
+                        829,
+                        727,
+                        912,
+                        810
+                    ]
+                },
+                "ayo_fild01": {
+                    "description": "Просторы Айотаи 1",
+                    "position": [
+                        921,
+                        736,
+                        1005,
+                        820
+                    ]
+                }
+            }
+        },
+        "localizing2": {
+            "description": "Путешествия 2",
+            "dungeons": {
+                "bra_dun01": {
+                    "description": "Подземелье Бразилиса",
+                    "position": [
+                        1168,
+                        263
+                    ],
+                    "entrance": [
+                        1053,
+                        145
+                    ],
+                    "maps": {
+                        "bra_dun01": {
+                            "description": "Подземелья Бразилиса Эт1"
+                        },
+                        "bra_dun02": {
+                            "description": "Подземелья Бразилиса Эт2"
+                        }
+                    }
+                },
+                "dew_dun02": {
+                    "description": "Подземелье Деваты",
+                    "position": [
+                        230,
+                        568
+                    ],
+                    "entrance": [
+                        68,
+                        744
+                    ],
+                    "maps": {
+                        "dew_dun02": {
+                            "description": "Пещера Тина Грас"
+                        }
+                    }
+                },
+                "ma_dun01": {
+                    "description": "Больница Бангунгота",
+                    "position": [
+                        733,
+                        900
+                    ],
+                    "entrance": [
+                        880,
+                        964
+                    ],
+                    "maps": {
+                        "ma_dun01": {
+                            "description": "Больница Бангунгота 1"
+                        }
+                    }
+                }
+            },
+            "maps": {
+                "moscovia": {
+                    "description": "Московия",
+                    "position": [
+                        395,
+                        334,
+                        501,
+                        440
+                    ]
+                },
+                "mosk_fild02": {
+                    "description": "Окрестности Московии Эт2",
+                    "position": [
+                        189,
+                        301,
+                        272,
+                        386
+                    ]
+                },
+                "mosk_dun01": {
+                    "description": "Лесная опушка",
+                    "position": [
+                        186,
+                        208,
+                        270,
+                        293
+                    ]
+                },
+                "mosk_dun02": {
+                    "description": "Тёмный лес",
+                    "position": [
+                        209,
+                        113,
+                        292,
+                        197
+                    ]
+                },
+                "mosk_dun03": {
+                    "description": "Дремучий лес",
+                    "position": [
+                        307,
+                        129,
+                        391,
+                        212
+                    ]
+                },
+                "brasilis": {
+                    "description": "Бразилис",
+                    "position": [
+                        925,
+                        257,
+                        1009,
+                        342
+                    ]
+                },
+                "bra_fild01": {
+                    "description": "Просторы Бразилиса",
+                    "position": [
+                        1000,
+                        113,
+                        1084,
+                        197
+                    ]
+                },
+                "dewata": {
+                    "description": "Девата",
+                    "position": [
+                        234,
+                        714,
+                        317,
+                        797
+                    ]
+                },
+                "dew_fild01": {
+                    "description": "Просторы Деваты, Племенная деревня",
+                    "position": [
+                        39,
+                        670,
+                        122,
+                        754
+                    ]
+                },
+                "dew_dun01": {
+                    "description": "Вулкан Каракатау",
+                    "position": [
+                        339,
+                        839,
+                        422,
+                        923
+                    ]
+                },
+                "malaya": {
+                    "description": "Малайя",
+                    "position": [
+                        834,
+                        886,
+                        917,
+                        970
+                    ]
+                },
+                "ma_fild01": {
+                    "description": "Барьо Махивага",
+                    "position": [
+                        957,
+                        812,
+                        1041,
+                        897
+                    ]
+                },
+                "ma_fild02": {
+                    "description": "Лес",
+                    "position": [
+                        947,
+                        715,
+                        1032,
+                        799
+                    ]
+                },
+                "ma_scene01": {
+                    "description": "Озеро Баконава",
+                    "position": [
+                        1077,
+                        603,
+                        1161,
+                        687
+                    ]
+                }
+            }
+        },
+        "Doram": {
+            "description": "Па-Ста",
+            "dungeons": {
+                "lasa_dun01": {
+                    "description": "Драконье Гнездо",
+                    "position": [
+                        1024,
+                        728
+                    ],
+                    "entrance": [
+                        1110,
+                        545
+                    ],
+                    "maps": {
+                        "lasa_dun01": {
+                            "description": "Драконье Гнездо 1"
+                        },
+                        "lasa_dun02": {
+                            "description": "Драконье Гнездо 2"
+                        },
+                        "lasa_dun03": {
+                            "description": "Драконье Гнездо 3"
+                        }
+                    }
+                }
+            },
+            "maps": {
+                "lasagna": {
+                    "description": "Лазанья, портовый город",
+                    "position": [
+                        401,
+                        375,
+                        576,
+                        547
+                    ]
+                },
+                "lasa_fild01": {
+                    "description": "Просторы Равиоли, пограничный пост",
+                    "position": [
+                        404,
+                        704,
+                        580,
+                        875
+                    ]
+                },
+                "lasa_fild02": {
+                    "description": "Лес Равиоли",
+                    "position": [
+                        1027,
+                        437,
+                        1202,
+                        609
+                    ]
+                }
+            }
+        }
+    }
+}

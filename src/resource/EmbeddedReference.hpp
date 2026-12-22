@@ -51,6 +51,15 @@ const ShopItem* shopItems(std::size_t& n);
 // xs, ys: the map's size in cells (server map cache; 0 = unknown), to place a warp cell inside the box.
 struct WorldTile { const char* map; std::int16_t l, t, w, h; std::int16_t xs, ys; };
 const WorldTile* worldSheet(std::size_t& n, int& w, int& h);
+// The world map's sheets (tools/gen_world_atlas.py): 0 = Midgard (the minimap sheet above, no boxes here), then the
+// game's other sheets (Another Dimension, Overseas I/II) with each map's box in the 1280x1024 sheet image's pixels
+struct AtlasBox { const char* map; std::int16_t l, t, r, b; };
+struct AtlasSheet { const char* title; const char* image; const AtlasBox* boxes; std::uint16_t nBoxes; };
+const AtlasSheet* atlasSheets(std::size_t& n);
+// The dungeon list: a dungeon's floors, the sheet it is on and its entrance there (-1: Midgard, from the warps)
+struct AtlasFloor { const char* map; const char* name; };
+struct DungeonGroup { const char* name; std::int8_t sheet; std::int16_t ex, ey; const AtlasFloor* floors; std::uint8_t nFloors; };
+const DungeonGroup* dungeonGroups(std::size_t& n);
 const Npc* npcs(std::size_t& n);
 const Warp* warps(std::size_t& n);
 // attr_fix: damage % of an attack element on a defense element of level 1..4 (elements 0..9)

@@ -1,0 +1,754 @@
+{
+ "names": {
+  "mosk_que": "Mosk Que",
+  "new_zone03": "New Zone03",
+  "job_thief1": "Job Thief1",
+  "job_sword1": "Job Sword1",
+  "job_monk": "Job Monk",
+  "sec_in02": "Sec In02",
+  "prontera": "Prontera",
+  "geffen": "Geffen",
+  "izlude": "Izlude",
+  "payon": "Payon",
+  "payon_in02": "Payon In02",
+  "alberta": "Alberta",
+  "morocc": "Morroc",
+  "comodo": "Comodo",
+  "yuno": "Yuno",
+  "aldebaran": "Al De Baran",
+  "umbala": "Umbala",
+  "amatsu": "Amatsu",
+  "gonryun": "Gonryun",
+  "louyang": "Louyang",
+  "ayothaya": "Ayothaya",
+  "einbroch": "Einbroch",
+  "einbech": "Einbech",
+  "lighthalzen": "Lighthalzen",
+  "xmas": "Lutie (Xmas)",
+  "hugel": "Hugel",
+  "pvp_n_8-1": "Pvp N 8-1",
+  "pvp_n_8-2": "Pvp N 8-2",
+  "pvp_n_8-3": "Pvp N 8-3",
+  "pvp_n_8-4": "Pvp N 8-4",
+  "pvp_n_8-5": "Pvp N 8-5",
+  "ama_fild01": "Amatsu Field 1",
+  "ayo_fild01": "Ayothaya Field 1",
+  "ayo_fild02": "Ayothaya Field 2",
+  "cmd_fild01": "Comodo Field 1",
+  "cmd_fild02": "Comodo Field 2",
+  "cmd_fild03": "Comodo Field 3",
+  "cmd_fild04": "Comodo Field 4",
+  "cmd_fild05": "Comodo Field 5",
+  "cmd_fild06": "Comodo Field 6",
+  "cmd_fild07": "Comodo Field 7",
+  "cmd_fild08": "Comodo Field 8",
+  "cmd_fild09": "Comodo Field 9",
+  "ein_fild01": "Einbroch Field 1",
+  "ein_fild02": "Einbroch Field 2",
+  "ein_fild03": "Einbroch Field 3",
+  "ein_fild04": "Einbroch Field 4",
+  "ein_fild05": "Einbroch Field 5",
+  "ein_fild06": "Einbroch Field 6",
+  "ein_fild07": "Einbroch Field 7",
+  "ein_fild08": "Einbroch Field 8",
+  "ein_fild09": "Einbroch Field 9",
+  "ein_fild10": "Einbroch Field 10",
+  "gef_fild00": "Geffen Field ",
+  "gef_fild01": "Geffen Field 1",
+  "gef_fild02": "Geffen Field 2",
+  "gef_fild03": "Geffen Field 3",
+  "gef_fild04": "Geffen Field 4",
+  "gef_fild05": "Geffen Field 5",
+  "gef_fild06": "Geffen Field 6",
+  "gef_fild07": "Geffen Field 7",
+  "gef_fild08": "Geffen Field 8",
+  "gef_fild09": "Geffen Field 9",
+  "gef_fild10": "Geffen Field 10",
+  "gef_fild11": "Geffen Field 11",
+  "gef_fild12": "Geffen Field 12",
+  "gef_fild13": "Geffen Field 13",
+  "gef_fild14": "Geffen Field 14",
+  "gon_fild01": "Gonryun Field 1",
+  "hu_fild01": "Hugel Field 1",
+  "hu_fild02": "Hugel Field 2",
+  "hu_fild03": "Hugel Field 3",
+  "hu_fild04": "Hugel Field 4",
+  "hu_fild05": "Hugel Field 5",
+  "hu_fild06": "Hugel Field 6",
+  "hu_fild07": "Hugel Field 7",
+  "jawaii": "Jawaii",
+  "jawaii_in": "Jawaii In",
+  "lhz_fild01": "Lighthalzen Field 1",
+  "lhz_fild02": "Lighthalzen Field 2",
+  "lhz_fild03": "Lighthalzen Field 3",
+  "lou_fild01": "Lou Field 1",
+  "xmas_fild01": "Lutie Field 1",
+  "mjolnir_01": "Mjolnir Field 1",
+  "mjolnir_02": "Mjolnir Field 2",
+  "mjolnir_03": "Mjolnir Field 3",
+  "mjolnir_04": "Mjolnir Field 4",
+  "mjolnir_05": "Mjolnir Field 5",
+  "mjolnir_06": "Mjolnir Field 6",
+  "mjolnir_07": "Mjolnir Field 7",
+  "mjolnir_08": "Mjolnir Field 8",
+  "mjolnir_09": "Mjolnir Field 9",
+  "mjolnir_10": "Mjolnir Field 10",
+  "mjolnir_11": "Mjolnir Field 11",
+  "mjolnir_12": "Mjolnir Field 12",
+  "moc_fild01": "Morroc Field 1",
+  "moc_fild02": "Morroc Field 2",
+  "moc_fild03": "Morroc Field 3",
+  "moc_fild04": "Morroc Field 4",
+  "moc_fild05": "Morroc Field 5",
+  "moc_fild06": "Morroc Field 6",
+  "moc_fild07": "Morroc Field 7",
+  "moc_fild08": "Morroc Field 8",
+  "moc_fild09": "Morroc Field 9",
+  "moc_fild10": "Morroc Field 10",
+  "moc_fild11": "Morroc Field 11",
+  "moc_fild12": "Morroc Field 12",
+  "moc_fild13": "Morroc Field 13",
+  "moc_fild14": "Morroc Field 14",
+  "moc_fild15": "Morroc Field 15",
+  "moc_fild16": "Morroc Field 16",
+  "moc_fild17": "Morroc Field 17",
+  "moc_fild18": "Morroc Field 18",
+  "moc_fild20": "Morroc Field 20",
+  "mosk_fild02": "Mosk Field 2",
+  "niflheim": "Niflheim",
+  "nif_fild01": "Niflheim Field 1",
+  "nif_fild02": "Niflheim Field 2",
+  "pay_fild01": "Payon Field 1",
+  "pay_fild02": "Payon Field 2",
+  "pay_fild03": "Payon Field 3",
+  "pay_fild04": "Payon Field 4",
+  "pay_fild05": "Payon Field 5",
+  "pay_fild06": "Payon Field 6",
+  "pay_fild07": "Payon Field 7",
+  "pay_fild08": "Payon Field 8",
+  "pay_fild09": "Payon Field 9",
+  "pay_fild10": "Payon Field 10",
+  "pay_fild11": "Payon Field 11",
+  "prt_fild00": "Prontera Field ",
+  "prt_fild01": "Prontera Field 1",
+  "prt_fild02": "Prontera Field 2",
+  "prt_fild03": "Prontera Field 3",
+  "prt_fild04": "Prontera Field 4",
+  "prt_fild05": "Prontera Field 5",
+  "prt_fild06": "Prontera Field 6",
+  "prt_fild07": "Prontera Field 7",
+  "prt_fild08": "Prontera Field 8",
+  "prt_fild09": "Prontera Field 9",
+  "prt_fild10": "Prontera Field 10",
+  "prt_fild11": "Prontera Field 11",
+  "ra_fild01": "Ra Field 1",
+  "ra_fild02": "Ra Field 2",
+  "ra_fild03": "Ra Field 3",
+  "ra_fild04": "Ra Field 4",
+  "ra_fild05": "Ra Field 5",
+  "ra_fild06": "Ra Field 6",
+  "ra_fild07": "Ra Field 7",
+  "ra_fild08": "Ra Field 8",
+  "ra_fild09": "Ra Field 9",
+  "ra_fild10": "Ra Field 10",
+  "ra_fild11": "Ra Field 11",
+  "ra_fild12": "Ra Field 12",
+  "ra_fild13": "Ra Field 13",
+  "um_fild01": "Umbala Field 1",
+  "um_fild02": "Umbala Field 2",
+  "um_fild03": "Umbala Field 3",
+  "um_fild04": "Umbala Field 4",
+  "ve_fild01": "Ve Field 1",
+  "ve_fild02": "Ve Field 2",
+  "ve_fild03": "Ve Field 3",
+  "ve_fild04": "Ve Field 4",
+  "ve_fild05": "Ve Field 5",
+  "ve_fild06": "Ve Field 6",
+  "ve_fild07": "Ve Field 7",
+  "yuno_fild01": "Yuno Field 1",
+  "yuno_fild02": "Yuno Field 2",
+  "yuno_fild03": "Yuno Field 3",
+  "yuno_fild04": "Yuno Field 4",
+  "yuno_fild05": "Yuno Field 5",
+  "yuno_fild06": "Yuno Field 6",
+  "yuno_fild07": "Yuno Field 7",
+  "yuno_fild08": "Yuno Field 8",
+  "yuno_fild09": "Yuno Field 9",
+  "yuno_fild10": "Yuno Field 10",
+  "yuno_fild11": "Yuno Field 11",
+  "yuno_fild12": "Yuno Field 12",
+  "bif_fild01": "Bif Field 1",
+  "bif_fild02": "Bif Field 2",
+  "bra_fild01": "Bra Field 1",
+  "dew_fild01": "Dew Field 1",
+  "dic_fild01": "Dic Field 1",
+  "dic_fild02": "Dic Field 2",
+  "ecl_fild01": "Ecl Field 1",
+  "ma_fild01": "Ma Field 1",
+  "ma_fild02": "Ma Field 2",
+  "man_fild01": "Man Field 1",
+  "man_fild02": "Man Field 2",
+  "man_fild03": "Man Field 3",
+  "spl_fild01": "Spl Field 1",
+  "spl_fild02": "Spl Field 2",
+  "spl_fild03": "Spl Field 3",
+  "nameless_n": "Nameless N",
+  "abbey01": "Abbey01",
+  "abbey02": "Abbey02",
+  "abbey03": "Abbey03",
+  "abyss_01": "Abyss Lake 01",
+  "abyss_02": "Abyss Lake 02",
+  "abyss_03": "Abyss Lake 03",
+  "alde_dun01": "Al De Baran Clock Tower 01",
+  "alde_dun02": "Al De Baran Clock Tower 02",
+  "alde_dun03": "Al De Baran Clock Tower 03",
+  "alde_dun04": "Al De Baran Clock Tower 04",
+  "ama_dun01": "Amatsu Dungeon 01",
+  "ama_dun02": "Amatsu Dungeon 02",
+  "ama_dun03": "Amatsu Dungeon 03",
+  "anthell01": "Ant Hell 01",
+  "anthell02": "Ant Hell 02",
+  "ayo_dun01": "Ayothaya Dungeon 01",
+  "ayo_dun02": "Ayothaya Dungeon 02",
+  "beach_dun": "Beach Dun",
+  "beach_dun2": "Beach Dun2",
+  "beach_dun3": "Beach Dun3",
+  "c_tower1": "Clock Tower 1",
+  "c_tower2": "Clock Tower 2",
+  "c_tower3": "Clock Tower 3",
+  "c_tower4": "Clock Tower 4",
+  "ein_dun01": "Einbroch Dungeon 01",
+  "ein_dun02": "Einbroch Dungeon 02",
+  "gef_dun00": "Geffen Dungeon 00",
+  "gef_dun01": "Geffen Dungeon 01",
+  "gef_dun02": "Geffen Dungeon 02",
+  "gef_dun03": "Geffen Dungeon 03",
+  "gefenia01": "Gefenia01",
+  "gefenia02": "Gefenia02",
+  "gefenia03": "Gefenia03",
+  "gefenia04": "Gefenia04",
+  "gl_cas01": "Glast Heim cas01",
+  "gl_cas02": "Glast Heim cas02",
+  "gl_in01": "Glast Heim in01",
+  "gl_prison": "Glast Heim prison",
+  "gl_prison1": "Glast Heim prison1",
+  "glast_01": "Glast Heim 01",
+  "gl_church": "Glast Heim church",
+  "gl_chyard": "Glast Heim chyard",
+  "gl_sew01": "Glast Heim sew01",
+  "gl_sew02": "Glast Heim sew02",
+  "gl_sew03": "Glast Heim sew03",
+  "gl_sew04": "Glast Heim sew04",
+  "gl_step": "Glast Heim step",
+  "gl_knt01": "Glast Heim knt01",
+  "gl_knt02": "Glast Heim knt02",
+  "gl_dun01": "Glast Heim dun01",
+  "gl_dun02": "Glast Heim dun02",
+  "gld_dun01": "Guild Dungeon 01",
+  "gld_dun02": "Guild Dungeon 02",
+  "gld_dun03": "Guild Dungeon 03",
+  "gld_dun04": "Guild Dungeon 04",
+  "schg_dun01": "Schg Dun01",
+  "arug_dun01": "Arug Dun01",
+  "pay_d03_i": "Pay D03 I",
+  "gef_d01_i": "Gef D01 I",
+  "gon_dun01": "Gonryun Dungeon 01",
+  "gon_dun02": "Gonryun Dungeon 02",
+  "gon_dun03": "Gonryun Dungeon 03",
+  "ice_dun01": "Ice Dun01",
+  "ice_dun02": "Ice Dun02",
+  "ice_dun03": "Ice Dun03",
+  "in_sphinx1": "Sphinx 1",
+  "in_sphinx2": "Sphinx 2",
+  "in_sphinx3": "Sphinx 3",
+  "in_sphinx4": "Sphinx 4",
+  "in_sphinx5": "Sphinx 5",
+  "iz_dun00": "Sunken Ship 00",
+  "iz_dun01": "Sunken Ship 01",
+  "iz_dun02": "Sunken Ship 02",
+  "iz_dun03": "Sunken Ship 03",
+  "iz_dun04": "Sunken Ship 04",
+  "juperos_01": "Juperos 01",
+  "juperos_02": "Juperos 02",
+  "jupe_core": "Jupe Core",
+  "kh_kiehl01": "Kh Kiehl01",
+  "kh_dun01": "Kh Dun01",
+  "kh_dun02": "Kh Dun02",
+  "lhz_dun01": "Lighthalzen Bio Lab 01",
+  "lhz_dun02": "Lighthalzen Bio Lab 02",
+  "lhz_dun03": "Lighthalzen Bio Lab 03",
+  "lou_dun01": "Louyang Dungeon 01",
+  "lou_dun02": "Louyang Dungeon 02",
+  "lou_dun03": "Louyang Dungeon 03",
+  "mag_dun01": "Mag Dun01",
+  "mag_dun02": "Mag Dun02",
+  "mjo_dun01": "Mjolnir Dead Pit 01",
+  "mjo_dun02": "Mjolnir Dead Pit 02",
+  "mjo_dun03": "Mjolnir Dead Pit 03",
+  "moc_pryd01": "Pyramids 01",
+  "moc_pryd02": "Pyramids 02",
+  "moc_pryd03": "Pyramids 03",
+  "moc_pryd04": "Pyramids 04",
+  "moc_pryd05": "Pyramids 05",
+  "moc_pryd06": "Pyramids 06",
+  "mosk_dun01": "Mosk Dun01",
+  "mosk_dun02": "Mosk Dun02",
+  "mosk_dun03": "Mosk Dun03",
+  "odin_tem01": "Odin Temple tem01",
+  "odin_tem02": "Odin Temple tem02",
+  "odin_tem03": "Odin Temple tem03",
+  "orcsdun01": "Orcsdun01",
+  "orcsdun02": "Orcsdun02",
+  "pay_dun00": "Payon Dungeon 00",
+  "pay_dun01": "Payon Dungeon 01",
+  "pay_dun02": "Payon Dungeon 02",
+  "pay_dun03": "Payon Dungeon 03",
+  "pay_dun04": "Payon Dungeon 04",
+  "prt_maze01": "Prontera Maze 01",
+  "prt_maze02": "Prontera Maze 02",
+  "prt_maze03": "Prontera Maze 03",
+  "prt_sewb1": "Prontera Sewers 1",
+  "prt_sewb2": "Prontera Sewers 2",
+  "prt_sewb3": "Prontera Sewers 3",
+  "prt_sewb4": "Prontera Sewers 4",
+  "ra_san01": "Ra San01",
+  "ra_san02": "Ra San02",
+  "ra_san03": "Ra San03",
+  "ra_san04": "Ra San04",
+  "ra_san05": "Ra San05",
+  "tha_t01": "Tha T01",
+  "tha_t02": "Tha T02",
+  "tha_t03": "Tha T03",
+  "tha_t04": "Tha T04",
+  "tha_t05": "Tha T05",
+  "tha_t06": "Tha T06",
+  "tha_t07": "Tha T07",
+  "tha_t08": "Tha T08",
+  "tha_t09": "Tha T09",
+  "tha_t10": "Tha T10",
+  "tha_t11": "Tha T11",
+  "tha_t12": "Tha T12",
+  "thor_v01": "Thor Volcano 01",
+  "thor_v02": "Thor Volcano 02",
+  "thor_v03": "Thor Volcano 03",
+  "treasure01": "Treasure Island 01",
+  "treasure02": "Treasure Island 02",
+  "tur_dun01": "Tur Dun01",
+  "tur_dun02": "Tur Dun02",
+  "tur_dun03": "Tur Dun03",
+  "tur_dun04": "Tur Dun04",
+  "tur_dun05": "Tur Dun05",
+  "um_dun01": "Um Dun01",
+  "um_dun02": "Um Dun02",
+  "xmas_dun01": "Xmas Dun01",
+  "xmas_dun02": "Xmas Dun02",
+  "yggdrasil01": "Yggdrasil01",
+  "bossnia_01": "Bossnia 01",
+  "bossnia_02": "Bossnia 02",
+  "bossnia_03": "Bossnia 03",
+  "bossnia_04": "Bossnia 04",
+  "bra_dun01": "Bra Dun01",
+  "bra_dun02": "Bra Dun02",
+  "dew_dun01": "Dew Dun01",
+  "dew_dun02": "Dew Dun02",
+  "dic_dun01": "Dic Dun01",
+  "dic_dun02": "Dic Dun02",
+  "dic_dun03": "Dic Dun03",
+  "ecl_tdun01": "Ecl Tdun01",
+  "ecl_tdun02": "Ecl Tdun02",
+  "ecl_tdun03": "Ecl Tdun03",
+  "ma_dun01": "Ma Dun01",
+  "mal_dun01": "Mal Dun01",
+  "prt_fild": "Prontera Field",
+  "gef_fild": "Geffen Field",
+  "pay_fild": "Payon Field",
+  "moc_fild": "Morroc Field",
+  "mjolnir": "Mjolnir Field",
+  "cmd_fild": "Comodo Field",
+  "izlu2dun": "Izlude",
+  "gld_dun": "Guild Dungeon",
+  "moscovia": "Moscovia",
+  "rachel": "Rachel",
+  "veins": "Veins",
+  "brasilis": "Brasilis",
+  "dewata": "Dewata",
+  "malaya": "Port Malaya",
+  "malangdo": "Malangdo",
+  "mora": "Mora",
+  "dicastes01": "El Dicastes",
+  "splendide": "Splendide",
+  "manuk": "Manuk",
+  "mid_camp": "Midgard Camp",
+  "eclage": "Eclage"
+ },
+ "dungeons": [
+  {
+   "name": "Abyss Lake Dungeon",
+   "maps": [
+    "abyss_01",
+    "abyss_02",
+    "abyss_03"
+   ]
+  },
+  {
+   "name": "Amatsu Dungeon",
+   "maps": [
+    "ama_dun01",
+    "ama_dun02",
+    "ama_dun03"
+   ]
+  },
+  {
+   "name": "Ant Hell",
+   "maps": [
+    "anthell01",
+    "anthell02"
+   ]
+  },
+  {
+   "name": "Ayothaya Dungeon",
+   "maps": [
+    "ayo_dun01",
+    "ayo_dun02"
+   ]
+  },
+  {
+   "name": "Byalan Island Dungeon",
+   "maps": [
+    "iz_dun00",
+    "iz_dun01",
+    "iz_dun02",
+    "iz_dun03",
+    "iz_dun04"
+   ]
+  },
+  {
+   "name": "Clock Tower",
+   "maps": [
+    "c_tower1",
+    "c_tower2",
+    "c_tower3",
+    "c_tower4"
+   ]
+  },
+  {
+   "name": "Clock Tower Basement",
+   "maps": [
+    "alde_dun01",
+    "alde_dun02",
+    "alde_dun03",
+    "alde_dun04"
+   ]
+  },
+  {
+   "name": "Comodo Beach Dungeon",
+   "maps": [
+    "beach_dun",
+    "beach_dun2",
+    "beach_dun3"
+   ]
+  },
+  {
+   "name": "Einbech Dungeon",
+   "maps": [
+    "ein_dun01",
+    "ein_dun02"
+   ]
+  },
+  {
+   "name": "Geffen Dungeon",
+   "maps": [
+    "gef_dun00",
+    "gef_dun01",
+    "gef_dun02",
+    "gef_dun03"
+   ]
+  },
+  {
+   "name": "Guild Dungeon",
+   "maps": [
+    "gld_dun01",
+    "gld_dun02",
+    "gld_dun03",
+    "gld_dun04"
+   ]
+  },
+  {
+   "name": "Ice Cave",
+   "maps": [
+    "ice_dun01",
+    "ice_dun02",
+    "ice_dun03"
+   ]
+  },
+  {
+   "name": "Juperos",
+   "maps": [
+    "juperos_01",
+    "juperos_02"
+   ]
+  },
+  {
+   "name": "Kiel Hyre Dungeon",
+   "maps": [
+    "kh_dun01",
+    "kh_dun02"
+   ]
+  },
+  {
+   "name": "Kunlun Dungeon",
+   "maps": [
+    "gon_dun01",
+    "gon_dun02",
+    "gon_dun03"
+   ]
+  },
+  {
+   "name": "Les Forest",
+   "maps": [
+    "mosk_dun01",
+    "mosk_dun02",
+    "mosk_dun03"
+   ]
+  },
+  {
+   "name": "Louyang Dungeon",
+   "maps": [
+    "lou_dun01",
+    "lou_dun02",
+    "lou_dun03"
+   ]
+  },
+  {
+   "name": "Magma Dungeon",
+   "maps": [
+    "mag_dun01",
+    "mag_dun02"
+   ]
+  },
+  {
+   "name": "Mjolnir Dead Pit",
+   "maps": [
+    "mjo_dun01",
+    "mjo_dun02",
+    "mjo_dun03"
+   ]
+  },
+  {
+   "name": "Odin Temple",
+   "maps": [
+    "odin_tem01",
+    "odin_tem02",
+    "odin_tem03"
+   ]
+  },
+  {
+   "name": "Payon Cave",
+   "maps": [
+    "pay_dun00",
+    "pay_dun01",
+    "pay_dun02",
+    "pay_dun03",
+    "pay_dun04"
+   ]
+  },
+  {
+   "name": "Prontera Culvert",
+   "maps": [
+    "prt_sewb1",
+    "prt_sewb2",
+    "prt_sewb3",
+    "prt_sewb4"
+   ]
+  },
+  {
+   "name": "Prontera Maze",
+   "maps": [
+    "prt_maze01",
+    "prt_maze02",
+    "prt_maze03"
+   ]
+  },
+  {
+   "name": "Pyramids",
+   "maps": [
+    "moc_pryd01",
+    "moc_pryd02",
+    "moc_pryd03",
+    "moc_pryd04",
+    "moc_pryd05",
+    "moc_pryd06"
+   ]
+  },
+  {
+   "name": "Somatology Laboratory",
+   "maps": [
+    "lhz_dun01",
+    "lhz_dun02",
+    "lhz_dun03"
+   ]
+  },
+  {
+   "name": "Sphinx",
+   "maps": [
+    "in_sphinx1",
+    "in_sphinx2",
+    "in_sphinx3",
+    "in_sphinx4",
+    "in_sphinx5"
+   ]
+  },
+  {
+   "name": "Thor Volcano",
+   "maps": [
+    "thor_v01",
+    "thor_v02",
+    "thor_v03"
+   ]
+  },
+  {
+   "name": "Toy Factory",
+   "maps": [
+    "xmas_dun01",
+    "xmas_dun02"
+   ]
+  },
+  {
+   "name": "Treasure Island",
+   "maps": [
+    "treasure01",
+    "treasure02"
+   ]
+  },
+  {
+   "name": "Turtle Island Dungeon",
+   "maps": [
+    "tur_dun01",
+    "tur_dun02",
+    "tur_dun03",
+    "tur_dun04",
+    "tur_dun05"
+   ]
+  },
+  {
+   "name": "Umbala Dungeon",
+   "maps": [
+    "um_dun01",
+    "um_dun02"
+   ]
+  },
+  {
+   "name": "arug_dun",
+   "maps": [
+    "arug_dun01"
+   ]
+  },
+  {
+   "name": "bra_dun",
+   "maps": [
+    "bra_dun01",
+    "bra_dun02"
+   ]
+  },
+  {
+   "name": "dew_dun",
+   "maps": [
+    "dew_dun01",
+    "dew_dun02"
+   ]
+  },
+  {
+   "name": "dic_dun",
+   "maps": [
+    "dic_dun01",
+    "dic_dun02",
+    "dic_dun03"
+   ]
+  },
+  {
+   "name": "gl_cas",
+   "maps": [
+    "gl_cas01",
+    "gl_cas02"
+   ]
+  },
+  {
+   "name": "gl_church",
+   "maps": [
+    "gl_church"
+   ]
+  },
+  {
+   "name": "gl_chyard",
+   "maps": [
+    "gl_chyard"
+   ]
+  },
+  {
+   "name": "gl_dun",
+   "maps": [
+    "gl_dun01",
+    "gl_dun02"
+   ]
+  },
+  {
+   "name": "gl_in",
+   "maps": [
+    "gl_in01"
+   ]
+  },
+  {
+   "name": "gl_knt",
+   "maps": [
+    "gl_knt01",
+    "gl_knt02"
+   ]
+  },
+  {
+   "name": "gl_prison",
+   "maps": [
+    "gl_prison",
+    "gl_prison1"
+   ]
+  },
+  {
+   "name": "gl_sew",
+   "maps": [
+    "gl_sew01",
+    "gl_sew02",
+    "gl_sew03",
+    "gl_sew04"
+   ]
+  },
+  {
+   "name": "gl_step",
+   "maps": [
+    "gl_step"
+   ]
+  },
+  {
+   "name": "glast",
+   "maps": [
+    "glast_01"
+   ]
+  },
+  {
+   "name": "ma_dun",
+   "maps": [
+    "ma_dun01"
+   ]
+  },
+  {
+   "name": "mal_dun",
+   "maps": [
+    "mal_dun01"
+   ]
+  },
+  {
+   "name": "schg_dun",
+   "maps": [
+    "schg_dun01"
+   ]
+  }
+ ]
+}

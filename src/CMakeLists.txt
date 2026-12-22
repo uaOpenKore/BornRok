@@ -96,6 +96,7 @@ if(ZLIB_FOUND)
     resource/EmbeddedReference.cpp
     resource/EmbeddedSkillTree.cpp
     resource/EmbeddedWorldSheet.cpp
+    resource/EmbeddedWorldAtlas.cpp
     resource/LuaTables.cpp
     resource/GrfData.cpp
     resource/CardIllust.cpp

@@ -29021,6 +29021,265 @@ void GameScene::render(Application& app) {
                     if (!anyN) line("  " + T("none"), dim);
                 }
             } else if (refTab_ == 4) {
+                // the search lights the maps a matching monster lives on too (S. 19.12), not only the maps' names
+                static std::string mobMapsFor;
+                static std::unordered_set<std::string> mobMaps;
+                if (mobMapsFor != q) {
+                    mobMapsFor = q;
+                    mobMaps.clear();
+                    if (q.size() >= 2 || qid)
+                        for (std::size_t i = 0; i < nMob; ++i) {
+                            if (!(qid && kM[i].id == qid) && lowerA(kM[i].name).find(q) == std::string::npos) continue;
+                            for (int k = 0; k < kM[i].spawnN; ++k) mobMaps.insert(ref::spawns()[kM[i].spawn0 + k].map);
+                        }
+                }
+                const auto matches = [&](const std::string& map) {
+                    return !q.empty() && (lowerA(map).find(q) != std::string::npos || mobMaps.count(map));
+                };
+                // the hovered map's tooltip: its line, then every monster on it as a table -- name, level, how many
+                // (S. 19.12); a monster the search matches in gold
+                const auto mapTip = [&](const std::string& head, const std::string& map) {
+                    struct Row { const ref::Mob* m; int n; };
+                    std::vector<Row> rowsT;
+                    for (std::size_t i = 0; i < nMob; ++i)
+                        for (int k = 0; k < kM[i].spawnN; ++k) {
+                            const ref::Spawn& sp = ref::spawns()[kM[i].spawn0 + k];
+                            if (map != sp.map) continue;
+                            auto it = std::find_if(rowsT.begin(), rowsT.end(), [&](const Row& rr) { return rr.m == &kM[i]; });
+                            if (it == rowsT.end()) rowsT.push_back({&kM[i], static_cast<int>(sp.count)});
+                            else it->n += static_cast<int>(sp.count);
+                        }
+                    std::sort(rowsT.begin(), rowsT.end(), [](const Row& a, const Row& b) {
+                        return a.m->lv != b.m->lv ? a.m->lv < b.m->lv : std::strcmp(a.m->name, b.m->name) < 0;
+                    });
+                    constexpr float ts = 0.9f, rh = 15.0f;
+                    const std::string hLv = T("level"), hN = T("count");
+                    float nameW = font.width(T("monster"), ts);
+                    for (const Row& rr : rowsT) nameW = std::max(nameW, font.width(rr.m->name, ts) + (rr.m->mvp ? font.width("  [MVP]", ts) : 0.0f));
+                    const float lvW = std::max(font.width(hLv, ts), font.width("999", ts)), nW = std::max(font.width(hN, ts), font.width("x999", ts));
+                    const float tableW = nameW + 14.0f + lvW + 14.0f + nW;
+                    const float tw2 = std::max(font.width(head, 1.0f), tableW) + 12.0f;
+                    const float th2 = 20.0f + (rowsT.empty() ? 0.0f : 4.0f + rh * static_cast<float>(rowsT.size() + 1));
+                    const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f);
+                    const float ty2 = std::max(by + 4.0f, std::min(uin.mouseY + 16.0f, by + bh - th2 - 4.0f));
+                    ui::panel(sb, tx2, ty2, tw2, th2, ui::rgba(0, 0, 0, 225));
+                    font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, head);
+                    if (rowsT.empty()) return;
+                    const float c1 = tx2 + 6.0f, c2 = c1 + nameW + 14.0f, c3 = c2 + lvW + 14.0f;
+                    float yy = ty2 + 22.0f;
+                    const u32 hdr = ui::rgba(150, 160, 175, 255);
+                    font.draw(sb, c1, yy, ts, hdr, T("monster"));
+                    font.draw(sb, c2 + lvW - font.width(hLv, ts), yy, ts, hdr, hLv);
+                    font.draw(sb, c3 + nW - font.width(hN, ts), yy, ts, hdr, hN);
+                    sb.draw(c1, yy + rh - 2.0f, tableW, 1.0f, ui::rgba(255, 255, 255, 50));
+                    yy += rh;
+                    for (const Row& rr : rowsT) {
+                        const bool hit = !q.empty() && ((qid && rr.m->id == qid) || lowerA(rr.m->name).find(q) != std::string::npos);
+                        const u32 c = hit ? ui::rgba(243, 198, 83, 255) : rr.m->mvp ? ui::rgba(255, 140, 120, 255) : kOnDark;
+                        font.draw(sb, c1, yy, ts, c, std::string(rr.m->name) + (rr.m->mvp ? "  [MVP]" : ""));
+                        const std::string lv = std::to_string(rr.m->lv), nn = "x" + std::to_string(rr.n);
+                        font.draw(sb, c2 + lvW - font.width(lv, ts), yy, ts, c, lv);
+                        font.draw(sb, c3 + nW - font.width(nn, ts), yy, ts, c, nn);
+                        yy += rh;
+                    }
+                };
+                // S. 22.12 «расширить карту мира ... контент с реневала»: the sheets (Midgard = our minimap sheet, then
+                // the game's own Another Dimension / Overseas I / II with motr-online's boxes) and a dungeon list with
+                // the monster search (uaro.kiev.ua's world-map list)
+                std::size_t nSheet = 0, nGrp = 0;
+                const ref::AtlasSheet* kSheets = ref::atlasSheets(nSheet);
+                const ref::DungeonGroup* kG = ref::dungeonGroups(nGrp);
+                if (worldSheet_ < 0 || worldSheet_ >= static_cast<int>(nSheet)) worldSheet_ = 0;
+                {
+                    float bx3 = listX;
+                    for (int si = 0; si < static_cast<int>(nSheet); ++si) {
+                        const std::string lbl = T(("sheet" + std::to_string(si)).c_str());
+                        const float w3 = std::max(90.0f, font.width(lbl, 0.9f) + 16.0f);
+                        if (ui::button(sb, font, uin, bx3, listTop, w3, 24.0f, lbl, 0.9f, true)) worldSheet_ = si;
+                        if (worldSheet_ == si) sb.draw(bx3, listTop + 23.0f, w3, 2.0f, ui::rgba(0, 110, 70, 255));
+                        bx3 += w3 + 4.0f;
+                    }
+                    const std::string lbl = T("dungeons");
+                    const float w3 = std::max(90.0f, font.width(lbl, 0.9f) + 16.0f);
+                    if (ui::button(sb, font, uin, bx3 + 12.0f, listTop, w3, 24.0f, lbl, 0.9f, true)) worldDunList_ = !worldDunList_;
+                    if (worldDunList_) sb.draw(bx3 + 12.0f, listTop + 23.0f, w3, 2.0f, ui::rgba(0, 110, 70, 255));
+                }
+                const float wmTop = listTop + 30.0f, dunW = worldDunList_ ? 300.0f : 0.0f, wmLeft = listX + (dunW > 0.0f ? dunW + 8.0f : 0.0f);
+                const auto flashing = [&](int g) { return g >= 0 && g == worldFlash_ && time_ < worldFlashUntil_; };
+                const auto flashRing = [&](float cx, float cy) {
+                    const float r = 9.0f + 5.0f * static_cast<float>(0.5 + 0.5 * std::sin(time_ * 8.0));
+                    ui::border(sb, cx - r, cy - r, r * 2.0f, r * 2.0f, ui::rgba(243, 198, 83, 255));
+                    ui::border(sb, cx - r - 1.0f, cy - r - 1.0f, r * 2.0f + 2.0f, r * 2.0f + 2.0f, ui::rgba(40, 20, 0, 200));
+                };
+                const auto groupOf = [&](const std::string& map) {
+                    for (std::size_t g = 0; g < nGrp; ++g)
+                        for (int f = 0; f < kG[g].nFloors; ++f)
+                            if (map == kG[g].floors[f].map) return static_cast<int>(g);
+                    return -1;
+                };
+                // a map's monsters: level range and how many kinds (cached per map)
+                struct MapMobs { int lo = 0, hi = 0, kinds = 0; };
+                static std::unordered_map<std::string, MapMobs> mapMobs;
+                const auto mobsOn = [&](const char* map) -> const MapMobs& {
+                    auto [it, fresh] = mapMobs.try_emplace(map);
+                    if (fresh)
+                        for (std::size_t m = 0; m < nMob; ++m)
+                            for (int k = 0; k < kM[m].spawnN; ++k)
+                                if (std::strcmp(ref::spawns()[kM[m].spawn0 + k].map, map) == 0) {
+                                    const int lv = static_cast<int>(kM[m].lv);
+                                    it->second.lo = it->second.lo ? std::min(it->second.lo, lv) : lv;
+                                    it->second.hi = std::max(it->second.hi, lv);
+                                    ++it->second.kinds;
+                                    break;
+                                }
+                    return it->second;
+                };
+                const auto lvText = [&](int lo, int hi) {
+                    return hi ? T("mobs_lv") + std::to_string(lo) + (hi != lo ? "-" + std::to_string(hi) : std::string()) : std::string();
+                };
+                std::string dunTipHead, dunTipMap;  // a floor's tooltip, drawn after the map (it reaches over it)
+                if (worldDunList_) {
+                    const float px = listX, py = wmTop, pw = dunW, ph = listBot - wmTop;
+                    ui::panel(sb, px, py, pw, ph, ui::rgba(0, 0, 0, 40));
+                    struct DRow { int g, f; bool hit; };  // f < 0: the dungeon's own row
+                    std::vector<DRow> drows;
+                    for (std::size_t g = 0; g < nGrp; ++g) {
+                        const ref::DungeonGroup& dg = kG[g];
+                        const bool nameHit = !q.empty() && lowerA(dg.name).find(q) != std::string::npos;
+                        bool floorHit = false;
+                        std::vector<bool> fh(dg.nFloors, false);
+                        for (int f = 0; f < dg.nFloors; ++f) {
+                            fh[f] = !q.empty() && (matches(dg.floors[f].map) || lowerA(dg.floors[f].name).find(q) != std::string::npos);
+                            floorHit = floorHit || fh[f];
+                        }
+                        if (!q.empty() && !nameHit && !floorHit) continue;
+                        drows.push_back({static_cast<int>(g), -1, nameHit});
+                        if (worldDunOpen_ == static_cast<int>(g) || floorHit)
+                            for (int f = 0; f < dg.nFloors; ++f) drows.push_back({static_cast<int>(g), f, fh[f]});
+                    }
+                    const float rh2 = 18.0f;
+                    const float maxS = std::max(0.0f, drows.size() * rh2 - (ph - 6.0f));
+                    if (uin.hit(px, py, pw, ph) && uin.wheel != 0.0f) worldDunScroll_ -= uin.wheel * rh2 * 3.0f;
+                    worldDunScroll_ = std::clamp(worldDunScroll_, 0.0f, maxS);
+                    if (drows.empty()) font.draw(sb, px + 6.0f, py + 6.0f, 0.9f, dim, T("none"));
+                    for (std::size_t r = 0; r < drows.size(); ++r) {
+                        const float ry = py + 3.0f + r * rh2 - worldDunScroll_;
+                        if (ry < py || ry + rh2 > py + ph) continue;
+                        const DRow& dr = drows[r];
+                        const ref::DungeonGroup& dg = kG[dr.g];
+                        const bool hv = uin.hit(px, ry, pw - 10.0f, rh2);
+                        if (hv) ui::panel(sb, px + 2.0f, ry, pw - 12.0f, rh2, ui::rgba(0, 110, 70, 40));
+                        if (dr.f < 0) {
+                            int lo = 0, hi = 0;
+                            for (int f = 0; f < dg.nFloors; ++f) {
+                                const MapMobs& mm = mobsOn(dg.floors[f].map);
+                                if (mm.hi) { lo = lo ? std::min(lo, mm.lo) : mm.lo; hi = std::max(hi, mm.hi); }
+                            }
+                            const bool open = worldDunOpen_ == dr.g;
+                            font.draw(sb, px + 6.0f, ry + 1.0f, 0.9f, dr.hit ? gold : tc, std::string(open ? "- " : "+ ") + dg.name);
+                            const std::string lv = lvText(lo, hi);
+                            font.draw(sb, px + pw - 14.0f - font.width(lv, 0.8f), ry + 2.0f, 0.8f, dim, lv);
+                            if (hv && uin.mousePressed) {
+                                worldDunOpen_ = open ? -1 : dr.g;
+                                if (dg.sheet >= 0 && dg.sheet < static_cast<int>(nSheet)) worldSheet_ = dg.sheet;
+                                worldFlash_ = dr.g;
+                                worldFlashUntil_ = time_ + 4.0;
+                            }
+                        } else {
+                            const ref::AtlasFloor& fl = dg.floors[dr.f];
+                            const MapMobs& mm = mobsOn(fl.map);
+                            font.draw(sb, px + 20.0f, ry + 1.0f, 0.85f, dr.hit ? gold : hv ? kRefLink : tc, fl.name);
+                            const std::string info = mm.kinds ? lvText(mm.lo, mm.hi) + "  x" + std::to_string(mm.kinds) : fl.map;
+                            font.draw(sb, px + pw - 14.0f - font.width(info, 0.8f), ry + 2.0f, 0.8f, dim, info);
+                            if (hv) {
+                                dunTipHead = std::string(fl.name) + "  (" + fl.map + ")" + (fl.map == mapBase_ ? "  - " + T("you_here") : std::string());
+                                dunTipMap = fl.map;
+                                if (uin.mousePressed) { refTab_ = 2; refMap_ = fl.map; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
+                            }
+                        }
+                    }
+                    if (maxS > 0.0f) {
+                        const float trY = py + 2.0f, trH = ph - 4.0f, th = std::max(20.0f, trH * trH / (trH + maxS));
+                        ui::panel(sb, px + pw - 8.0f, trY, 6.0f, trH, ui::rgba(0, 0, 0, 30));
+                        ui::panel(sb, px + pw - 8.0f, trY + (trH - th) * (worldDunScroll_ / maxS), 6.0f, th, ui::rgba(0, 110, 70, 200));
+                    }
+                }
+                if (worldSheet_ > 0) {
+                    // ---- another sheet: the game's image, every map's box (motr-online's layout), the dungeons' doors
+                    const ref::AtlasSheet& sh = kSheets[worldSheet_];
+                    ui::UiImage& img = worldAtlasImg_[std::min(worldSheet_, 7)];
+                    if (!worldAtlasTried_[std::min(worldSheet_, 7)]) {
+                        worldAtlasTried_[std::min(worldSheet_, 7)] = true;
+                        static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
+                        if (auto bytes = app.vfs().readPreferPng(kUi + sh.image))
+                            if (auto dec = decodeImage(*bytes); dec && dec->valid() && dec->width <= 4096 && dec->height <= 4096) {
+                                img.w = static_cast<int>(dec->width);
+                                img.h = static_cast<int>(dec->height);
+                                img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true,
+                                                 upscale::sourceId(std::string("ui:") + sh.image));
+                            }
+                        if (!img.valid()) log::warn("reference: the world map sheet {} not found in the content", sh.image);
+                    }
+                    const float baseW = 1280.0f, baseH = 1024.0f;  // motr's boxes are in the game's 1280x1024 sheet px
+                    const float aw = bx + bw - 8.0f - wmLeft, ah = listBot - wmTop;
+                    const float sc = std::min(aw / baseW, ah / baseH);
+                    const float mw = baseW * sc, mh = baseH * sc, mx = wmLeft + (aw - mw) * 0.5f, my = wmTop;
+                    if (img.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, img.tex);
+                    else {
+                        ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
+                        font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, kOnDark, T("no_worldmap"));
+                    }
+                    const ref::AtlasBox* hovB = nullptr;
+                    for (int b = 0; b < sh.nBoxes; ++b) {
+                        const ref::AtlasBox& a = sh.boxes[b];
+                        const float x1 = mx + a.l * sc, y1 = my + a.t * sc, w1 = (a.r - a.l) * sc, h1 = (a.b - a.t) * sc;
+                        const bool here = a.map == mapBase_, found = matches(a.map), hv = uin.hit(x1, y1, w1, h1);
+                        if (hv) hovB = &a;
+                        const u32 col = here ? ui::rgba(80, 230, 90, 255) : found ? ui::rgba(243, 198, 83, 255)
+                                      : hv ? ui::rgba(255, 255, 255, 230) : ui::rgba(255, 255, 255, 70);
+                        if (here || found || hv) ui::panel(sb, x1, y1, w1, h1, (col & 0x00FFFFFFu) | 0x30000000u);
+                        ui::border(sb, x1, y1, w1, h1, col);
+                    }
+                    const ref::DungeonGroup* hovG = nullptr;
+                    int hovGi = -1;
+                    const float ms = 10.0f;
+                    for (std::size_t g = 0; g < nGrp; ++g) {
+                        const ref::DungeonGroup& dg = kG[g];
+                        if (dg.sheet != worldSheet_ || dg.ex < 0) continue;
+                        const float cx = mx + dg.ex * sc, cy = my + dg.ey * sc;
+                        bool here = false, found = false;
+                        for (int f = 0; f < dg.nFloors; ++f) {
+                            here = here || dg.floors[f].map == mapBase_;
+                            found = found || matches(dg.floors[f].map);
+                        }
+                        const bool hv = uin.hit(cx - ms * 0.5f - 1.0f, cy - ms * 0.5f - 1.0f, ms + 2.0f, ms + 2.0f);
+                        if (hv) { hovG = &dg; hovGi = static_cast<int>(g); }
+                        const u32 fill = here ? ui::rgba(80, 230, 90, 255) : found ? ui::rgba(243, 198, 83, 255)
+                                       : hv ? ui::rgba(230, 160, 255, 255) : ui::rgba(170, 90, 230, 255);
+                        ui::panel(sb, cx - ms * 0.5f, cy - ms * 0.5f, ms, ms, fill);
+                        ui::border(sb, cx - ms * 0.5f, cy - ms * 0.5f, ms, ms, ui::rgba(20, 10, 30, 255));
+                        if (flashing(static_cast<int>(g))) flashRing(cx, cy);
+                    }
+                    if (hovG) {
+                        int lo = 0, hi = 0;
+                        for (int f = 0; f < hovG->nFloors; ++f) {
+                            const MapMobs& mm = mobsOn(hovG->floors[f].map);
+                            if (mm.hi) { lo = lo ? std::min(lo, mm.lo) : mm.lo; hi = std::max(hi, mm.hi); }
+                        }
+                        mapTip(std::string(hovG->name) + " - " + T("dungeon") + ", " + std::to_string(hovG->nFloors) + " " + T("floors") +
+                                   (hi ? ", " + lvText(lo, hi) : std::string()),
+                               hovG->floors[0].map);
+                        if (uin.mousePressed) { worldDunList_ = true; worldDunOpen_ = hovGi; }
+                    } else if (hovB) {
+                        const MapMobs& mm = mobsOn(hovB->map);
+                        const int g = groupOf(hovB->map);
+                        mapTip(std::string(g >= 0 ? kG[g].name + std::string(" - ") : std::string()) + hovB->map +
+                                   (mm.hi ? "  " + lvText(mm.lo, mm.hi) : "  (" + T("town") + ")") +
+                                   (hovB->map == mapBase_ ? "  - " + T("you_here") : std::string()),
+                               hovB->map);
+                        if (uin.mousePressed) { refTab_ = 2; refMap_ = hovB->map; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
+                    }
+                } else {
                 // ---- the world map (uaRO-HD's «Карта мира»): the game's worldmap.jpg with the box of every map the
                 // game's worldviewdata_table.lub places on it (Midgard), only the maps this server has. Hover: the
                 // name and the monsters' level; click: that location's card; the search lights the matching maps.
@@ -29177,9 +29436,9 @@ void GameScene::render(Application& app) {
                 }
                 const bool sheet = nTile && worldSheetImg_.valid();
                 const float baseW = sheet ? static_cast<float>(shW) : 1280.0f, baseH = sheet ? static_cast<float>(shH) : 1024.0f;
-                const float ax = listX, aw = bx + bw - 8.0f - listX, ah = listBot - listTop;
+                const float ax = wmLeft, aw = bx + bw - 8.0f - wmLeft, ah = listBot - wmTop;
                 const float sc = std::min(aw / baseW, ah / baseH);  // sheet px, or the lub's 1280x1024 px
-                const float mw = baseW * sc, mh = baseH * sc, mx = ax + (aw - mw) * 0.5f, my = listTop;
+                const float mw = baseW * sc, mh = baseH * sc, mx = ax + (aw - mw) * 0.5f, my = wmTop;
                 if (sheet) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldSheetImg_.tex);
                 else if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
                 else ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
@@ -29200,68 +29459,6 @@ void GameScene::render(Application& app) {
                 }
                 const auto& areas = sheet ? sheetAreas : lubAreas;
                 const std::unordered_set<std::string> have(kMaps.begin(), kMaps.end());
-                // the search lights the maps a matching monster lives on too (S. 19.12), not only the maps' names
-                static std::string mobMapsFor;
-                static std::unordered_set<std::string> mobMaps;
-                if (mobMapsFor != q) {
-                    mobMapsFor = q;
-                    mobMaps.clear();
-                    if (q.size() >= 2 || qid)
-                        for (std::size_t i = 0; i < nMob; ++i) {
-                            if (!(qid && kM[i].id == qid) && lowerA(kM[i].name).find(q) == std::string::npos) continue;
-                            for (int k = 0; k < kM[i].spawnN; ++k) mobMaps.insert(ref::spawns()[kM[i].spawn0 + k].map);
-                        }
-                }
-                const auto matches = [&](const std::string& map) {
-                    return !q.empty() && (lowerA(map).find(q) != std::string::npos || mobMaps.count(map));
-                };
-                // the hovered map's tooltip: its line, then every monster on it as a table -- name, level, how many
-                // (S. 19.12); a monster the search matches in gold
-                const auto mapTip = [&](const std::string& head, const std::string& map) {
-                    struct Row { const ref::Mob* m; int n; };
-                    std::vector<Row> rowsT;
-                    for (std::size_t i = 0; i < nMob; ++i)
-                        for (int k = 0; k < kM[i].spawnN; ++k) {
-                            const ref::Spawn& sp = ref::spawns()[kM[i].spawn0 + k];
-                            if (map != sp.map) continue;
-                            auto it = std::find_if(rowsT.begin(), rowsT.end(), [&](const Row& rr) { return rr.m == &kM[i]; });
-                            if (it == rowsT.end()) rowsT.push_back({&kM[i], static_cast<int>(sp.count)});
-                            else it->n += static_cast<int>(sp.count);
-                        }
-                    std::sort(rowsT.begin(), rowsT.end(), [](const Row& a, const Row& b) {
-                        return a.m->lv != b.m->lv ? a.m->lv < b.m->lv : std::strcmp(a.m->name, b.m->name) < 0;
-                    });
-                    constexpr float ts = 0.9f, rh = 15.0f;
-                    const std::string hLv = T("level"), hN = T("count");
-                    float nameW = font.width(T("monster"), ts);
-                    for (const Row& rr : rowsT) nameW = std::max(nameW, font.width(rr.m->name, ts) + (rr.m->mvp ? font.width("  [MVP]", ts) : 0.0f));
-                    const float lvW = std::max(font.width(hLv, ts), font.width("999", ts)), nW = std::max(font.width(hN, ts), font.width("x999", ts));
-                    const float tableW = nameW + 14.0f + lvW + 14.0f + nW;
-                    const float tw2 = std::max(font.width(head, 1.0f), tableW) + 12.0f;
-                    const float th2 = 20.0f + (rowsT.empty() ? 0.0f : 4.0f + rh * static_cast<float>(rowsT.size() + 1));
-                    const float tx2 = std::min(uin.mouseX + 14.0f, bx + bw - tw2 - 4.0f);
-                    const float ty2 = std::max(by + 4.0f, std::min(uin.mouseY + 16.0f, by + bh - th2 - 4.0f));
-                    ui::panel(sb, tx2, ty2, tw2, th2, ui::rgba(0, 0, 0, 225));
-                    font.draw(sb, tx2 + 6.0f, ty2 + 2.0f, 1.0f, kOnDark, head);
-                    if (rowsT.empty()) return;
-                    const float c1 = tx2 + 6.0f, c2 = c1 + nameW + 14.0f, c3 = c2 + lvW + 14.0f;
-                    float yy = ty2 + 22.0f;
-                    const u32 hdr = ui::rgba(150, 160, 175, 255);
-                    font.draw(sb, c1, yy, ts, hdr, T("monster"));
-                    font.draw(sb, c2 + lvW - font.width(hLv, ts), yy, ts, hdr, hLv);
-                    font.draw(sb, c3 + nW - font.width(hN, ts), yy, ts, hdr, hN);
-                    sb.draw(c1, yy + rh - 2.0f, tableW, 1.0f, ui::rgba(255, 255, 255, 50));
-                    yy += rh;
-                    for (const Row& rr : rowsT) {
-                        const bool hit = !q.empty() && ((qid && rr.m->id == qid) || lowerA(rr.m->name).find(q) != std::string::npos);
-                        const u32 c = hit ? ui::rgba(243, 198, 83, 255) : rr.m->mvp ? ui::rgba(255, 140, 120, 255) : kOnDark;
-                        font.draw(sb, c1, yy, ts, c, std::string(rr.m->name) + (rr.m->mvp ? "  [MVP]" : ""));
-                        const std::string lv = std::to_string(rr.m->lv), nn = "x" + std::to_string(rr.n);
-                        font.draw(sb, c2 + lvW - font.width(lv, ts), yy, ts, c, lv);
-                        font.draw(sb, c3 + nW - font.width(nn, ts), yy, ts, c, nn);
-                        yy += rh;
-                    }
-                };
                 const GrfData::WorldArea* hovA = nullptr;
                 for (const auto& a : areas) {
                     if (!sheet && !have.count(a.map)) continue;  // a map the world shows but this server has not
@@ -29274,6 +29471,7 @@ void GameScene::render(Application& app) {
                                   : hv ? ui::rgba(255, 255, 255, 230) : ui::rgba(255, 255, 255, 70);
                     if (here || found || hv) ui::panel(sb, x1, y1, w1, h1, (col & 0x00FFFFFFu) | 0x30000000u);
                     ui::border(sb, x1, y1, w1, h1, col);
+                    if (worldFlash_ >= 0 && flashing(groupOf(a.map))) flashRing(x1 + w1 * 0.5f, y1 + h1 * 0.5f);
                 }
                 // S. 2026-12-05 "на карте мира не видно данжей": a marker for every dungeon entrance, i.e. a warp from a
                 // map on the sheet to a map off it that has monsters, at the warp's cell inside the box (map size from
@@ -29341,6 +29539,7 @@ void GameScene::render(Application& app) {
                                        : hv ? ui::rgba(230, 160, 255, 255) : ui::rgba(170, 90, 230, 255);
                         ui::panel(sb, x1, y1, ms, ms, fill);
                         ui::border(sb, x1, y1, ms, ms, ui::rgba(20, 10, 30, 255));
+                        if (worldFlash_ >= 0 && flashing(groupOf(d.to))) flashRing(x1 + ms * 0.5f, y1 + ms * 0.5f);
                     }
                     if (hovD) {
                         hovA = nullptr;  // the marker wins over the box under it
@@ -29363,6 +29562,8 @@ void GameScene::render(Application& app) {
                     if (uin.mousePressed) { refTab_ = 2; refMap_ = hovA->map; refCardScroll_ = 0.0f; refScroll_ = 0.0f; }
                 }
                 if (areas.empty()) font.draw(sb, mx + 6.0f, my + 6.0f, 1.0f, kOnDark, T("no_worldmap"));
+                }  // Midgard
+                if (!dunTipMap.empty()) mapTip(dunTipHead, dunTipMap);
             } else if (refTab_ == 3) {
                 // ---- the element table: attack element (rows) on a defense element of the chosen level (columns)
                 line(T("dmg_table"), gold, 1.1f);

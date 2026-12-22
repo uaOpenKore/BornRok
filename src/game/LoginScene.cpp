@@ -312,17 +312,25 @@ void LoginScene::update(Application& app, double dt) {
                 return;
             }
         }
-        if (in.keyTab) focus_ ^= 1;
+        // Tab / Start / Enter in the login move to the other field with its whole text selected, so typing replaces
+        // it (S. 22.12)
+        const auto selectField = [this](int f) {
+            focus_ = f;
+            ui::TextField& t = f == 0 ? user_ : pass_;
+            t.caret = t.value.size();
+            t.allSelected = !t.value.empty();
+        };
+        if (in.keyTab) selectField(focus_ ^ 1);
         // Gamepad: the on-screen keyboard types into the focused field; Start toggles field focus.
         // Injected keystrokes (in.text / keyBackspace / keyEnter) flow into the field updates below.
         if (app.gamepadMode()) {
             ui::osk().enabled = ui::osk().active = true;
-            if (in.pad.start) focus_ ^= 1;
+            if (in.pad.start) selectField(focus_ ^ 1);
             ui::oskInput(in);
         }
         const bool userEnter = user_.update(in, focus_ == 0);
         const bool passEnter = pass_.update(in, focus_ == 1);
-        if (userEnter) focus_ = 1;
+        if (userEnter) selectField(1);
         const bool btnClicked = in.mousePressed && in.hit(L.loginBtnX, L.loginBtnY, L.btnW, L.btnH);
         if (passEnter || btnClicked) submit(app);
     }

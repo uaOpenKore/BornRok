@@ -57,6 +57,7 @@
 #include "core/Lang.hpp"
 #include "core/text/Bidi.hpp"
 #include "game/ActorSprites.hpp"
+#include "game/PetAccessoryActs.hpp"
 #include "game/EffectFx.hpp"
 #include "game/OrigTextures.hpp"
 #include "net/JobNames.hpp"
@@ -5031,7 +5032,7 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
         if (npcName) {
             a.spriteName = npcName;  // remember for the failed-load retry (retryActorSprites)
             // read on the background loader, taken in by ready() when done (S. 17.12): no file read here
-            a.sprite.loadActorAsync(app.vfs(), npcName, e.class_);  // class picks 몬스터 vs npc folder
+            a.sprite.loadActorAsync(app.vfs(), npcName, e.class_, a.spriteAct);  // class picks 몬스터 vs npc folder
         }
         else if (!hiddenView && e.pc && spawnLoadMs_ < kSpawnLoadBudgetMs) {  // over budget: loaded by the retry
             const auto t0 = std::chrono::steady_clock::now();
@@ -5050,6 +5051,37 @@ void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
         const bool wantSprite = (npcName != nullptr) || (!hiddenView && e.pc);
         a.spriteTried = !wantSprite || a.sprite.ready();
     }
+}
+
+// A pet's accessory (0x1a4 type 3, any pet in view; 0 = none): the pet's own .spr with the accessory's .act, as rbl
+// Pet.js (S. 22.12: «у пета не отображается его игрушка»). An accessory without a known .act keeps the plain one.
+void GameScene::petAccessory(Application& app, u32 gid, u32 itemId) {
+    const auto it = actors_.find(gid);
+    if (it == actors_.end()) return;
+    MapActor& a = it->second;
+    const char* act = itemId ? game::petAccessoryAct(itemId) : nullptr;
+    const std::string want = act ? act : "";
+    if (want == a.spriteAct) return;
+    a.spriteAct = want;
+    if (a.spriteName.empty()) return;
+    a.sprite.loadActorAsync(app.vfs(), a.spriteName, a.info.class_, a.spriteAct);
+    a.spriteTried = a.sprite.ready();
+    log::info("game: pet {} accessory {} -> act '{}'", gid, itemId, want.empty() ? a.spriteName : want);
+}
+
+// A pet's trick (0x1a4 type 4: 1-3 normal, 4 special), rbl Pet.js: actions PERF1-3 = motions 6-8, SPECIAL = 5,
+// once, then idle (S. 22.12: «не реагирует на трюк»).
+void GameScene::petPerform(u32 gid, u32 kind) {
+    const auto it = actors_.find(gid);
+    if (it == actors_.end() || !it->second.sprite.ready()) return;
+    MapActor& a = it->second;
+    static constexpr int kMotion[4] = {6, 7, 8, 5};
+    const int motion = kMotion[(static_cast<int>(kind) + 3) % 4];
+    const double secs = std::max(0.3, a.sprite.motionSecs(motion));
+    a.sprite.setPerformMotion(motion);
+    a.attackStart = time_;
+    a.attackUntil = time_ + secs;
+    a.perfUntil = a.attackUntil;
 }
 
 void GameScene::loadPcLook(Application& app, u32 gid, MapActor& a, bool riding) {
@@ -5328,6 +5360,7 @@ void GameScene::pumpStream(Application& app) {
                             if (isHiddenNpc(newClass)) {
                                 a.spriteTried = true;
                             } else if (const char* sn = actorSpriteName(newClass)) {
+                                a.spriteAct.clear();  // a pet accessory's .act belongs to the old sprite
                                 a.sprite.loadActorAsync(app.vfs(), sn, newClass);  // reload with the new mob sprite
                                 a.spriteTried = a.sprite.ready();
                             } else {
@@ -9241,13 +9274,21 @@ void GameScene::pumpStream(Application& app) {
                     u32 gid, val;
                     std::memcpy(&gid, rx.data() + 3, 4);
                     std::memcpy(&val, rx.data() + 7, 4);
-                    pet_.gid = gid;
-                    pet_.have = true;
-                    switch (type) {  // rathena clif_send_petdata types
+                    // clif_send_petdata: 0-2 (and 5) come to the owner only; 3 (accessory) and 4 (trick) go to the
+                    // AREA, for ANY pet in view -- they must not make that pet ours (S. 22.12)
+                    if (type <= 2) {
+                        pet_.gid = gid;
+                        pet_.have = true;
+                    }
+                    switch (type) {
                         case 1: pet_.intimacy = static_cast<u16>(val); break;
                         case 2: pet_.hungry = static_cast<u16>(val); break;
-                        case 3: pet_.accessory = static_cast<u16>(val); break;
-                        default: break;  // 0 = pre-init, 4 = performance, 5 = hp
+                        case 3:
+                            if (gid == pet_.gid) pet_.accessory = static_cast<u16>(val);
+                            petAccessory(app, gid, val);
+                            break;
+                        case 4: petPerform(gid, val); break;
+                        default: break;  // 0 = pre-init, 5 = hair style
                     }
                 }
                 break;
@@ -18928,7 +18969,7 @@ void GameScene::update(Application& app, double dt) {
                 if (!a.lookPending.empty()) continue;  // on the worker
             } else if (!a.spriteName.empty()) {
                 // a background look load holds the caches: this one next frame, not a wait here
-                a.sprite.loadActorAsync(app.vfs(), a.spriteName, a.info.class_);  // the background loader (S. 17.12)
+                a.sprite.loadActorAsync(app.vfs(), a.spriteName, a.info.class_, a.spriteAct);  // the background loader (S. 17.12)
                 if (a.sprite.loading()) continue;  // on its way: ready() takes it in
             }
             else
@@ -21359,6 +21400,10 @@ void GameScene::render(Application& app) {
                 // Cast motion for ANY unit with an active cast bar (0x13e), same as the player (S.).
                 const auto aCast = castBars_.find(kv.first);
                 const bool aCasting = aCast != castBars_.end() && time_ < aCast->second.end;
+                if (a.perfUntil > 0.0 && time_ >= a.perfUntil) {  // a pet's trick is over: its attack motion again
+                    a.sprite.setPerformMotion(-1);
+                    a.perfUntil = 0.0;
+                }
                 const Anim anim0 = (a.dyingUntil > 0)       ? Anim::Dead
                                   : a.move.active           ? Anim::Walk
                                   : (time_ >= a.hurtStart && time_ < a.hurtUntil) ? Anim::Hurt

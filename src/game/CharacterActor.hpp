@@ -165,6 +165,10 @@ public:
     // `action` (0 when not loaded), and the clock to pass renderWorld(Anim::Effect) for a non-player actor so it
     // draws `frame` of that action (renderWorld spreads a facing's frames over its motion's direction-0 period).
     int actionFrames(int action) const;
+    // A pet's trick (S. 22.12, rbl Pet.js): Anim::Attack of a non-player plays this motion (6-8, 5 special) instead
+    // of 2; -1 = the attack again. motionSecs: one play of a motion facing 0 (frames x its delay).
+    void setPerformMotion(int motion) { perfMotion_ = motion; }
+    double motionSecs(int motion) const { return actionFrames(motion * 8) * actionDelayMs(motion * 8) / 1000.0; }
     // The attack's speed factor (the client's SetModifyFactorOfMotionSpeed: attackMT / 432, capped at 1 but for a bow):
     // the attack motion's frames run that much faster. Set before each swing.
     // The body ACT's frame sounds (CRenderObject::PlayFrameSounds, rbl EntitySound.playRange): with this on, each
@@ -352,6 +356,7 @@ private:
     // load() (data-driven equivalent of roBrowser's getWeaponAction + READYFIGHT idle).
     bool armed_ = false;     // a weapon sprite is loaded for part 5
     int idleMotion_ = 0;     // resting pose: 4 (ready, weapon shown) when armed, else 0
+    int perfMotion_ = -1;    // >= 0: a non-player plays this motion for Anim::Attack (pet tricks, 0x1a4 type 4)
     int attackMotion_ = 5;   // the attack motion whose frames actually carry the weapon
     float attackScale_ = 1.0f;  // setAttackSpeedScale
     bool frameSounds_ = false;

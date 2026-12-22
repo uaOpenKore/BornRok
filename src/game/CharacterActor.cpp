@@ -2322,7 +2322,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
                        // Attack action is PER-WEAPON (roBrowser WeaponAction: index -> [ATTACK1 5, ATTACK2
                        // 10, ATTACK3 11]; unarmed->5, bow/sword->10, spear->11). attackMotion_ detects the
                        // right one from the weapon's ACT; a fixed 11 broke bow anims like Double Strafe (S.).
-                       : (anim == Anim::Attack) ? (isPlayer_ ? attackMotion_ : 2)
+                       : (anim == Anim::Attack) ? (isPlayer_ ? attackMotion_ : perfMotion_ >= 0 ? perfMotion_ : 2)
                        : (anim == Anim::Cast)   ? (isPlayer_ ? 12 : 2)
                        : (anim == Anim::Ready)  ? (isPlayer_ ? 4 : idleMotion_)
                        : (anim == Anim::Hurt)   ? (isPlayer_ ? 6 : 3)

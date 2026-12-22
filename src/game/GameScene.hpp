@@ -58,6 +58,8 @@ struct MapActor {
     Mover move;              // active glide, if walking
     CharacterActor sprite;
     std::string spriteName;  // resolved 2D mob/NPC sprite name (for the failed-load retry); "" for PCs
+    std::string spriteAct;   // a pet with an accessory: its own .act (PetAccessoryActs.hpp), "" = the sprite's
+    double perfUntil = 0;    // a pet's trick plays until then (0x1a4 type 4)
     std::string gr2Path;     // non-empty: draw this Granny 3D model (flags/guardians/emperium) instead of a sprite
     bool spriteTried = false;
     std::string lookPending;  // a PC look being loaded on the worker (its lookKey); the old sprite stays meanwhile
@@ -134,6 +136,8 @@ private:
     // Other players' looks (S. 16.12: «сделай загрузку спрайтов мягче»): a composed look loads at once; a new one on
     // a worker, one at a time, swapped in when done (the unit keeps its old sprite, or waits unseen if it had none).
     void loadPcLook(Application& app, u32 gid, MapActor& a, bool riding);
+    void petAccessory(Application& app, u32 gid, u32 itemId);  // 0x1a4 type 3: the pet's accessory .act
+    void petPerform(u32 gid, u32 kind);                          // 0x1a4 type 4: the pet's trick
     void pumpPcLooks(Application& app);
     // Our own look after a change (equipment, peco, dye): composed on the same worker, first in its queue; the old one
     // is drawn meanwhile (S. 17.12 «все загрузки вынесем из главного потока»)

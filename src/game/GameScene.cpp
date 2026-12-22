@@ -23795,71 +23795,18 @@ void GameScene::render(Application& app) {
                     case 936: want = "ra_bishop"; break;
                     case 997: want = "ep13_shadow_edq"; break;
                     // by class / type from the portraits the texture packs have (S. 22.12 «раставь портреты по типу/классу
-                    // нпц из тех что есть»): the job-guild and town NPCs get their class's outfit portrait (dress_*),
-                    // the other Kafras / soldiers / Rachel folk theirs
-                    case 56: want = "dress_m_swordman"; break;  // 1_M_KNIGHTMASTER
-                    case 58: want = "dress_m_merchant"; break;  // 1_M_MERCHANT
-                    case 63: want = "dress_m_merchant"; break;  // 1_M_SMITH
-                    case 64: want = "dress_m_masician"; break;  // 1_M_WIZARD
-                    case 65: want = "dress_m_swordman"; break;  // 1_M_YOUNGKNIGHT
-                    case 73: want = "dress_f_merchant"; break;  // 1_F_MERCHANT_01
-                    case 74: want = "dress_f_merchant"; break;  // 1_F_MERCHANT_02
-                    case 79: want = "dress_f_acolyte"; break;  // 1_F_PRIEST
-                    case 95: want = "dress_f_acolyte"; break;  // 4_F_SISTER
+                    // нпц из тех что есть»): (the dress_* pictures are the dressroom's
+                    // sheets of every job's outfit, not portraits -- S. 22.12: removed), the other Kafras / soldiers / Rachel folk theirs
                     case 112: want = "kafra_06"; break;  // 4_F_KAFRA6
-                    case 118: want = "dress_m_thief"; break;  // 2_M_THIEFMASTER
-                    case 119: want = "dress_m_swordman"; break;  // 2_M_SWORDMASTER
-                    case 405: want = "dress_m_swordman"; break;  // 4_M_YOUNGKNIGHT
-                    case 468: want = "dress_m_swordman"; break;  // 4_M_KNIGHT_BLACK
-                    case 469: want = "dress_m_swordman"; break;  // 4_M_KNIGHT_GOLD
-                    case 470: want = "dress_m_swordman"; break;  // 4_M_KNIGHT_SILVER
-                    case 558: want = "dress_f_merchant"; break;  // 4_F_ALCHE_A
-                    case 567: want = "dress_novice"; break;  // 4_M_SIT_NOVICE
-                    case 634: want = "dress_m_archer"; break;  // 4_M_ARCHER
-                    case 641: want = "dress_f_acolyte"; break;  // 4_F_ACOLYTE
-                    case 644: want = "dress_f_tk"; break;  // 4_F_TAEKWON
                     case 721: want = "kafra_07"; break;  // 4_F_KAFRA7
-                    case 726: want = "dress_f_merchant"; break;  // 4_F_JOB_BLACKSMITH
-                    case 727: want = "dress_f_archer"; break;  // 4_F_JOB_HUNTER
-                    case 728: want = "dress_f_swordman"; break;  // 4_F_JOB_KNIGHT
-                    case 729: want = "dress_novice"; break;  // 4_F_NOVICE
-                    case 730: want = "dress_m_thief"; break;  // 4_M_JOB_ASSASSIN
-                    case 731: want = "dress_m_merchant"; break;  // 4_M_JOB_BLACKSMITH
-                    case 732: want = "dress_m_archer"; break;  // 4_M_JOB_HUNTER
-                    case 733: want = "dress_m_swordman"; break;  // 4_M_JOB_KNIGHT1
-                    case 734: want = "dress_m_swordman"; break;  // 4_M_JOB_KNIGHT2
-                    case 735: want = "dress_m_masician"; break;  // 4_M_JOB_WIZARD
-                    case 740: want = "dress_m_merchant"; break;  // 2_M_ALCHE
-                    case 742: want = "dress_m_masician"; break;  // 2_M_SAGE_B
-                    case 744: want = "dress_f_merchant"; break;  // 4_F_ALCHE
-                    case 746: want = "dress_f_acolyte"; break;  // 4_F_MONK
-                    case 747: want = "dress_f_thief"; break;  // 4_F_ROGUE
-                    case 748: want = "dress_m_merchant"; break;  // 4_M_ALCHE_A
-                    case 749: want = "dress_m_merchant"; break;  // 4_M_ALCHE_B
-                    case 750: want = "dress_m_merchant"; break;  // 4_M_ALCHE_C
-                    case 753: want = "dress_m_acolyte"; break;  // 4_M_MONK
-                    case 754: want = "dress_m_masician"; break;  // 4_M_SAGE_A
-                    case 755: want = "dress_m_masician"; break;  // 4_M_SAGE_C
-                    case 779: want = "dress_m_thief"; break;  // 4_M_YOYOROGUE
-                    case 805: want = "dress_m_merchant"; break;  // 1_M_SIGNALCHE
-                    case 808: want = "dress_m_acolyte"; break;  // 1_M_SIGNMONK2
-                    case 809: want = "dress_m_acolyte"; break;  // 1_M_SIGNMONK
-                    case 810: want = "dress_m_thief"; break;  // 1_M_SIGNROGUE
-                    case 813: want = "dress_m_merchant"; break;  // 2_M_OLDBLSMITH
-                    case 823: want = "dress_m_acolyte"; break;  // 4_M_CHNMONK
-                    case 827: want = "dress_m_acolyte"; break;  // 4_M_GRANDMONK
-                    case 828: want = "dress_m_thief"; break;  // 4_M_ROGUE
                     case 860: want = "kafra_08"; break;  // 4_F_KAFRA8
                     case 861: want = "kafra_09"; break;  // 4_F_KAFRA9
-                    case 883: want = "dress_m_merchant"; break;  // 4_M_ALCHE_D
-                    case 900: want = "dress_m_merchant"; break;  // 4_M_HUMERCHANT
                     case 918: want = "ra_gwoman"; break;  // 4_F_RACHOLD
                     case 930: want = "ra_gman"; break;  // 4_M_RACHMAN2
                     case 931: want = "ra_gman"; break;  // 4_M_RACHMAN1
                     case 933: want = "ra_gman"; break;  // 4_M_RACHOLD
                     case 939: want = "moc_soldier"; break;  // 4_DST_SOLDIER
                     case 953: want = "eden_guarder01"; break;  // 4_M_EDEN_GUARDER
-                    case 966: want = "dress_m_swordman"; break;  // 4_M_RUSKNIGHT
                     default: break;
                 }
         if (cutinMissing_.count(want)) want.clear();

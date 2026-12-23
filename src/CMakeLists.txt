@@ -626,7 +626,9 @@ add_library(uaro::app ALIAS client_app)
 # (bot/BotCore.cpp; packed by tools/pack_bot_core.py). Only where a packed Perl for the system exists.
 target_link_libraries(client_app PRIVATE ZLIB::ZLIB)
 set(_bot_system "")
-if(CLIENT_XBOX OR CLIENT_CONSOLE_NATIVE OR ANDROID OR IOS)
+if(CLIENT_XBOX OR CLIENT_CONSOLE_NATIVE OR IOS)
+elseif(ANDROID)  # the Perl itself goes into the APK as a library: android/app/build.gradle
+  set(_bot_system "android-${ANDROID_ABI}")
 elseif(WIN32)
   set(_bot_system win32)  # 32-bit: runs on x64 and under emulation on ARM64
 elseif(UNIX AND NOT APPLE)

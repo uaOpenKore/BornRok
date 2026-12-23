@@ -36,6 +36,11 @@
 файла для системы нет, клиент собирается без бота, и кнопка «Старт» говорит об этом. iOS и Xbox не дают приложению
 запускать программы, там бота не будет.
 
+- Android: система запускает программы только из папки библиотек приложения. Поэтому Perl лежит в APK под именем
+  `libbotperl.so` (`assets/kore/core/jni/<abi>`), а модули в `android-<abi>.bin`. Библиотеки при установке
+  распаковываются (`useLegacyPackaging`), без этого бот не запустится. Собрать заново (на Linux, нужен NDK):
+  `tools/build_bot_perl.sh --android <папка NDK> arm64-v8a`, потом то же с `x86_64`.
+
 - macOS: `scripts/build-macos-universal.sh` сам собирает недостающие `macos-arm64.bin` и `macos-x86_64.bin` (один раз,
   несколько минут; для x86_64 на Apple Silicon нужна Rosetta). Потом их надо добавить в git.
 - `python3 tools/pack_bot_core.py <юОК210> <uAthena>` собирает `assets/kore/core/common.bin` (сам бот) и `win32.bin`

@@ -79,7 +79,17 @@ android {
     // android java sources (from the vcpkg SDL3 port or the SDL3 source tree). See the build doc.
     sourceSets {
         main {
+            jniLibs.srcDirs += ["../../assets/kore/core/jni"]   // libbotperl.so, the bot's Perl (tools/build_bot_perl.sh)
             java.srcDirs += [System.getenv("SDL3_ANDROID_JAVA") ?: "sdl3-java"]
+        }
+    }
+
+    // libbotperl.so is a program, not a library: Android runs it only as a real file in the app's library
+    // folder, so the libraries are unpacked at install (and it is left as it was built).
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += ["**/libbotperl.so"]
         }
     }
 

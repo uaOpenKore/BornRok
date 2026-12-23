@@ -28,6 +28,9 @@
 #if defined(__linux__)
 #include <sys/prctl.h>
 #endif
+#if defined(__ANDROID__)
+#include <dlfcn.h>
+#endif
 extern "C" {
 extern char** environ;  // no header of macOS has it
 extern const unsigned char uaro_bot_common[], uaro_bot_common_end[];
@@ -257,12 +260,25 @@ struct BotCore::Process {
 
     static std::string shortPath(const stdfs::path& p) { return p.string(); }
 
+    // Android runs programs only from the folder of the app's libraries, where libmain.so is too.
+    static std::string program([[maybe_unused]] const stdfs::path& dir) {
+#if defined(__ANDROID__)
+        Dl_info me{};
+        if (dladdr(&uaro_bot_common, &me) == 0 || me.dli_fname == nullptr) return {};
+        return (stdfs::path(me.dli_fname).parent_path() / "libbotperl.so").string();
+#else
+        return (dir / "perl").string();
+#endif
+    }
+
     bool start(const stdfs::path& dir, const std::vector<std::pair<std::string, std::string>>& env,
                const std::vector<std::string>& args, std::string& why) {
+        const std::string perl = program(dir);
+        if (access(perl.c_str(), X_OK) != 0) return why = "the bot's program is not there: " + perl, false;
         int p[2];
         if (pipe(p) != 0) return why = "no pipe", false;
         // everything that allocates goes before fork(): the client has other threads
-        std::vector<std::string> a{(dir / "perl").string(), "openkore.pl"};
+        std::vector<std::string> a{perl, "openkore.pl"};
         a.insert(a.end(), args.begin(), args.end());
         std::vector<char*> av;
         for (std::string& s : a) av.push_back(s.data());

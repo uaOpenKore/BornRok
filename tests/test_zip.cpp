@@ -162,3 +162,23 @@ TEST_CASE(vfs_archives_read_from_many_threads) {
     CHECK_EQ(bad.load(), 0);
     stdfs::remove_all(tmp);
 }
+
+// addons.zip (S. 23.12): addons/<language>/x is read as data/<language>/x and wins over the packs of data.ini, whether
+// data.ini lists it or not.
+TEST_CASE(vfs_addons_zip_first_and_once) {
+    auto pack = testzip::build_zip({{"data/german/n.txt", "old", true}});
+    auto add = testzip::build_zip({{"addons/german/n.txt", "new", true}});
+    stdfs::path tmp = stdfs::temp_directory_path() / "uaro_vfs_addons";
+    stdfs::remove_all(tmp);
+    stdfs::create_directories(tmp);
+    testgrf::write_file((tmp / "data.zip").string(), pack);
+    testgrf::write_file((tmp / "addons.zip").string(), add);
+    Vfs vfs;
+    CHECK(vfs.mountZip((tmp / "addons.zip").string()));
+    CHECK_EQ(vfs.mountDataIni("[Data]\n0=data.zip\n1=addons.zip\n", tmp.string()), 1);
+    CHECK_EQ(vfs.zipCount(), 2u);
+    auto a = vfs.read("data/german/n.txt");
+    CHECK(a.has_value());
+    if (a) CHECK(to_str(*a) == "new");
+    stdfs::remove_all(tmp);
+}

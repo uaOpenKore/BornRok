@@ -36,6 +36,7 @@ std::string rerootUnderData(std::string n) {
     const usize slash = n.find('/');
     if (slash == std::string::npos) return n;
     const std::string top = n.substr(0, slash);
+    if (top == "addons") return "data/" + n.substr(slash + 1);  // addons.zip: addons/<language>/... (S. 23.12)
     static const char* kDataRoots[] = {"texture", "model", "sprite", "palette",
                                        "wav", "luafiles514", "effect", "book", "memo", "map"};
     for (const char* r : kDataRoots)

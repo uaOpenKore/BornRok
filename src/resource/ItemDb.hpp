@@ -15,8 +15,9 @@ class Vfs;
 // nameid. PACKETVER 7 has no itemInfo.lua, so these txt tables are the source.
 class ItemDb {
 public:
-    // lang = the UI language: fr / de / tr overlay the content's data/french|german|turkish/ item names, descriptions
-    // and card prefixes over the English ones (S. 22.12 «из ресурсов игры использовать контент для языков»)
+    // lang = the UI language: its folder in the content (data/german/... or addons.zip, see LangText.hpp) overlays item
+    // names, descriptions and card prefixes over the English ones (S. 22.12 «из ресурсов игры использовать контент
+    // для языков»)
     void load(const Vfs& vfs, const std::string& lang = {});
     // the content folder load() overlaid ("" = English only) -- for the language for <code>
     static std::string langFolder(const std::string& code);
@@ -26,8 +27,6 @@ public:
         const auto it = unidNames_.find(id);
         return it == unidNames_.end() ? std::string() : it->second;
     }
-    // a localized table's text -> UTF-8: kept if it is UTF-8 already, else Windows-1252 (1254 for Turkish)
-    static std::string legacyToUtf8(const std::string& s, bool turkish);
     bool ready() const { return !names_.empty(); }
 
     // Display name ("Red Potion") for an item id, or "#<id>" if the id is unknown. A carded

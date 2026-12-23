@@ -89,6 +89,8 @@ if(ZLIB_FOUND)
     resource/TexDiskCache.cpp
     resource/ContentRoute.cpp
     resource/ItemDb.cpp
+    resource/LangText.cpp
+    resource/LegacyCodepages.cpp
     resource/EmbeddedQuestTitles.cpp
     resource/EmbeddedItemWeights.cpp
     resource/EmbeddedItemLooks.cpp

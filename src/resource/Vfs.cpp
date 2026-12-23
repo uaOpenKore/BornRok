@@ -181,6 +181,7 @@ int Vfs::mountDataIni(const std::string& iniText, const std::string& baseDir) {
             return name.size() >= n && name.compare(name.size() - n, n, sfx) == 0;
         };
         if (endsWith(".orig") || endsWith(".dyeguide")) continue;
+        if (isMounted(base + name, ContentSource::Uaro)) continue;  // addons.zip goes first, before the list
         if (isZip ? mountZip(base + name) : mountGrf(base + name)) ++mounted;
     }
     return mounted;

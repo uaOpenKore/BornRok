@@ -14,6 +14,7 @@
 #include "core/Log.hpp"
 #include "resource/CardIllust.hpp"
 #include "resource/CardIllustKr.hpp"
+#include "resource/LangText.hpp"
 #include "resource/Vfs.hpp"
 
 namespace uaro {
@@ -90,7 +91,7 @@ std::unordered_map<u32, std::string> ItemDb::parseDescTable(const std::vector<u8
                 curId = id;
                 acc.clear();
             }
-        } else if (line == "#") {  // closes the block
+        } else if (line.find_last_not_of(" \t") == 0 && line[0] == '#') {  // closes the block
             out[curId] = acc;
             inEntry = false;
         } else {
@@ -106,59 +107,7 @@ static const uaro::ref::Item* serverItem(uaro::u32 id);
 struct ItemLook { std::uint32_t id; const char* res; };
 const ItemLook* embeddedItemLooks(std::size_t& n);  // EmbeddedItemLooks.cpp (tools/gen_item_looks.py)
 
-// The localized tables are in the Windows code page of their language; a UTF-8 file is kept as it is.
-static bool validUtf8(const std::string& s) {
-    for (usize i = 0; i < s.size();) {
-        const unsigned char c = static_cast<unsigned char>(s[i]);
-        const usize n = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 0;
-        if (n == 0 || i + n > s.size()) return false;
-        for (usize k = 1; k < n; ++k)
-            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) return false;
-        i += n;
-    }
-    return true;
-}
-
-std::string ItemDb::legacyToUtf8(const std::string& s, bool turkish) {
-    if (validUtf8(s)) return s;
-    // cp1252 0x80-0x9F (cp1254 is the same there); 0 = unused
-    static const char16_t k80[32] = {0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
-                                     0x2039, 0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013,
-                                     0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
-    std::string out;
-    out.reserve(s.size() + s.size() / 8);
-    for (const char ch : s) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        char32_t u = c;
-        if (c >= 0x80 && c < 0xA0) u = k80[c - 0x80] ? k80[c - 0x80] : 0xFFFD;
-        if (turkish) switch (c) {  // cp1254 differs from Latin-1 in six places
-                case 0xD0: u = 0x011E; break;
-                case 0xDD: u = 0x0130; break;
-                case 0xDE: u = 0x015E; break;
-                case 0xF0: u = 0x011F; break;
-                case 0xFD: u = 0x0131; break;
-                case 0xFE: u = 0x015F; break;
-                default: break;
-            }
-        if (u < 0x80) out += static_cast<char>(u);
-        else if (u < 0x800) {
-            out += static_cast<char>(0xC0 | (u >> 6));
-            out += static_cast<char>(0x80 | (u & 0x3F));
-        } else {
-            out += static_cast<char>(0xE0 | (u >> 12));
-            out += static_cast<char>(0x80 | ((u >> 6) & 0x3F));
-            out += static_cast<char>(0x80 | (u & 0x3F));
-        }
-    }
-    return out;
-}
-
-std::string ItemDb::langFolder(const std::string& code) {
-    if (code == "fr") return "french";
-    if (code == "de") return "german";
-    if (code == "tr") return "turkish";
-    return {};
-}
+std::string ItemDb::langFolder(const std::string& code) { return langFolderName(code); }
 
 void ItemDb::load(const Vfs& vfs, const std::string& lang) {
     folder_ = langFolder(lang);
@@ -169,7 +118,7 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
     bool nameEng = true;
     auto nameBytes = vfs.read("data/english/idnum2itemdisplaynametable.txt");
     if (!nameBytes) { nameBytes = vfs.read("data/idnum2itemdisplaynametable.txt"); nameEng = false; }
-    if (nameBytes) names_ = parseTable(*nameBytes, /*underscoreToSpace=*/true);
+    if (nameBytes) names_ = parseTable(nameEng ? langTextToUtf8(*nameBytes, "en") : *nameBytes, /*underscoreToSpace=*/true);
     if (auto b = vfs.read("data/idnum2itemresnametable.txt"))
         res_ = parseTable(*b, /*underscoreToSpace=*/false);
     // Descriptions: prefer the English table to match the (English) display names — this GRF's
@@ -178,7 +127,7 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
     bool descEng = true;
     auto descBytes = vfs.read("data/english/idnum2itemdesctable.txt");
     if (!descBytes) { descBytes = vfs.read("data/idnum2itemdesctable.txt"); descEng = false; }
-    if (descBytes) desc_ = parseDescTable(*descBytes);
+    if (descBytes) desc_ = parseDescTable(descEng ? langTextToUtf8(*descBytes, "en") : *descBytes);
     // Diagnostic (S.: "язык в описании итемов не английский"): show whether the ENGLISH table won or we
     // fell back to the (localised) root table. If descEng=0, this GRF has no data/english/ desc table.
     log::info("ItemDb: names from {} table, desc from {} table",
@@ -188,6 +137,13 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
         for (const auto& [id, val] : parseTable(*b, /*underscoreToSpace=*/false)) {
             const int n = std::atoi(val.c_str());
             if (n > 0) slots_[id] = n;
+        }
+    // The server's own slot counts (addons.zip) over the content's.
+    if (auto b = vfs.read("data/english/itemslotcounttable.txt"))
+        for (const auto& [id, val] : parseTable(*b, /*underscoreToSpace=*/false)) {
+            const int n = std::atoi(val.c_str());
+            if (n > 0) slots_[id] = n;
+            else slots_.erase(id);
         }
     // Merge GRO.grf's tables so items present only in GRO (newer/custom, ~2300 ids that data.grf's
     // tables miss) still get a display name + icon resource -> their inventory/shop icons resolve
@@ -215,7 +171,7 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
                   added, noFile);
     }
     if (auto b = vfs.readFrom(ContentSource::Gro, "data/english/idnum2itemdesctable.txt"))
-        for (auto& kv : parseDescTable(*b)) desc_.emplace(kv.first, kv.second);
+        for (auto& kv : parseDescTable(langTextToUtf8(*b, "en"))) desc_.emplace(kv.first, kv.second);
     if (auto b = vfs.readFrom(ContentSource::Gro, "data/itemslotcounttable.txt"))
         for (auto& [id, val] : parseTable(*b, false)) {
             const int n = std::atoi(val.c_str());
@@ -225,7 +181,7 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
     // Card prefixes (S.: inserted cards prefix the item name). "cardId#Prefix#" table, prefer the
     // english/ folder to match the english display names; fall back to the root, then merge GRO.
     if (auto b = vfs.read("data/english/cardprefixnametable.txt"))
-        cardPrefix_ = parseTable(*b, /*underscoreToSpace=*/true);
+        cardPrefix_ = parseTable(langTextToUtf8(*b, "en"), /*underscoreToSpace=*/true);
     if (cardPrefix_.empty())
         if (auto b = vfs.read("data/cardprefixnametable.txt"))
             cardPrefix_ = parseTable(*b, /*underscoreToSpace=*/true);
@@ -234,26 +190,25 @@ void ItemDb::load(const Vfs& vfs, const std::string& lang) {
 
     // Unidentified items' generic names (S. 22.12: shown as "Unknown <generic>")
     unidNames_.clear();
-    if (auto b = vfs.read("data/english/num2itemdisplaynametable.txt")) unidNames_ = parseTable(*b, true);
+    if (auto b = vfs.read("data/english/num2itemdisplaynametable.txt")) unidNames_ = parseTable(langTextToUtf8(*b, "en"), true);
     if (unidNames_.empty())
         if (auto b = vfs.read("data/num2itemdisplaynametable.txt")) unidNames_ = parseTable(*b, true);
     // The UI language's own tables over the English ones (S. 22.12): what they lack stays English.
     if (!folder_.empty()) {
-        const bool tr = folder_ == "turkish";
         const std::string dir = "data/" + folder_ + "/";
         usize nN = 0, nD = 0, nP = 0;
         if (auto b = vfs.read(dir + "idnum2itemdisplaynametable.txt"))
-            for (auto& [id, v] : parseTable(*b, true))
-                if (!v.empty()) names_[id] = legacyToUtf8(v, tr), ++nN;
+            for (auto& [id, v] : parseTable(langTextToUtf8(*b, lang), true))
+                if (!v.empty()) names_[id] = std::move(v), ++nN;
         if (auto b = vfs.read(dir + "idnum2itemdesctable.txt"))
-            for (auto& [id, v] : parseDescTable(*b))
-                if (!v.empty()) desc_[id] = legacyToUtf8(v, tr), ++nD;
+            for (auto& [id, v] : parseDescTable(langTextToUtf8(*b, lang)))
+                if (!v.empty()) desc_[id] = std::move(v), ++nD;
         if (auto b = vfs.read(dir + "num2itemdisplaynametable.txt"))
-            for (auto& [id, v] : parseTable(*b, true))
-                if (!v.empty()) unidNames_[id] = legacyToUtf8(v, tr);
+            for (auto& [id, v] : parseTable(langTextToUtf8(*b, lang), true))
+                if (!v.empty()) unidNames_[id] = std::move(v);
         if (auto b = vfs.read(dir + "cardprefixnametable.txt"))
-            for (auto& [id, v] : parseTable(*b, true))
-                if (!v.empty()) cardPrefix_[id] = legacyToUtf8(v, tr), ++nP;
+            for (auto& [id, v] : parseTable(langTextToUtf8(*b, lang), true))
+                if (!v.empty()) cardPrefix_[id] = std::move(v), ++nP;
         log::info("ItemDb: '{}' from {}: {} names, {} descriptions, {} card prefixes", lang, dir, nN, nD, nP);
     }
     log::info("ItemDb: {} item names, {} icon resnames, {} descriptions, {} slotted, {} card prefixes",

@@ -66,6 +66,7 @@
 #include "resource/Mp3NameTable.hpp"
 #include "resource/ResNameTable.hpp"
 #include "resource/ItemDb.hpp"
+#include "resource/LangText.hpp"
 #include "resource/SkillDescTable.hpp"
 #include "render/SamplerFilter.hpp"
 #include "upscale/Upscaler.hpp"  // the lazy x2 upscale's VRAM gate (S. 20.12)
@@ -2595,27 +2596,28 @@ void GameScene::applySkyColor(Application& app) {
 }
 
 // Skill names + descriptions, the system messages (msgstringtable) and quest titles: English, then the UI language's
-// own tables from the content's data/french|german|turkish/ over them (S. 22.12 «из ресурсов игры использовать контент
+// own tables from the content's data/<language>/ (addons.zip) over them (S. 22.12 «из ресурсов игры использовать контент
 // для языков»). Reloaded when the language changes.
 void GameScene::loadLangTexts(Application& app) {
     const std::string folder = ItemDb::langFolder(app.language());
     if (folder == langTextsFolder_) return;
     langTextsFolder_ = folder;
-    const bool tr = folder == "turkish";
+    const std::string lang = app.language();
     const std::string dir = folder.empty() ? std::string() : "data/" + folder + "/";
     skillDesc_.clear();
     msgTable_.clear();
     {  // English skill descriptions for the RMB info window (#98)
         auto db = app.vfs().read("data/english/skilldesctable.txt");
         if (!db) db = app.vfs().read("data/skilldesctable.txt");
-        if (db) skillDesc_ = parseSkillDescTable(*db);
+        if (db) skillDesc_ = parseSkillDescTable(langTextToUtf8(*db, "en"));
     }
     {  // msgstringtable.txt for 0x291 clif_msg (index -> text): the language's own first
         decltype(app.vfs().read(std::string())) mt;
         if (!dir.empty()) mt = app.vfs().read(dir + "msgstringtable.txt");
-        const bool local = mt.has_value();
+        std::string mtLang = mt ? lang : std::string("en");
         if (!mt) mt = app.vfs().read("data/english/msgstringtable.txt");
-        if (!mt) mt = app.vfs().read("data/msgstringtable.txt");
+        if (!mt && (mt = app.vfs().read("data/msgstringtable.txt"))) mtLang = "ru";  // the root table is cp1251
+        if (mt) mt = langTextToUtf8(*mt, mtLang);
         if (mt) {
             std::string cur;
             for (u8 c : *mt) {
@@ -2623,7 +2625,7 @@ void GameScene::loadLangTexts(Application& app) {
                     // Each entry ends with a '#' terminator + CR; strip both plus trailing spaces.
                     while (!cur.empty() && (cur.back() == '\r' || cur.back() == '#' || cur.back() == ' '))
                         cur.pop_back();
-                    msgTable_.push_back(local ? ItemDb::legacyToUtf8(cur, tr) : net::cp1251ToUtf8(cur));
+                    msgTable_.push_back(cur);
                     cur.clear();
                 } else {
                     cur.push_back(static_cast<char>(c));
@@ -2632,7 +2634,7 @@ void GameScene::loadLangTexts(Application& app) {
             if (!cur.empty()) {
                 while (!cur.empty() && (cur.back() == '\r' || cur.back() == '#' || cur.back() == ' '))
                     cur.pop_back();
-                msgTable_.push_back(local ? ItemDb::legacyToUtf8(cur, tr) : net::cp1251ToUtf8(cur));
+                msgTable_.push_back(cur);
             }
         }
     }
@@ -2640,8 +2642,8 @@ void GameScene::loadLangTexts(Application& app) {
     std::unordered_map<std::string, std::string> names;
     if (!dir.empty()) {
         if (auto db = app.vfs().read(dir + "skilldesctable.txt"))
-            for (auto& [k, v] : parseSkillDescTable(*db))
-                if (!v.empty()) skillDesc_[k] = ItemDb::legacyToUtf8(v, tr), ++nDesc;
+            for (auto& [k, v] : parseSkillDescTable(langTextToUtf8(*db, lang)))
+                if (!v.empty()) skillDesc_[k] = v, ++nDesc;
         // skillnametable.txt: "SM_BASH#Bash#" lines
         if (auto nb = app.vfs().read(dir + "skillnametable.txt")) {
             std::string line;
@@ -2653,11 +2655,11 @@ void GameScene::loadLangTexts(Application& app) {
                     std::replace(v.begin(), v.end(), '_', ' ');
                     std::string k = line.substr(0, h1);
                     while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
-                    if (!v.empty() && k.rfind("//", 0) != 0) names[k] = ItemDb::legacyToUtf8(v, tr), ++nName;
+                    if (!v.empty() && k.rfind("//", 0) != 0) names[k] = v, ++nName;
                 }
                 line.clear();
             };
-            for (u8 c : *nb) {
+            for (u8 c : langTextToUtf8(*nb, lang)) {
                 if (c == '\n') take();
                 else if (c != '\r') line.push_back(static_cast<char>(c));
             }
@@ -2679,12 +2681,12 @@ void GameScene::loadLangTexts(Application& app) {
                     const auto h2 = line.find('#', h1 + 1);
                     if (num && h2 != std::string::npos && h2 > h1 + 1) {
                         const u32 id = static_cast<u32>(std::strtoul(line.c_str(), nullptr, 10));
-                        if (id) questTitles_[id] = ItemDb::legacyToUtf8(line.substr(h1 + 1, h2 - h1 - 1), tr), ++nQuest;
+                        if (id) questTitles_[id] = line.substr(h1 + 1, h2 - h1 - 1), ++nQuest;
                     }
                 }
                 line.clear();
             };
-            for (u8 c : *qb) {
+            for (u8 c : langTextToUtf8(*qb, lang)) {
                 if (c == '\n') take();
                 else if (c != '\r') line.push_back(static_cast<char>(c));
             }

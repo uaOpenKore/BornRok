@@ -831,7 +831,7 @@ void Application::mountGameData() {
     for (const std::string& cd : contentDirs) {
         if (!stdfs::exists(cd, ec)) continue;
         int mounted = 0;
-        // addons.zip = our language texts (addons/english, addons/german, ...; S. 23.12): over every other pack,
+        // addons.zip = our language texts (english/, german/, ...; S. 23.12): over every other pack,
         // listed in data.ini or not, else data.grf's own data/english/ would win.
         if (stdfs::exists(cd + "/addons.zip", ec) && vfs_.mountZip(cd + "/addons.zip", ContentSource::Uaro)) ++mounted;
         // data.ini = the pack LOAD ORDER (priority); its listed packs mount first, from THIS content dir.

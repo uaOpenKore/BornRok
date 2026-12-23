@@ -163,6 +163,29 @@ TEST_CASE(vfs_archives_read_from_many_threads) {
     stdfs::remove_all(tmp);
 }
 
+// addons.zip with the language folders at its root (S. 23.12 "без подпапки"): english/x is data/english/x. Any
+// folder name works there; other archives keep such a folder as it is.
+TEST_CASE(zip_addons_languages_at_root) {
+    auto z = testzip::build_zip({{"english/n.txt", "en", true},
+                                 {"klingon/book/1.txt", "kl", true},
+                                 {"addons/german/n.txt", "de", true},
+                                 {"data/french/n.txt", "fr", true}});
+    stdfs::path tmp = stdfs::temp_directory_path() / "uaro_zip_addons_root";
+    stdfs::create_directories(tmp);
+    testgrf::write_file((tmp / "addons.zip").string(), z);
+    testgrf::write_file((tmp / "other.zip").string(), z);
+    ZipArchive a;
+    CHECK(a.open((tmp / "addons.zip").string()));
+    CHECK(a.contains("data/english/n.txt"));
+    CHECK(a.contains("data/klingon/book/1.txt"));
+    CHECK(a.contains("data/german/n.txt"));
+    CHECK(a.contains("data/french/n.txt"));
+    ZipArchive b;
+    CHECK(b.open((tmp / "other.zip").string()));
+    CHECK(!b.contains("data/english/n.txt"));
+    stdfs::remove_all(tmp);
+}
+
 // addons.zip (S. 23.12): addons/<language>/x is read as data/<language>/x and wins over the packs of data.ini, whether
 // data.ini lists it or not.
 TEST_CASE(vfs_addons_zip_first_and_once) {

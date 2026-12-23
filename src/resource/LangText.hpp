@@ -1,5 +1,5 @@
 #pragma once
-// The language texts of the content: data/<folder>/ in the archives, addons/<folder>/ in addons.zip (S. 23.12). A new
+// The language texts of the content: data/<folder>/ in the archives, <folder>/ in addons.zip (S. 23.12). A new
 // language is a new folder in that archive, no code change: its folder name and code page are known here already.
 #include <string>
 #include <vector>

@@ -31,12 +31,13 @@ std::string utf8ToCp949(const std::string& s) { return utf8ToCp949Portable(s); }
 // texture/). If a normalized entry isn't already under data/ but its top segment is a known RO
 // data root, prepend "data/" so it matches lookups. bgm/ is deliberately NOT in the set (BGM is
 // loaded loose from the client root, not via data/).
-std::string rerootUnderData(std::string n) {
+std::string rerootUnderData(std::string n, bool langPack) {
     if (n.rfind("data/", 0) == 0) return n;
     const usize slash = n.find('/');
     if (slash == std::string::npos) return n;
     const std::string top = n.substr(0, slash);
-    if (top == "addons") return "data/" + n.substr(slash + 1);  // addons.zip: addons/<language>/... (S. 23.12)
+    if (top == "addons") return "data/" + n.substr(slash + 1);  // the first addons.zip: addons/<language>/...
+    if (langPack) return "data/" + n;                           // addons.zip: <language>/... at the root (S. 23.12)
     static const char* kDataRoots[] = {"texture", "model", "sprite", "palette",
                                        "wav", "luafiles514", "effect", "book", "memo", "map"};
     for (const char* r : kDataRoots)
@@ -209,6 +210,9 @@ bool ZipArchive::parseCentralDirectory() {
         return false;
     }
 
+    const usize dirEnd = path_.find_last_of("/\\");
+    const std::string file = GrfArchive::normalize(dirEnd == std::string::npos ? path_ : path_.substr(dirEnd + 1));
+    const bool langPack = file == "addons.zip";  // every folder in it is a language
     usize pos = 0;
     for (u64 n = 0; n < totalEntries; ++n) {
         if (pos + 46 > cd.size() || rd32(&cd[pos]) != kSigCentral) {
@@ -257,7 +261,7 @@ bool ZipArchive::parseCentralDirectory() {
 
         ZipEntry ent;
         // lowercase + '/'; matches GRF vpaths. Re-root data-subdir zips under data/ (see helper).
-        ent.name = rerootUnderData(GrfArchive::normalize(name));
+        ent.name = rerootUnderData(GrfArchive::normalize(name), langPack);
         ent.method = method;
         ent.compressed = compressed;
         ent.uncompressed = uncompressed;
@@ -267,7 +271,7 @@ bool ZipArchive::parseCentralDirectory() {
             // alias (emplace = never clobber a real entry): if the guess was wrong and the bytes were
             // already cp949, the raw name is the one asset requests use. Non-destructive either way.
             if (utf8Unflagged) {
-                const std::string rawKey = rerootUnderData(GrfArchive::normalize(rawName));
+                const std::string rawKey = rerootUnderData(GrfArchive::normalize(rawName), langPack);
                 if (rawKey != ent.name) {
                     ZipEntry alias = ent;
                     alias.name = rawKey;

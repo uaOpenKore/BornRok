@@ -351,6 +351,9 @@ void BotCore::begin(const Setup& s) {
             {"LC_ALL", po.empty() ? "C" : po},
             {"PERL_BADLANG", "0"},  // the language is only for the bot's own texts, no such system locale is needed
             {"PERL_NDEBUG", "1"},
+#if !defined(_WIN32)
+            {"PERL5LIB", (dir / "lib").string()},  // start.exe carries its modules
+#endif
         };
         proc_ = std::make_unique<Process>();
         const auto path = [](const stdfs::path& p) { return Process::shortPath(p); };

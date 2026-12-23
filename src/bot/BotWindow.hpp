@@ -21,6 +21,9 @@ class Font;
 
 namespace uaro::bot {
 
+// A text of the window in the client's language; {0} in it is arg.
+std::string text(const std::string& en, const std::string& arg = {});
+
 class BotWindow {
 public:
     static constexpr float kW = 760.0f, kH = 500.0f;
@@ -136,7 +139,7 @@ private:
     InputState in_;  // this frame's input, without the clicks an open menu takes
 
     void goTo(int s);
-    std::string L(const char* en, const char* ru) const;
+    static std::string L(const std::string& en, const std::string& arg = {}) { return text(en, arg); }
     void say(const std::string& s, bool bad = false);
     void readAll();
     void parseAll();

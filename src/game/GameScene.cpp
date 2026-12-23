@@ -15608,11 +15608,9 @@ void GameScene::drawMinimap(Application& app) {
             ui::panel(sb, bx2 - tw - 4.0f, in.mouseY - 9.0f, tw, 18.0f, ui::rgba(0, 0, 0, 220));
             font.draw(sb, bx2 - tw + 1.0f, in.mouseY - 8.0f, 0.9f, ui::color::kText, tip);
         }
-        // the built-in bot, under bProxy: hidden until S. approves its window (23.12), Ctrl+B opens it meanwhile
-        constexpr bool kBotButton = false;
-        if constexpr (kBotButton)
-            if (ui::button(sb, font, in, bx2, y + step * 3.0f, bw2, bh2, tr("bot.title"), 0.85f, true)) toggleBotWindow(app);
-        uiBlockRects_.push_back({bx2, y, bw2, step * (kBotButton ? 3.0f : 2.0f) + bh2});
+        // the built-in bot, under bProxy (Ctrl+B)
+        if (ui::button(sb, font, in, bx2, y + step * 3.0f, bw2, bh2, tr("bot.title"), 0.85f, true)) toggleBotWindow(app);
+        uiBlockRects_.push_back({bx2, y, bw2, step * 3.0f + bh2});
     }
     {  // map name + player coordinates above the minimap (S.: "координаты над миникартой")
         u16 ccx = auth_.x, ccy = auth_.y, ctx = 0, cty = 0;

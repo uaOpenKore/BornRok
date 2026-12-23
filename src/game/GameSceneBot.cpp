@@ -53,10 +53,8 @@ void GameScene::startBot(Application& app) {
     net::BProxy& bp = app.bproxy();
     bot::BotCore& core = app.botCore();
     if (core.state() != bot::BotCore::State::Off) return;
-    const bool ru = app.language() == "ru" || app.language() == "uk" || app.language() == "be";
     if (bp.active()) {
-        core.say('e', ru ? "Включён bProxy: через него играет другой бот. Выключите bProxy и нажмите «Старт» ещё раз."
-                         : "bProxy is on for another bot. Switch bProxy off and press Start again.");
+        core.say('e', bot::text("bProxy is on for another bot. Switch bProxy off and press Start again."));
         return;
     }
     bot::BotCore::Setup s;
@@ -70,11 +68,11 @@ void GameScene::startBot(Application& app) {
     bproxyPaused_ = false;
     bp.setHold(net::BProxy::Hold::Free);
     if (!bp.start("127.0.0.1", 0, s.login, s.password)) {
-        core.say('e', ru ? "Не удалось открыть порт для бота." : "Could not open a port for the bot.");
+        core.say('e', bot::text("Could not open a port for the bot."));
         return;
     }
     s.port = bp.port();
-    core.say('i', ru ? "Бот запускается..." : "The bot is starting...");
+    core.say('i', bot::text("The bot is starting..."));
     core.start(std::move(s));
 }
 
@@ -97,8 +95,7 @@ void GameScene::updateBot(Application& app) {
         botRuns_ = false;
         app.bproxy().stop();
         bproxyPaused_ = false;
-        const bool ru = app.language() == "ru" || app.language() == "uk" || app.language() == "be";
-        core.say('i', ru ? "Бот остановлен." : "The bot has stopped.");
+        core.say('i', bot::text("The bot has stopped."));
     }
 }
 

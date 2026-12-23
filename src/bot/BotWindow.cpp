@@ -30,12 +30,12 @@ constexpr float kRow = 24.0f, kSide = 132.0f;
 constexpr float kText = 0.95f, kLogText = 0.9f;
 
 enum Section { Fight, Monsters, Skills, Healing, Items, Map, Safety, Town, Macros, Plugins, All, Files, Log, SectionN };
-struct SectionName { const char *en, *ru; };
+struct SectionName { const char* en; };
 constexpr SectionName kSections[SectionN] = {
-    {"Fight", "Бой"},          {"Monsters", "Монстры"}, {"Skills", "Умения"},       {"Healing", "Лечение"},
-    {"Items", "Предметы"},     {"Map", "Карта"},        {"Safety", "Безопасность"}, {"Storage, shops", "Склад, магазин"},
-    {"Macros", "Макросы"},     {"Plugins", "Плагины"},  {"All settings", "Все настройки"},
-    {"Files", "Файлы"},        {"Log", "Журнал"}};
+    {"Fight"},          {"Monsters"}, {"Skills"},       {"Healing"},
+    {"Items"},     {"Map"},        {"Safety"}, {"Storage, shops"},
+    {"Macros"},     {"Plugins"},  {"All settings"},
+    {"Files"},        {"Log"}};
 
 // The account of config.txt: it stays where it is, whatever file is loaded or saved.
 constexpr const char* kPrivate[] = {"master",        "server",       "username",       "password",     "loginPinCode",
@@ -132,13 +132,13 @@ void BotWindow::otherChars(float right, float y) {
     }
     std::sort(values.begin(), values.end(), [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
     for (const std::string& v : values) labels.push_back("   " + v.substr(0, v.rfind(" (")));
-    labels.insert(labels.begin(), values.empty() ? L("No other character has settings yet", "У других персонажей пока нет настроек")
-                                                 : L("Take the settings of", "Взять настройки у"));
+    labels.insert(labels.begin(), values.empty() ? L("No other character has settings yet")
+                                                 : L("Take the settings of"));
     values.insert(values.begin(), kMenuTitle);
     focus_.clear();
     menu_ = {"chars", right - 260.0f, y, 260.0f, std::move(labels), std::move(values), 0, true, [this](const std::string& v) {
                  if (loadFrom(root_ + "/chars/" + v))
-                     say(L("Settings taken from ", "Взяты настройки: ") + v.substr(0, v.rfind(" (")) + L(". Press Apply to keep them.", ". Нажмите «Применить», чтобы оставить их."));
+                     say(L("Settings taken from {0}. Press Apply to keep them.", v.substr(0, v.rfind(" ("))));
              }};
 }
 
@@ -214,10 +214,10 @@ void BotWindow::apply() {
         } else {
             ok = false;
             log::warn("bot: cannot write {}/{}", dir_, f.name);
-            say(L("Cannot write ", "Не удалось записать ") + f.name, true);
+            say(L("Cannot write {0}", f.name), true);
         }
     }
-    if (ok) say(L("Applied.", "Применено."));
+    if (ok) say(L("Applied."));
     if (ok && send && core && core->state() == BotCore::State::Running) send("reload all");
 }
 
@@ -226,7 +226,7 @@ void BotWindow::cancel() {
     docName_.clear(), focus_.clear(), expanded_.clear(), menu_ = {};
     readAll();
     if (!doc.empty()) openDoc(doc);
-    say(L("The changes are dropped.", "Изменения отменены."));
+    say(L("The changes are dropped."));
 }
 
 bool BotWindow::loadFrom(const std::string& folder) {
@@ -252,7 +252,7 @@ bool BotWindow::loadFrom(const std::string& folder) {
         ++n;
     }
     if (n == 0) {
-        say(L("No bot settings in this folder.", "В этой папке нет настроек бота."), true);
+        say(L("No bot settings in this folder."), true);
         return false;
     }
     files_ = std::move(next);
@@ -260,7 +260,7 @@ bool BotWindow::loadFrom(const std::string& folder) {
     docName_.clear();
     if (!doc.empty()) openDoc(doc);  // the editor shows the new text
     expanded_.clear();
-    say(L("Loaded files: ", "Загружено файлов: ") + std::to_string(n) + L(". Press Apply to keep them.", ". Нажмите «Применить», чтобы оставить их."));
+    say(L("Loaded files: {0}. Press Apply to keep them.", std::to_string(n)));
     return true;
 }
 
@@ -288,10 +288,10 @@ bool BotWindow::saveTo(const std::string& folder) {
         if (writeFile(p / f.name, t)) ++n;
     }
     if (n < static_cast<int>(files_.size())) {
-        say(L("Not every file could be written.", "Удалось записать не все файлы."), true);
+        say(L("Not every file could be written."), true);
         return false;
     }
-    say(L("Saved files: ", "Сохранено файлов: ") + std::to_string(n));
+    say(L("Saved files: {0}", std::to_string(n)));
     return true;
 }
 
@@ -397,11 +397,20 @@ void BotWindow::goTo(int s) {
     if (section_ == Files) openDoc("shop.txt");
 }
 
-// The words live here in English and Russian while S. shapes the window; they move to assets/texts for all languages
-// once the interface is approved.
-std::string BotWindow::L(const char* en, const char* ru) const {
-    const bool r = h_ && (h_->lang == "ru" || h_->lang == "uk" || h_->lang == "be");
-    return r ? ru : en;
+// The words are in assets/texts/<lang>.cfg; the key is "bot." and the English text, anything but letters and digits as _.
+std::string text(const std::string& en, const std::string& arg) {
+    std::string key = "bot.";
+    for (const char c : en) {
+        const bool word = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '{' || c == '}';
+        if (word) key += c;
+        else if (key.back() != '_' && key.back() != '.') key += '_';
+    }
+    while (key.back() == '_') key.pop_back();
+    std::string s = trf(key, {arg});
+    if (s != key) return s;
+    s = en;  // a new text that the language files do not have yet
+    if (const usize at = s.find("{0}"); at != std::string::npos) s.replace(at, 3, arg);
+    return s;
 }
 
 void BotWindow::say(const std::string& s, bool bad) {
@@ -576,11 +585,11 @@ void BotWindow::drawMenu(float bottom) {
         box.draw(h_->sb, h_->font, x + 3.0f, y + 3.0f, w - 6.0f, kRow - 4.0f, false, 0.0);
         const float ty = y + 3.0f + (kRow - 4.0f - 8.0f * kText) * 0.5f;
         if (find_.value.empty())
-            h_->font.draw(h_->sb, x + 9.0f, ty, kText, col::kWinTextDim, clip(L("Search: name or ID", "Поиск: имя или ID"), kText, w - 18.0f));
+            h_->font.draw(h_->sb, x + 9.0f, ty, kText, col::kWinTextDim, clip(L("Search: name or ID"), kText, w - 18.0f));
         else h_->font.draw(h_->sb, x + 9.0f, ty, kText, col::kFieldText, clip(find_.value, kText, w - 18.0f));
         if (std::fmod(h_->time, 1.0) < 0.5)
             h_->sb.draw(std::min(x + 9.0f + h_->font.width(find_.value.substr(0, find_.caret), kText), x + w - 8.0f), ty - 1.0f, 1.5f, 10.0f, col::kFieldText);
-        if (total == 0) h_->font.draw(h_->sb, x + 9.0f, y + top + 7.0f, kText, col::kWinTextDim, L("Nothing found.", "Ничего не найдено."));
+        if (total == 0) h_->font.draw(h_->sb, x + 9.0f, y + top + 7.0f, kText, col::kWinTextDim, L("Nothing found."));
     }
     int hit = -1;
     for (int i = 0; i < shown; ++i) {
@@ -618,19 +627,19 @@ void BotWindow::drawMenu(float bottom) {
 // The skills the character has now, grouped by what this kind of block does with them (S. 23.12): his own first, then
 // those of the worn items, then the scrolls in the bag. A picked one brings its level, range and "cast on myself".
 void BotWindow::skillMenu(const std::string& block, usize n, const std::string& key, float right, float y) {
-    struct Group { const char *en, *ru; std::vector<SkillUse> uses; };
+    struct Group { const char* en; std::vector<SkillUse> uses; };
     using U = SkillUse;
     std::vector<Group> groups;
     if (block == "useSelf_skill") {
-        groups = {{"On myself", "На себя", {U::Self}}, {"On myself and others", "На себя и других", {U::Friend}},
-                  {"On the ground", "На землю", {U::GroundHelp}}};
+        groups = {{"On myself", {U::Self}}, {"On myself and others", {U::Friend}},
+                  {"On the ground", {U::GroundHelp}}};
     } else if (block == "partySkill") {
-        groups = {{"On myself and others", "На себя и других", {U::Friend}}, {"Only on others", "Только на других", {U::Party}},
-                  {"On the ground", "На землю", {U::GroundHelp}}};
+        groups = {{"On myself and others", {U::Friend}}, {"Only on others", {U::Party}},
+                  {"On the ground", {U::GroundHelp}}};
     } else {
-        groups = {{"On a target", "По цели", {U::Target}}, {"Combos", "Комбо", {U::Combo}},
-                  {"On the ground", "По земле", {U::Ground}}, {"Around myself", "Вокруг себя", {U::Around}},
-                  {"Weaken the target", "Ослабить цель", {U::Weaken}}, {"Traps", "Ловушки", {U::Trap}}};
+        groups = {{"On a target", {U::Target}}, {"Combos", {U::Combo}},
+                  {"On the ground", {U::Ground}}, {"Around myself", {U::Around}},
+                  {"Weaken the target", {U::Weaken}}, {"Traps", {U::Trap}}};
         if (block == "attackComboSlot") std::swap(groups[0], groups[1]);
     }
     std::vector<Known> all = knownSkills ? knownSkills() : std::vector<Known>{};
@@ -648,23 +657,23 @@ void BotWindow::skillMenu(const std::string& block, usize n, const std::string& 
             if (std::find(uses.begin(), uses.end(), r->use) == uses.end()) continue;
             if (first) labels.push_back(title), values.emplace_back(kMenuTitle);
             first = false;
-            std::string s = "   " + k.name + "  " + L("lv ", "ур. ") + std::to_string(k.level);
+            std::string s = "   " + k.name + "  " + L("lv {0}", std::to_string(k.level));
             if (!k.item.empty()) s += "  (" + k.item + (k.amount > 0 ? ", " + std::to_string(k.amount) : "") + ")";
             labels.push_back(std::move(s)), values.push_back(std::to_string(i));
         }
     };
     std::vector<SkillUse> every;
     for (const Group& g : groups) {
-        addGroup(L(g.en, g.ru), g.uses, 0);
+        addGroup(L(g.en), g.uses, 0);
         every.insert(every.end(), g.uses.begin(), g.uses.end());
     }
-    addGroup(L("From worn items", "С надетых предметов"), every, 1);
-    if (key.empty()) addGroup(L("Items in the bag", "Предметы в сумке"), every, 2);
+    addGroup(L("From worn items"), every, 1);
+    if (key.empty()) addGroup(L("Items in the bag"), every, 2);
     if (!labels.empty() || knownSkills) {  // the rest, for a skill still to be learned (S. 23.12)
         bool first = true;
         for (const Named& m : allSkills()) {
             if (key.empty() && std::find(every.begin(), every.end(), static_cast<SkillUse>(m.type)) == every.end()) continue;
-            if (first) labels.push_back(L("All skills", "Все умения")), values.emplace_back(kMenuTitle);
+            if (first) labels.push_back(L("All skills")), values.emplace_back(kMenuTitle);
             first = false;
             labels.push_back("   " + m.name), values.push_back("=" + m.name);
             keys.resize(labels.size());
@@ -672,7 +681,7 @@ void BotWindow::skillMenu(const std::string& block, usize n, const std::string& 
         }
     }
     if (labels.empty())
-        labels.push_back(L("The character has no such skills", "У персонажа нет таких умений")), values.emplace_back(kMenuTitle);
+        labels.push_back(L("The character has no such skills")), values.emplace_back(kMenuTitle);
     focus_.clear();
     menu_ = {block + "#skills", right - 300.0f, y + kRow - 2.0f, 300.0f, std::move(labels), std::move(values), 0, true,
              [this, block, n, key, all](const std::string& v) {
@@ -719,11 +728,11 @@ void BotWindow::skillMenu(const std::string& block, usize n, const std::string& 
 void BotWindow::itemMenu(const std::string& id, For what, int wear, float right, float y, std::function<void(const std::string&)> pick) {
     struct Line { int group = 0, strength = 0; std::string name, text, note; bool cart = false; };
     enum { Hp, Both, Sp, Cure, Casts, Buff, Use, Ammo, Gear, Card, Other };
-    static constexpr struct { const char *en, *ru; } kNames[] = {
-        {"Restores HP", "Лечит HP"}, {"Restores HP and SP", "Лечит HP и SP"}, {"Restores SP", "Восстанавливает SP"},
-        {"Removes ailments", "Снимает эффекты"}, {"Casts a skill", "Применяет умение"}, {"Strengthens", "Усиливает"},
-        {"Other usable items", "Другие расходники"}, {"Arrows and bullets", "Стрелы и пули"}, {"Equipment", "Снаряжение"},
-        {"Cards", "Карты"}, {"Other", "Прочее"}};
+    static constexpr struct { const char* en; } kNames[] = {
+        {"Restores HP"}, {"Restores HP and SP"}, {"Restores SP"},
+        {"Removes ailments"}, {"Casts a skill"}, {"Strengthens"},
+        {"Other usable items"}, {"Arrows and bullets"}, {"Equipment"},
+        {"Cards"}, {"Other"}};
     std::vector<int> order = {Hp, Both, Sp, Cure, Casts, Buff, Use};
     if (what == For::HealSp) order = {Sp, Both, Hp, Cure, Casts, Buff, Use};
     if (what == For::Cast) order = {Casts};
@@ -767,7 +776,7 @@ void BotWindow::itemMenu(const std::string& id, For what, int wear, float right,
         if (wear != 0 && wear != 0x8000 && (h.wear & wear) == 0) continue;
         if (std::find(order.begin(), order.end(), l.group) == order.end()) continue;
         l.text = "   " + h.name + (h.amount > 1 ? "  x" + std::to_string(h.amount) : "") + (l.note.empty() ? "" : "  (" + l.note + ")") +
-                 (h.cart && what != For::InCart ? L("  - in the cart", "  - в тележке") : "");
+                 (h.cart && what != For::InCart ? "  - " + L("in the cart") : "");
         lines.push_back(std::move(l));
     }
     std::sort(lines.begin(), lines.end(), [](const Line& a, const Line& b) {
@@ -780,7 +789,7 @@ void BotWindow::itemMenu(const std::string& id, For what, int wear, float right,
         bool first = true;
         for (const Line& l : lines) {
             if (l.group != g) continue;
-            if (first) labels.push_back(L(kNames[g].en, kNames[g].ru)), values.emplace_back(kMenuTitle);
+            if (first) labels.push_back(L(kNames[g].en)), values.emplace_back(kMenuTitle);
             first = false;
             labels.push_back(l.text), values.push_back(l.name);
         }
@@ -791,7 +800,7 @@ void BotWindow::itemMenu(const std::string& id, For what, int wear, float right,
         if (wear != 0 ? wear == 0x8000 ? m.type != 10 : !gear(m.type)
                       : (what == For::HealHp || what == For::HealSp) ? !usable(m.type) : what == For::Cast && !contains(m.note, "Casts "))
             continue;
-        if (first) labels.push_back(L("All items", "Все предметы")), values.emplace_back(kMenuTitle);
+        if (first) labels.push_back(L("All items")), values.emplace_back(kMenuTitle);
         first = false;
         labels.push_back("   " + m.name), values.push_back(m.name);
         keys.resize(labels.size());
@@ -893,7 +902,7 @@ bool BotWindow::nameField(const std::string& id, float x, float y, float w, std:
         changed = true;
         offer(id, x, y, fw, h);
     }
-    if (button && btn(x + w - 64.0f, y, 64.0f, L("List", "Список"))) {
+    if (button && btn(x + w - 64.0f, y, 64.0f, L("List"))) {
         if (h.what == Names::Item || h.what == Names::Gear) {
             const bool cart = lower(key).ends_with("incart"), cast = lower(key).ends_with("fromitem");
             itemMenu(id + "#items", cart ? For::InCart : cast ? For::Cast : For::Any, h.wear, x + w, y,
@@ -1067,7 +1076,7 @@ void BotWindow::option(int def) {
             ui::panel(h_->sb, cx_, y, cw_ - 12.0f, kRow, col::kWinRowHover);
             hoverKey_ = key + (v.empty() ? "" : " " + v);
         }
-        label(cx_ + 4.0f, y, 318.0f, L(d.en, d.ru), col::kWinText);
+        label(cx_ + 4.0f, y, 318.0f, L(d.en), col::kWinText);
         if (d.type == 'b' && (v.empty() || v == "0" || v == "1")) {
             if (check(vx, y, v == "1")) setOpt(key, v == "1" ? "0" : "1");
             return;
@@ -1075,11 +1084,11 @@ void BotWindow::option(int def) {
         if (d.type == 'c') {
             std::vector<std::string> labels, values;
             std::string shown = v;
-            std::istringstream ss(L(d.optsEn, d.optsRu));  // "0=never|1=..."
+            std::istringstream ss(d.opts);  // "0=never|1=..."
             for (std::string o; std::getline(ss, o, '|');) {
                 const usize eq = o.find('=');
                 values.push_back(o.substr(0, eq));
-                labels.push_back(o.substr(eq + 1));
+                labels.push_back(L(o.substr(eq + 1)));
                 if (values.back() == v || (v.empty() && values.back() == "0")) shown = labels.back();
             }
             choice(key, vx, y, 230.0f, shown, labels, values, [this, key](const std::string& nv) { setOpt(key, nv); });
@@ -1088,14 +1097,14 @@ void BotWindow::option(int def) {
         std::string nv = v;
         const float w = d.type == 'n' ? 80.0f : cw_ - 330.0f - 16.0f;
         if (nameField(key, vx, y, w, nv, "", d.type == 't' ? holds(key) : Holds{}, key)) setOpt(key, d.type == 'n' ? word(nv) : nv);
-        if (known && *d.unitEn) label(vx + w + 6.0f, y, 150.0f, L(d.unitEn, d.unitRu), col::kWinTextDim);
+        if (known && *d.unit) label(vx + w + 6.0f, y, 150.0f, L(d.unit), col::kWinTextDim);
     });
 }
 
 void BotWindow::optionsOf(int section, int tab) {
     for (int i = 0; i < kOptionN; ++i) {
         if (kOptions[i].section != section || kOptions[i].tab != tab) continue;
-        if (kOptions[i].type == 'h') header(L(kOptions[i].en, kOptions[i].ru));
+        if (kOptions[i].type == 'h') header(L(kOptions[i].en));
         else option(i);
     }
 }
@@ -1126,8 +1135,8 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
                 config_.blockValue(b.open, v);
                 touch("config.txt");
             }
-            if (skill && btn(bx - 150.0f, y, 64.0f, L("List", "Список"))) skillMenu(name, n, "", bx - 86.0f, y);
-            if (things && btn(bx - 150.0f, y, 64.0f, L("List", "Список"))) {
+            if (skill && btn(bx - 150.0f, y, 64.0f, L("List"))) skillMenu(name, n, "", bx - 86.0f, y);
+            if (things && btn(bx - 150.0f, y, 64.0f, L("List"))) {
                 const bool sp = !config_.blockGet(b, "sp").empty() && config_.blockGet(b, "hp").empty();
                 itemMenu(id + "#items", !heal ? For::Stock : sp ? For::HealSp : For::HealHp, 0, bx - 86.0f, y,
                          [this, name, n, heal](const std::string& s) {
@@ -1155,13 +1164,13 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
             if (o.key != "disabled" && std::find(have.begin(), have.end(), o.key) == have.end()) have.push_back(o.key);
         for (const std::string& k : schema)
             if (std::find(have.begin(), have.end(), k) == have.end() && k != "disabled")
-                freeKeys.push_back(k), freeLabels.push_back(L(conditionEn(k), conditionRu(k)) + "  (" + k + ")");
+                freeKeys.push_back(k), freeLabels.push_back(L(conditionEn(k)) + "  (" + k + ")");
         for (const std::string& k : have)
             row([&](float y) {
                 const std::string v0 = config_.blockGet(b, k);
                 std::string v = v0;
                 if (in_.hit(cx_, y, cw_ - 12.0f, kRow)) hoverKey_ = k + (v0.empty() ? "" : " " + v0);
-                label(cx_ + 56.0f, y, 236.0f, L(conditionEn(k), conditionRu(k)), v0.empty() ? col::kWinTextDim : col::kWinText);
+                label(cx_ + 56.0f, y, 236.0f, L(conditionEn(k)), v0.empty() ? col::kWinTextDim : col::kWinText);
                 Holds what = holds(k);
                 if (name == "equipAuto" && wearBits(k) != 0) what = {Names::Gear, false, false, wearBits(k)};
                 const bool mine = k == "afterSkill";  // the character's skills first
@@ -1169,10 +1178,10 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
                     config_.blockSet(b.open, k, v);
                     touch("config.txt");
                 }
-                if (mine && btn(cx_ + cw_ - 82.0f, y, 64.0f, L("List", "Список"))) skillMenu(name, n, k, cx_ + cw_ - 18.0f, y);
+                if (mine && btn(cx_ + cw_ - 82.0f, y, 64.0f, L("List"))) skillMenu(name, n, k, cx_ + cw_ - 18.0f, y);
             });
         row([&](float y) {
-            choice(id + "+", cx_ + 56.0f, y, 236.0f, L("Add a condition...", "Добавить условие..."), freeLabels, freeKeys,
+            choice(id + "+", cx_ + 56.0f, y, 236.0f, L("Add a condition..."), freeLabels, freeKeys,
                    [this, name, n, id](const std::string& k) {
                        const std::vector<KoreConfig::Block> now = config_.blocks(name);
                        if (n >= now.size()) return;
@@ -1189,12 +1198,12 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
             touch("config.txt");
         };
         if (!heal) {
-            if (btn(cx_ + 4.0f, y, 150.0f, L("+ Add", "+ Добавить"))) add(blockStart(name));
+            if (btn(cx_ + 4.0f, y, 150.0f, "+ " + L("Add"))) add(blockStart(name));
             return;
         }
-        if (btn(cx_ + 4.0f, y, 150.0f, L("+ Restore HP", "+ Лечить HP"))) add(blockStart(name));
-        if (btn(cx_ + 160.0f, y, 150.0f, L("+ Restore SP", "+ Восстановить SP"))) add({{"sp", "< 30%"}, {"notInTown", "1"}});
-        if (btn(cx_ + 316.0f, y, 150.0f, L("+ Other", "+ Другое"))) add({{"timeout", "60"}, {"notInTown", "1"}});
+        if (btn(cx_ + 4.0f, y, 150.0f, "+ " + L("Restore HP"))) add(blockStart(name));
+        if (btn(cx_ + 160.0f, y, 150.0f, "+ " + L("Restore SP"))) add({{"sp", "< 30%"}, {"notInTown", "1"}});
+        if (btn(cx_ + 316.0f, y, 150.0f, "+ " + L("Other"))) add({{"timeout", "60"}, {"notInTown", "1"}});
     });
     if (remove >= 0) {
         config_.blockRemove(remove);
@@ -1290,23 +1299,23 @@ void BotWindow::drawMonsters() {
     const std::vector<KoreTable::Row> rows = mons_.rows();
     const bool own = std::any_of(rows.begin(), rows.end(), [&](const KoreTable::Row& r) { return !common(r) && !companion(r.name); });
     if (check(cx_ + 504.0f, cy_, ownOnly_)) ownOnly_ = !ownOnly_, scroll_ = 0;
-    label(cx_ + 526.0f, cy_, 88.0f, L("Own rules", "Свои правила"), col::kWinText);
-    if (btn(cx_ + 308.0f, cy_, 188.0f, L("Apply the rule to everyone", "Применить правило ко всем"), own)) {
+    label(cx_ + 526.0f, cy_, 88.0f, L("Own rules"), col::kWinText);
+    if (btn(cx_ + 308.0f, cy_, 188.0f, L("Apply the rule to everyone"), own)) {
         for (const KoreTable::Row& r : rows)
             if (!common(r) && !companion(r.name)) mons_.remove(r.name);
         touch("mon_control.txt");
         focus_.clear();
-        say(L("Every monster follows the common rule now.", "Теперь все монстры подчиняются общему правилу."));
+        say(L("Every monster follows the common rule now."));
         return;
     }
-    searchBox(L("Find a monster: name or ID", "Найти монстра: имя или ID"));
+    searchBox(L("Find a monster: name or ID"));
     const std::vector<std::string> av = {"-1", "0", "1", "2", "3"};
-    const std::vector<std::string> al = {L("leave alone always", "не трогать никогда"), L("only answer", "только отвечать"),
-                                         L("attack", "атаковать"), L("attack even from sitting", "атаковать, даже если сидит"),
-                                         L("hit once (lure)", "ударить раз (собирать)")};
+    const std::vector<std::string> al = {L("leave alone always"), L("only answer"),
+                                         L("attack"), L("attack even from sitting"),
+                                         L("hit once (lure)")};
     const std::vector<std::string> tv = {"0", "1", "2", "3"};
-    const std::vector<std::string> tl = {L("no", "нет"), L("on sight", "если видит"), L("if it attacks", "если атакует"),
-                                         L("disconnect on sight", "увидел: выйти из игры")};
+    const std::vector<std::string> tl = {L("no"), L("on sight"), L("if it attacks"),
+                                         L("disconnect on sight")};
     const float xa = cx_ + 180.0f, xt = cx_ + 350.0f, xl = cx_ + 500.0f;
     std::string removed;
     const auto line = [&](float y, const std::string& name, const std::string& title, const std::vector<std::string>& args, u32 color, bool canRemove) {
@@ -1334,12 +1343,12 @@ void BotWindow::drawMonsters() {
     const KoreTable::Row* all = mons_.find("all");
     const std::vector<std::string> allArgs = all ? all->args : std::vector<std::string>{"1", "0", "0"};
     pinned([&](float y) {
-        label(cx_ + 4.0f, y, 170.0f, L("Monster", "Монстр"), col::kWinAccent);
-        label(xa, y, 160.0f, L("What to do", "Что делать"), col::kWinAccent);
-        label(xt, y, 140.0f, L("Teleport away", "Телепортироваться"), col::kWinAccent);
-        label(xl, y, 60.0f, L("From lv", "С уровня"), col::kWinAccent);
+        label(cx_ + 4.0f, y, 170.0f, L("Monster"), col::kWinAccent);
+        label(xa, y, 160.0f, L("What to do"), col::kWinAccent);
+        label(xt, y, 140.0f, L("Teleport away"), col::kWinAccent);
+        label(xl, y, 60.0f, L("From lv"), col::kWinAccent);
     });
-    pinned([&](float y) { line(y, "all", L("All monsters", "Все монстры"), allArgs, col::kWinAccent, false); });
+    pinned([&](float y) { line(y, "all", L("All monsters"), allArgs, col::kWinAccent, false); });
     // One list by the alphabet, so that a monster stays where it is when it gets a rule of its own; the dim ones follow
     // the common rule. Homunculi and mercenaries at the end.
     struct Entry { std::string title, key; const KoreTable::Row* own; const Named* mob = nullptr; };
@@ -1360,7 +1369,7 @@ void BotWindow::drawMonsters() {
         });
     };
     for (const Entry& e : list) show(e);
-    if (!pets.empty()) header(L("Homunculi and mercenaries of the players", "Гомункулы и наёмники игроков"));
+    if (!pets.empty()) header(L("Homunculi and mercenaries of the players"));
     for (const Entry& e : pets) show(e);
     if (!removed.empty()) {
         mons_.remove(removed);
@@ -1369,8 +1378,8 @@ void BotWindow::drawMonsters() {
 }
 
 void BotWindow::drawPriority() {
-    searchBox(L("Find or add a monster: name or ID", "Найти или добавить: имя или ID"));
-    hint(L("The bot attacks the upper ones first.", "Бот сначала атакует тех, кто выше."));
+    searchBox(L("Find or add a monster: name or ID"));
+    hint(L("The bot attacks the upper ones first."));
     std::string removed, moved;
     int dir = 0;
     const std::vector<KoreTable::Row> rows = prio_.rows();
@@ -1385,7 +1394,7 @@ void BotWindow::drawPriority() {
     }
     if (!removed.empty()) prio_.remove(removed), touch("priority.txt");
     if (!moved.empty()) prio_.move(moved, dir), touch("priority.txt");
-    header(L("Add from the list of monsters", "Добавить из списка монстров"));
+    header(L("Add from the list of monsters"));
     for (const Named* m : others(allMobs(), sectionSearch_, prio_))
         row([&](float y) {
             if (btn(cx_ + 4.0f, y, 24.0f, "+")) prio_.set(m->name, {}), touch("priority.txt");
@@ -1394,21 +1403,21 @@ void BotWindow::drawPriority() {
 }
 
 void BotWindow::drawPickup() {
-    if (btn(cx_ + 308.0f, cy_, 110.0f, L("From the bag", "Из сумки")))
+    if (btn(cx_ + 308.0f, cy_, 110.0f, L("From the bag")))
         itemMenu("pickup#items", For::Any, 0, cx_ + 418.0f, cy_, [this](const std::string& s) {
             if (!pickup_.find(s)) pickup_.set(s, {"1"}), touch("pickupitems.txt");
         });
-    searchBox(L("Find or add an item: name or ID", "Найти или добавить: имя или ID"));
+    searchBox(L("Find or add an item: name or ID"));
     const std::vector<std::string> v = {"-1", "0", "1", "2"};
-    const std::vector<std::string> l = {L("drop it from the bag", "выбрасывать из сумки"), L("leave it", "не поднимать"),
-                                        L("pick up", "поднимать"), L("pick up first of all", "поднимать в первую очередь")};
+    const std::vector<std::string> l = {L("drop it from the bag"), L("leave it"),
+                                        L("pick up"), L("pick up first of all")};
     std::string removed;
     const std::vector<KoreTable::Row> rows = sorted(pickup_.rows());
     for (const KoreTable::Row& r : rows) {
         const bool all = lower(r.name) == "all";
         if (!all && !fits(allItems(), r.name, sectionSearch_)) continue;
         row([&](float y) {
-            label(cx_ + 4.0f, y, 270.0f, all ? L("All other items", "Все остальные предметы") : titled(named(allItems(), r.name), r.name, sectionSearch_), col::kWinText);
+            label(cx_ + 4.0f, y, 270.0f, all ? L("All other items") : titled(named(allItems(), r.name), r.name, sectionSearch_), col::kWinText);
             const std::string a = arg(r.args, 0, "1");
             std::string shown = a;
             for (usize i = 0; i < v.size(); ++i)
@@ -1422,7 +1431,7 @@ void BotWindow::drawPickup() {
     }
     if (!removed.empty()) pickup_.remove(removed), touch("pickupitems.txt");
     if (sectionSearch_.size() < 2) return;
-    header(L("Add from the list of items", "Добавить из списка предметов"));
+    header(L("Add from the list of items"));
     for (const Named* m : others(allItems(), sectionSearch_, pickup_))
         row([&](float y) {
             if (btn(cx_ + 4.0f, y, 24.0f, "+")) pickup_.set(m->name, {"0"}), touch("pickupitems.txt");
@@ -1431,17 +1440,16 @@ void BotWindow::drawPickup() {
 }
 
 void BotWindow::drawItemRules() {
-    if (btn(cx_ + 308.0f, cy_, 110.0f, L("From the bag", "Из сумки")))
+    if (btn(cx_ + 308.0f, cy_, 110.0f, L("From the bag")))
         itemMenu("rules#items", For::Any, 0, cx_ + 418.0f, cy_, [this](const std::string& s) {
             if (!items_.find(s)) items_.set(s, {"0", "1", "0"}), touch("items_control.txt");
         });
-    searchBox(L("Find or add an item: name or ID", "Найти или добавить: имя или ID"));
+    searchBox(L("Find or add an item: name or ID"));
     const char* en[5] = {"Keep", "Store", "Sell", "To cart", "From cart"};
-    const char* ru[5] = {"Оставить", "На склад", "Продать", "В тележку", "Из тележки"};
     const float x0 = cx_ + 230.0f, step = 70.0f;
     pinned([&](float y) {
-        label(cx_ + 4.0f, y, 200.0f, L("Item", "Предмет"), col::kWinAccent);
-        for (int i = 0; i < 5; ++i) label(x0 + step * static_cast<float>(i), y, step - 4.0f, L(en[i], ru[i]), col::kWinAccent);
+        label(cx_ + 4.0f, y, 200.0f, L("Item"), col::kWinAccent);
+        for (int i = 0; i < 5; ++i) label(x0 + step * static_cast<float>(i), y, step - 4.0f, L(en[i]), col::kWinAccent);
     });
     std::string removed;
     const std::vector<KoreTable::Row> rows = sorted(items_.rows());
@@ -1450,7 +1458,7 @@ void BotWindow::drawItemRules() {
         if (!all && !fits(allItems(), r.name, sectionSearch_)) continue;
         row([&](float y) {
             if (in_.hit(cx_, y, cw_ - 12.0f, kRow)) ui::panel(h_->sb, cx_, y, cw_ - 12.0f, kRow, col::kWinRowHover);
-            label(cx_ + 4.0f, y, 220.0f, all ? L("All other items", "Все остальные предметы") : titled(named(allItems(), r.name), r.name, sectionSearch_), col::kWinText);
+            label(cx_ + 4.0f, y, 220.0f, all ? L("All other items") : titled(named(allItems(), r.name), r.name, sectionSearch_), col::kWinText);
             std::string keep = arg(r.args, 0, "0");
             if (field("ik" + r.name, x0, y, 50.0f, keep)) {
                 keep = word(keep);
@@ -1468,7 +1476,7 @@ void BotWindow::drawItemRules() {
     }
     if (!removed.empty()) items_.remove(removed), touch("items_control.txt");
     if (sectionSearch_.size() < 2) return;
-    header(L("Add from the list of items", "Добавить из списка предметов"));
+    header(L("Add from the list of items"));
     for (const Named* m : others(allItems(), sectionSearch_, items_))
         row([&](float y) {
             if (btn(cx_ + 4.0f, y, 24.0f, "+")) items_.set(m->name, {"0", "1", "0"}), touch("items_control.txt");
@@ -1492,23 +1500,23 @@ void BotWindow::drawPlugins() {
         sys_.set("loadPlugins_list", s);
         touch("sys.txt");
     };
-    struct P { const char *name, *en, *ru; };
+    struct P { const char *name, *en; };
     static constexpr P kBundled[] = {
-        {"macro", "Macros and automacros (the Macros section)", "Макросы и автомакросы (раздел «Макросы»)"},
-        {"profiles", "Several sets of settings", "Несколько наборов настроек"},
-        {"breakTime", "Breaks by the clock", "Перерывы по расписанию"},
-        {"busCommands", "Commands between several bots", "Команды между несколькими ботами"},
-        {"busFollow", "Bots follow one another", "Боты следуют друг за другом"},
-        {"busParty", "Bots gather in a party", "Боты собираются в группу"},
-        {"wait4party", "Waits for the party", "Ждёт группу"}};
-    header(L("Plugins that come with the bot", "Плагины в комплекте"));
+        {"macro", "Macros and automacros (the Macros section)"},
+        {"profiles", "Several sets of settings"},
+        {"breakTime", "Breaks by the clock"},
+        {"busCommands", "Commands between several bots"},
+        {"busFollow", "Bots follow one another"},
+        {"busParty", "Bots gather in a party"},
+        {"wait4party", "Waits for the party"}};
+    header(L("Plugins that come with the bot"));
     for (const P& p : kBundled)
         row([&](float y) {
             if (check(cx_ + 4.0f, y, listed(p.name))) toggle(p.name);
             label(cx_ + 28.0f, y, 120.0f, p.name, col::kWinText);
-            label(cx_ + 156.0f, y, cw_ - 176.0f, L(p.en, p.ru), col::kWinTextDim);
+            label(cx_ + 156.0f, y, cw_ - 176.0f, L(p.en), col::kWinTextDim);
         });
-    header(L("Your own plugins", "Свои плагины"));
+    header(L("Your own plugins"));
     const stdfs::path dir = u8path(root_) / "plugins";
     std::error_code ec;
     int n = 0;
@@ -1525,15 +1533,14 @@ void BotWindow::drawPlugins() {
                 label(cx_ + 28.0f, y, 300.0f, name, col::kWinText);
             });
         }
-    if (n == 0) hint(L("The folder is empty.", "Папка пока пустая."));
+    if (n == 0) hint(L("The folder is empty."));
     const std::u8string shown = dir.u8string();
-    hint(L("Folder: ", "Папка: ") + std::string(shown.begin(), shown.end()));
-    hint(L("A plugin is a program with access to this computer: use only the ones you trust.",
-           "Плагин это программа с доступом к этому компьютеру: ставьте только те, которым доверяете."));
+    hint(L("Folder: {0}", std::string(shown.begin(), shown.end())));
+    hint(L("A plugin is a program with access to this computer: use only the ones you trust."));
 }
 
 void BotWindow::drawEverything() {
-    searchBox(L("Find a setting", "Найти настройку"));
+    searchBox(L("Find a setting"));
     for (const KoreConfig::Option& o : config_.options()) {
         // the account: this bot plays the character that is in the game, it never logs in
         if (std::any_of(std::begin(kPrivate), std::end(kPrivate), [&](const char* k) { return o.key == k; }) &&
@@ -1542,7 +1549,7 @@ void BotWindow::drawEverything() {
         const OptionDef* d = nullptr;
         for (int i = 0; i < kOptionN; ++i)
             if (kOptions[i].type != 'h' && o.key == kOptions[i].key) d = &kOptions[i];
-        const std::string about = d ? L(d->en, d->ru) : std::string();
+        const std::string about = d ? L(d->en) : std::string();
         if (!contains(o.key, sectionSearch_) && !contains(o.value, sectionSearch_) &&
             about.find(sectionSearch_) == std::string::npos)
             continue;
@@ -1556,7 +1563,7 @@ void BotWindow::drawEverything() {
             if (nameField("all." + o.key, cx_ + 270.0f, y, cw_ - 270.0f - 18.0f, v, "", holds(o.key), o.key)) setOpt(o.key, v);
         });
     }
-    if (rowN_ == 0) hint(L("Nothing found.", "Ничего не найдено."));
+    if (rowN_ == 0) hint(L("Nothing found."));
 }
 
 void BotWindow::openDoc(const std::string& name) {
@@ -1604,7 +1611,7 @@ void BotWindow::drawEditor() {
         std::vector<std::string> names;
         for (const FileText& f : files_) names.push_back(f.name);
         choice("file", cx_, cy_, 220.0f, docName_, names, names, [this](const std::string& n) { openDoc(n); });
-        label(cx_ + 232.0f, cy_, cw_ - 240.0f, L("Every file of the bot as plain text.", "Любой файл бота обычным текстом."), col::kWinTextDim);
+        label(cx_ + 232.0f, cy_, cw_ - 240.0f, L("Every file of the bot as plain text."), col::kWinTextDim);
         cy_ += kRow + 4.0f;
         ch_ -= kRow + 4.0f;
     }
@@ -1829,7 +1836,7 @@ void BotWindow::drawLog() {
     logUp_ = std::clamp(logUp_, 0, maxUp);
     if (n == 0)
         label(cx_ + 8.0f, cy_ + 4.0f, w - 20.0f,
-              L("Here the bot writes what it does and why.", "Здесь бот пишет, что он делает и почему."), col::kWinTextDim);
+              L("Here the bot writes what it does and why."), col::kWinTextDim);
     for (int i = 0; i < std::min(vis, n); ++i) {
         const LogRow& r = log_[static_cast<usize>(std::max(0, n - vis - logUp_) + i)];
         // numbers (damage, amounts, cells) stand out in the usual dark text
@@ -1869,14 +1876,14 @@ void BotWindow::drawLog() {
     const float y = cy_ + ch_ - kRow;
     const bool runs = core && core->state() == BotCore::State::Running;
     bool enter = false;
-    field("command", cx_, y, cw_ - 110.0f, command_, L("Bot command, for example: ai pause", "Команда боту, например: ai pause"), &enter);
-    if (btn(cx_ + cw_ - 104.0f, y, 100.0f, L("Send", "Отправить"), runs && !command_.empty())) enter = true;
+    field("command", cx_, y, cw_ - 110.0f, command_, L("Bot command, for example: ai pause"), &enter);
+    if (btn(cx_ + cw_ - 104.0f, y, 100.0f, L("Send"), runs && !command_.empty())) enter = true;
     if (enter && !command_.empty()) {
         if (runs && send && send(command_)) {
             core->say('i', "> " + command_);
             command_.clear();
         } else {
-            say(L("The bot is not running.", "Бот не запущен."), true);
+            say(L("The bot is not running."), true);
         }
         focus_ = "command";  // the next one can be typed at once
         edit_ = {};
@@ -1927,7 +1934,7 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
         const bool hov = in_.hit(x + 4.0f, sy, kSide - 4.0f, sh);
         if (i == section_) ui::panel(sb, x + 5.0f, sy, kSide - 6.0f, sh - 2.0f, col::kWinSelect);
         else if (hov) ui::panel(sb, x + 5.0f, sy, kSide - 6.0f, sh - 2.0f, col::kWinRowHover);
-        label(x + 12.0f, sy + (sh - 2.0f - kRow) * 0.5f, kSide - 20.0f, L(kSections[i].en, kSections[i].ru),
+        label(x + 12.0f, sy + (sh - 2.0f - kRow) * 0.5f, kSide - 20.0f, L(kSections[i].en),
               i == section_ ? col::kWinAccent : col::kWinText, 1.0f);
         if (hov && in_.mousePressed && i != section_) goTo(i);
     }
@@ -1935,33 +1942,33 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
     cx_ = x + kSide + 8.0f, cy_ = y + 6.0f, cw_ = w - kSide - 14.0f, ch_ = bodyH - 12.0f;
     switch (section_) {
         case Fight:
-            tabs({L("Attack", "Атака"), L("Equipment", "Экипировка"), L("Following", "Следование")});
+            tabs({L("Attack"), L("Equipment"), L("Following")});
             optionsOf(Fight, tab_);
-            if (tab_ == 1) blocksOf("equipAuto", L("Change equipment by a condition", "Менять экипировку по условию"), "");
+            if (tab_ == 1) blocksOf("equipAuto", L("Change equipment by a condition"), "");
             endRows();
             break;
         case Monsters:
-            tabs({L("What to do", "Что делать"), L("Who goes first", "Кого бить первым")});
+            tabs({L("What to do"), L("Who goes first")});
             if (tab_ == 0) drawMonsters();
             else drawPriority();
             endRows();
             break;
         case Skills:
-            tabs({L("Attack", "Атака"), L("On myself", "На себя"), L("On the party", "На группу"), L("Combos", "Комбо"), L("Commands", "Команды")});
-            if (tab_ == 0) blocksOf("attackSkillSlot", L("Attack skills, checked from top to bottom", "Умения атаки, проверяются сверху вниз"), L("Skill name, for example Bash", "Название умения, например Bash"));
-            if (tab_ == 1) blocksOf("useSelf_skill", L("Skills on myself: buffs, healing", "Умения на себя: усиления, лечение"), L("Skill name, for example Heal", "Название умения, например Heal"));
-            if (tab_ == 2) blocksOf("partySkill", L("Skills on party members", "Умения на членов группы"), L("Skill name, for example Blessing", "Название умения, например Blessing"));
-            if (tab_ == 3) blocksOf("attackComboSlot", L("A skill right after another skill", "Умение сразу после другого умения"), L("Skill name", "Название умения"));
-            if (tab_ == 4) blocksOf("doCommand", L("A bot command by a condition", "Команда бота по условию"), L("Command, for example c hello", "Команда, например c hello"));
+            tabs({L("Attack"), L("On myself"), L("On the party"), L("Combos"), L("Commands")});
+            if (tab_ == 0) blocksOf("attackSkillSlot", L("Attack skills, checked from top to bottom"), L("Skill name, for example Bash"));
+            if (tab_ == 1) blocksOf("useSelf_skill", L("Skills on myself: buffs, healing"), L("Skill name, for example Heal"));
+            if (tab_ == 2) blocksOf("partySkill", L("Skills on party members"), L("Skill name, for example Blessing"));
+            if (tab_ == 3) blocksOf("attackComboSlot", L("A skill right after another skill"), L("Skill name"));
+            if (tab_ == 4) blocksOf("doCommand", L("A bot command by a condition"), L("Command, for example c hello"));
             endRows();
             break;
         case Healing:
             optionsOf(Healing, 0);
-            blocksOf("useSelf_item", L("Use items", "Использовать предметы"), L("Item names, separated by commas", "Названия предметов через запятую"));
+            blocksOf("useSelf_item", L("Use items"), L("Item names, separated by commas"));
             endRows();
             break;
         case Items:
-            tabs({L("General", "Общее"), L("Picking up", "Подбор"), L("Store and sell", "Склад и продажа")});
+            tabs({L("General"), L("Picking up"), L("Store and sell")});
             if (tab_ == 0) optionsOf(Items, 0);
             else if (tab_ == 1) drawPickup();
             else drawItemRules();
@@ -1969,15 +1976,15 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
             break;
         case Map: optionsOf(Map, 0); endRows(); break;
         case Safety:
-            tabs({L("Teleport", "Телепорт"), L("Leaving the game", "Выход из игры"), L("Other players", "Другие игроки")});
+            tabs({L("Teleport"), L("Leaving the game"), L("Other players")});
             optionsOf(Safety, tab_);
             endRows();
             break;
         case Town:
-            tabs({L("Storage and selling", "Склад и продажа"), L("Buying", "Покупка"), L("From the storage", "Со склада")});
-            if (tab_ == 0) hint(L("What to store and what to sell: Items, the \"Store and sell\" tab.", "Что на склад, а что продать: раздел «Предметы», вкладка «Склад и продажа».")), optionsOf(Town, 0);
-            if (tab_ == 1) blocksOf("buyAuto", L("Buy when it runs out", "Докупать, когда кончается"), L("Item name", "Название предмета"));
-            if (tab_ == 2) blocksOf("getAuto", L("Take from the storage when it runs out", "Брать со склада, когда кончается"), L("Item name", "Название предмета"));
+            tabs({L("Storage and selling"), L("Buying"), L("From the storage")});
+            if (tab_ == 0) hint(L("What to store and what to sell: Items, the \"Store and sell\" tab.")), optionsOf(Town, 0);
+            if (tab_ == 1) blocksOf("buyAuto", L("Buy when it runs out"), L("Item name"));
+            if (tab_ == 2) blocksOf("getAuto", L("Take from the storage when it runs out"), L("Item name"));
             endRows();
             break;
         case Macros:
@@ -2000,9 +2007,9 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
     using State = BotCore::State;
     const State st = core && BotCore::available() ? core->state() : State::Off;
     if (st == State::Off) {
-        if (next(90.0f, L("Start", "Старт"))) {
+        if (next(90.0f, L("Start"))) {
             if (!core || !BotCore::available()) {
-                say(L("This version of the game has no bot for your system yet.", "В этой версии игры ещё нет бота для вашей системы."), true);
+                say(L("This version of the game has no bot for your system yet."), true);
             } else {
                 // the bot reads and writes files of this character only: all of them must be there
                 std::error_code ec;
@@ -2013,22 +2020,22 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
                 if (start) start();
             }
         }
-    } else if (next(90.0f, core->stopping() ? L("Stopping", "Остановка") : L("Stop", "Стоп")) && stop) {
+    } else if (next(90.0f, core->stopping() ? L("Stopping") : L("Stop")) && stop) {
         stop();
     }
     bx += 8.0f;
     if (askFolder) {  // phones and Xbox have only the window itself (S. 23.12)
-        if (next(96.0f, L("Load...", "Загрузить..."))) picking_ = 1, askFolder();
-        if (next(96.0f, L("Save as...", "Сохранить..."))) picking_ = 2, askFolder();
+        if (next(96.0f, L("Load..."))) picking_ = 1, askFolder();
+        if (next(96.0f, L("Save as..."))) picking_ = 2, askFolder();
     }
-    if (next(130.0f, L("Another character", "Другой персонаж"))) otherChars(std::max(bx - 4.0f, x + 270.0f), by);
+    if (next(130.0f, L("Another character"))) otherChars(std::max(bx - 4.0f, x + 270.0f), by);
     const bool changed = std::any_of(files_.begin(), files_.end(), [](const FileText& f) { return f.dirty; });
-    if (btn(x + w - 208.0f, by, 99.0f, L("Apply", "Применить"), changed)) apply();
-    if (btn(x + w - 105.0f, by, 99.0f, L("Cancel", "Отменить"), changed)) cancel();
+    if (btn(x + w - 208.0f, by, 99.0f, L("Apply"), changed)) apply();
+    if (btn(x + w - 105.0f, by, 99.0f, L("Cancel"), changed)) cancel();
     const float tw = w - 24.0f;
     if (!status_.empty() && host.time - statusAt_ < 6.0) label(x + 10.0f, ty - 2.0f, tw, status_, statusBad_ ? rgba(200, 40, 40) : rgba(30, 130, 50));
     else if (!hoverKey_.empty()) label(x + 10.0f, ty - 2.0f, tw, hoverKey_, col::kWinTextDim);
-    else label(x + 10.0f, ty - 2.0f, tw, who_.substr(0, who_.rfind(" (")) + (changed ? L(": the changes are not applied yet", ": изменения ещё не применены") : ""),
+    else label(x + 10.0f, ty - 2.0f, tw, who_.substr(0, who_.rfind(" (")) + (changed ? ": " + L("the changes are not applied yet") : ""),
                changed ? rgba(170, 100, 0) : col::kWinTextDim);
 
     drawMenu(y + hgt);

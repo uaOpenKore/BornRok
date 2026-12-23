@@ -244,6 +244,14 @@ struct BotCore::Process {
         if (avail == 0) return WaitForSingleObject(process, 0) == WAIT_OBJECT_0 ? -1 : 0;
         return ReadFile(out, buf, std::min<DWORD>(avail, static_cast<DWORD>(n)), &got, nullptr) ? static_cast<int>(got) : -1;
     }
+    // After read() said -1: how it ended, "" = as it should.
+    std::string fate() {
+        DWORD code = 0;
+        if (WaitForSingleObject(process, 500) != WAIT_OBJECT_0 || !GetExitCodeProcess(process, &code) || code == 0) return {};
+        char b[32];
+        std::snprintf(b, sizeof b, "code 0x%lX", static_cast<unsigned long>(code));
+        return b;
+    }
     ~Process() {
         if (process) {
             TerminateProcess(process, 0);
@@ -329,6 +337,19 @@ struct BotCore::Process {
         if (got == 0) return -1;
         return errno == EAGAIN || errno == EINTR ? 0 : -1;
     }
+    // After read() said -1: how it ended, "" = as it should.
+    std::string fate() {
+        int st = 0;
+        for (int i = 0; i < 50 && pid > 0; ++i) {  // its output is closed a moment before it is gone
+            if (waitpid(pid, &st, WNOHANG) == pid) {
+                pid = -1;
+                if (WIFSIGNALED(st)) return "signal " + std::to_string(WTERMSIG(st));
+                return WEXITSTATUS(st) != 0 ? "code " + std::to_string(WEXITSTATUS(st)) : std::string();
+            }
+            usleep(10000);
+        }
+        return {};
+    }
     ~Process() {
         if (out >= 0) close(out);
         if (pid > 0) {
@@ -377,22 +398,35 @@ void BotCore::start(Setup s) {
     partial_.clear();
     error_.clear();
     charId_ = s.charId;
+    setup_ = std::move(s);
+    unpacked_ = false;
     state_ = State::Starting;
-    worker_ = std::thread([this, s = std::move(s)] { begin(s); });
+    worker_ = std::thread([this] { unpack(); });
 }
 
-// On the worker: poll() does not touch proc_ before state_ says Running.
-void BotCore::begin(const Setup& s) {
+void BotCore::unpack() {
 #if defined(UARO_BOT_CORE)
-    std::string why;
-    stdfs::path dir;
-    bool ok = place(s.dataDir, dir, why);
-    dir_ = dir;
-    if (ok) {
+    if (place(setup_.dataDir, dir_, error_)) {
         std::error_code ec;
+        stdfs::create_directories(u8path(setup_.charDir) / "logs", ec);
+        stdfs::create_directories(u8path(setup_.pluginsDir), ec);
+    } else if (error_.empty()) {
+        error_ = "the bot could not be written out";
+    }
+#else
+    error_ = "this build has no bot";
+#endif
+    unpacked_ = true;
+}
+
+// Not on the worker: on Linux and Android the system ends the bot together with the THREAD that has started it
+// (PR_SET_PDEATHSIG), and the worker is gone at once. On a phone the bot died before its first word (S. 24.12).
+void BotCore::launch() {
+    worker_.join();
+#if defined(UARO_BOT_CORE)
+    if (error_.empty()) {
+        const Setup& s = setup_;
         const stdfs::path me = u8path(s.charDir), own = u8path(s.pluginsDir);
-        stdfs::create_directories(me / "logs", ec);
-        stdfs::create_directories(own, ec);
         const std::string po = poName(s.lang);
         const std::vector<std::pair<std::string, std::string>> env = {
             {"BORNROK_BOT", "127.0.0.1:" + std::to_string(s.port) + " " + s.login + " " + s.password},
@@ -400,7 +434,7 @@ void BotCore::begin(const Setup& s) {
             {"PERL_BADLANG", "0"},  // the language is only for the bot's own texts, no such system locale is needed
             {"PERL_NDEBUG", "1"},
 #if !defined(_WIN32)
-            {"PERL5LIB", (dir / "lib").string()},  // start.exe carries its modules
+            {"PERL5LIB", (dir_ / "lib").string()},  // start.exe carries its modules
 #endif
         };
         proc_ = std::make_unique<Process>();
@@ -412,20 +446,17 @@ void BotCore::begin(const Setup& s) {
         const std::vector<std::string> args = {"--interface=BornRok", "--control=" + path(me / "control") + ":control",
                                                "--plugins=plugins:" + path(own), "--logs=" + path(me / "logs")};
 #endif
-        ok = proc_->start(dir, env, args, why);
+        if (!proc_->start(dir_, env, args, error_)) proc_.reset();
     }
-    if (!ok) {
-        log::warn("bot: {}", why);
-        std::lock_guard lk(mu_);
-        error_ = why;
-    }
-    state_ = ok ? State::Running : State::Off;
-#else
-    (void)s;
-    std::lock_guard lk(mu_);
-    error_ = "this build has no bot";
-    state_ = State::Off;
 #endif
+    if (!error_.empty()) {
+        log::warn("bot: {}", error_);
+        say('e', error_);
+        error_.clear();
+        state_ = State::Off;
+        return;
+    }
+    state_ = State::Running;
 }
 
 void BotCore::stop() {
@@ -441,12 +472,9 @@ void BotCore::stopSoon(double seconds) {
 }
 
 void BotCore::poll() {
-    if (state_ == State::Starting) return;
-    if (worker_.joinable()) {
-        worker_.join();
-        std::lock_guard lk(mu_);
-        if (!error_.empty()) say('e', error_);
-        error_.clear();
+    if (state_ == State::Starting) {
+        if (!unpacked_) return;
+        launch();
     }
 #if defined(UARO_BOT_CORE)
     if (state_ != State::Running) return;
@@ -461,7 +489,9 @@ void BotCore::poll() {
         if (n == 0) return;
         if (n < 0) {
             if (!partial_.empty()) take("\n", 1);
-            log::info("bot: the program has ended");
+            const std::string how = proc_->fate();
+            log::info("bot: the program has ended{}{}", how.empty() ? "" : ": ", how);
+            if (!how.empty() && !stopping_) say('e', "The bot's program has ended: " + how);
             if (const std::string gone = missing(dir_); !gone.empty()) {
                 log::warn("bot: {}", gone);
                 say('e', gone);

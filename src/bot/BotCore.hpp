@@ -60,15 +60,17 @@ public:
 
 private:
     struct Process;
-    void begin(const Setup& s);
+    void unpack();  // on the worker
+    void launch();  // on the thread of poll()
     void take(const char* p, usize n);
 
+    Setup setup_;
     std::filesystem::path dir_;  // where the bot is unpacked
+    std::atomic<bool> unpacked_{false};
     std::unique_ptr<Process> proc_;
     std::atomic<State> state_{State::Off};
     std::thread worker_;
-    std::mutex mu_;       // error_, between the worker and poll()
-    std::string error_;
+    std::string error_;   // the worker's until unpacked_
     std::string partial_;
     unsigned charId_ = 0;
     std::chrono::steady_clock::time_point stopAt_{};

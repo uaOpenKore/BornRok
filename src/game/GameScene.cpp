@@ -15594,9 +15594,11 @@ void GameScene::drawMinimap(Application& app) {
         }
         const float byP = y + step * 2.0f;
         if (ui::button(sb, font, in, bx2, byP, bw2, bh2, lp, 0.85f, true)) toggleBProxyWindow(app);
-        if (app.bproxy().active())  // on: a dot, green once a bot is in
+        if (app.bproxy().active())  // on: a dot, red while the bot plays (S. 23.12), green = paused, yellow = no bot yet
             sb.draw(bx2 + 3.0f, byP + 3.0f, 5.0f, 5.0f,
-                    app.bproxy().attached() ? ui::rgba(70, 200, 80, 255) : ui::rgba(230, 180, 50, 255));
+                    !app.bproxy().attached() ? ui::rgba(230, 180, 50, 255)
+                    : bproxyPaused_           ? ui::rgba(70, 200, 80, 255)
+                                              : ui::rgba(220, 50, 45, 255));
         const std::string tipW = tr("hud.world_tip"), tipI = tr("hud.info_tip"), tipP = tr("bproxy.tip");
         const char* tip = in.hit(bx2, y, bw2, bh2) ? tipW.c_str()
                           : in.hit(bx2, y + step, bw2, bh2) ? tipI.c_str()

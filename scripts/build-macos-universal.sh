@@ -16,6 +16,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."          # -> Client/
 ROOT="$(pwd)"
 
+# 0) The built-in bot's Perl (tools/build_bot_perl.sh), once per architecture: a few minutes, then the .bin is there.
+#    Commit assets/kore/core/macos-*.bin and nobody has to build it again. Without it the client has no bot.
+for a in arm64 x86_64; do
+  if [ ! -f "assets/kore/core/macos-$a.bin" ]; then
+    echo "==> [0/3] the bot's Perl for $a"
+    arch "-$a" /bin/bash tools/build_bot_perl.sh ||
+      echo "WARNING: no bot in the $a build (x86_64 on Apple Silicon needs Rosetta: softwareupdate --install-rosetta)"
+  fi
+done
+
 # 1) Native-arch build first — this is where bgfx's shaderc compiles the shaders.
 echo "==> [1/3] native-arch build (compiles shaders)"
 cmake --preset mac-clang-release

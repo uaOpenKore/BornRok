@@ -632,6 +632,12 @@ elseif(WIN32)
 elseif(UNIX AND NOT APPLE)
   string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _bot_arch)
   set(_bot_system "linux-${_bot_arch}")
+elseif(APPLE)  # one architecture per build, scripts/build-macos-universal.sh joins the two
+  set(_bot_arch "${CMAKE_OSX_ARCHITECTURES}")
+  if(NOT _bot_arch)
+    set(_bot_arch "${CMAKE_SYSTEM_PROCESSOR}")
+  endif()
+  set(_bot_system "macos-${_bot_arch}")
 endif()
 set(_bot_dir "${UARO_CLIENT_ROOT}/assets/kore/core")
 if(_bot_system AND EXISTS "${_bot_dir}/${_bot_system}.bin" AND EXISTS "${_bot_dir}/common.bin")
@@ -641,11 +647,25 @@ if(_bot_system AND EXISTS "${_bot_dir}/${_bot_system}.bin" AND EXISTS "${_bot_di
          "7101 RCDATA \"${_bot_dir}/common.bin\"\n7102 RCDATA \"${_bot_dir}/${_bot_system}.bin\"\n")
     set(_bot_rc "${CMAKE_BINARY_DIR}/bot_core.rc")
   else()
-    file(WRITE "${CMAKE_BINARY_DIR}/bot_core.S.new"
-         ".section .rodata\n.global uaro_bot_common\n.global uaro_bot_common_end\n.global uaro_bot_system\n"
-         ".global uaro_bot_system_end\n.balign 16\nuaro_bot_common:\n.incbin \"${_bot_dir}/common.bin\"\n"
-         "uaro_bot_common_end:\n.balign 16\nuaro_bot_system:\n.incbin \"${_bot_dir}/${_bot_system}.bin\"\n"
-         "uaro_bot_system_end:\n.section .note.GNU-stack,\"\",%progbits\n")
+    set(_bot_section ".section .rodata")
+    set(_bot_tail ".section .note.GNU-stack,\"\",%progbits\n")
+    set(_bot_c "")  # what a C name starts with
+    if(APPLE)
+      set(_bot_section ".section __TEXT,__const")
+      set(_bot_tail "")
+      set(_bot_c "_")
+    endif()
+    set(_bot_asm "${_bot_section}\n")
+    foreach(_part common system)
+      set(_bot_file "${_bot_dir}/common.bin")
+      if(_part STREQUAL "system")
+        set(_bot_file "${_bot_dir}/${_bot_system}.bin")
+      endif()
+      set(_bot_name "${_bot_c}uaro_bot_${_part}")
+      string(APPEND _bot_asm ".globl ${_bot_name}\n.globl ${_bot_name}_end\n.balign 16\n${_bot_name}:\n"
+             ".incbin \"${_bot_file}\"\n${_bot_name}_end:\n")
+    endforeach()
+    file(WRITE "${CMAKE_BINARY_DIR}/bot_core.S.new" "${_bot_asm}${_bot_tail}")
     file(COPY_FILE "${CMAKE_BINARY_DIR}/bot_core.S.new" "${CMAKE_BINARY_DIR}/bot_core.S" ONLY_IF_DIFFERENT)
     enable_language(ASM)
     set_source_files_properties("${CMAKE_BINARY_DIR}/bot_core.S" PROPERTIES

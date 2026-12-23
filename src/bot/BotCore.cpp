@@ -29,6 +29,7 @@
 #include <sys/prctl.h>
 #endif
 extern "C" {
+extern char** environ;  // no header of macOS has it
 extern const unsigned char uaro_bot_common[], uaro_bot_common_end[];
 extern const unsigned char uaro_bot_system[], uaro_bot_system_end[];
 }

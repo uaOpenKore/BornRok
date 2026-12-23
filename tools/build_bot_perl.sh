@@ -2,17 +2,19 @@
 # The Perl of the built-in bot for Linux, macOS and Android (S. 23.12): one program with XSTools of uOK210 linked in
 # (static on Linux, so that it runs on any distribution; on macOS it needs only the system's own libraries), plus the
 # Perl modules.
-# Result: assets/kore/core/linux-<arch>.bin or macos-<arch>.bin, picked up by CMake.
+# Result: assets/kore/core/linux-<arch>.bin, or macos-arm64.bin AND macos-x86_64.bin (any Mac makes both), picked up
+# by CMake.
 #
 #   tools/build_bot_perl.sh [<perl-5.36.x source folder> <uOK210> <work folder>]
 #   tools/build_bot_perl.sh --android <NDK folder> <arm64-v8a | x86_64>     (on Linux; the result is described below)
 #
 # Without arguments it takes the Perl source from cpan.org and uOK210 from GitHub into build/bot-perl/<arch>.
-# Run it on the architecture it is for (compiler, make, python3, curl's headers; on macOS Xcode's command line tools).
+# On Linux run it on the architecture it is for (compiler, make, python3, curl's headers; on macOS Xcode's command line tools).
 # Android runs programs only from the app's library folder: the perl goes to assets/kore/core/jni/<abi>/libbotperl.so,
 # its modules to android-<abi>.bin. perl-cross configures it, for a cross build.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+trap 'echo "the bot was not built (line $LINENO); more in: ${WORK:-} *.log" >&2' ERR
 MAC=""; if [ "$(uname -s)" = Darwin ]; then MAC=1; fi
 JOBS=$(getconf _NPROCESSORS_ONLN)
 fetch() {  # <url> <sha256>: downloaded into the current folder and checked
@@ -26,7 +28,8 @@ if [ "${1:-}" = --android ] && [ $# = 3 ]; then
   case $ABI in arm64-v8a) TARGET=aarch64-linux-android ;; x86_64) TARGET=x86_64-linux-android ;; *) echo "$ABI?" >&2; exit 2 ;; esac
 fi
 if [ $# = 0 ]; then
-  WORK="$ROOT/build/bot-perl/${ABI:-$(uname -m)}"; mkdir -p "$WORK"; cd "$WORK"
+  if [ -n "$MAC" ]; then WORK=macos; else WORK=${ABI:-$(uname -m)}; fi
+  WORK="$ROOT/build/bot-perl/$WORK"; mkdir -p "$WORK"; cd "$WORK"
   V=perl-5.36.3
   if [ ! -d "$V" ]; then
     fetch "https://www.cpan.org/src/5.0/$V.tar.gz" f2a1ad88116391a176262dd42dfc52ef22afb40f4c0e9810f15d561e6f1c726a
@@ -56,7 +59,20 @@ if [ -n "$ABI" ]; then
   CURL_CFLAGS="-I$WORK/inc"
 elif [ -n "$MAC" ]; then
   export MACOSX_DEPLOYMENT_TARGET=13.3  # as the client's
-  GCC=clang GXX=clang++ CONF=(-Dcc=clang)
+  # Every object for both processors at once: Perl's own way to a universal program (README.macosx). Only the
+  # preprocessor's output cannot be for two, hence the wrappers.
+  for c in clang clang++; do
+    cat > "$WORK/$c" <<SH
+#!/bin/sh
+for a in "\$@"; do case \$a in -E|-S|-M|-MM) exec /usr/bin/$c "\$@" ;; esac; done
+exec /usr/bin/$c -arch arm64 -arch x86_64 "\$@"
+SH
+    chmod +x "$WORK/$c"
+  done
+  GCC="$WORK/clang" GXX="$WORK/clang++"
+  # Configure looks at the processor it runs on; of all it finds only the size of long double differs, and the bot
+  # does not need that type
+  CONF=(-Dcc="$GCC" -Ud_longdbl)
 else
   GCC=gcc GXX=g++ CONF=(-Dcc=gcc -Accflags=-fPIC -Aldflags=-static)
   COLD="" CXXOLD="-std=gnu++98 -fpermissive"
@@ -161,7 +177,6 @@ elif [ -n "$MAC" ]; then
   $GXX -o "$OUT/perl" "$WORK/main.o" $OBJ $LIBS $(cat ext.libs 2>/dev/null) libperl.a -lm
   strip -x "$OUT/perl"
   codesign -f -s - "$OUT/perl"  # Apple Silicon runs nothing unsigned, and strip has broken the linker's signature
-  NAME="macos-$(uname -m).bin"
 else
   $GXX -static -o "$OUT/perl" "$WORK/main.o" $OBJ $LIBS $(cat ext.libs 2>/dev/null) libperl.a -lm -lcrypt -lpthread
   strip "$OUT/perl"
@@ -177,6 +192,7 @@ if [ -n "$ABI" ]; then
 else
   cp -r lib/. "$OUT/lib"
 fi
+chmod -R u+w "$OUT/lib"  # Perl's build leaves its modules read-only, which stops everyone but root
 cd "$OUT/lib"
 rm -rf CPAN* App TAP Test Test2 Pod pod ExtUtils Module Perl unicore/Name* perl5db.pl Unicode/Collate Locale/Maketext* Archive autodie*
 find . -type f ! -name '*.pm' ! -name '*.pl' ! -name '*.al' ! -name '*.ix' ! -name '*.ld' -delete
@@ -194,4 +210,13 @@ if [ -n "$ABI" ]; then
   mkdir -p "$ROOT/assets/kore/core/jni/$ABI"; mv "$OUT/perl" "$ROOT/assets/kore/core/jni/$ABI/libbotperl.so"
 fi
 cd "$ROOT"
+if [ -n "$MAC" ]; then
+  mv "$OUT/perl" "$WORK/perl.both"
+  for a in arm64 x86_64; do
+    lipo "$WORK/perl.both" -thin $a -output "$OUT/perl"
+    codesign -f -s - "$OUT/perl"
+    python3 tools/pack_bot_core.py --dir "$OUT" "macos-$a.bin"
+  done
+  exit
+fi
 python3 tools/pack_bot_core.py --dir "$OUT" "$NAME"

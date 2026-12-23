@@ -16,15 +16,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."          # -> Client/
 ROOT="$(pwd)"
 
-# 0) The built-in bot's Perl (tools/build_bot_perl.sh), once per architecture: a few minutes, then the .bin is there.
-#    Commit assets/kore/core/macos-*.bin and nobody has to build it again. Without it the client has no bot.
-for a in arm64 x86_64; do
-  if [ ! -f "assets/kore/core/macos-$a.bin" ]; then
-    echo "==> [0/3] the bot's Perl for $a"
-    arch "-$a" /bin/bash tools/build_bot_perl.sh ||
-      echo "WARNING: no bot in the $a build (x86_64 on Apple Silicon needs Rosetta: softwareupdate --install-rosetta)"
-  fi
-done
+# 0) The built-in bot's Perl for both architectures (tools/build_bot_perl.sh): a few minutes, then the .bin are there.
+#    Commit assets/kore/core/macos-*.bin and nobody has to build them again. Without them the client has no bot.
+if [ ! -f assets/kore/core/macos-arm64.bin ] || [ ! -f assets/kore/core/macos-x86_64.bin ]; then
+  echo "==> [0/3] the bot's Perl"
+  bash tools/build_bot_perl.sh || BOT_FAILED=1
+fi
 
 # 1) Native-arch build first — this is where bgfx's shaderc compiles the shaders.
 echo "==> [1/3] native-arch build (compiles shaders)"
@@ -53,3 +50,6 @@ echo "==> [3/3] lipo -> build/BornRok (universal)"
 lipo -create -output "$ROOT/build/BornRok" "$HOST_BIN" "$OTHER_BIN"
 lipo -info "$ROOT/build/BornRok"
 echo "Done: $ROOT/build/BornRok"
+if [ -n "${BOT_FAILED:-}" ]; then
+  echo "WARNING: this client has NO BOT: tools/build_bot_perl.sh failed, its messages are at the top"
+fi

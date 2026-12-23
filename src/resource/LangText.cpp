@@ -15,6 +15,7 @@ const LangInfo kLangs[] = {
     {"en", "", 1252},         {"uk", "ukrainian", 1251},  {"ru", "russian", 1251},   {"ar", "arabic", 1256},
     {"cs", "czech", 1250},    {"da", "danish", 1252},     {"de", "german", 1252},    {"el", "greek", 1253},
     {"es", "spanish", 1252},  {"fa", "persian", 1256},    {"fi", "finnish", 1252},   {"fr", "french", 1252},
+    {"fil", "filipino", 1252},
     {"he", "hebrew", 1255},   {"hi", "hindi", 1252},      {"hr", "croatian", 1250},  {"hu", "hungarian", 1250},
     {"id", "indonesian", 1252}, {"it", "italian", 1252},  {"ja", "japanese", 932},   {"ko", "korean", 949},
     {"ms", "malay", 1252},    {"nb", "norwegian", 1252},  {"nl", "dutch", 1252},     {"pl", "polish", 1250},

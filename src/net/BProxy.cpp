@@ -174,6 +174,12 @@ void BProxy::setHold(Hold h) {
     if (attached_) send('P', &b, 1);
 }
 
+bool BProxy::sendLine(const std::string& line) {
+    if (!attached_) return false;
+    send('C', reinterpret_cast<const u8*>(line.data()), line.size());
+    return true;
+}
+
 std::vector<std::vector<u8>> BProxy::takeCommands() {
     std::vector<std::vector<u8>> out;
     out.swap(commands_);

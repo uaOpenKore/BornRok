@@ -1,13 +1,15 @@
 #pragma once
 // The bot's settings window (S. 23.12, Ctrl+B): the files of uOK210 (control/*.txt) edited by sections, with search,
-// every option of config.txt, a text editor for macros and for any other file. Stage 1 = the window and the files;
-// the bot itself (Start, the log, the command line) comes after the interface is approved.
+// every option of config.txt, a text editor for macros and for any other file; Start / Stop, the bot's log and a
+// command line. BotCore runs the bot itself.
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "bot/BotCore.hpp"
 #include "bot/KoreFiles.hpp"
 #include "platform/Input.hpp"
 #include "ui/Widgets.hpp"
@@ -67,6 +69,12 @@ public:
         bool cart = false;
     };
     std::function<std::vector<Have>()> haveItems;
+
+    // The running bot. Without `core` (the picture test, a system without the bot) there is nothing to start.
+    BotCore* core = nullptr;
+    std::function<void()> start, stop;
+    std::function<bool(const std::string&)> send;  // one command line
+    std::string charDir() const { return root_ + "/chars/" + who_; }
 
     void showSection(int s) { goTo(s); }  // for the picture test
     static int sectionCount();
@@ -165,6 +173,16 @@ private:
     void storeDoc();
     void storeDocKeep();  // the same, the editor stays on its file
     void drawLog();
+    void pushRows(const BotCore::Line& l, float width);
+    void follow();  // the bot itself changes config.txt ("conf ...", plugins): show what is there now
+
+    struct LogRow { std::string text; u32 color = 0; };
+    std::deque<LogRow> log_;  // the bot's lines, wrapped to the window
+    u64 logSeen_ = 0;
+    float logW_ = 0.0f;
+    int logUp_ = 0;  // rows above the newest one
+    std::string command_;
+    double followAt_ = 0.0;
 };
 
 }  // namespace uaro::bot

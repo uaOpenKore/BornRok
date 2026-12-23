@@ -17,6 +17,7 @@ namespace uaro::net {
 //   to the bot:   'H' u8 version, 16 random bytes      'A' u8 accepted
 //                 'S' "key=value\n" text: who and where we are; then 'R' the state (BProxyMirror), then 'E'
 //                 'R' server packets                   'P' u8 Hold        'X' the character left the game
+//                 'C' a command line typed in the bot window (UTF-8; only our own bot takes it)
 //   from the bot: 'L' 16 bytes md5(random + login + "\n" + password)      'R' one client packet
 class BProxy {
 public:
@@ -47,6 +48,7 @@ public:
     void sendSnapshot(const std::string& who);
 
     void setHold(Hold h);
+    bool sendLine(const std::string& line);  // 'C'; false = no bot is attached
     Hold hold() const { return hold_; }
     // The bot's packets for the server, only those that may go out now.
     std::vector<std::vector<u8>> takeCommands();

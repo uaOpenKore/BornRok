@@ -1160,6 +1160,10 @@ private:
     void drawBProxyPlayPause(Application& app, float x, float y);
     // The built-in bot's window (S. 23.12): Ctrl+B; its button under bProxy stays hidden until S. says so.
     bot::BotWindow bot_;
+    bool botRuns_ = false;  // the built-in bot had been started
+    void updateBot(Application& app);
+    void startBot(Application& app);
+    void stopBot(Application& app);
     void toggleBotWindow(Application& app);
     void drawBotWindow(Application& app, InputState& uin, float x, float y, float w, float h);
     std::string mapBase_;

@@ -5,6 +5,7 @@
 #endif
 #include <string>
 
+#include "bot/BotCore.hpp"
 #include "net/BProxy.hpp"
 #include "app/SceneStack.hpp"
 #include "audio/Audio.hpp"
@@ -272,6 +273,8 @@ public:
     // bProxy (S. 23.12): a bot (uOK210) attaches to the character in the game. The listener outlives a scene, so a
     // relogin keeps the bot; the settings stay in game.cfg, but it is off at every start.
     net::BProxy& bproxy() { return bproxy_; }
+    // The built-in bot: a program of its own that plays over bproxy(), started from the bot window.
+    bot::BotCore& botCore() { return botCore_; }
     struct BProxySettings {
         std::string ip = "127.0.0.1", login = "bLogin", password = "bPassword";
         int port = 6900;
@@ -591,6 +594,7 @@ private:
     bool footprints_ = true;
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
     net::BProxy bproxy_;
+    bot::BotCore botCore_;
     BProxySettings bproxySettings_;
     bool quickSpell_ = false, quickSpell2_ = false;  // /quickspell: RMB -> F9, wheel -> F7/F8 (off by default)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)

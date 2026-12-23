@@ -24,7 +24,7 @@ namespace col = ui::color;
 namespace {
 constexpr const char* kMenuTitle = "\x01";  // the value of a menu line that is only a group's title
 constexpr float kRow = 24.0f, kSide = 132.0f;
-constexpr float kText = 0.95f;
+constexpr float kText = 0.95f, kLogText = 0.9f;
 
 enum Section { Fight, Monsters, Skills, Healing, Items, Map, Safety, Town, Macros, Plugins, All, Files, Log, SectionN };
 struct SectionName { const char *en, *ru; };
@@ -215,6 +215,7 @@ void BotWindow::apply() {
         }
     }
     if (ok) say(L("Applied.", "Применено."));
+    if (ok && send && core && core->state() == BotCore::State::Running) send("reload all");
 }
 
 void BotWindow::cancel() {
@@ -802,9 +803,9 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
         });
     }
     row([&](float y) {
-        const auto add = [&](const std::vector<std::pair<std::string, std::string>>& start) {
+        const auto add = [&](const std::vector<std::pair<std::string, std::string>>& begin) {
             const int at = config_.blockAdd(name, "");
-            for (const auto& [k, v] : start) config_.blockSet(at, k, v);
+            for (const auto& [k, v] : begin) config_.blockSet(at, k, v);
             expanded_[name + "#" + std::to_string(all.size())] = true;
             touch("config.txt");
         };
@@ -1342,16 +1343,99 @@ void BotWindow::drawEditor() {
     }
 }
 
+// One line of the bot, broken at spaces where it does not fit.
+void BotWindow::pushRows(const BotCore::Line& l, float width) {
+    const u32 c = l.type == 'e'   ? rgba(200, 40, 40)
+                  : l.type == 'w' ? rgba(170, 100, 0)
+                  : l.type == 's' ? rgba(30, 130, 50)
+                  : l.type == 'i' ? col::kWinAccent
+                  : l.type == 'd' ? col::kWinTextDim
+                                  : col::kWinText;
+    std::string rest = l.text;
+    do {
+        std::string part = clip(rest, kLogText, width);
+        if (part.size() < rest.size()) {
+            const usize sp = part.rfind(' ');
+            if (sp != std::string::npos && sp > part.size() / 2) part.resize(sp + 1);
+            if (part.empty()) part = rest;
+        }
+        log_.push_back({part, c});
+        if (logUp_ > 0) ++logUp_;  // reading older lines: they stay in place
+        rest.erase(0, part.size());
+    } while (!rest.empty());
+    while (log_.size() > 3000) log_.pop_front();
+}
+
 void BotWindow::drawLog() {
-    ui::panel(h_->sb, cx_, cy_, cw_ - 4.0f, ch_ - kRow - 6.0f, col::kWinField);
-    ui::border(h_->sb, cx_, cy_, cw_ - 4.0f, ch_ - kRow - 6.0f, col::kWinBorder, 1.0f);
-    label(cx_ + 8.0f, cy_ + 4.0f, cw_ - 24.0f,
-          L("Here the bot will write what it does and why.", "Здесь бот будет писать, что он делает и почему."), col::kWinTextDim);
-    static const ui::TextField box;
+    const float h = ch_ - kRow - 6.0f, w = cw_ - 4.0f, rowH = 14.0f, textW = w - 24.0f;
+    ui::panel(h_->sb, cx_, cy_, w, h, col::kWinField);
+    ui::border(h_->sb, cx_, cy_, w, h, col::kWinBorder, 1.0f);
+
+    if (core) {
+        const auto& lines = core->lines();
+        if (logW_ != textW) log_.clear(), logW_ = textW, logSeen_ = 0, logUp_ = 0;
+        const u64 fresh = std::min<u64>(core->lineCount() - logSeen_, lines.size());
+        for (usize i = lines.size() - static_cast<usize>(fresh); i < lines.size(); ++i) pushRows(lines[i], textW);
+        logSeen_ = core->lineCount();
+    }
+    const int vis = std::max(1, static_cast<int>((h - 8.0f) / rowH)), n = static_cast<int>(log_.size()), maxUp = std::max(0, n - vis);
+    if (in_.wheel != 0.0f && in_.hit(cx_, cy_, w, h)) logUp_ += in_.wheel > 0 ? 3 : -3;
+    logUp_ = std::clamp(logUp_, 0, maxUp);
+    if (n == 0)
+        label(cx_ + 8.0f, cy_ + 4.0f, w - 20.0f,
+              L("Here the bot writes what it does and why.", "Здесь бот пишет, что он делает и почему."), col::kWinTextDim);
+    for (int i = 0; i < std::min(vis, n); ++i) {
+        const LogRow& r = log_[static_cast<usize>(std::max(0, n - vis - logUp_) + i)];
+        h_->font.draw(h_->sb, cx_ + 8.0f, cy_ + 7.0f + rowH * static_cast<float>(i), kLogText, r.color, r.text);
+    }
+    if (maxUp > 0) {
+        const float tx = cx_ + w - 10.0f, ty = cy_ + 3.0f, tall = h - 6.0f;
+        const float th = std::max(20.0f, tall * static_cast<float>(vis) / static_cast<float>(n));
+        const float my = static_cast<float>(in_.mouseY);
+        auto thumb = [&] { return ty + (tall - th) * (1.0f - static_cast<float>(logUp_) / static_cast<float>(maxUp)); };
+        if (!in_.mouseDown) sbDrag_ = false;
+        if (in_.mousePressed && in_.hit(tx - 2.0f, ty, 12.0f, tall)) {
+            sbDrag_ = true;
+            sbGrab_ = my >= thumb() && my < thumb() + th ? my - thumb() : th * 0.5f;
+        }
+        if (sbDrag_) {
+            const float at = std::clamp((my - sbGrab_ - ty) / std::max(1.0f, tall - th), 0.0f, 1.0f);
+            logUp_ = static_cast<int>(std::lround((1.0f - at) * static_cast<float>(maxUp)));
+        }
+        ui::panel(h_->sb, tx, ty, 7.0f, tall, rgba(0, 0, 0, 30));
+        ui::panel(h_->sb, tx, thumb(), 7.0f, th, rgba(0x82, 0x94, 0xC8, 220));
+    }
+
     const float y = cy_ + ch_ - kRow;
-    box.draw(h_->sb, h_->font, cx_, y + 2.0f, cw_ - 110.0f, kRow - 4.0f, false, 0.0);
-    label(cx_ + 6.0f, y, cw_ - 130.0f, L("Bot command, for example: ai pause", "Команда боту, например: ai pause"), col::kWinTextDim);
-    btn(cx_ + cw_ - 104.0f, y, 100.0f, L("Send", "Отправить"), false);
+    const bool runs = core && core->state() == BotCore::State::Running;
+    bool enter = false;
+    field("command", cx_, y, cw_ - 110.0f, command_, L("Bot command, for example: ai pause", "Команда боту, например: ai pause"), &enter);
+    if (btn(cx_ + cw_ - 104.0f, y, 100.0f, L("Send", "Отправить"), runs && !command_.empty())) enter = true;
+    if (enter && !command_.empty()) {
+        if (runs && send && send(command_)) {
+            core->say('i', "> " + command_);
+            command_.clear();
+        } else {
+            say(L("The bot is not running.", "Бот не запущен."), true);
+        }
+        focus_ = "command";  // the next one can be typed at once
+        edit_ = {};
+        edit_.maxLen = 2000;
+        edit_.value = command_;
+        edit_.caret = command_.size();
+        logUp_ = 0;
+    }
+}
+
+void BotWindow::follow() {
+    if (!core || core->state() != BotCore::State::Running || h_->time < followAt_) return;
+    followAt_ = h_->time + 1.0;
+    if (docName_ == "config.txt" || std::any_of(files_.begin(), files_.end(), [](const FileText& f) { return f.dirty; })) return;
+    FileText* f = file("config.txt");
+    std::string own;
+    if (!f || !readFile(u8path(dir_) / f->name, own) || own.empty() || own == f->text) return;
+    f->text = std::move(own);
+    config_.parse(f->text);
 }
 
 // ---- the window -----------------------------------------------------------------------------------------------------
@@ -1364,6 +1448,7 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
         in_.wheel = 0.0f;
     }
     hoverKey_.clear();
+    follow();
     SpriteBatch& sb = host.sb;
     const float bottomH = 50.0f, bodyH = hgt - bottomH;
 
@@ -1445,8 +1530,25 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
         bx += bw + 4.0f;
         return hit;
     };
-    if (next(90.0f, L("Start", "Старт")))
-        say(L("The bot itself is not built in yet: this version sets it up.", "Сам бот ещё не встроен: в этой версии он только настраивается."));
+    using State = BotCore::State;
+    const State st = core && BotCore::available() ? core->state() : State::Off;
+    if (st == State::Off) {
+        if (next(90.0f, L("Start", "Старт"))) {
+            if (!core || !BotCore::available()) {
+                say(L("This version of the game has no bot for your system yet.", "В этой версии игры ещё нет бота для вашей системы."), true);
+            } else {
+                // the bot reads and writes files of this character only: all of them must be there
+                std::error_code ec;
+                for (FileText& f : files_)
+                    if (!stdfs::exists(u8path(dir_) / f.name, ec)) f.dirty = true;
+                apply();
+                if (section_ != Log) goTo(Log);
+                if (start) start();
+            }
+        }
+    } else if (next(90.0f, core->stopping() ? L("Stopping", "Остановка") : L("Stop", "Стоп")) && stop) {
+        stop();
+    }
     bx += 8.0f;
     if (askFolder) {  // phones and Xbox have only the window itself (S. 23.12)
         if (next(96.0f, L("Load...", "Загрузить..."))) picking_ = 1, askFolder();

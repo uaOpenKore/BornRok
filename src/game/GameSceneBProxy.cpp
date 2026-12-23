@@ -19,6 +19,7 @@ bool localOnly(const std::string& ip) { return ip.rfind("127.", 0) == 0; }
 void GameScene::updateBProxy(Application& app) {
     net::BProxy& bp = app.bproxy();
     if (phase_ == Phase::Failed) bp.leaveGame();
+    updateBot(app);
     if (!bp.active()) {
         bproxyPaused_ = false;
         return;

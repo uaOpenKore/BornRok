@@ -603,6 +603,7 @@ add_library(client_app STATIC
   game/GameSceneBProxy.cpp
   game/GameSceneBot.cpp
   bot/BotWindow.cpp
+  bot/BotCore.cpp
   bot/EmbeddedKore.cpp
   bot/EmbeddedSkills.cpp
   game/HomunAi.cpp
@@ -619,6 +620,41 @@ endif()
 target_link_libraries(client_app PUBLIC uaro::core uaro::platform uaro::render uaro::resource uaro::formats uaro::world uaro::net uaro::ui uaro::audio uaro::patcher uaro::upscale
   PRIVATE uaro::lua51)  # game/HomunAi.cpp embeds the Lua 5.1 VM for the homunculus AI (#148); resource links lua51 PRIVATE so its headers don't propagate here
 add_library(uaro::app ALIAS client_app)
+
+# The built-in bot (S. 23.12): uOK210 and its Perl, a program of its own that the exe carries and writes out
+# (bot/BotCore.cpp; packed by tools/pack_bot_core.py). Only where a packed Perl for the system exists.
+target_link_libraries(client_app PRIVATE ZLIB::ZLIB)
+set(_bot_system "")
+if(CLIENT_XBOX OR CLIENT_CONSOLE_NATIVE OR ANDROID OR IOS)
+elseif(WIN32)
+  set(_bot_system win32)  # 32-bit: runs on x64 and under emulation on ARM64
+elseif(UNIX AND NOT APPLE)
+  string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _bot_arch)
+  set(_bot_system "linux-${_bot_arch}")
+endif()
+set(_bot_dir "${UARO_CLIENT_ROOT}/assets/kore/core")
+if(_bot_system AND EXISTS "${_bot_dir}/${_bot_system}.bin" AND EXISTS "${_bot_dir}/common.bin")
+  target_compile_definitions(client_app PRIVATE UARO_BOT_CORE=1)
+  if(WIN32)  # ids as blob() in BotCore.cpp
+    file(WRITE "${CMAKE_BINARY_DIR}/bot_core.rc"
+         "7101 RCDATA \"${_bot_dir}/common.bin\"\n7102 RCDATA \"${_bot_dir}/${_bot_system}.bin\"\n")
+    set(_bot_rc "${CMAKE_BINARY_DIR}/bot_core.rc")
+  else()
+    file(WRITE "${CMAKE_BINARY_DIR}/bot_core.S.new"
+         ".section .rodata\n.global uaro_bot_common\n.global uaro_bot_common_end\n.global uaro_bot_system\n"
+         ".global uaro_bot_system_end\n.balign 16\nuaro_bot_common:\n.incbin \"${_bot_dir}/common.bin\"\n"
+         "uaro_bot_common_end:\n.balign 16\nuaro_bot_system:\n.incbin \"${_bot_dir}/${_bot_system}.bin\"\n"
+         "uaro_bot_system_end:\n.section .note.GNU-stack,\"\",%progbits\n")
+    file(COPY_FILE "${CMAKE_BINARY_DIR}/bot_core.S.new" "${CMAKE_BINARY_DIR}/bot_core.S" ONLY_IF_DIFFERENT)
+    enable_language(ASM)
+    set_source_files_properties("${CMAKE_BINARY_DIR}/bot_core.S" PROPERTIES
+      OBJECT_DEPENDS "${_bot_dir}/common.bin;${_bot_dir}/${_bot_system}.bin")
+    target_sources(client_app PRIVATE "${CMAKE_BINARY_DIR}/bot_core.S")
+  endif()
+  message(STATUS "Built-in bot: ${_bot_system}")
+else()
+  message(STATUS "Built-in bot: none for this system")
+endif()
 
 # MSIX/AppX package version, shared by the desktop MSIX and the Xbox UWP manifests (both configure_file
 # it in as @_msix_version@). 4-part; the Store requires each new submission to be strictly higher, so
@@ -709,6 +745,10 @@ else()
     # win/BornRok.ico is made from packaging/flatpak/icon.png, 16 - 256 px.
     file(WRITE "${CMAKE_BINARY_DIR}/icon.rc" "1 ICON \"${UARO_CLIENT_ROOT}/win/BornRok.ico\"\n")
     target_sources(UaRO PRIVATE "${CMAKE_BINARY_DIR}/icon.rc")
+    if(_bot_rc)
+      target_sources(UaRO PRIVATE "${_bot_rc}")
+      set_source_files_properties("${_bot_rc}" PROPERTIES OBJECT_DEPENDS "${_bot_dir}/common.bin;${_bot_dir}/win32.bin")
+    endif()
     if(NOT CMAKE_RC_COMPILER)
       enable_language(RC)
     endif()

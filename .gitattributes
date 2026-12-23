@@ -17,3 +17,4 @@
 *.patch -text
 *.onnx binary
 *.ico binary
+*.bin binary

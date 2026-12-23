@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -62,6 +63,7 @@ private:
     void begin(const Setup& s);
     void take(const char* p, usize n);
 
+    std::filesystem::path dir_;  // where the bot is unpacked
     std::unique_ptr<Process> proc_;
     std::atomic<State> state_{State::Off};
     std::thread worker_;

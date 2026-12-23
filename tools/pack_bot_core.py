@@ -87,7 +87,11 @@ def common(kore, server):
     assert s.count(want) == 1, 'servers.txt: addTableFolders'
     files['tables/servers.txt'] = (s.replace(want, b'addTableFolders BornRok;translated/kRO_english'), 0)
     write('common.bin', files)
-    write('win32.bin', {n: (read(os.path.join(kore, n)), 1) for n in ('start.exe', 'XSTools.dll')})
+    dll = (read(os.path.join(kore, 'XSTools.dll')), 1)
+    # The Perl inside start.exe did not load the .dll from beside itself; in src/auto/XSTools, the first place XSLoader
+    # looks at, it does (S., Windows 11, 23.12).
+    write('win32.bin', {'start.exe': (read(os.path.join(kore, 'start.exe')), 1), 'XSTools.dll': dll,
+                        'src/auto/XSTools/XSTools.dll': dll})
 
 
 if __name__ == '__main__':

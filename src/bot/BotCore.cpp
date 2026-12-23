@@ -66,8 +66,8 @@ bool writeFile(const stdfs::path& p, const u8* data, usize n) {
     return static_cast<bool>(f);
 }
 
-// tools/pack_bot_core.py describes the format.
-bool unpack(Blob b, const stdfs::path& dir, std::string& why) {
+// tools/pack_bot_core.py describes the format. With 'repair' only the files that are gone or cut are written.
+bool unpack(Blob b, const stdfs::path& dir, bool repair, std::string& why) {
     static constexpr char kMagic[] = "BRBOT1\n";
     if (b.size() < 11 || std::memcmp(b.data(), kMagic, 7) != 0) return why = "the bot is not in this exe", false;
     std::vector<u8> raw(le32(b.data() + 7));
@@ -86,12 +86,39 @@ bool unpack(Blob b, const stdfs::path& dir, std::string& why) {
         i += 5;
         if (i + size > raw.size()) return why = "the packed bot is damaged", false;
         const stdfs::path p = dir / u8path(name);
+        if (repair) {
+            std::error_code e2;
+            if (stdfs::file_size(p, e2) == size && !e2) {
+                i += size;
+                continue;
+            }
+            log::warn("bot: {} was gone from cache/bot, written again", name);
+        }
         if (p.parent_path() != made) stdfs::create_directories(made = p.parent_path(), ec);
         if (!writeFile(p, raw.data() + i, size)) return why = "cannot write " + name, false;
         if (run) stdfs::permissions(p, stdfs::perms::owner_exec, stdfs::perm_options::add, ec);
         i += size;
     }
     return true;
+}
+
+// The programs of the bot that are not there or cannot be opened: an antivirus can take them away right after they
+// are written, and Perl then only says that a module was not found.
+std::string missing(const stdfs::path& dir) {
+#if defined(_WIN32)
+    for (const wchar_t* name : {L"start.exe", L"XSTools.dll", L"src/auto/XSTools/XSTools.dll"}) {
+        HANDLE h = CreateFileW((dir / name).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, 0, nullptr);
+        const DWORD err = GetLastError();
+        if (h == INVALID_HANDLE_VALUE)
+            return stdfs::path(name).string() + " is gone or blocked (Windows error " + std::to_string(err) +
+                   "), look into the antivirus: " + reinterpret_cast<const char*>(dir.u8string().c_str());
+        CloseHandle(h);
+    }
+#else
+    (void)dir;
+#endif
+    return {};
 }
 
 // <data>/cache/bot/<tag>, complete. The bot keeps its tables there too, so an existing folder is left as it is.
@@ -110,11 +137,14 @@ bool place(const std::string& dataDir, stdfs::path& dir, std::string& why) {
     if (!stdfs::exists(mark, ec)) {
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < 2; ++i)
-            if (!unpack(blob(i), dir, why)) return false;
+            if (!unpack(blob(i), dir, false, why)) return false;
         if (!writeFile(mark, nullptr, 0)) return why = "cannot write to " + dataDir, false;
         log::info("bot: program written out to cache/bot/{} in {:.1f} s", tag,
                   std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    } else if (!unpack(blob(1), dir, true, why)) {
+        return false;
     }
+    if (why = missing(dir); !why.empty()) return false;
     const auto now = stdfs::file_time_type::clock::now();
     stdfs::last_write_time(mark, now, ec);
     // versions nobody has started for a week
@@ -340,6 +370,7 @@ void BotCore::begin(const Setup& s) {
     std::string why;
     stdfs::path dir;
     bool ok = place(s.dataDir, dir, why);
+    dir_ = dir;
     if (ok) {
         std::error_code ec;
         const stdfs::path me = u8path(s.charDir), own = u8path(s.pluginsDir);
@@ -414,6 +445,10 @@ void BotCore::poll() {
         if (n < 0) {
             if (!partial_.empty()) take("\n", 1);
             log::info("bot: the program has ended");
+            if (const std::string gone = missing(dir_); !gone.empty()) {
+                log::warn("bot: {}", gone);
+                say('e', gone);
+            }
             stop();
             return;
         }

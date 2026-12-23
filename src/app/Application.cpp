@@ -366,6 +366,7 @@ int Application::run(const AppConfig& cfg) {
     perfIv.reserve(4096);
     double ovCpu0 = readProcessCpuSeconds();
     u64 ovRx0 = ~0ull, ovTx0 = 0;  // network byte totals at the last counter sample
+    u64 ovTiles = 0;  // upscale tiles done by the last second
     const unsigned ovCores = std::max(1u, std::thread::hardware_concurrency());
     // Hitch log (S. 2026-11-30 "фрапает, будто что-то догружает"): every frame whose work ran longer than
     // hitchMs_ gets one line with its phases and the asset loads that happened inside it (FrameProf).
@@ -678,6 +679,22 @@ int Application::run(const AppConfig& cfg) {
             if (gpuMs >= 0.0) add("    GPU %.0f%%", std::min(100.0, gpuMs * fps / 10.0));
             if (gpuT >= 0.0) add(" %.0f\xC2\xB0" "C", gpuT);
             if (vramMb >= 0.0) add("    VRAM %.1f GB", vramMb / 1024.0);
+            // the lazy upscale: off / its factor and what it does now (S. 23.12)
+            if (upscale::available()) {
+                const auto& up = upscale::Service::get();
+                t += "    UPSCALE ";
+                if (up.broken()) t += "error";
+                else if (!up.enabled()) t += "off";
+                else {
+                    const u64 tiles = up.stats().tiles;
+                    const usize left = up.pending();
+                    add("x%.0f ", upscaleScale());
+                    if (!up.ready()) t += "starting";
+                    else if (left == 0) t += "idle";
+                    else t += (tiles != ovTiles ? "working, " : "waiting, ") + std::to_string(left) + " left";
+                    ovTiles = tiles;
+                }
+            }
             {   // network: map-server round trip + traffic down/up (S. 2026-11-23)
                 const u64 rx = net::g_netBytesRecv.load(), tx = net::g_netBytesSent.load();
                 if (ovRx0 != ~0ull) {

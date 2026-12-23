@@ -97,7 +97,6 @@ void BotWindow::open(const std::string& dataDir, const std::string& charName, un
     open_ = true;
     const std::string tail = " (" + std::to_string(charId) + ")";
     if (loaded_ && root_ == dataDir + "/bot" && who_.ends_with(tail)) return;
-    if (loaded_) storeDoc(), flush();
     root_ = dataDir + "/bot";
     who_.clear();
     std::error_code ec;
@@ -112,7 +111,6 @@ void BotWindow::open(const std::string& dataDir, const std::string& charName, un
         who_ += tail;
     }
     dir_ = root_ + "/chars/" + who_ + "/control";
-    changedAt_ = -1.0;
     docName_.clear(), focus_.clear(), expanded_.clear(), menu_ = {};
     readAll();
     loaded_ = true;
@@ -136,13 +134,13 @@ void BotWindow::otherChars(float right, float y) {
     values.insert(values.begin(), kMenuTitle);
     focus_.clear();
     menu_ = {"chars", right - 260.0f, y, 260.0f, std::move(labels), std::move(values), 0, true, [this](const std::string& v) {
-                 if (loadFrom(root_ + "/chars/" + v)) say(L("Settings taken from ", "Взяты настройки: ") + v.substr(0, v.rfind(" (")));
+                 if (loadFrom(root_ + "/chars/" + v))
+                     say(L("Settings taken from ", "Взяты настройки: ") + v.substr(0, v.rfind(" (")) + L(". Press Apply to keep them.", ". Нажмите «Применить», чтобы оставить их."));
              }};
 }
 
 void BotWindow::close() {
-    storeDoc();
-    flush();
+    storeDocKeep();
     open_ = false;
     focus_.clear();
     menu_ = {};
@@ -187,12 +185,10 @@ void BotWindow::touch(const std::string& name) {
     else if (name == "pickupitems.txt") f->text = pickup_.str();
     else if (name == "priority.txt") f->text = prio_.str();
     f->dirty = true;
-    changedAt_ = h_ ? h_->time : 0.0;
 }
 
 void BotWindow::touchAll() {
     for (FileText& f : files_) f.dirty = true;
-    changedAt_ = h_ ? h_->time : 0.0;
 }
 
 void BotWindow::setOpt(const std::string& key, const std::string& value) {
@@ -200,26 +196,38 @@ void BotWindow::setOpt(const std::string& key, const std::string& value) {
     touch("config.txt");
 }
 
-void BotWindow::flush() {
-    if (changedAt_ < 0.0) return;
-    changedAt_ = -1.0;
+// Changes stay in the window until Apply writes them; Cancel goes back to what is in the files.
+void BotWindow::apply() {
+    storeDocKeep();
     std::error_code ec;
     if (!stdfs::exists(u8path(dir_), ec))  // the first change of this character: all files, so that others can take them
         for (FileText& f : files_) f.dirty = true;
     stdfs::create_directories(u8path(dir_), ec);
+    bool ok = true;
     for (FileText& f : files_) {
         if (!f.dirty) continue;
         if (writeFile(u8path(dir_) / f.name, f.text)) {
             f.dirty = false;
         } else {
+            ok = false;
             log::warn("bot: cannot write {}/{}", dir_, f.name);
             say(L("Cannot write ", "Не удалось записать ") + f.name, true);
         }
     }
+    if (ok) say(L("Applied.", "Применено."));
+}
+
+void BotWindow::cancel() {
+    const std::string doc = docName_;
+    docName_.clear(), focus_.clear(), expanded_.clear(), menu_ = {};
+    readAll();
+    if (!doc.empty()) openDoc(doc);
+    say(L("The changes are dropped.", "Изменения отменены."));
 }
 
 bool BotWindow::loadFrom(const std::string& folder) {
-    storeDoc();
+    const std::string doc = docName_;
+    storeDocKeep();
     stdfs::path p = u8path(folder);
     std::error_code ec;
     if (stdfs::is_directory(p / "control", ec)) p /= "control";
@@ -246,14 +254,14 @@ bool BotWindow::loadFrom(const std::string& folder) {
     files_ = std::move(next);
     parseAll();
     docName_.clear();
+    if (!doc.empty()) openDoc(doc);  // the editor shows the new text
     expanded_.clear();
-    changedAt_ = h_ ? h_->time : 0.0;
-    say(L("Loaded files: ", "Загружено файлов: ") + std::to_string(n));
+    say(L("Loaded files: ", "Загружено файлов: ") + std::to_string(n) + L(". Press Apply to keep them.", ". Нажмите «Применить», чтобы оставить их."));
     return true;
 }
 
 bool BotWindow::saveTo(const std::string& folder) {
-    storeDoc();
+    storeDocKeep();
     stdfs::path p = u8path(folder);
     std::error_code ec;
     if (stdfs::is_directory(p / "control", ec)) p /= "control";
@@ -1174,8 +1182,13 @@ void BotWindow::storeDoc() {
     if (s == was) return;
     f->text = std::move(s);
     f->dirty = true;
-    changedAt_ = h_ ? h_->time : 0.0;
     parseAll();
+}
+
+void BotWindow::storeDocKeep() {
+    const std::string name = docName_;
+    storeDoc();
+    docName_ = name;
 }
 
 void BotWindow::drawEditor() {
@@ -1325,9 +1338,7 @@ void BotWindow::drawEditor() {
     }
     // typed text is kept a moment after the last key, as the other fields do
     if (foc && (!in_.text.empty() || in_.keyBackspace || in_.keyDelete || in_.keyEnter || in_.keyTab)) {
-        const std::string name = docName_;
-        storeDoc();
-        docName_ = name;
+        storeDocKeep();
     }
 }
 
@@ -1354,7 +1365,7 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
     }
     hoverKey_.clear();
     SpriteBatch& sb = host.sb;
-    const float bottomH = 32.0f, bodyH = hgt - bottomH;
+    const float bottomH = 50.0f, bodyH = hgt - bottomH;
 
     // the sections
     ui::panel(sb, x + 4.0f, y + 4.0f, kSide - 4.0f, bodyH - 8.0f, col::kWinContent);
@@ -1425,24 +1436,33 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
         default: break;
     }
 
-    // the bottom line: start, files, what happened
-    const float by = y + bodyH + 2.0f;
-    sb.draw(x + 4.0f, by - 3.0f, w - 8.0f, 1.0f, col::kWinBorder);
-    if (btn(x + 6.0f, by, 124.0f, L("Start", "Старт")))
+    // the bottom: a line of text, then start and the files on the left, Apply / Cancel on the right (S. 23.12)
+    const float ty = y + bodyH - 2.0f, by = ty + 20.0f;
+    sb.draw(x + 4.0f, ty, w - 8.0f, 1.0f, col::kWinBorder);
+    float bx = x + 6.0f;
+    const auto next = [&](float bw, const std::string& text) {
+        const bool hit = btn(bx, by, bw, text);
+        bx += bw + 4.0f;
+        return hit;
+    };
+    if (next(90.0f, L("Start", "Старт")))
         say(L("The bot itself is not built in yet: this version sets it up.", "Сам бот ещё не встроен: в этой версии он только настраивается."));
+    bx += 8.0f;
     if (askFolder) {  // phones and Xbox have only the window itself (S. 23.12)
-        if (btn(x + w - 226.0f, by, 108.0f, L("Load...", "Загрузить..."))) picking_ = 1, askFolder();
-        if (btn(x + w - 114.0f, by, 108.0f, L("Save as...", "Сохранить..."))) picking_ = 2, askFolder();
+        if (next(96.0f, L("Load...", "Загрузить..."))) picking_ = 1, askFolder();
+        if (next(96.0f, L("Save as...", "Сохранить..."))) picking_ = 2, askFolder();
     }
-    const float right = x + w - (askFolder ? 230.0f : 6.0f);
-    if (btn(right - 134.0f, by, 134.0f, L("Another character", "Другой персонаж"))) otherChars(right, by);
-    const float sx = x + kSide + 8.0f, sw = right - 140.0f - sx;
-    if (!status_.empty() && host.time - statusAt_ < 6.0) label(sx, by, sw, status_, statusBad_ ? rgba(200, 40, 40) : rgba(30, 130, 50));
-    else if (!hoverKey_.empty()) label(sx, by, sw, hoverKey_, col::kWinTextDim);
-    else label(sx, by, sw, who_.substr(0, who_.rfind(" (")), col::kWinTextDim);  // whose settings these are
+    if (next(130.0f, L("Another character", "Другой персонаж"))) otherChars(std::max(bx - 4.0f, x + 270.0f), by);
+    const bool changed = std::any_of(files_.begin(), files_.end(), [](const FileText& f) { return f.dirty; });
+    if (btn(x + w - 208.0f, by, 99.0f, L("Apply", "Применить"), changed)) apply();
+    if (btn(x + w - 105.0f, by, 99.0f, L("Cancel", "Отменить"), changed)) cancel();
+    const float tw = w - 24.0f;
+    if (!status_.empty() && host.time - statusAt_ < 6.0) label(x + 10.0f, ty - 2.0f, tw, status_, statusBad_ ? rgba(200, 40, 40) : rgba(30, 130, 50));
+    else if (!hoverKey_.empty()) label(x + 10.0f, ty - 2.0f, tw, hoverKey_, col::kWinTextDim);
+    else label(x + 10.0f, ty - 2.0f, tw, who_.substr(0, who_.rfind(" (")) + (changed ? L(": the changes are not applied yet", ": изменения ещё не применены") : ""),
+               changed ? rgba(170, 100, 0) : col::kWinTextDim);
 
     drawMenu(y + hgt);
-    if (changedAt_ >= 0.0 && host.time - changedAt_ > 1.0) flush();
     h_ = nullptr;
 }
 

@@ -39,7 +39,6 @@ public:
     bool isOpen() const { return open_; }
     bool typing() const { return open_ && !focus_.empty(); }
     void draw(const Host& h, float x, float y, float w, float hgt);  // the body under the title bar
-    void flush();                                                    // writes what was changed
 
     // The files of a bot folder (its control/ or the folder itself). The account lines of config.txt never travel:
     // a loaded file does not replace ours, a saved one keeps those of the bot it goes to.
@@ -92,7 +91,6 @@ private:
     KoreTable mons_{KoreTable::Kind::Monsters}, items_{KoreTable::Kind::Items}, pickup_{KoreTable::Kind::Pickup},
         prio_{KoreTable::Kind::Priority};
     std::vector<FileText> files_;  // every file as text; the parsed ones above are written back into it
-    double changedAt_ = -1.0;
     std::string status_;
     double statusAt_ = -100.0;
     bool statusBad_ = false;
@@ -123,6 +121,8 @@ private:
     FileText* file(const std::string& name);
     void touch(const std::string& name);  // this file changed
     void touchAll();
+    void apply();   // writes the changes
+    void cancel();  // drops them
     void setOpt(const std::string& key, const std::string& value);
 
     // drawing helpers
@@ -163,6 +163,7 @@ private:
     void drawEditor();
     void openDoc(const std::string& name);
     void storeDoc();
+    void storeDocKeep();  // the same, the editor stays on its file
     void drawLog();
 };
 

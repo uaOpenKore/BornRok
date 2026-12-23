@@ -2769,7 +2769,6 @@ void GameScene::onEnter(Application& app) {
 
 void GameScene::onExit(Application& app) {
     app.bproxy().leaveGame();
-    bot_.flush();
     onlinemark::clear(app.session().login);  // this window no longer plays this login
     writeHotbar(app);  // flush the latest layout (incl. any debounced change) immediately on leaving
     if (collDirty_) collSave(app);

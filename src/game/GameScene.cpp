@@ -56,6 +56,7 @@
 #include "formats/Tga.hpp"
 #include "core/Lang.hpp"
 #include "core/text/Bidi.hpp"
+#include "core/text/Cluster.hpp"
 #include "game/ActorSprites.hpp"
 #include "game/PetAccessoryActs.hpp"
 #include "game/EffectFx.hpp"
@@ -25413,11 +25414,6 @@ void GameScene::render(Application& app) {
         const float fW = static_cast<float>(uiW), fH = static_cast<float>(uiH);
         const float lh = font.lineHeight(1.5f), pad = 16.0f, rowH = 26.0f;
         const float bw = std::min(680.0f, fW - 80.0f);
-        // UTF-8 sequence length of the codepoint starting with byte c.
-        auto cpLen = [](char c) -> usize {
-            const auto b = static_cast<unsigned char>(c);
-            return (b >= 0xF0) ? 4 : (b >= 0xE0) ? 3 : (b >= 0xC0) ? 2 : 1;
-        };
         // Word-wrap the script text to the box width so a long line doesn't run off the edge (S.).
         auto wrap = [&](const std::string& s, float maxW) -> std::string {
             std::string out, line;
@@ -25431,10 +25427,10 @@ void GameScene::render(Application& app) {
                 i = j;
                 if (font.width(word, 1.5f) > maxW) {
                     // Wider than the box with no space to break at (Chinese/Japanese/Thai text, or one very long
-                    // word): it goes on after the line so far and breaks between codepoints, like drawColored.
+                    // word): it goes on after the line so far and breaks between letters, like drawColored.
                     std::string cur = line.empty() ? std::string() : line + " ";
                     for (usize k = 0; k < word.size();) {
-                        const std::string cp = word.substr(k, cpLen(word[k]));
+                        const std::string cp = word.substr(k, clusterLen(word, k));
                         k += cp.size();
                         if (!cur.empty() && font.width(cur + cp, 1.5f) > maxW) {
                             if (cur.back() == ' ') cur.pop_back();
@@ -25577,7 +25573,7 @@ void GameScene::render(Application& app) {
                                   : ui::rgba(static_cast<u8>(r), static_cast<u8>(g), static_cast<u8>(b));
                         k += 7;
                     } else {
-                        const usize n = cpLen(w[k]);
+                        const usize n = clusterLen(w, k);
                         if (breakW > 0.0f && (x > x0 || !seg.empty()) &&
                             (x - x0) + font.width(seg + w.substr(k, n), 1.5f) > breakW) {
                             flush();

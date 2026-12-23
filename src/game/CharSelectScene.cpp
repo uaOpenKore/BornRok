@@ -15,6 +15,7 @@
 #include "net/JobNames.hpp"
 #include "platform/FileSystem.hpp"
 #include "core/Lang.hpp"
+#include "core/text/Cluster.hpp"
 #include "ui/Widgets.hpp"
 
 namespace uaro {
@@ -83,7 +84,7 @@ DelDialog delDialog(float W, float H) {
 constexpr float kLangNoticeLineH = 16.0f;
 constexpr float kLangNoticeTextW = 380.0f;
 
-// Greedy word wrap to maxW at `scale`: breaks at the last space that fits, or between codepoints when a
+// Greedy word wrap to maxW at `scale`: breaks at the last space that fits, or between letters when a
 // line has no space (CJK, Thai). Explicit "\n" in the text starts a new line.
 std::vector<std::string> wrapText(Font& font, const std::string& s, float scale, float maxW) {
     std::vector<std::string> out;
@@ -98,9 +99,7 @@ std::vector<std::string> wrapText(Font& font, const std::string& s, float scale,
             ++i;
             continue;
         }
-        usize n = 1;  // UTF-8 sequence length of the codepoint at i
-        const auto c = static_cast<unsigned char>(s[i]);
-        if (c >= 0xF0) n = 4; else if (c >= 0xE0) n = 3; else if (c >= 0xC0) n = 2;
+        const usize n = clusterLen(s, i);
         const std::string cp = s.substr(i, n);
         i += n;
         if (!line.empty() && font.width(line + cp, scale) > maxW) {

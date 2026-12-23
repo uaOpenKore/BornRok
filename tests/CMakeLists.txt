@@ -41,6 +41,7 @@ add_executable(client_core_tests ${_tests_all}
   test_neighborground.cpp
   test_protocol.cpp
   test_bidi.cpp
+  test_cluster.cpp
   test_jobnames.cpp
   test_skillnames.cpp
   test_skillcastdelay.cpp

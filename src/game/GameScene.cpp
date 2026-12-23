@@ -15582,31 +15582,31 @@ void GameScene::drawMinimap(Application& app) {
         const InputState& in = app.input();
         const std::string lw = tr("hud.world"), li = tr("hud.info");  // S. 18.12: «без перевода - нужно перевести!»
         const std::string lp = "bProxy";  // under Info (S. 23.12): a bot attaches to this character
-        const float bw2 = std::max(46.0f, std::max({font.width(lw, 0.85f), font.width(li, 0.85f), font.width(lp, 0.85f)}) + 12.0f), bh2 = 22.0f,
+        const float bw2 = std::max(46.0f, std::max({font.width(lw, 0.85f), font.width(li, 0.85f), font.width(lp, 0.85f)}) + 12.0f), bh2 = 22.0f, step = bh2 + 18.0f,  // wide gaps: a finger on a small screen (S. 23.12)
                     bx2 = x - 3.0f - bw2 - 4.0f;
         if (ui::button(sb, font, in, bx2, y, bw2, bh2, lw, 0.85f, true)) {
             if (refOpen_ && refTab_ == 4) refOpen_ = false;
             else { refOpen_ = true; refTab_ = 4; }
         }
-        if (ui::button(sb, font, in, bx2, y + bh2 + 4.0f, bw2, bh2, li, 0.85f, true)) {
+        if (ui::button(sb, font, in, bx2, y + step, bw2, bh2, li, 0.85f, true)) {
             if (refOpen_ && refTab_ != 4) refOpen_ = false;
             else { refOpen_ = true; if (refTab_ == 4) refTab_ = 0; }
         }
-        const float byP = y + (bh2 + 4.0f) * 2.0f;
+        const float byP = y + step * 2.0f;
         if (ui::button(sb, font, in, bx2, byP, bw2, bh2, lp, 0.85f, true)) toggleBProxyWindow(app);
         if (app.bproxy().active())  // on: a dot, green once a bot is in
             sb.draw(bx2 + 3.0f, byP + 3.0f, 5.0f, 5.0f,
                     app.bproxy().attached() ? ui::rgba(70, 200, 80, 255) : ui::rgba(230, 180, 50, 255));
         const std::string tipW = tr("hud.world_tip"), tipI = tr("hud.info_tip"), tipP = tr("bproxy.tip");
         const char* tip = in.hit(bx2, y, bw2, bh2) ? tipW.c_str()
-                          : in.hit(bx2, y + bh2 + 4.0f, bw2, bh2) ? tipI.c_str()
+                          : in.hit(bx2, y + step, bw2, bh2) ? tipI.c_str()
                           : in.hit(bx2, byP, bw2, bh2) ? tipP.c_str() : nullptr;
         if (tip) {
             const float tw = font.width(tip, 0.9f) + 10.0f;
             ui::panel(sb, bx2 - tw - 4.0f, in.mouseY - 9.0f, tw, 18.0f, ui::rgba(0, 0, 0, 220));
             font.draw(sb, bx2 - tw + 1.0f, in.mouseY - 8.0f, 0.9f, ui::color::kText, tip);
         }
-        uiBlockRects_.push_back({bx2, y, bw2, bh2 * 3.0f + 8.0f});
+        uiBlockRects_.push_back({bx2, y, bw2, step * 2.0f + bh2});
     }
     {  // map name + player coordinates above the minimap (S.: "координаты над миникартой")
         u16 ccx = auth_.x, ccy = auth_.y, ctx = 0, cty = 0;

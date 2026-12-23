@@ -9,6 +9,7 @@
 
 #include "bot/BotOptions.hpp"
 #include "bot/EmbeddedKore.hpp"
+#include "bot/EmbeddedNames.hpp"
 #include "bot/EmbeddedSkills.hpp"
 #include "core/Lang.hpp"
 #include "core/Log.hpp"
@@ -301,6 +302,86 @@ void BotWindow::folderPicked(const std::string& folder) {
     else saveTo(folder);
 }
 
+namespace {
+// Every monster / item of the server once, in the order of the alphabet.
+struct Named { std::string name, low; std::vector<std::string> ids; std::string note; int type = 0; };
+void tidy(std::vector<Named>& v) {
+    std::stable_sort(v.begin(), v.end(), [](const Named& a, const Named& b) { return a.low < b.low; });
+    std::vector<Named> out;  // one name may belong to several numbers
+    for (Named& n : v) {
+        if (n.low.empty()) continue;
+        if (!out.empty() && out.back().low == n.low) out.back().ids.push_back(n.ids[0]);
+        else out.push_back(std::move(n));
+    }
+    v = std::move(out);
+}
+const std::vector<Named>& allMobs() {
+    static const std::vector<Named> all = [] {
+        std::vector<Named> v;
+        std::size_t n = 0;
+        const ref::Mob* m = ref::mobs(n);
+        for (std::size_t i = 0; i < n; ++i) v.push_back({m[i].name, lower(m[i].name), {std::to_string(m[i].id)}, {}, 0});
+        tidy(v);
+        return v;
+    }();
+    return all;
+}
+const std::vector<Named>& allItems() {
+    static const std::vector<Named> all = [] {
+        std::vector<Named> v;
+        std::size_t n = 0;
+        const ref::Item* it = ref::items(n);
+        for (std::size_t i = 0; i < n; ++i) {  // with the slots, as the bot names what is in the bag
+            if (it[i].name[0] == '"') continue;  // "[Not For Sale] ...": never in the game
+            const std::string s = std::string(it[i].name) + (it[i].slots > 0 ? " [" + std::to_string(it[i].slots) + "]" : "");
+            v.push_back({s, lower(s), {std::to_string(it[i].id)}, it[i].effect, it[i].type});
+        }
+        tidy(v);
+        return v;
+    }();
+    return all;
+}
+const Named* named(const std::vector<Named>& all, const std::string& name) {
+    const std::string low = lower(name);
+    const auto it = std::lower_bound(all.begin(), all.end(), low, [](const Named& a, const std::string& b) { return a.low < b; });
+    return it != all.end() && it->low == low ? &*it : nullptr;
+}
+// The search goes by the name or by the beginning of the number; the number that fits ("" = none).
+std::string fitId(const Named* m, const std::string& q) {
+    if (m && !q.empty() && q.find_first_not_of("0123456789") == std::string::npos)
+        for (const std::string& id : m->ids)
+            if (id.starts_with(q)) return id;
+    return {};
+}
+bool fits(const std::vector<Named>& all, const std::string& name, const std::string& q) {
+    return contains(name, q) || !fitId(named(all, name), q).empty();
+}
+// "Poring (1002)" while a number is searched for, else the name alone.
+std::string titled(const Named* m, const std::string& name, const std::string& q) {
+    const std::string id = fitId(m, q);
+    return id.empty() ? name : name + " (" + id + ")";
+}
+const std::vector<Named>& allSkills() {
+    static const std::vector<Named> all = [] {
+        std::vector<Named> v;
+        std::size_t n = 0;
+        const SkillRow* r = skillRows(n);
+        for (std::size_t i = 0; i < n; ++i) v.push_back({r[i].kore, lower(r[i].kore), {std::to_string(r[i].id)}, {}, static_cast<int>(r[i].use)});
+        tidy(v);
+        return v;
+    }();
+    return all;
+}
+bool gear(int type) { return type == 4 || type == 5 || type == 8; }
+bool usable(int type) { return type == 0 || type == 2 || type == 11 || type == 18; }
+// For the search line of a list.
+std::string searchKey(const Named& m) {
+    std::string k = m.low + "\n" + lower(m.note);
+    for (const std::string& id : m.ids) k += "\n#" + id;
+    return k;
+}
+}  // namespace
+
 // ---- small things ---------------------------------------------------------------------------------------------------
 
 void BotWindow::goTo(int s) {
@@ -433,44 +514,104 @@ void BotWindow::choice(const std::string& id, float x, float y, float w, const s
 void BotWindow::drawMenu(float bottom) {
     if (menu_.id.empty()) return;
     const InputState& in = h_->in;
-    const float rh = 20.0f;
-    const int total = static_cast<int>(menu_.labels.size());
+    const float rh = 20.0f, top = menu_.find ? kRow + 2.0f : 0.0f;
+    bool enter = in.keyEnter;
+    if (menu_.find) {
+        if (menu_.fresh) find_ = {}, find_.maxLen = 100;
+        else enter = find_.update(in, true);
+    }
+    if (menu_.fresh || (menu_.find && menu_.asked != find_.value)) {
+        if (!menu_.fresh) menu_.scroll = 0;
+        menu_.asked = menu_.find ? find_.value : std::string();
+        menu_.sel = -1;
+        menu_.view.clear();
+        const std::string q = lower(menu_.asked);
+        const std::string id = !q.empty() && q.find_first_not_of("0123456789") == std::string::npos ? "#" + q : "";
+        int title = -1;
+        for (int k = 0; k < static_cast<int>(menu_.labels.size()); ++k) {
+            const usize u = static_cast<usize>(k);
+            if (menu_.values[u] == kMenuTitle) {
+                title = k;
+                if (q.empty()) menu_.view.push_back(k);
+                continue;
+            }
+            if (!q.empty()) {
+                const std::string& key = u < menu_.keys.size() && !menu_.keys[u].empty() ? menu_.keys[u] : menu_.labels[u];
+                if (!contains(key, q) && (id.empty() || key.find(id) == std::string::npos)) continue;
+                if (title >= 0) menu_.view.push_back(title), title = -1;
+            }
+            menu_.view.push_back(k);
+        }
+    }
+    const int total = static_cast<int>(menu_.view.size());
     const int shown = std::min(total, 12);
+    const auto isTitle = [&](int i) { return menu_.values[static_cast<usize>(menu_.view[static_cast<usize>(i)])] == kMenuTitle; };
     float w = menu_.w;
-    for (const std::string& s : menu_.labels) w = std::max(w, std::min(400.0f, h_->font.width(s, kText) + 22.0f));
-    const float hgt = rh * static_cast<float>(shown) + 4.0f;
+    if (!menu_.find)
+        for (const std::string& s : menu_.labels) w = std::max(w, std::min(400.0f, h_->font.width(s, kText) + 22.0f));
+    // a list with a search keeps its height while the search makes it shorter
+    const int lines = menu_.find ? std::min(static_cast<int>(menu_.labels.size()), 12) : shown;
+    const float hgt = top + rh * static_cast<float>(std::max(lines, 1)) + 4.0f;
     float y = menu_.y;
     if (y + hgt > bottom) y = std::max(4.0f, menu_.y - (kRow - 4.0f) - hgt);
     const float x = std::min(menu_.x, cx_ + cw_ - w);
-    if (in.wheel != 0.0f) menu_.scroll -= static_cast<int>(in.wheel > 0 ? 3 : -3);
+    mx_ = x, my_ = y, mw_ = w, mh_ = hgt;
+    const bool over = in.hit(x, y, w, hgt);
+    if (in.wheel != 0.0f && (menu_.owner.empty() || over)) menu_.scroll -= static_cast<int>(in.wheel > 0 ? 3 : -3);
+    if ((menu_.find || !menu_.owner.empty()) && !menu_.fresh && (in.keyUp || in.keyDown)) {
+        const int step = in.keyDown ? 1 : -1;
+        int k = menu_.sel + step;
+        while (k >= 0 && k < total && isTitle(k)) k += step;
+        if (k >= 0 && k < total) {
+            menu_.sel = k;
+            menu_.scroll = std::clamp(menu_.scroll, k - shown + 1, k);
+        }
+    }
     menu_.scroll = std::clamp(menu_.scroll, 0, std::max(0, total - shown));
     ui::panel(h_->sb, x, y, w, hgt, col::kWinBody);
     ui::border(h_->sb, x, y, w, hgt, col::kWinRing, 1.0f);
+    if (menu_.find) {
+        static const ui::TextField box;
+        box.draw(h_->sb, h_->font, x + 3.0f, y + 3.0f, w - 6.0f, kRow - 4.0f, false, 0.0);
+        const float ty = y + 3.0f + (kRow - 4.0f - 8.0f * kText) * 0.5f;
+        if (find_.value.empty())
+            h_->font.draw(h_->sb, x + 9.0f, ty, kText, col::kWinTextDim, clip(L("Search: name or ID", "Поиск: имя или ID"), kText, w - 18.0f));
+        else h_->font.draw(h_->sb, x + 9.0f, ty, kText, col::kFieldText, clip(find_.value, kText, w - 18.0f));
+        if (std::fmod(h_->time, 1.0) < 0.5)
+            h_->sb.draw(std::min(x + 9.0f + h_->font.width(find_.value.substr(0, find_.caret), kText), x + w - 8.0f), ty - 1.0f, 1.5f, 10.0f, col::kFieldText);
+        if (total == 0) h_->font.draw(h_->sb, x + 9.0f, y + top + 7.0f, kText, col::kWinTextDim, L("Nothing found.", "Ничего не найдено."));
+    }
     int hit = -1;
     for (int i = 0; i < shown; ++i) {
         const int k = i + menu_.scroll;
-        const float ry = y + 2.0f + rh * static_cast<float>(i);
-        const bool title = menu_.values[static_cast<usize>(k)] == kMenuTitle;
+        const float ry = y + top + 2.0f + rh * static_cast<float>(i);
+        const bool title = isTitle(k);
         const bool hov = !title && in.hit(x, ry, w, rh);
-        if (hov) ui::panel(h_->sb, x + 1.0f, ry, w - 2.0f, rh, col::kWinSelect), hit = k;
+        if (hov || k == menu_.sel) ui::panel(h_->sb, x + 1.0f, ry, w - 2.0f, rh, col::kWinSelect);
+        if (hov) hit = k;
         h_->font.draw(h_->sb, x + 6.0f, ry + (rh - 8.0f * kText) * 0.5f, kText, title ? col::kWinAccent : col::kWinText,
-                      clip(menu_.labels[static_cast<usize>(k)], kText, w - 14.0f));
+                      clip(menu_.labels[static_cast<usize>(menu_.view[static_cast<usize>(k)])], kText, w - 14.0f));
     }
     if (total > shown) {
-        const float th = std::max(14.0f, hgt * static_cast<float>(shown) / static_cast<float>(total));
-        const float ty = y + (hgt - th) * static_cast<float>(menu_.scroll) / static_cast<float>(total - shown);
+        const float room = hgt - top, th = std::max(14.0f, room * static_cast<float>(shown) / static_cast<float>(total));
+        const float ty = y + top + (room - th) * static_cast<float>(menu_.scroll) / static_cast<float>(total - shown);
         ui::panel(h_->sb, x + w - 5.0f, ty, 4.0f, th, col::kWinRing);
     }
     if (menu_.fresh) {
         menu_.fresh = false;
         return;  // the click that opened it
     }
-    const bool onTitle = hit < 0 && in.hit(x, y, w, hgt);
-    if (in.mousePressed && !onTitle) {
-        const Menu m = std::move(menu_);
-        menu_ = {};
-        if (hit >= 0) m.pick(m.values[static_cast<usize>(hit)]);
+    int take = in.mousePressed ? hit : -1;
+    if (take < 0 && enter && (menu_.find || !menu_.owner.empty())) {
+        take = menu_.sel;
+        if (take < 0 && menu_.find && !menu_.asked.empty())  // Enter after typing: the first that fits
+            for (int k = 0; k < total && take < 0; ++k)
+                if (!isTitle(k)) take = k;
     }
+    if (take < 0 && (!in.mousePressed || over)) return;
+    const Menu m = std::move(menu_);
+    menu_ = {};
+    if (take >= 0) m.pick(m.values[static_cast<usize>(m.view[static_cast<usize>(take)])]);
 }
 
 // The skills the character has now, grouped by what this kind of block does with them (S. 23.12): his own first, then
@@ -496,7 +637,7 @@ void BotWindow::skillMenu(const std::string& block, usize n, const std::string& 
         const std::string x = lower(a.name), z = lower(b.name);
         return x != z ? x < z : a.level > b.level;
     });
-    std::vector<std::string> labels, values;
+    std::vector<std::string> labels, values, keys;
     const auto addGroup = [&](const std::string& title, const std::vector<SkillUse>& uses, int from) {
         bool first = true;
         for (usize i = 0; i < all.size(); ++i) {
@@ -518,6 +659,17 @@ void BotWindow::skillMenu(const std::string& block, usize n, const std::string& 
     }
     addGroup(L("From worn items", "С надетых предметов"), every, 1);
     if (key.empty()) addGroup(L("Items in the bag", "Предметы в сумке"), every, 2);
+    if (!labels.empty() || knownSkills) {  // the rest, for a skill still to be learned (S. 23.12)
+        bool first = true;
+        for (const Named& m : allSkills()) {
+            if (key.empty() && std::find(every.begin(), every.end(), static_cast<SkillUse>(m.type)) == every.end()) continue;
+            if (first) labels.push_back(L("All skills", "Все умения")), values.emplace_back(kMenuTitle);
+            first = false;
+            labels.push_back("   " + m.name), values.push_back("=" + m.name);
+            keys.resize(labels.size());
+            keys.back() = searchKey(m);
+        }
+    }
     if (labels.empty())
         labels.push_back(L("The character has no such skills", "У персонажа нет таких умений")), values.emplace_back(kMenuTitle);
     focus_.clear();
@@ -525,6 +677,16 @@ void BotWindow::skillMenu(const std::string& block, usize n, const std::string& 
              [this, block, n, key, all](const std::string& v) {
                  const std::vector<KoreConfig::Block> now = config_.blocks(block);
                  if (n >= now.size()) return;
+                 if (v[0] == '=') {
+                     if (key.empty()) config_.blockValue(now[n].open, v.substr(1));
+                     else config_.blockSet(now[n].open, key, v.substr(1));
+                     const Named* m = named(allSkills(), v.substr(1));
+                     const bool mine = m && (m->type == static_cast<int>(SkillUse::Around) || m->type == static_cast<int>(SkillUse::Combo));
+                     if (key.empty() && (block == "attackSkillSlot" || block == "attackComboSlot"))
+                         if (mine || !config_.blockGet(now[n], "isSelfSkill").empty()) config_.blockSet(now[n].open, "isSelfSkill", mine ? "1" : "");
+                     touch("config.txt");
+                     return;
+                 }
                  const Known& k = all[static_cast<usize>(std::stoi(v))];
                  const SkillRow* r = skillRow(k.id);
                  const int at = now[n].open;
@@ -548,6 +710,7 @@ void BotWindow::skillMenu(const std::string& block, usize n, const std::string& 
                  set("fromItem", k.amount > 0 ? k.itemKore : "");
                  touch("config.txt");
              }};
+    menu_.find = true, menu_.keys = std::move(keys);
 }
 
 // The things the character has, those this field is about first (S. 23.12): potions by strength for healing, only what
@@ -621,10 +784,226 @@ void BotWindow::itemMenu(const std::string& id, For what, int wear, float right,
             labels.push_back(l.text), values.push_back(l.name);
         }
     }
-    if (labels.empty())
-        labels.push_back(L("Nothing suitable in the bag", "Ничего подходящего нет")), values.emplace_back(kMenuTitle);
+    std::vector<std::string> keys;
+    bool first = true;
+    for (const Named& m : allItems()) {  // the rest, for a thing still to be found (S. 23.12)
+        if (wear != 0 ? wear == 0x8000 ? m.type != 10 : !gear(m.type)
+                      : (what == For::HealHp || what == For::HealSp) ? !usable(m.type) : what == For::Cast && !contains(m.note, "Casts "))
+            continue;
+        if (first) labels.push_back(L("All items", "Все предметы")), values.emplace_back(kMenuTitle);
+        first = false;
+        labels.push_back("   " + m.name), values.push_back(m.name);
+        keys.resize(labels.size());
+        keys.back() = searchKey({m.name, m.low, m.ids, {}, 0});
+    }
     focus_.clear();
     menu_ = {id, right - 300.0f, y + kRow - 2.0f, 300.0f, std::move(labels), std::move(values), 0, true, std::move(pick)};
+    menu_.find = true, menu_.keys = std::move(keys);
+}
+
+// ---- fields that hold names (S. 23.12: a list to pick from and names offered while typing) ---------------------------
+
+namespace {
+// Everything a kind of field can hold; `note` stands beside the name and is searched too.
+const std::vector<Named>& allMaps() {
+    static const std::vector<Named> all = [] {
+        std::vector<Named> v;
+        std::size_t n = 0;
+        const MapRow* m = mapRows(n);
+        for (std::size_t i = 0; i < n; ++i) v.push_back({m[i].map, lower(m[i].map), {}, m[i].title, 0});
+        std::sort(v.begin(), v.end(), [](const Named& a, const Named& b) { return a.low < b.low; });
+        return v;
+    }();
+    return all;
+}
+std::vector<Named> plain(const char* const* names, std::size_t n) {
+    std::vector<Named> v;
+    for (std::size_t i = 0; i < n; ++i) v.push_back({names[i], lower(names[i]), {}, {}, 0});
+    return v;
+}
+// "prontera 146 89" of the Kafras / the shops
+std::vector<Named> places(bool shops) {
+    std::vector<Named> v;
+    std::size_t n = 0;
+    const ref::Npc* p = ref::npcs(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (shops ? p[i].kind != 1 : p[i].kind == 1 || !contains(p[i].name, "Kafra")) continue;
+        const std::string at = std::string(p[i].map) + " " + std::to_string(p[i].x) + " " + std::to_string(p[i].y);
+        std::string note = p[i].name;
+        for (const Named& m : allMaps())
+            if (m.name == p[i].map && !m.note.empty()) note += ", " + m.note;
+        v.push_back({at, lower(at), {}, note, 0});
+    }
+    std::sort(v.begin(), v.end(), [](const Named& a, const Named& b) { return a.low < b.low; });
+    return v;
+}
+std::string noted(const Named& m) { return m.note.empty() ? m.name : m.name + "  (" + m.note + ")"; }
+}  // namespace
+
+// What the option or condition `key` holds ("target_monsters", "attackEquip_rightHand", "lockMap").
+BotWindow::Holds BotWindow::holds(const std::string& key) {
+    const std::string k = lower(key);
+    const auto end = [&](const char* s) { return k.ends_with(s); };
+    if (k == "storageauto_npc") return {Names::Kafra};
+    if (k == "sellauto_npc" || k == "npc" || end("_npc")) return {Names::Shop};
+    if (end("notmonsters") || k == "monsters" || end("_monsters")) return {Names::Monster, true};
+    if (end("whenstatusactive") || end("whenstatusinactive")) return {Names::Status, true};
+    if (end("inmap") || k == "allowedmaps") return {Names::Map, true};
+    if (k == "lockmap" || k == "savemap" || end("death_map")) return {Names::Map};
+    if (end("isjob") || end("isnotjob")) return {Names::Job, true};
+    if (end("ininventory") || end("incart")) return {Names::Item, true, true};
+    if (end("fromitem")) return {Names::Item};
+    if (end("afterskill")) return {Names::Skill};
+    if (k.starts_with("equip_") || k.starts_with("attackequip_") || k.find("_equip_") != std::string::npos)
+        if (const int bits = wearBits(key)) return {Names::Gear, false, false, bits};
+    return {};
+}
+
+// The value with one more name in it.
+std::string BotWindow::join(const std::string& old, const std::string& name, const Holds& h) {
+    const std::string add = h.count ? name + " > 0" : name;
+    if (!h.many) return add;
+    std::string s;
+    std::istringstream ss(old);
+    for (std::string one; std::getline(ss, one, ',');) {
+        one.erase(0, one.find_first_not_of(' ') == std::string::npos ? one.size() : one.find_first_not_of(' '));
+        while (!one.empty() && one.back() == ' ') one.pop_back();
+        std::string bare = one.substr(0, h.count ? one.find_first_of("<>") : std::string::npos);
+        while (!bare.empty() && bare.back() == ' ') bare.pop_back();
+        if (lower(bare) == lower(name)) return old;
+        if (!one.empty()) s += one + ", ";
+    }
+    return s + add;
+}
+
+// A field for names. The answer of its list comes with the next frame, so the caller writes it the same way as typed text.
+bool BotWindow::nameField(const std::string& id, float x, float y, float w, std::string& value, const std::string& hintText,
+                          const Holds& h, const std::string& key, bool button) {
+    if (h.what == Names::None) return field(id, x, y, w, value, hintText);
+    const float fw = button ? w - 68.0f : w;
+    bool changed = false;
+    if (picked_.id == id) {
+        value = picked_.value;
+        if (focus_ == id) edit_.value = value, edit_.caret = value.size();
+        picked_ = {};
+        changed = true;
+    }
+    if (field(id, x, y, fw, value, hintText)) {
+        changed = true;
+        offer(id, x, y, fw, h);
+    }
+    if (button && btn(x + w - 64.0f, y, 64.0f, L("List", "Список"))) {
+        if (h.what == Names::Item || h.what == Names::Gear) {
+            const bool cart = lower(key).ends_with("incart"), cast = lower(key).ends_with("fromitem");
+            itemMenu(id + "#items", cart ? For::InCart : cast ? For::Cast : For::Any, h.wear, x + w, y,
+                     [this, id, h, value](const std::string& s) { picked_ = {id, join(value, s, h)}; });
+        } else {
+            nameMenu(id, h, value, x + w, y);
+        }
+    }
+    return changed;
+}
+
+// The names that fit what is being typed, under the field: those that begin so first.
+void BotWindow::offer(const std::string& id, float x, float y, float w, const Holds& h) {
+    menu_ = {};
+    const std::string& all = edit_.value;
+    usize from = 0, to = all.size();
+    if (h.many) {
+        const usize c = std::min(edit_.caret, all.size());
+        if (const usize p = c > 0 ? all.rfind(',', c - 1) : std::string::npos; p != std::string::npos) from = p + 1;
+        to = std::min(all.find(',', c), all.size());
+    }
+    const usize sign = h.count ? all.find_first_of("<>", from) : std::string::npos;
+    const bool amount = sign < to;
+    to = std::min(to, sign);
+    while (from < to && all[from] == ' ') ++from;
+    usize last = to;
+    while (last > from && all[last - 1] == ' ') --last;
+    const std::string q = lower(all.substr(from, last - from));
+    if (q.empty()) return;
+
+    std::vector<std::string> labels[2], values[2];
+    const auto look = [&](const Named& m, bool mine = false) {
+        const std::string fit = fitId(&m, q);
+        const bool begins = m.low.starts_with(q) || !fit.empty() || (mine && m.low.find(q) != std::string::npos);
+        if (!begins && m.low.find(q) == std::string::npos && !contains(m.note, q)) return;
+        const int g = begins ? 0 : 1;
+        if (labels[g].size() >= 60) return;
+        labels[g].push_back(fit.empty() ? h.what == Names::Item || h.what == Names::Gear ? m.name : noted(m) : m.name + " (" + fit + ")");
+        values[g].push_back(m.name);
+    };
+    const auto lookAll = [&](const std::vector<Named>& v) {
+        for (const Named& m : v) look(m);
+    };
+    switch (h.what) {
+        case Names::Monster: lookAll(allMobs()); break;
+        case Names::Skill: lookAll(allSkills()); break;
+        case Names::Map: lookAll(allMaps()); break;
+        case Names::Item:
+        case Names::Gear: {
+            std::vector<std::string> own;  // "+7 Katana [Hydra*2] [4]" of the bag goes before the bare name
+            for (const Have& b : haveItems ? haveItems() : std::vector<Have>{})
+                if (b.wear != 0 && (h.wear == 0 || (b.wear & h.wear) != 0) && std::find(own.begin(), own.end(), b.name) == own.end()) {
+                    own.push_back(b.name);
+                    look({b.name, lower(b.name), {}, {}, 0}, true);
+                }
+            for (const Named& m : allItems())
+                if ((!h.use || usable(m.type)) && (h.wear == 0 || (h.wear == 0x8000 ? m.type == 10 : gear(m.type))) && std::find(own.begin(), own.end(), m.name) == own.end())
+                    if (m.low.find(q) != std::string::npos || !fitId(&m, q).empty()) look(m);
+            break;
+        }
+        case Names::Status: {
+            std::size_t n = 0;
+            const char* const* p = statusNames(n);
+            lookAll(plain(p, n));
+            break;
+        }
+        case Names::Job: {
+            std::size_t n = 0;
+            const char* const* p = jobNames(n);
+            lookAll(plain(p, n));
+            break;
+        }
+        case Names::Kafra: lookAll(places(false)); break;
+        case Names::Shop: lookAll(places(true)); break;
+        case Names::None: break;
+    }
+    labels[0].insert(labels[0].end(), labels[1].begin(), labels[1].end());
+    values[0].insert(values[0].end(), values[1].begin(), values[1].end());
+    if (values[0].empty() || (values[0].size() == 1 && lower(values[0][0]) == q)) return;
+    menu_.id = id + "#offer", menu_.owner = id;
+    menu_.x = x, menu_.y = y + kRow - 2.0f, menu_.w = std::max(200.0f, std::min(w, 300.0f));
+    menu_.labels = std::move(labels[0]), menu_.values = std::move(values[0]);
+    menu_.fresh = true;
+    menu_.pick = [this, id, all, from, last, h, amount](const std::string& s) {
+        std::string tail = all.substr(last);
+        if (h.count && !amount) tail = " > 0" + tail;
+        picked_ = {id, all.substr(0, from) + s + tail};
+    };
+}
+
+// The whole list with a search.
+void BotWindow::nameMenu(const std::string& id, const Holds& h, const std::string& now, float right, float y) {
+    std::vector<Named> made;
+    const std::vector<Named>* v = &made;
+    std::size_t n = 0;
+    switch (h.what) {
+        case Names::Monster: v = &allMobs(); break;
+        case Names::Skill: v = &allSkills(); break;
+        case Names::Map: v = &allMaps(); break;
+        case Names::Status: { const char* const* p = statusNames(n); made = plain(p, n); break; }
+        case Names::Job: { const char* const* p = jobNames(n); made = plain(p, n); break; }
+        case Names::Kafra: made = places(false); break;
+        case Names::Shop: made = places(true); break;
+        default: return;
+    }
+    focus_.clear();
+    menu_ = {};
+    menu_.id = id + "#names", menu_.x = right - 300.0f, menu_.y = y + kRow - 2.0f, menu_.w = 300.0f;
+    for (const Named& m : *v) menu_.labels.push_back(noted(m)), menu_.values.push_back(m.name), menu_.keys.push_back(searchKey(m));
+    menu_.fresh = menu_.find = true;
+    menu_.pick = [this, id, h, now](const std::string& s) { picked_ = {id, join(now, s, h)}; };
 }
 
 // ---- the scrolled rows ----------------------------------------------------------------------------------------------
@@ -707,10 +1086,7 @@ void BotWindow::option(int def) {
         }
         std::string nv = v;
         const float w = d.type == 'n' ? 80.0f : cw_ - 330.0f - 16.0f;
-        const int wear = d.type == 't' ? wearBits(key) : 0;
-        if (field(key, vx, y, wear != 0 ? w - 68.0f : w, nv)) setOpt(key, d.type == 'n' ? word(nv) : nv);
-        if (wear != 0 && btn(vx + w - 64.0f, y, 64.0f, L("List", "Список")))
-            itemMenu(key, For::Any, wear, vx + w, y, [this, key](const std::string& s) { setOpt(key, s); });
+        if (nameField(key, vx, y, w, nv, "", d.type == 't' ? holds(key) : Holds{}, key)) setOpt(key, d.type == 'n' ? word(nv) : nv);
         if (known && *d.unitEn) label(vx + w + 6.0f, y, 150.0f, L(d.unitEn, d.unitRu), col::kWinTextDim);
     });
 }
@@ -743,7 +1119,9 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
             if (btn(cx_ + 26.0f, y, 22.0f, exp ? "-" : "+")) exp = !exp;
             std::string v = b.value;
             const float bx = cx_ + cw_ - 14.0f, lw = skill || things ? 68.0f : 0.0f;
-            if (field(id, cx_ + 54.0f, y, cw_ - 54.0f - 104.0f - lw, v, valueHint)) {
+            // its list knows more than names (levels, what heals), so the button is its own
+            const Holds what = skill ? Holds{Names::Skill} : things ? Holds{Names::Item, heal, false, 0, heal} : Holds{};
+            if (nameField(id, cx_ + 54.0f, y, cw_ - 54.0f - 104.0f - lw, v, valueHint, what, "", false)) {
                 config_.blockValue(b.open, v);
                 touch("config.txt");
             }
@@ -783,23 +1161,14 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
                 std::string v = v0;
                 if (in_.hit(cx_, y, cw_ - 12.0f, kRow)) hoverKey_ = k + (v0.empty() ? "" : " " + v0);
                 label(cx_ + 56.0f, y, 236.0f, L(conditionEn(k), conditionRu(k)), v0.empty() ? col::kWinTextDim : col::kWinText);
-                const int wear = name == "equipAuto" || k.starts_with("equip_") ? wearBits(k) : 0;
-                const bool thing = wear != 0 || k == "inInventory" || k == "inCart" || k == "fromItem";
-                const float lw = thing || k == "afterSkill" ? 68.0f : 0.0f;
-                if (field(id + "." + k, cx_ + 300.0f, y, cw_ - 300.0f - 18.0f - lw, v, conditionHint(k))) {
+                Holds what = holds(k);
+                if (name == "equipAuto" && wearBits(k) != 0) what = {Names::Gear, false, false, wearBits(k)};
+                const bool mine = k == "afterSkill";  // the character's skills first
+                if (nameField(id + "." + k, cx_ + 300.0f, y, cw_ - 300.0f - 18.0f - (mine ? 68.0f : 0.0f), v, conditionHint(k), what, k, !mine)) {
                     config_.blockSet(b.open, k, v);
                     touch("config.txt");
                 }
-                if (lw > 0.0f && btn(cx_ + cw_ - 82.0f, y, 64.0f, L("List", "Список"))) {
-                    if (!thing) skillMenu(name, n, k, cx_ + cw_ - 18.0f, y);
-                    else itemMenu(id + "." + k + "#items", k == "inCart" ? For::InCart : k == "fromItem" ? For::Cast : For::Any, wear,
-                                  cx_ + cw_ - 18.0f, y, [this, name, n, k](const std::string& s) {
-                                      const std::vector<KoreConfig::Block> now = config_.blocks(name);
-                                      if (n >= now.size()) return;
-                                      config_.blockSet(now[n].open, k, k == "inInventory" || k == "inCart" ? s + " > 0" : s);
-                                      touch("config.txt");
-                                  });
-                }
+                if (mine && btn(cx_ + cw_ - 82.0f, y, 64.0f, L("List", "Список"))) skillMenu(name, n, k, cx_ + cw_ - 18.0f, y);
             });
         row([&](float y) {
             choice(id + "+", cx_ + 56.0f, y, 236.0f, L("Add a condition...", "Добавить условие..."), freeLabels, freeKeys,
@@ -872,60 +1241,6 @@ void BotWindow::searchBox(const std::string& hintText) {
 // ---- the sections ---------------------------------------------------------------------------------------------------
 
 namespace {
-// Every monster / item of the server once, in the order of the alphabet.
-struct Named { std::string name, low; std::vector<std::string> ids; };
-void tidy(std::vector<Named>& v) {
-    std::stable_sort(v.begin(), v.end(), [](const Named& a, const Named& b) { return a.low < b.low; });
-    std::vector<Named> out;  // one name may belong to several numbers
-    for (Named& n : v) {
-        if (n.low.empty()) continue;
-        if (!out.empty() && out.back().low == n.low) out.back().ids.push_back(n.ids[0]);
-        else out.push_back(std::move(n));
-    }
-    v = std::move(out);
-}
-const std::vector<Named>& allMobs() {
-    static const std::vector<Named> all = [] {
-        std::vector<Named> v;
-        std::size_t n = 0;
-        const ref::Mob* m = ref::mobs(n);
-        for (std::size_t i = 0; i < n; ++i) v.push_back({m[i].name, lower(m[i].name), {std::to_string(m[i].id)}});
-        tidy(v);
-        return v;
-    }();
-    return all;
-}
-const std::vector<Named>& allItems() {
-    static const std::vector<Named> all = [] {
-        std::vector<Named> v;
-        std::size_t n = 0;
-        const ref::Item* it = ref::items(n);
-        for (std::size_t i = 0; i < n; ++i) v.push_back({it[i].name, lower(it[i].name), {std::to_string(it[i].id)}});
-        tidy(v);
-        return v;
-    }();
-    return all;
-}
-const Named* named(const std::vector<Named>& all, const std::string& name) {
-    const std::string low = lower(name);
-    const auto it = std::lower_bound(all.begin(), all.end(), low, [](const Named& a, const std::string& b) { return a.low < b; });
-    return it != all.end() && it->low == low ? &*it : nullptr;
-}
-// The search goes by the name or by the beginning of the number; the number that fits ("" = none).
-std::string fitId(const Named* m, const std::string& q) {
-    if (m && !q.empty() && q.find_first_not_of("0123456789") == std::string::npos)
-        for (const std::string& id : m->ids)
-            if (id.starts_with(q)) return id;
-    return {};
-}
-bool fits(const std::vector<Named>& all, const std::string& name, const std::string& q) {
-    return contains(name, q) || !fitId(named(all, name), q).empty();
-}
-// "Poring (1002)" while a number is searched for, else the name alone.
-std::string titled(const Named* m, const std::string& name, const std::string& q) {
-    const std::string id = fitId(m, q);
-    return id.empty() ? name : name + " (" + id + ")";
-}
 // Those that the search shows and that have no row of their own yet.
 std::vector<const Named*> others(const std::vector<Named>& all, const std::string& q, const KoreTable& have) {
     std::set<std::string> own;
@@ -1237,7 +1552,7 @@ void BotWindow::drawEverything() {
             const bool secret = o.key == "storageAuto_password";
             if (secret && focus_ != "all." + o.key) v = std::string(o.value.size(), '*');
             if (secret && in_.mousePressed) v = o.value;
-            if (field("all." + o.key, cx_ + 270.0f, y, cw_ - 270.0f - 18.0f, v)) setOpt(o.key, v);
+            if (nameField("all." + o.key, cx_ + 270.0f, y, cw_ - 270.0f - 18.0f, v, "", holds(o.key), o.key)) setOpt(o.key, v);
         });
     }
     if (rowN_ == 0) hint(L("Nothing found.", "Ничего не найдено."));
@@ -1534,9 +1849,16 @@ void BotWindow::follow() {
 void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
     h_ = &host;
     in_ = host.in;
-    if (!menu_.id.empty()) {  // the menu takes the mouse
-        in_.mousePressed = false;
-        in_.wheel = 0.0f;
+    if (!menu_.owner.empty() && menu_.owner != focus_) menu_ = {};
+    if (!menu_.id.empty()) {  // the menu takes the mouse; names offered for a field only what is over them
+        if (menu_.owner.empty() || host.in.hit(mx_, my_, mw_, mh_)) {
+            in_.mousePressed = false;
+            in_.wheel = 0.0f;
+        }
+        if (!menu_.owner.empty()) {
+            in_.keyUp = in_.keyDown = false;
+            if (menu_.sel >= 0) in_.keyEnter = false;
+        }
     }
     hoverKey_.clear();
     follow();

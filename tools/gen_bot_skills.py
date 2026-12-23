@@ -63,7 +63,8 @@ out += ['    {%d, SkillUse::%s, "%s", "%s"},' % (i, u, k, h) for i, (u, k, h) in
 out += ["};", "", "static const ItemSkill kItems[] = {"]
 out += ["    {%d, %d, %d, %s}," % (i, s, lv, "true" if w == "skill" else "false") for i, g in sorted(items.items()) for s, lv, w in g]
 out += ["};", "", "const SkillRow* skillRow(int id) {", "    for (const SkillRow& r : kSkills)", "        if (r.id == id) return &r;",
-        "    return nullptr;", "}", "const ItemSkill* itemSkills(std::size_t& n) {", "    n = sizeof(kItems) / sizeof(kItems[0]);",
+        "    return nullptr;", "}", "const SkillRow* skillRows(std::size_t& n) {", "    n = sizeof(kSkills) / sizeof(kSkills[0]);",
+        "    return kSkills;", "}", "const ItemSkill* itemSkills(std::size_t& n) {", "    n = sizeof(kItems) / sizeof(kItems[0]);",
         "    return kItems;", "}", "", "}  // namespace uaro::bot", ""]
 open("src/bot/EmbeddedSkills.cpp", "w", encoding="utf-8").write("\n".join(out))
 print(len(skills), "skills,", sum(map(len, items.values())), "item skills")

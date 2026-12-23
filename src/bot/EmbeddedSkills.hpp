@@ -25,6 +25,7 @@ struct SkillRow {
 };
 struct ItemSkill { std::uint16_t item, skill; std::uint8_t lv; bool worn; };  // worn: while put on; else: by using it
 const SkillRow* skillRow(int id);  // nullptr: passive, or not for players
+const SkillRow* skillRows(std::size_t& n);
 const ItemSkill* itemSkills(std::size_t& n);
 
 }  // namespace uaro::bot

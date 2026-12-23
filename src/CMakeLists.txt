@@ -603,6 +603,7 @@ add_library(client_app STATIC
   game/GameSceneBProxy.cpp
   game/GameSceneBot.cpp
   bot/BotWindow.cpp
+  bot/EmbeddedNames.cpp
   bot/BotCore.cpp
   bot/EmbeddedKore.cpp
   bot/EmbeddedSkills.cpp

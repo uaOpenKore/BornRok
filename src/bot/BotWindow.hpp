@@ -39,7 +39,7 @@ public:
     void open(const std::string& dataDir, const std::string& charName, unsigned charId);
     void close();
     bool isOpen() const { return open_; }
-    bool typing() const { return open_ && !focus_.empty(); }
+    bool typing() const { return open_ && (!focus_.empty() || menu_.find); }
     void draw(const Host& h, float x, float y, float w, float hgt);  // the body under the title bar
 
     // The files of a bot folder (its control/ or the folder itself). The account lines of config.txt never travel:
@@ -88,7 +88,17 @@ private:
         int scroll = 0;
         bool fresh = false;
         std::function<void(const std::string&)> pick;
+        // a long list: a search line above it; `keys` = what the search looks through ("name\nnote\n#id")
+        bool find = false;
+        std::vector<std::string> keys{};
+        std::string asked{};       // the text `view` was made for
+        std::vector<int> view{};   // the lines that fit it
+        int sel = -1;             // by the arrow keys
+        std::string owner{};       // names offered while this field is typed in: the keyboard stays with the field
     };
+    // What a field holds: the "List" button and the names offered while typing follow from it.
+    enum class Names { None, Monster, Item, Gear, Skill, Map, Status, Job, Kafra, Shop };
+    struct Holds { Names what = Names::None; bool many = false, count = false; int wear = 0; bool use = false; };  // count: "Name > 5"; use: only what can be used
 
     bool open_ = false, loaded_ = false;
     std::string root_;  // <data>/bot
@@ -109,6 +119,9 @@ private:
     std::string search_, sectionSearch_;
     bool ownOnly_ = false;  // monsters: only those with a rule of their own
     Menu menu_;
+    ui::TextField find_;       // the search line of menu_
+    float mx_ = 0, my_ = 0, mw_ = 0, mh_ = 0;  // where menu_ was drawn
+    struct { std::string id, value; } picked_;  // a name chosen for a field; the field takes it when it is drawn
     std::map<std::string, bool> expanded_;
     bool sbDrag_ = false;
     float sbGrab_ = 0.0f;
@@ -144,6 +157,12 @@ private:
     void choice(const std::string& id, float x, float y, float w, const std::string& shown,
                 std::vector<std::string> labels, std::vector<std::string> values,
                 std::function<void(const std::string&)> pick);
+    static Holds holds(const std::string& key);
+    static std::string join(const std::string& old, const std::string& name, const Holds& h);
+    bool nameField(const std::string& id, float x, float y, float w, std::string& value, const std::string& hint, const Holds& h,
+                   const std::string& key = {}, bool button = true);
+    void offer(const std::string& id, float x, float y, float w, const Holds& h);
+    void nameMenu(const std::string& id, const Holds& h, const std::string& now, float right, float y);
     void otherChars(float right, float y);
     void drawMenu(float bottom);
     void skillMenu(const std::string& block, usize n, const std::string& key, float right, float y);

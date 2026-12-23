@@ -524,6 +524,10 @@ const SkillRow* skillRow(int id) {
         if (r.id == id) return &r;
     return nullptr;
 }
+const SkillRow* skillRows(std::size_t& n) {
+    n = sizeof(kSkills) / sizeof(kSkills[0]);
+    return kSkills;
+}
 const ItemSkill* itemSkills(std::size_t& n) {
     n = sizeof(kItems) / sizeof(kItems[0]);
     return kItems;

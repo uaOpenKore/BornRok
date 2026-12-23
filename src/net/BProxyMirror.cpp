@@ -2,7 +2,7 @@
 
 namespace uaro::net {
 namespace {
-enum Group : u8 { kStat = 1, kSkill, kParty, kMisc, kStatus, kUnit, kGround, kCell, kRoom };
+enum Group : u8 { kStat = 1, kSkill, kParty, kMisc, kStatus, kUnit, kGround, kCell, kRoom, kOwn };
 u32 r16(const u8* p) { return static_cast<u32>(p[0] | p[1] << 8); }
 u32 r32(const u8* p) { return r16(p) | r16(p + 2) << 16; }
 void w16(u8* p, u32 v) {
@@ -81,15 +81,33 @@ void BProxyMirror::onPacket(const u8* p, usize n) {
         case 0x105:
             for (u64 o : {0x104ull, 0x106ull, 0x107ull}) drop(kParty, o << 32 | id, o << 32 | id);
             break;
-        // --- guild, friends, homunculus, pet (not in kParty: a party list drops that group)
-        case 0x16c: case 0x1b6: case 0x14c: case 0x154: case 0x166: case 0x201: case 0x22e: case 0x235: case 0x1a2:
+        // --- guild, friends, pet (not in kParty: a party list drops that group)
+        case 0x16c: case 0x1b6: case 0x14c: case 0x154: case 0x166: case 0x201: case 0x1a2:
             put(kMisc, static_cast<u64>(op) << 32, p, n);
             break;
-        case 0x230: case 0x1a4:
+        case 0x1a4:
             if (n >= 4) put(kMisc, static_cast<u64>(op) << 32 | p[2] << 8 | p[3], p, n);
             break;
-        case 0x239:
-            if (n >= 4) put(kMisc, static_cast<u64>(op) << 32 | r16(p + 2), p, n);
+        // --- homunculus and mercenary. After the units in view: the bot takes one of those for its own. The
+        //     homunculus is named by 0x230, only then do its stats mean something
+        case 0x230:
+            if (n >= 4) put(kOwn, static_cast<u64>(p[2]) << 8 | p[3], p, n);
+            break;
+        case 0x22e: case 0x235:
+            put(kOwn, static_cast<u64>(op) << 32, p, n);
+            break;
+        case 0x239: case 0x2a2:
+            if (n >= 4) put(kOwn, static_cast<u64>(op) << 32 | r16(p + 2), p, n);
+            break;
+        case 0x29b:
+            drop(kOwn, 0x2a2ull << 32, 0x2a2ull << 32 | 0xffff);  // it has all the values
+            put(kOwn, static_cast<u64>(op) << 32, p, n);
+            break;
+        case 0x29d:
+            put(kOwn, static_cast<u64>(op) << 32, p, n);
+            break;
+        case 0x291:  // the mercenary's time is over, it died, was dismissed or ran away
+            if (n >= 4 && r16(p + 2) >= 1266 && r16(p + 2) <= 1269) drop(kOwn, 0x29bull << 32, 0x2a2ull << 32 | 0xffff);
             break;
         // --- status icons: on until told off
         case 0x196:

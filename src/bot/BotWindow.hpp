@@ -44,7 +44,8 @@ public:
     bool loadFrom(const std::string& folder);
     bool saveTo(const std::string& folder);
 
-    // Native folder dialog; the answer comes a few frames later through folderPicked(). Empty = no dialog here.
+    // Native folder dialog; the answer comes a few frames later through folderPicked(). Empty = no dialog here,
+    // the Load / Save buttons are not shown.
     std::function<void()> askFolder;
     void folderPicked(const std::string& folder);
 

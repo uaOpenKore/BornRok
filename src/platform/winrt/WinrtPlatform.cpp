@@ -356,7 +356,8 @@ std::string pref_dir(const std::string& org, const std::string& app) {
 
 bool has_userdata_marker() { return false; }  // a UWP/Xbox package is never a Steam depot
 
-bool ask_folder() { return false; }
+bool has_folder_dialog() { return false; }
+void ask_folder() {}
 bool take_folder(std::string&) { return false; }
 
 std::string data_dir() {

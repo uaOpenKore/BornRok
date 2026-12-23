@@ -23,9 +23,9 @@ std::string base_dir();
 // LocalCache). No trailing slash.
 std::string data_dir();
 
-// The system's "choose a folder" dialog (S. 23.12, the bot's settings). ask_folder returns at once, false when this
-// platform has none; the answer comes through take_folder some frames later: true once, "" = the user cancelled.
-bool ask_folder();
+// The system's "choose a folder" dialog (S. 23.12, the bot's settings). Phones and Xbox have none. The answer comes through take_folder some frames later: true once, "" = the user cancelled.
+bool has_folder_dialog();
+void ask_folder();
 bool take_folder(std::string& path);
 
 // The Steam depot's marker file beside the exe (S. 2026-11-21): the install ships only the program, the data

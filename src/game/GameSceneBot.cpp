@@ -15,7 +15,7 @@ void GameScene::toggleBotWindow(Application& app) {
 void GameScene::drawBotWindow(Application& app, InputState& uin, float x, float y, float w, float h) {
     std::string folder;
     if (fs::take_folder(folder)) bot_.folderPicked(folder);
-    bot_.askFolder = [] { return fs::ask_folder(); };
+    if (fs::has_folder_dialog()) bot_.askFolder = [] { fs::ask_folder(); };
     bot_.draw({app.sprites(), app.font(), uin, time_, app.language()}, x, y, w, h);
 }
 

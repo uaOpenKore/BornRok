@@ -72,13 +72,16 @@ void SDLCALL onFolder(void*, const char* const* list, int) {
 }
 }  // namespace
 
-bool ask_folder() {
+bool has_folder_dialog() {
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
-    return false;  // SDL has no folder dialog there
+    return false;
 #else
-    SDL_ShowOpenFolderDialog(onFolder, nullptr, SDL_GetKeyboardFocus(), nullptr, false);
     return true;
 #endif
+}
+
+void ask_folder() {
+    if (has_folder_dialog()) SDL_ShowOpenFolderDialog(onFolder, nullptr, SDL_GetKeyboardFocus(), nullptr, false);
 }
 
 bool take_folder(std::string& path) {

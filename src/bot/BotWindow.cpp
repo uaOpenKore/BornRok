@@ -1180,9 +1180,11 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
     sb.draw(x + 4.0f, by - 3.0f, w - 8.0f, 1.0f, col::kWinBorder);
     if (btn(x + 6.0f, by, 124.0f, L("Start", "Старт")))
         say(L("The bot itself is not built in yet: this version sets it up.", "Сам бот ещё не встроен: в этой версии он только настраивается."));
-    if (btn(x + w - 226.0f, by, 108.0f, L("Load...", "Загрузить...")) && askFolder) picking_ = 1, askFolder();
-    if (btn(x + w - 114.0f, by, 108.0f, L("Save as...", "Сохранить...")) && askFolder) picking_ = 2, askFolder();
-    const float sx = x + kSide + 8.0f, sw = w - 226.0f - kSide - 16.0f;
+    if (askFolder) {  // phones and Xbox have only the window itself (S. 23.12)
+        if (btn(x + w - 226.0f, by, 108.0f, L("Load...", "Загрузить..."))) picking_ = 1, askFolder();
+        if (btn(x + w - 114.0f, by, 108.0f, L("Save as...", "Сохранить..."))) picking_ = 2, askFolder();
+    }
+    const float sx = x + kSide + 8.0f, sw = w - (askFolder ? 226.0f : 0.0f) - kSide - 16.0f;
     if (!status_.empty() && host.time - statusAt_ < 6.0) label(sx, by, sw, status_, statusBad_ ? rgba(200, 40, 40) : rgba(30, 130, 50));
     else if (!hoverKey_.empty()) label(sx, by, sw, hoverKey_, col::kWinTextDim);
 

@@ -11,10 +11,14 @@
 #  include <winsock2.h>
 #  include <ws2tcpip.h>
 #  include <mstcpip.h>  // TCP_MAXRT
+#  include <iphlpapi.h>  // GetAdaptersAddresses
 #  pragma comment(lib, "ws2_32.lib")
+#  pragma comment(lib, "iphlpapi.lib")
 #else
 #  include <arpa/inet.h>
 #  include <fcntl.h>
+#  include <ifaddrs.h>
+#  include <net/if.h>
 #  include <netdb.h>
 #  include <netinet/in.h>
 #  include <netinet/tcp.h>
@@ -248,6 +252,100 @@ void Socket::close() {
         close_fd(fd_);
         fd_ = kInvalid;
     }
+}
+
+bool Listener::listen(const std::string& ip, u16 port) {
+    close();
+    sockaddr_in sa{};
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    if (inet_pton(AF_INET, ip.c_str(), &sa.sin_addr) != 1) return false;
+    const auto fd = static_cast<Socket::fd_t>(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+    if (fd == Socket::kInvalid) {
+        s_.lastErr_ = os_err();
+        return false;
+    }
+    int one = 1;
+#if defined(_WIN32)
+    // SO_REUSEADDR on Windows would let another program take the same port over
+    setsockopt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&one), sizeof(one));
+#else
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));  // restart at once after a close
+#endif
+    if (::bind(fd, reinterpret_cast<const sockaddr*>(&sa), static_cast<socklen_t>(sizeof sa)) != 0 ||
+        ::listen(fd, 2) != 0) {
+        s_.lastErr_ = os_err();
+        close_fd(fd);
+        return false;
+    }
+    set_nonblocking(fd);
+    s_.fd_ = fd;
+    s_.lastErr_ = 0;
+    return true;
+}
+
+bool Listener::accept(Socket& out, std::string& peer) {
+    if (!s_.valid()) return false;
+    sockaddr_in from{};
+    socklen_t len = sizeof from;
+    const auto fd = static_cast<Socket::fd_t>(::accept(s_.fd_, reinterpret_cast<sockaddr*>(&from), &len));
+    if (fd == Socket::kInvalid) return false;
+    set_nonblocking(fd);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&one), sizeof(one));
+    char text[INET_ADDRSTRLEN] = {};
+    inet_ntop(AF_INET, &from.sin_addr, text, sizeof text);
+    peer = text;
+    out.close();
+    out.fd_ = fd;
+    out.state_ = Socket::State::Connected;
+    out.lastErr_ = 0;
+    return true;
+}
+
+u16 Listener::port() const {
+    sockaddr_in sa{};
+    socklen_t len = sizeof sa;
+    if (!s_.valid() || getsockname(s_.fd_, reinterpret_cast<sockaddr*>(&sa), &len) != 0) return 0;
+    return ntohs(sa.sin_port);
+}
+
+std::vector<LocalAddress> localAddresses() {
+    std::vector<LocalAddress> out{{"127.0.0.1", "localhost"}};
+    char text[INET_ADDRSTRLEN] = {};
+#if defined(_WIN32)
+    ULONG size = 16 * 1024;
+    std::vector<u8> buf;
+    ULONG rc = ERROR_BUFFER_OVERFLOW;
+    for (int i = 0; i < 3 && rc == ERROR_BUFFER_OVERFLOW; ++i) {
+        buf.resize(size);
+        rc = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+                                  nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()), &size);
+    }
+    if (rc != NO_ERROR) return out;
+    for (auto* a = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data()); a; a = a->Next) {
+        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+        char name[256] = {};
+        WideCharToMultiByte(CP_UTF8, 0, a->FriendlyName, -1, name, sizeof(name) - 1, nullptr, nullptr);
+        for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
+            const auto* sa = reinterpret_cast<const sockaddr_in*>(u->Address.lpSockaddr);
+            if (sa->sin_family == AF_INET && inet_ntop(AF_INET, &sa->sin_addr, text, sizeof text))
+                out.push_back({text, name});
+        }
+    }
+#else
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) return out;
+    for (const ifaddrs* a = list; a; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET) continue;
+        if (!(a->ifa_flags & IFF_UP) || (a->ifa_flags & IFF_LOOPBACK)) continue;
+        sockaddr_in sa{};
+        std::memcpy(&sa, a->ifa_addr, sizeof sa);
+        if (inet_ntop(AF_INET, &sa.sin_addr, text, sizeof text)) out.push_back({text, a->ifa_name});
+    }
+    freeifaddrs(list);
+#endif
+    return out;
 }
 
 } // namespace uaro::net

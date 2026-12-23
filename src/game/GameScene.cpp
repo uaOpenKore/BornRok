@@ -2761,11 +2761,14 @@ void GameScene::onEnter(Application& app) {
         status_ = tr("st.no_map_addr");
         return;
     }
+    bproxyPrio_.reset();
+    conn_.setSendListener([this](const u8* p, usize n) { bproxyPrio_.onPlayerPacket(p, n, time_); });
     conn_.connect(s.mapHost, s.mapPort);
     log::info("game: connecting to map-server {}:{} for '{}'", s.mapHost, s.mapPort, mapBase_);
 }
 
 void GameScene::onExit(Application& app) {
+    app.bproxy().leaveGame();
     onlinemark::clear(app.session().login);  // this window no longer plays this login
     writeHotbar(app);  // flush the latest layout (incl. any debounced change) immediately on leaving
     if (collDirty_) collSave(app);
@@ -3468,6 +3471,7 @@ void GameScene::noteTakenHit(u32 src, u16 skill, i32 dmg) {
     h.src = src;
     h.skill = skill;
     h.dmg = dmg;
+    if (dmg > 0) sitting_ = false;  // a blow stands us up (pc_damage), and the server sends no packet for it
     if (const auto n = names_.find(src); n != names_.end()) h.who = n->second;  // the name now (the unit may vanish)
     else if (src != 0 && namesAskedHit_.insert(src).second) conn_.send(net::buildNameRequest(src));  // the window reads it later
     takenHits_.push_back(h);
@@ -4834,6 +4838,7 @@ void GameScene::pumpAuth(Application& app) {
             haveAuth_ = true;
             computePlayerPos();
             conn_.send(net::buildLoadEndAck());
+            app.bproxy().enterGame(app.session().accountId);
             phase_ = Phase::InGame;
             connectStartT_ = 0.0;  // handshake done: disarm the watchdog
             mapEnterT_ = time_;    // start the in-game uptime clock (disconnect-cause diagnostic)
@@ -5217,6 +5222,7 @@ void GameScene::pumpStream(Application& app) {
             rx.consume(skip);
             continue;
         }
+        app.bproxy().onServerPacket(rx.data(), fi.length);
         lastRecvCmd_ = fi.id;  // remember the last opcode the server sent us (disconnect-cause diagnostic)
         recentRecv_.push_back(fi.id);  // ring of recent opcodes -> dumped on DC (S.: "какой пакет пришёл")
         if (recentRecv_.size() > 24) recentRecv_.erase(recentRecv_.begin());
@@ -6127,6 +6133,7 @@ void GameScene::pumpStream(Application& app) {
                             noteTakenHit(ad.src, 0, ad.damage + ad.damage2);
                         if (combatAct && ad.src == app.session().accountId && ad.damage > 0) {
                             selfDamagedAt_[ad.dst] = time_;
+                            bproxyLastHit_ = time_;
                             if (ad.type == 10) triggerRumble(app, RumbleEvent::Crit);  // single tick on crit
                         }
                         // The number flies out at the blow's hit -- the swing's hit frame, an arrow's
@@ -10745,6 +10752,8 @@ void GameScene::pumpStream(Application& app) {
 }
 
 void GameScene::changeMap(Application& app, const net::MapChange& mc) {
+    app.bproxy().setHold(net::BProxy::Hold::Loading);  // the load blocks this thread: tell the bot first
+    app.bproxy().flush();
     ++memEvents_;  // a footprint being measured now is not one map's alone
     const std::string base = renderMapName(app.vfs(), stripExt(mc.mapName));
     // A random-teleport / Fly Wing warp lands on the SAME map (server still sends 0x91 with the current
@@ -15572,7 +15581,8 @@ void GameScene::drawMinimap(Application& app) {
     {  // left of the minimap: the world map and the Reference (S. 2026-12-02: "кнопки для входа в карту и справочник")
         const InputState& in = app.input();
         const std::string lw = tr("hud.world"), li = tr("hud.info");  // S. 18.12: «без перевода - нужно перевести!»
-        const float bw2 = std::max(46.0f, std::max(font.width(lw, 0.85f), font.width(li, 0.85f)) + 12.0f), bh2 = 22.0f,
+        const std::string lp = "bProxy";  // under Info (S. 23.12): a bot attaches to this character
+        const float bw2 = std::max(46.0f, std::max({font.width(lw, 0.85f), font.width(li, 0.85f), font.width(lp, 0.85f)}) + 12.0f), bh2 = 22.0f,
                     bx2 = x - 3.0f - bw2 - 4.0f;
         if (ui::button(sb, font, in, bx2, y, bw2, bh2, lw, 0.85f, true)) {
             if (refOpen_ && refTab_ == 4) refOpen_ = false;
@@ -15582,14 +15592,21 @@ void GameScene::drawMinimap(Application& app) {
             if (refOpen_ && refTab_ != 4) refOpen_ = false;
             else { refOpen_ = true; if (refTab_ == 4) refTab_ = 0; }
         }
-        const std::string tipW = tr("hud.world_tip"), tipI = tr("hud.info_tip");
-        const char* tip = in.hit(bx2, y, bw2, bh2) ? tipW.c_str() : in.hit(bx2, y + bh2 + 4.0f, bw2, bh2) ? tipI.c_str() : nullptr;
+        const float byP = y + (bh2 + 4.0f) * 2.0f;
+        if (ui::button(sb, font, in, bx2, byP, bw2, bh2, lp, 0.85f, true)) toggleBProxyWindow(app);
+        if (app.bproxy().active())  // on: a dot, green once a bot is in
+            sb.draw(bx2 + 3.0f, byP + 3.0f, 5.0f, 5.0f,
+                    app.bproxy().attached() ? ui::rgba(70, 200, 80, 255) : ui::rgba(230, 180, 50, 255));
+        const std::string tipW = tr("hud.world_tip"), tipI = tr("hud.info_tip"), tipP = tr("bproxy.tip");
+        const char* tip = in.hit(bx2, y, bw2, bh2) ? tipW.c_str()
+                          : in.hit(bx2, y + bh2 + 4.0f, bw2, bh2) ? tipI.c_str()
+                          : in.hit(bx2, byP, bw2, bh2) ? tipP.c_str() : nullptr;
         if (tip) {
             const float tw = font.width(tip, 0.9f) + 10.0f;
             ui::panel(sb, bx2 - tw - 4.0f, in.mouseY - 9.0f, tw, 18.0f, ui::rgba(0, 0, 0, 220));
             font.draw(sb, bx2 - tw + 1.0f, in.mouseY - 8.0f, 0.9f, ui::color::kText, tip);
         }
-        uiBlockRects_.push_back({bx2, y, bw2, bh2 * 2.0f + 4.0f});
+        uiBlockRects_.push_back({bx2, y, bw2, bh2 * 3.0f + 8.0f});
     }
     {  // map name + player coordinates above the minimap (S.: "координаты над миникартой")
         u16 ccx = auth_.x, ccy = auth_.y, ctx = 0, cty = 0;
@@ -15802,6 +15819,7 @@ void GameScene::drawBasicInfo(Application& app) {
                 if (btn(1, 3, "friend")) friendsOpen_ = !friendsOpen_;    // friends list (Alt+H)
             }
         }
+        drawBProxyPlayPause(app, px, py + h + 4.0f);
         return;
     }
 
@@ -15830,6 +15848,7 @@ void GameScene::drawBasicInfo(Application& app) {
         bar(py + th + 5.0f, "HP", playerHp_, playerMaxHp_, hpCol);
         bar(py + th + 21.0f, "SP", playerSp_, playerMaxSp_, ui::rgba(95, 155, 230, 220));
         uiBlockRects_.push_back({px, py, w, h});
+        drawBProxyPlayPause(app, px, py + h + 4.0f);
         return;
     }
 
@@ -15868,6 +15887,7 @@ void GameScene::drawBasicInfo(Application& app) {
                            std::to_string(maxWeight_ / 10) + "   Zeny " + std::to_string(zeny_);
     font.draw(sb, px + 6.0f, py + 131.0f, 1.0f, ui::color::kWinTextDim, wz);
     uiBlockRects_.push_back({px, py, w, h});
+    drawBProxyPlayPause(app, px, py + h + 4.0f);
 }
 
 // Quick-slot layout persistence. PACKETVER 7 has no server-side hotkey storage (roBrowser keeps
@@ -18574,6 +18594,9 @@ void GameScene::update(Application& app, double dt) {
             vendSetupOpen_ = false;
             vendAddOpen_ = false;
             myVendOpen_ = false;
+        } else if (bproxyOpen_) {
+            bproxyOpen_ = false;
+            bproxyFocus_ = -1;
         } else if (refOpen_) {  // ESC closes the Reference, on every tab incl. the world map (S.)
             refOpen_ = false;
             refSearchFocused_ = false;
@@ -19013,6 +19036,7 @@ void GameScene::update(Application& app, double dt) {
 
     prof::where("game: network");
     conn_.update();
+    updateBProxy(app);
     if (phase_ == Phase::Connecting) {
         if (conn_.connected() && !sentEnter_) {
             auto& s = app.session();
@@ -29951,6 +29975,13 @@ void GameScene::render(Application& app) {
                 partyInviteName_.clear();
             }
             uiBlockRects_.push_back({dx, dy, dw, dh});
+        }
+        if (bproxyOpen_) {
+            const float bw = 340.0f, bh = bproxyWindowH();
+            float bx = (static_cast<float>(uiW) - bw) * 0.5f, by = (static_cast<float>(uiH) - bh) * 0.35f;
+            ScopedLayer layerBProxy(*this, sb, uin, 100 + (POPUP_BPROXY), false);
+            const float cy = popupWindow(POPUP_BPROXY, bx, by, bw, bh, "bProxy");
+            drawBProxyWindow(app, uin, bx, by, bw, cy);
         }
         // Create chat room window (Alt+C, #78 part 3): just title + limit; always public, no password (S.).
         if (chatRoomOpen_) {

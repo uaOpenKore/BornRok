@@ -5,6 +5,7 @@
 #endif
 #include <string>
 
+#include "net/BProxy.hpp"
 #include "app/SceneStack.hpp"
 #include "audio/Audio.hpp"
 #include "net/ClientInfo.hpp"
@@ -268,6 +269,15 @@ public:
     void setQuickSpell(bool on) { quickSpell_ = on; saveConfig(); }
     bool quickSpell2() const { return quickSpell2_; }
     void setQuickSpell2(bool on) { quickSpell2_ = on; saveConfig(); }
+    // bProxy (S. 23.12): a bot (uOK210) attaches to the character in the game. The listener outlives a scene, so a
+    // relogin keeps the bot; the settings stay in game.cfg, but it is off at every start.
+    net::BProxy& bproxy() { return bproxy_; }
+    struct BProxySettings {
+        std::string ip = "127.0.0.1", login = "bLogin", password = "bPassword";
+        int port = 6900;
+    };
+    const BProxySettings& bproxySettings() const { return bproxySettings_; }
+    void setBProxySettings(BProxySettings s) { bproxySettings_ = std::move(s); saveConfig(); }
     bool redCell() const { return redCell_; }  // red square under the mouse on a cell you can't walk to (uaRO-HD)
     void setRedCell(bool on) { redCell_ = on; saveConfig(); }
     // Damage numbers: 0 = as in the game, 1 = black outline, 2 = gold (uaRO-HD 3.0.25, S. 2026-12-13)
@@ -580,6 +590,8 @@ private:
     bool lowSpecQualityDone_ = false;  // lowered to 1k this session
     bool footprints_ = true;
     bool mouseSmooth_ = true;  // RMB camera-orbit options (ESC>General)
+    net::BProxy bproxy_;
+    BProxySettings bproxySettings_;
     bool quickSpell_ = false, quickSpell2_ = false;  // /quickspell: RMB -> F9, wheel -> F7/F8 (off by default)
     bool animInterp_ = kDesktopDefaults, fxInterp_ = kDesktopDefaults;  // sprite frame interpolation toggles (S.)
     bool padSwapTurnStrafe_ = true;                   // swap turn/strafe between the sticks (S.: default on)

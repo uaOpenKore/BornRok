@@ -2,6 +2,7 @@
 #include <atomic>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/Types.hpp"
 
@@ -53,6 +54,7 @@ public:
     static void globalShutdown();
 
 private:
+    friend class Listener;
 #if defined(_WIN32)
     using fd_t = unsigned long long;  // SOCKET (UINT_PTR)
     static constexpr fd_t kInvalid = ~0ull;
@@ -68,5 +70,30 @@ private:
     int lastErr_ = 0;
     std::shared_ptr<Resolve> resolving_;
 };
+
+// A non-blocking TCP listener (bProxy: the bot connects to the running client).
+class Listener {
+public:
+    Listener() = default;
+    ~Listener() { close(); }
+    Listener(const Listener&) = delete;
+    Listener& operator=(const Listener&) = delete;
+
+    // Listen on an IPv4 address of this machine ("0.0.0.0" = all). False: see lastError().
+    bool listen(const std::string& ip, u16 port);
+    // A waiting connection becomes `out` (connected, non-blocking); false when nobody waits.
+    bool accept(Socket& out, std::string& peer);
+    bool valid() const { return s_.valid(); }
+    u16 port() const;  // the bound port (the system's pick when listen() got 0)
+    int lastError() const { return s_.lastErr_; }
+    void close() { s_.close(); }
+
+private:
+    Socket s_;
+};
+
+// This machine's IPv4 addresses, 127.0.0.1 first: {address, interface name}.
+struct LocalAddress { std::string ip, name; };
+std::vector<LocalAddress> localAddresses();
 
 } // namespace uaro::net

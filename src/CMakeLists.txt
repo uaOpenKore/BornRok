@@ -232,6 +232,8 @@ endif()
 add_library(client_net STATIC
   net/Socket.cpp
   net/Connection.cpp
+  net/BProxyMirror.cpp
+  net/BProxy.cpp
   net/Protocol.cpp
   net/PacketTable.cpp
   net/ClientInfo.cpp
@@ -242,7 +244,7 @@ add_library(client_net STATIC
 target_include_directories(client_net PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(client_net PUBLIC uaro::core)
 if(WIN32)
-  target_link_libraries(client_net PUBLIC ws2_32)
+  target_link_libraries(client_net PUBLIC ws2_32 iphlpapi)
 endif()
 add_library(uaro::net ALIAS client_net)
 
@@ -597,6 +599,7 @@ add_library(client_app STATIC
   game/LoginScene.cpp
   game/CharSelectScene.cpp
   game/GameScene.cpp
+  game/GameSceneBProxy.cpp
   game/HomunAi.cpp
   game/ViewerScene2D.cpp
   game/EffectConstList.cpp

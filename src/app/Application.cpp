@@ -477,6 +477,7 @@ int Application::run(const AppConfig& cfg) {
         // in GameScene::update) so FSR/SSAA never reroutes the UI-only login/char-select/patcher views
         // through the scaled off-screen (#111).
         render_.setWorldScene(false);
+        bproxy_.update(std::chrono::duration<double>(tUpd.time_since_epoch()).count());
         scenes_.update(*this, dt);
         prof::where("scene switch");
         scenes_.applyPending(*this);  // process deferred scene pops
@@ -1056,6 +1057,13 @@ void Application::loadConfig() {
                 }
                 continue;
             }
+            if (key == "bproxyip" || key == "bproxylogin" || key == "bproxypass") {
+                std::string val;
+                if (in >> val && !val.empty())
+                    (key == "bproxyip" ? bproxySettings_.ip : key == "bproxylogin" ? bproxySettings_.login
+                                                                                   : bproxySettings_.password) = val;
+                continue;
+            }
             if (key == "login") {
                 std::string val;
                 if (in >> val && !val.empty()) lastLogin_ = val;
@@ -1153,6 +1161,7 @@ void Application::loadConfig() {
             else if (key == "mousesmooth") mouseSmooth_ = (v != 0.0f);  // RMB camera-orbit options (ESC>General)
             else if (key == "quickspell") quickSpell_ = (v != 0.0f);    // RMB casts F9 (/q1)
             else if (key == "quickspell2") quickSpell2_ = (v != 0.0f);  // wheel casts F7/F8 (/q2)
+            else if (key == "bproxyport") bproxySettings_.port = std::clamp(static_cast<int>(v + 0.5f), 1, 65535);
             else if (key == "redcell") redCell_ = (v != 0.0f);  // red non-walkable cell under the mouse
             else if (key == "partybuffs") partyBuffs_ = (v != 0.0f);  // buff icons in the party list
             else if (key == "skillcursor") skillOnCursor_ = (v != 0.0f);  // skill key casts at the cursor
@@ -1435,6 +1444,10 @@ void Application::saveConfig() const {
         << "mousesmooth " << (mouseSmooth_ ? 1 : 0) << "\n"
         << "quickspell " << (quickSpell_ ? 1 : 0) << "\n"
         << "quickspell2 " << (quickSpell2_ ? 1 : 0) << "\n"
+        << "bproxyip " << bproxySettings_.ip << "\n"
+        << "bproxyport " << bproxySettings_.port << "\n"
+        << "bproxylogin " << bproxySettings_.login << "\n"
+        << "bproxypass " << bproxySettings_.password << "\n"
         << "redcell " << (redCell_ ? 1 : 0) << "\n"
         << "dmgstyle " << dmgStyle_ << "\n"
         << "dmgshort " << (dmgShort_ ? 1 : 0) << "\n"

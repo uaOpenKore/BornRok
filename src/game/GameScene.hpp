@@ -27,6 +27,8 @@
 #include "game/ShadowRenderer.hpp"
 #include "game/LightGlowRenderer.hpp"
 #include "game/SettingsMenu.hpp"
+#include "net/BProxy.hpp"
+#include "net/BProxyPriority.hpp"
 #include "net/Connection.hpp"
 #include "net/Protocol.hpp"
 #include "ui/Widgets.hpp"
@@ -1139,6 +1141,22 @@ private:
     u32 hoveredGid_ = 0;
     u32 plateGid_ = 0;   // name-plate target: hover OR the magnet-snapped mob                                // unit under the cursor this frame
     net::Connection conn_;
+    // bProxy (S. 23.12): a bot attached to this character. The proxy itself lives in the Application.
+    net::BProxyPriority bproxyPrio_;
+    bool bproxyOpen_ = false;    // its settings window
+    bool bproxyPaused_ = false;  // Play / Pause under the basic info
+    double bproxyLastHit_ = -100.0;
+    int bproxyFocus_ = -1;       // text field: 0 port, 1 login, 2 password
+    ui::TextField bproxyPort_, bproxyLogin_, bproxyPass_;
+    std::vector<net::LocalAddress> bproxyAddrs_;
+    std::string bproxyError_;
+    void updateBProxy(Application& app);
+    void bproxySyncUi(const std::vector<u8>& packet);  // the bot answered a dialog / shop: ours follows
+    std::string bproxyWho(Application& app) const;
+    void toggleBProxyWindow(Application& app);
+    void drawBProxyWindow(Application& app, InputState& uin, float bx, float by, float w, float cy);
+    float bproxyWindowH() const;
+    void drawBProxyPlayPause(Application& app, float x, float y);
     std::string mapBase_;
 
     // Billboard pass: actors drawn as depth-tested quads in the 3D view (view 0)
@@ -1803,7 +1821,7 @@ private:
     // never reaches the world (the minimap toggle / walk-mode targeting), S. 15.12.
     bool uiTextFocus() const {
         return chatFocused_ || chatWhisperFocused_ || chatSearchFocused_ || refSearchFocused_ || invFilterFocus_ ||
-               storageFilterFocus_ || petRenameFocus_ || textDialogOpen() || vendSetupOpen_ || chatRoomOpen_ ||
+               storageFilterFocus_ || petRenameFocus_ || textDialogOpen() || vendSetupOpen_ || chatRoomOpen_ || (bproxyOpen_ && bproxyFocus_ >= 0) ||
                buyStoreOpen_ || guildNoticeEdit_;
     }
     bool textDialogOpen() const {
@@ -1876,7 +1894,7 @@ private:
         POPUP_AUTOATTACK, POPUP_SHORTCUT, POPUP_STATUS_ALT, POPUP_EQUIP_ALT, POPUP_DEAD,
         POPUP_GUILD_INVITE, POPUP_POT_HP, POPUP_POT_SP, POPUP_MERC, POPUP_HOMUN, POPUP_RENT,
         POPUP_PET, POPUP_PET_EGG, POPUP_CARD_DESC, POPUP_SENSE, POPUP_AUTOSPELL, POPUP_PARTY_INVITE,
-        POPUP_GUILD_ALLY, POPUP_QTY, POPUP_IDENTIFY, POPUP_NPC_DIALOG  // new ids at the end: saved by number
+        POPUP_GUILD_ALLY, POPUP_QTY, POPUP_IDENTIFY, POPUP_NPC_DIALOG, POPUP_BPROXY  // new ids at the end: saved by number
     };
     struct PopupPos { float x = 0.0f, y = 0.0f; bool placed = false; };
     std::unordered_map<int, PopupPos> popupPos_;

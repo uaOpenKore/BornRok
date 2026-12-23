@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -28,8 +29,15 @@ public:
     }
 
     // Queue bytes for sending (sent during update() once connected).
-    void send(const u8* p, usize n) { tx_.insert(tx_.end(), p, p + n); }
+    void send(const u8* p, usize n) {
+        if (onSend_) onSend_(p, n);
+        tx_.insert(tx_.end(), p, p + n);
+    }
     void send(const std::vector<u8>& v) { send(v.data(), v.size()); }
+
+    // bProxy: the bot's bytes go out past the listener, which sees only what the player's side sends.
+    void sendForBot(const std::vector<u8>& v) { tx_.insert(tx_.end(), v.begin(), v.end()); }
+    void setSendListener(std::function<void(const u8*, usize)> f) { onSend_ = std::move(f); }
 
     std::vector<u8>& rx() { return rx_; }
     const std::vector<u8>& rx() const { return rx_; }
@@ -38,6 +46,7 @@ public:
 
 private:
     Socket sock_;
+    std::function<void(const u8*, usize)> onSend_;
     std::vector<u8> tx_;
     std::vector<u8> rx_;
 };

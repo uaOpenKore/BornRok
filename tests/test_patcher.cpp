@@ -91,9 +91,34 @@ TEST_CASE(patcher_cfg_parse) {
     CHECK(cfg.manifestUrls[1] == "https://b/downloads.list");
 
     auto def = PatcherConfig::defaults();
-    CHECK(def.manifestUrls.size() == 3);  // GDrive primary + http + https patcher.bornrok.com (2026-07-08)
+    CHECK(def.manifestUrls.size() == 4);  // GDrive primary + http + https patcher.bornrok.com + patcher.uaro.kiev.ua
+    CHECK(def.manifestUrls.back() == "https://patcher.uaro.kiev.ua/downloads.list");
     // Round-trip: serialize -> parse keeps the URLs.
     CHECK(PatcherConfig::parse(def.serialize()).manifestUrls == def.manifestUrls);
+}
+
+// A patcher.cfg written by an older client gets the new mirror; a list the player edited is left alone.
+TEST_CASE(patcher_cfg_old_defaults_upgraded) {
+    PatcherConfig old{{"https://drive.google.com/open?id=16DbJROqte1a-gHnJ9y3hlBztLGbtMfWi",
+                       "http://patcher.bornrok.com/downloads.list", "https://patcher.bornrok.com/downloads.list"}};
+    CHECK(old.upgradeOldDefaults());
+    CHECK(old.manifestUrls == PatcherConfig::defaults().manifestUrls);
+    CHECK(!old.upgradeOldDefaults());
+    PatcherConfig own{{"https://my.host/downloads.list"}};
+    CHECK(!own.upgradeOldDefaults());
+    CHECK(own.manifestUrls.size() == 1);
+}
+
+// The servers asked for a file: the one the list came from first, then every other one; https instead of http.
+TEST_CASE(patcher_cfg_file_servers) {
+    const auto def = PatcherConfig::defaults();
+    const std::string b = "https://patcher.bornrok.com/downloads.list", u = "https://patcher.uaro.kiev.ua/downloads.list";
+    CHECK((def.fileServers(def.manifestUrls[0]) == std::vector<std::string>{b, u}));  // the list came from Drive
+    CHECK((def.fileServers(u) == std::vector<std::string>{u, b}));
+    CHECK((def.fileServers("http://patcher.bornrok.com/downloads.list") ==
+           std::vector<std::string>{"http://patcher.bornrok.com/downloads.list", b, u}));
+    PatcherConfig http{{"http://a/downloads.list"}};
+    CHECK((http.fileServers("http://a/downloads.list") == std::vector<std::string>{"http://a/downloads.list"}));
 }
 
 TEST_CASE(manifest_server_fallback_url) {

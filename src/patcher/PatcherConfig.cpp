@@ -1,8 +1,10 @@
 #include "patcher/PatcherConfig.hpp"
 
+#include <algorithm>
 #include <cctype>
 
 #include "core/Types.hpp"
+#include "patcher/GDriveUrl.hpp"
 
 namespace uaro {
 namespace {
@@ -25,7 +27,35 @@ PatcherConfig PatcherConfig::defaults() {
         "https://drive.google.com/open?id=16DbJROqte1a-gHnJ9y3hlBztLGbtMfWi",
         "http://patcher.bornrok.com/downloads.list",
         "https://patcher.bornrok.com/downloads.list",
+        "https://patcher.uaro.kiev.ua/downloads.list",  // the same content (S. 23.12)
     }};
+}
+
+bool PatcherConfig::upgradeOldDefaults() {
+    static const std::vector<std::string> kOld = {
+        "https://drive.google.com/open?id=16DbJROqte1a-gHnJ9y3hlBztLGbtMfWi",
+        "http://patcher.bornrok.com/downloads.list",
+        "https://patcher.bornrok.com/downloads.list",
+    };
+    if (manifestUrls != kOld) return false;
+    *this = defaults();
+    return true;
+}
+
+std::vector<std::string> PatcherConfig::fileServers(const std::string& usedUrl) const {
+    std::vector<std::string> out;
+    auto add = [&](const std::string& url) {
+        if (!url.empty() && gdriveFileId(url).empty() && std::find(out.begin(), out.end(), url) == out.end())
+            out.push_back(url);
+    };
+    add(usedUrl);
+    for (const std::string& url : manifestUrls) {
+        const bool plain = url.rfind("http://", 0) == 0;
+        if (plain && std::find(manifestUrls.begin(), manifestUrls.end(), "https://" + url.substr(7)) != manifestUrls.end())
+            continue;
+        add(url);
+    }
+    return out;
 }
 
 PatcherConfig PatcherConfig::parse(const std::string& text) {

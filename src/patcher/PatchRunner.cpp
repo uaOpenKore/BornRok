@@ -165,6 +165,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
     PatcherConfig cfg;
     if (const std::string cfgText = readFile(cfgPath); !cfgText.empty()) {
         cfg = PatcherConfig::parse(cfgText);
+        if (cfg.upgradeOldDefaults()) writeFile(cfgPath, cfg.serialize());  // an older client's list: add new mirrors
     } else {
         cfg = PatcherConfig::defaults();
         writeFile(cfgPath, cfg.serialize());
@@ -199,13 +200,10 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
         }
         log::warn("patcher: mirror is not a valid downloads.list, skipping: {} ({})", url, r.error);
     }
-    // The server fallback for the files (5b) is built from a NON-Drive mirror: when the list came from Drive,
-    // usedUrl gave https://drive.google.com/root/data.zip -> 404 and our server was never asked (S. 19.12).
-    // The last https mirror wins over an http one.
-    std::string serverBase = gdriveFileId(usedUrl).empty() ? usedUrl : std::string();
-    if (serverBase.empty())
-        for (const std::string& url : cfg.manifestUrls)
-            if (gdriveFileId(url).empty() && (serverBase.empty() || url.rfind("https://", 0) == 0)) serverBase = url;
+    // The server fallback for the files (5b) uses the NON-Drive mirrors: when the list came from Drive, usedUrl gave
+    // https://drive.google.com/root/data.zip -> 404 and our server was never asked (S. 19.12). Every server is
+    // tried, so one that is down or lacks the file does not stop the update (S. 23.12).
+    const std::vector<std::string> servers = cfg.fileServers(usedUrl);
     if (usedUrl.empty()) {  // no mirror reachable -> proceed to the game
         log::warn("patcher: no mirror gave a downloads.list -- nothing checked");
         pr.phase = PatchProgress::Phase::NoManifest;
@@ -251,7 +249,7 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
     pr.total = static_cast<int>(entries.size());
     log::info("patcher: {} file(s) for {} / {} (textures {}, sprites {}{}), server fallback {}", entries.size(), platform,
               contentPlat, sel.textureQuality, sel.spriteQuality, sel.bundled ? ", bundled" : "",
-              serverBase.empty() ? usedUrl : serverBase);
+              servers.empty() ? usedUrl : servers.front());
 
     // Verify cache: trust (size,mtime,sha) records to skip re-hashing unchanged files.
     const std::string cachePath = (fs::path(patcherDir_) / "verify.cache").string();
@@ -392,16 +390,20 @@ PatchSummary PatchRunner::run(const std::function<void(const PatchProgress&)>& r
             log::info("patcher: {} from Google Drive {}", e.dest, e.mirror);
             fetchVerify([&](bool rs) { return net::downloadGDrive(e.mirror, part, progressCb, rs); }, false);
         }
-        // 5b. Server fallback.
+        // 5b. Server fallback: our servers in turn.
         if (!ok) {
-            const std::string url = serverFileUrl(serverBase.empty() ? usedUrl : serverBase, e.serverPath);
-            if (!e.mirror.empty())
-                log::info("patcher: {} not from Google Drive ({}) -> our server {}", e.dest, why, url);
-            pr.source = hostOf(url);
-            report(pr);
-            fetchVerify([&](bool rs) { return net::downloadToFile(url, part, progressCb, rs); }, true);
-            if (ok) log::info("patcher: {} downloaded from our server, sha512 ok", e.dest);
-            if (!ok) why += " [server " + url + "]";
+            for (const std::string& base : servers) {
+                const std::string url = serverFileUrl(base, e.serverPath);
+                log::info("patcher: {} from our server {}{}", e.dest, url, why.empty() ? "" : " (before: " + why + ")");
+                pr.source = hostOf(url);
+                report(pr);
+                fetchVerify([&](bool rs) { return net::downloadToFile(url, part, progressCb, rs); }, true);
+                if (ok) {
+                    log::info("patcher: {} downloaded from {}, sha512 ok", e.dest, hostOf(url));
+                    break;
+                }
+                why += " [server " + url + "]";
+            }
         } else {
             log::info("patcher: {} downloaded from Google Drive, sha512 ok", e.dest);
         }

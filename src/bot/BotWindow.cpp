@@ -1,6 +1,7 @@
 #include "bot/BotWindow.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -1750,13 +1751,52 @@ void BotWindow::drawEditor() {
 }
 
 // One line of the bot, broken at spaces where it does not fit.
+// The colours of the bot's console (consolecolors.txt of the character: "<domain> <colour>" by sections), made darker
+// for the light field. Domains the file does not name get one of ours.
+u32 BotWindow::logColor(const BotCore::Line& l) {
+    static const std::map<std::string, u32> kColors = {
+        {"red", rgba(208, 32, 32)},     {"darkred", rgba(150, 24, 24)},    {"yellow", rgba(176, 116, 0)},
+        {"brown", rgba(146, 84, 20)},   {"green", rgba(24, 140, 44)},      {"darkgreen", rgba(16, 104, 60)},
+        {"cyan", rgba(0, 124, 160)},    {"darkcyan", rgba(84, 134, 150)},  {"blue", rgba(36, 84, 204)},
+        {"darkblue", rgba(28, 52, 140)}, {"magenta", rgba(190, 30, 130)},  {"darkmagenta", rgba(150, 96, 140)},
+        {"grey", col::kWinTextDim},     {"gray", col::kWinTextDim},        {"darkgrey", col::kWinTextDim}};
+    static const std::map<std::string, u32> kOurs = {
+        {"message/exp", rgba(120, 60, 190)},       {"message/inventory", rgba(36, 84, 204)}, {"message/route", rgba(70, 100, 130)},
+        {"message/ai_attack", rgba(0, 104, 130)},  {"message/emotion", col::kWinTextDim},    {"message/parseMsg_presence", col::kWinTextDim},
+        {"message/skill", rgba(176, 116, 0)},      {"message/parseMsg/upgrade", rgba(24, 140, 44)}, {"message/party", rgba(146, 84, 20)}};
+    if (l.type == 'i') return col::kWinAccent;
+    if (l.type == 's') return kColors.at("green");
+    const FileText* f = file("consolecolors.txt");
+    if (f && f->text != logRules_) {
+        logRules_ = f->text;
+        logColors_.clear();
+        std::istringstream ss(logRules_);
+        std::string section, name, colour;
+        for (std::string one; std::getline(ss, one);) {
+            if (one.empty() || one[0] == '#') continue;
+            if (one[0] == '[') {
+                section = one.substr(1, one.find(']') - 1);
+                continue;
+            }
+            std::istringstream words(one);
+            if (!(words >> name >> colour)) continue;
+            if (name == "useColors") logColors_["off"] = colour == "0" ? 1 : 0;
+            colour = colour.substr(0, colour.find('/'));
+            const auto it = kColors.find(colour);
+            logColors_[section + "/" + name] = it != kColors.end() ? it->second : 0;
+        }
+    }
+    if (const auto off = logColors_.find("off"); off != logColors_.end() && off->second != 0) return col::kWinText;
+    const std::string section = l.type == 'e' ? "error/" : l.type == 'w' ? "warning/" : l.type == 'd' ? "debug/" : "message/";
+    for (const std::string& key : {section + l.domain, section + "default"}) {
+        if (const auto it = logColors_.find(key); it != logColors_.end()) return it->second != 0 ? it->second : col::kWinText;
+        if (const auto it = kOurs.find(key); it != kOurs.end()) return it->second;
+    }
+    return l.type == 'e' ? kColors.at("red") : l.type == 'w' ? kColors.at("yellow") : l.type == 'd' ? col::kWinTextDim : col::kWinText;
+}
+
 void BotWindow::pushRows(const BotCore::Line& l, float width) {
-    const u32 c = l.type == 'e'   ? rgba(200, 40, 40)
-                  : l.type == 'w' ? rgba(170, 100, 0)
-                  : l.type == 's' ? rgba(30, 130, 50)
-                  : l.type == 'i' ? col::kWinAccent
-                  : l.type == 'd' ? col::kWinTextDim
-                                  : col::kWinText;
+    const u32 c = logColor(l);
     std::string rest = l.text;
     do {
         std::string part = clip(rest, kLogText, width);
@@ -1792,7 +1832,21 @@ void BotWindow::drawLog() {
               L("Here the bot writes what it does and why.", "Здесь бот пишет, что он делает и почему."), col::kWinTextDim);
     for (int i = 0; i < std::min(vis, n); ++i) {
         const LogRow& r = log_[static_cast<usize>(std::max(0, n - vis - logUp_) + i)];
-        h_->font.draw(h_->sb, cx_ + 8.0f, cy_ + 7.0f + rowH * static_cast<float>(i), kLogText, r.color, r.text);
+        // numbers (damage, amounts, cells) stand out in the usual dark text
+        const bool plain = r.color == col::kWinText || r.color == col::kWinTextDim || r.color == col::kWinAccent;
+        float x = cx_ + 8.0f;
+        for (usize at = 0; at < r.text.size();) {
+            const auto num = [&](usize k) {  // not those inside a name: prt_fild08
+                while (k > 0 && r.text[k] >= '0' && r.text[k] <= '9' && r.text[k - 1] >= '0' && r.text[k - 1] <= '9') --k;
+                return r.text[k] >= '0' && r.text[k] <= '9' && (k == 0 || !std::isalpha(static_cast<unsigned char>(r.text[k - 1])));
+            };
+            usize end = at + 1;
+            while (end < r.text.size() && (plain || num(end) == num(at))) ++end;
+            const std::string part = r.text.substr(at, end - at);
+            h_->font.draw(h_->sb, x, cy_ + 7.0f + rowH * static_cast<float>(i), kLogText, !plain && num(at) ? col::kWinText : r.color, part);
+            x += h_->font.width(part, kLogText);
+            at = end;
+        }
     }
     if (maxUp > 0) {
         const float tx = cx_ + w - 10.0f, ty = cy_ + 3.0f, tall = h - 6.0f;

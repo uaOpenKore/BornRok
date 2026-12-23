@@ -52,7 +52,7 @@ public:
     void poll();  // once per frame: what the bot said, whether it still runs
 
     const std::deque<Line>& lines() const { return lines_; }
-    void say(char type, const std::string& text);  // a line of our own
+    void say(char type, const std::string& text, const std::string& domain = {});  // a line of our own
     u64 lineCount() const { return total_; }       // all lines so far: tells the log view about new ones
 
     // Random, so that no other program on this computer can take the bot's place.

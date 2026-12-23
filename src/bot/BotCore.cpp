@@ -349,8 +349,8 @@ std::string BotCore::secret() {
     return s;
 }
 
-void BotCore::say(char type, const std::string& text) {
-    lines_.push_back({type, "", text});
+void BotCore::say(char type, const std::string& text, const std::string& domain) {
+    lines_.push_back({type, domain, text});
     if (lines_.size() > kMaxLines) lines_.pop_front();
     ++total_;
 }

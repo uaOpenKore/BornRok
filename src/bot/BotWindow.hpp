@@ -195,6 +195,9 @@ private:
     void storeDocKeep();  // the same, the editor stays on its file
     void drawLog();
     void pushRows(const BotCore::Line& l, float width);
+    u32 logColor(const BotCore::Line& l);
+    std::string logRules_;                 // consolecolors.txt that logColors_ was made of
+    std::map<std::string, u32> logColors_;  // "message/exp" -> its colour, 0 = the usual text
     void follow();  // the bot itself changes config.txt ("conf ...", plugins): show what is there now
 
     struct LogRow { std::string text; u32 color = 0; };

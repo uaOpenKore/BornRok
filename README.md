@@ -6,7 +6,7 @@
 
 **The name** comes from Old Norse and means *"children of fate"*: *bǫrn* ("children") + *rǫk* ("fate"), the
 same *rǫk* as in *Ragnarǫk*. It is pronounced **BURN-rock**, /ˈbɜːrn.rɒk/,
-with the vowel of the Danish and Norwegian *børn*.
+with the vowel of the Danish *børn* ("children").
 
 It renders the original sprite world (SPR/ACT characters, GND/GAT/RSW maps, RSM/RSM2 models) with a
 modern engine, speaks the classic (eAthena/rAthena-family) network protocol, and keeps its game content

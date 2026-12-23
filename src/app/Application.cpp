@@ -1709,6 +1709,7 @@ void Application::applyUpscale() {
     if (!upscale::available()) return;
     auto& svc = upscale::Service::get();
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
+    upscaleAuto_ = display4k() ? 8 : 4;
     upscale::g_scale = upscaleScale();  // read when each image is queued
     if (const bgfx::Caps* caps = bgfx::getCaps())
         upscale::g_upFmt = (caps->formats[bgfx::TextureFormat::BC7] & BGFX_CAPS_FORMAT_TEXTURE_2D) ? u8(7)
@@ -1716,7 +1717,7 @@ void Application::applyUpscale() {
                                                                                                     : u8(0);
     log::info("upscale: sprites / effects / UI kept as {}",
               upscale::g_upFmt == 7 ? "BC7" : upscale::g_upFmt == 3 ? "BC3 (no BC7 on this GPU)" : "RGBA8 (no BC7 / BC3)");
-    log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : "the default");
+    log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : upscaleAuto_ == 8 ? "the default of a 4K display" : "the default");
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
     // effects / icons / UI art are data/texture files: they go with the texture quality -- never from the 1k originals

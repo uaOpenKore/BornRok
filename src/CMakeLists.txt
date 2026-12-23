@@ -781,7 +781,11 @@ if(APPLE)
       MACOSX_BUNDLE_BUNDLE_VERSION "${UARO_VERSION}"
       MACOSX_BUNDLE_SHORT_VERSION_STRING "${UARO_VERSION}"
       XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"  # 1=iPhone, 2=iPad
+      XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon"
       XCODE_ATTRIBUTE_CODE_SIGN_STYLE "Automatic")
+    # the icon (tools/gen_icons.py)
+    target_sources(UaRO PRIVATE "${UARO_CLIENT_ROOT}/ios/Assets.xcassets")
+    set_source_files_properties("${UARO_CLIENT_ROOT}/ios/Assets.xcassets" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
   else()
     # macOS desktop: Cocoa/IOKit/CoreVideo.
     target_link_libraries(UaRO PRIVATE
@@ -800,6 +804,8 @@ if(APPLE)
         MACOSX_BUNDLE_BUNDLE_VERSION "${UARO_VERSION}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${UARO_VERSION}"
         MACOSX_BUNDLE_INFO_STRING "BornRok client")
+      target_sources(UaRO PRIVATE "${UARO_CLIENT_ROOT}/macos/BornRok.icns")  # CFBundleIconFile (tools/gen_icons.py)
+      set_source_files_properties("${UARO_CLIENT_ROOT}/macos/BornRok.icns" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     endif()
   endif()
 endif()

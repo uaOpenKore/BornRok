@@ -168,6 +168,25 @@ NativeWindow extract_native(SDL_Window* win) {
 #endif
     return nw;
 }
+
+#if defined(__linux__) && !defined(__ANDROID__) || defined(__APPLE__) && !TARGET_OS_IPHONE
+// The window's (macOS: the Dock's) icon from inside the binary: an ELF file has no icon of its own.
+void setWindowIcon(SDL_Window* win) {
+    static constexpr u8 kRuns[] = {
+#include "platform/sdl/WindowIcon.inc"
+    };
+    constexpr int kSize = 128;
+    std::vector<u8> px;
+    px.reserve(static_cast<size_t>(kSize) * kSize * 4);
+    for (size_t i = 0; i + 4 < sizeof kRuns; i += 5)
+        for (int n = kRuns[i]; n > 0; --n) px.insert(px.end(), &kRuns[i + 1], &kRuns[i + 1] + 4);
+    if (px.size() != static_cast<size_t>(kSize) * kSize * 4) return;
+    SDL_Surface* icon = SDL_CreateSurfaceFrom(kSize, kSize, SDL_PIXELFORMAT_RGBA32, px.data(), kSize * 4);
+    if (!icon) return;
+    if (!SDL_SetWindowIcon(win, icon)) log::info("window icon not set: {}", SDL_GetError());  // some Wayland desktops
+    SDL_DestroySurface(icon);
+}
+#endif
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -185,6 +204,9 @@ bool Window::open(const WindowConfig& cfg) {
         return false;
     }
     handle_ = win;
+#if defined(__linux__) && !defined(__ANDROID__) || defined(__APPLE__) && !TARGET_OS_IPHONE
+    setWindowIcon(win);  // Windows takes it from the exe's resources
+#endif
     sysinfo::logWindow(win);
 #if !defined(__ANDROID__)
     // Desktop: text input is always on (text events flow; hotkeys use keydown). On Android we leave it
@@ -289,6 +311,10 @@ Platform::~Platform() { shutdown(); }
 bool Platform::init() {
 #if !defined(__ANDROID__)
     SDL_SetMainReady();  // desktop: we ran main ourselves. On Android SDL's own main path did this.
+#endif
+#if defined(__linux__) && !defined(__ANDROID__)
+    // The name of the .desktop file: a Wayland desktop takes the icon from there
+    SDL_SetHint(SDL_HINT_APP_ID, "com.bornrok.BornRok");
 #endif
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
         log::error("SDL_Init failed: {}", SDL_GetError());

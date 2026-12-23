@@ -4,6 +4,9 @@
 ([github.com/uaOpenKore/uAthena](https://github.com/uaOpenKore/uAthena)). Play at
 **[bornrok.com](https://bornrok.com)** and **[uaro.kiev.ua](https://uaro.kiev.ua)**.
 
+**The name** comes from Old Norse and means *"children of fate"*: *bǫrn* ("children") + *rǫk* ("fate"), the
+same *rǫk* as in *Ragnarǫk*. It is pronounced **BORN-rock**, /ˈbɔːrn.rɒk/.
+
 It renders the original sprite world (SPR/ACT characters, GND/GAT/RSW maps, RSM/RSM2 models) with a
 modern engine, speaks the classic (eAthena/rAthena-family) network protocol, and keeps its game content
 up to date through a built-in patcher.

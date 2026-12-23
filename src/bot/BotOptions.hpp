@@ -144,12 +144,15 @@ constexpr OptionDef kOptions[] = {
     {6, 2, 'h', "", "Players near", "Игроки рядом"},
     {6, 2, 'c', "teleportAuto_allPlayers", "Teleport away from any player", "Телепорт от любого игрока", "0=no|1=yes|2=yes, and respawn", "0=нет|1=да|2=да, на точку сохранения"},
     // 7 Town
-    {7, 0, 'h', "", "Storage (Kafra)", "Склад (Kafra)"},
-    {7, 0, 'b', "storageAuto", "Take items to the storage", "Относить предметы на склад"},
+    {7, 0, 'h', "", "Storage", "Склад"},
+    {7, 0, 'b', "storageAuto", "Put items into the storage", "Складывать предметы на склад"},
+    {7, 0, 'c', "storageAuto_useChatCommand", "Open the storage", "Как открывать склад", "=go to a Kafra|@storage=on the spot: @storage|@gstorage=guild storage: @gstorage", "=идти к Kafra|@storage=на месте: @storage|@gstorage=склад гильдии: @gstorage"},
+    {7, 0, 'n', "itemsMaxWeight_sellOrStore", "When the weight is over", "Когда вес больше", "", "", "%", "%"},
     {7, 0, 't', "storageAuto_npc", "Kafra: map x y", "Kafra: карта x y"},
     {7, 0, 'n', "storageAuto_distance", "Come up to", "Подходить на", "", "", "cells", "клеток"},
+    {7, 0, 'c', "storageAuto_npc_type", "Talk with the Kafra", "Разговор с Kafra", "1=usual|2=with one more page|3=by the steps below", "1=обычный|2=на страницу длиннее|3=по шагам ниже"},
     {7, 0, 't', "storageAuto_npc_steps", "Talk steps", "Шаги разговора"},
-    {7, 0, 'n', "minStorageZeny", "Zeny for the storage", "Нужно zeny за склад"},
+    {7, 0, 'n', "minStorageZeny", "Go only with this much zeny", "Идти, только если есть zeny"},
     {7, 0, 'b', "relogAfterStorage", "Log in again afterwards", "Перезайти после склада"},
     {7, 0, 'h', "", "Selling", "Продажа"},
     {7, 0, 'b', "sellAuto", "Sell items to a shop", "Продавать предметы в магазин"},
@@ -210,6 +213,7 @@ constexpr Condition kConditions[] = {
     {"target_timeout", "On one player not more often than, seconds", "На одного игрока раз в, секунд", ""},
     {"inInventory", "With this in the bag", "Есть в сумке", "Blue Gemstone > 5"},
     {"inCart", "With this in the cart", "Есть в тележке", ""},
+    {"fromItem", "Use this item for the skill", "Чем применить (предмет)", "Level 5 Cold Bolt"},
     {"isSelfSkill", "The skill is cast on myself", "Умение применяется на себя", "1"},
     {"manualAI", "Also under manual control", "И при ручном управлении", "1"},
     {"afterSkill", "After the skill", "После умения", "Triple Attack"},
@@ -264,13 +268,13 @@ inline std::vector<std::string> blockSchema(const std::string& name) {
                            "aggressives", "partyAggressives", "monsters", "notMonsters", "monstersCount", "stopWhenHit",
                            "inLockOnly", "notWhileSitting", "notInTown", "inMap", "notInMap", "timeout", "inInventory",
                            "inCart", "manualAI"};
-    static const V cast = {"lvl", "maxCastTime", "minCastTime"};
+    static const V cast = {"lvl", "fromItem", "maxCastTime", "minCastTime"};
     static const V wear = {"topHead", "midHead", "lowHead", "leftHand", "rightHand", "leftAccessory", "rightAccessory",
                            "robe", "armor", "shoes", "arrow"};
     V out;
     auto add = [&out](const V& v) { out.insert(out.end(), v.begin(), v.end()); };
     if (name == "attackSkillSlot") {
-        add({"lvl", "dist", "maxCastTime", "minCastTime"}), add(self);
+        add({"lvl", "dist", "fromItem", "maxCastTime", "minCastTime"}), add(self);
         add({"previousDamage", "maxAttempts", "maxUses", "target_hp", "target_deltaHp", "target_whenStatusActive",
              "target_whenStatusInactive", "isSelfSkill"});
         for (const std::string& w : wear) out.push_back("equip_" + w);
@@ -279,7 +283,7 @@ inline std::vector<std::string> blockSchema(const std::string& name) {
     } else if (name == "useSelf_item") {
         add(self), add({"dcOnEmpty"});
     } else if (name == "partySkill") {
-        add({"lvl", "dist", "maxCastTime", "minCastTime", "target", "target_hp", "target_deltaHp", "target_dead",
+        add({"lvl", "dist", "fromItem", "maxCastTime", "minCastTime", "target", "target_hp", "target_deltaHp", "target_dead",
              "target_isJob", "target_isNotJob", "target_whenStatusActive", "target_whenStatusInactive",
              "target_aggressives", "target_monsters", "target_timeout", "isSelfSkill"});
         add(self);
@@ -296,6 +300,17 @@ inline std::vector<std::string> blockSchema(const std::string& name) {
         add(self);
     }
     return out;
+}
+
+// The places of the body a key means (EQP_* bits), 0 = not about equipment. Both accessory places take any accessory.
+inline int wearBits(const std::string& key) {
+    static constexpr struct { const char* part; int bits; } kParts[] = {
+        {"topHead", 0x100}, {"midHead", 0x200}, {"lowHead", 0x1}, {"leftHand", 0x20}, {"rightHand", 0x2}, {"leftAccessory", 0x88},
+        {"rightAccessory", 0x88}, {"robe", 0x4}, {"armor", 0x10}, {"shoes", 0x40}, {"arrow", 0x8000}};
+    const std::string part = key.substr(key.rfind('_') + 1);
+    for (const auto& p : kParts)
+        if (part == p.part) return p.bits;
+    return 0;
 }
 
 // What a new block starts with.

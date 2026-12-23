@@ -32,7 +32,9 @@ public:
         std::string lang;  // UI language code
     };
 
-    void open(const std::string& dataDir);  // reads the files the first time
+    // Every character has settings of its own (S. 23.12): <data>/bot/chars/<name> (<id>)/control. Reads the files the
+    // first time and when the character is another one.
+    void open(const std::string& dataDir, const std::string& charName, unsigned charId);
     void close();
     bool isOpen() const { return open_; }
     bool typing() const { return open_ && !focus_.empty(); }
@@ -49,6 +51,24 @@ public:
     std::function<void()> askFolder;
     void folderPicked(const std::string& folder);
 
+    // What the character can cast now, for the "List" button; asked for when the button is pressed.
+    struct Known {
+        int id = 0, level = 0, range = 0;
+        std::string name;      // as the game shows it
+        std::string item;      // given by this item ("" = learned)
+        std::string itemKore;  // the item's name in the bot's files
+        int amount = 0;        // 0 = the item is worn, else how many are in the bag: using one casts the skill
+    };
+    std::function<std::vector<Known>()> knownSkills;
+
+    // What lies in the bag and in the cart, for the same button at item fields.
+    struct Have {
+        int id = 0, amount = 0, wear = 0;  // wear: the EQP_* places it can go to
+        std::string name;                  // the full name in the bot's files ("+7 Buckler [Hydra]")
+        bool cart = false;
+    };
+    std::function<std::vector<Have>()> haveItems;
+
     void showSection(int s) { goTo(s); }  // for the picture test
     static int sectionCount();
 
@@ -64,7 +84,9 @@ private:
     };
 
     bool open_ = false, loaded_ = false;
-    std::string dir_;  // <data>/bot/control
+    std::string root_;  // <data>/bot
+    std::string who_;   // the character's folder in <data>/bot/chars
+    std::string dir_;   // its control/
     int section_ = 0, tab_ = 0, scroll_ = 0;
     KoreConfig config_, sys_;
     KoreTable mons_{KoreTable::Kind::Monsters}, items_{KoreTable::Kind::Items}, pickup_{KoreTable::Kind::Pickup},
@@ -113,7 +135,11 @@ private:
     void choice(const std::string& id, float x, float y, float w, const std::string& shown,
                 std::vector<std::string> labels, std::vector<std::string> values,
                 std::function<void(const std::string&)> pick);
+    void otherChars(float right, float y);
     void drawMenu(float bottom);
+    void skillMenu(const std::string& block, usize n, const std::string& key, float right, float y);
+    enum class For { HealHp, HealSp, Cast, Stock, Any, InCart };
+    void itemMenu(const std::string& id, For what, int wear, float right, float y, std::function<void(const std::string&)> pick);
 
     // the scrolled list: every row is kRow high, a section describes them all, only the visible ones are drawn
     float cx_ = 0, cy_ = 0, cw_ = 0, ch_ = 0;

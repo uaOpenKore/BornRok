@@ -604,6 +604,7 @@ add_library(client_app STATIC
   game/GameSceneBot.cpp
   bot/BotWindow.cpp
   bot/EmbeddedKore.cpp
+  bot/EmbeddedSkills.cpp
   game/HomunAi.cpp
   game/ViewerScene2D.cpp
   game/EffectConstList.cpp
@@ -703,6 +704,13 @@ else()
       target_link_options(UaRO PRIVATE "/ENTRY:mainCRTStartup")
     else()  # MinGW
       target_link_options(UaRO PRIVATE "-mwindows")
+    endif()
+    # The exe's icon (S. 23.12): resource 1, the first one = what Explorer shows and SDL puts on the window.
+    # win/BornRok.ico is made from packaging/flatpak/icon.png, 16 - 256 px.
+    file(WRITE "${CMAKE_BINARY_DIR}/icon.rc" "1 ICON \"${UARO_CLIENT_ROOT}/win/BornRok.ico\"\n")
+    target_sources(UaRO PRIVATE "${CMAKE_BINARY_DIR}/icon.rc")
+    if(NOT CMAKE_RC_COMPILER)
+      enable_language(RC)
     endif()
   endif()
 endif()

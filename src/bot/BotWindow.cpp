@@ -8,6 +8,7 @@
 
 #include "bot/BotOptions.hpp"
 #include "bot/EmbeddedKore.hpp"
+#include "bot/EmbeddedSkills.hpp"
 #include "core/Lang.hpp"
 #include "core/Log.hpp"
 #include "render/SpriteBatch.hpp"
@@ -21,6 +22,7 @@ using ui::rgba;
 namespace col = ui::color;
 
 namespace {
+constexpr const char* kMenuTitle = "\x01";  // the value of a menu line that is only a group's title
 constexpr float kRow = 24.0f, kSide = 132.0f;
 constexpr float kText = 0.95f;
 
@@ -28,7 +30,7 @@ enum Section { Fight, Monsters, Skills, Healing, Items, Map, Safety, Town, Macro
 struct SectionName { const char *en, *ru; };
 constexpr SectionName kSections[SectionN] = {
     {"Fight", "Бой"},          {"Monsters", "Монстры"}, {"Skills", "Умения"},       {"Healing", "Лечение"},
-    {"Items", "Предметы"},     {"Map", "Карта"},        {"Safety", "Безопасность"}, {"Town", "Город"},
+    {"Items", "Предметы"},     {"Map", "Карта"},        {"Safety", "Безопасность"}, {"Storage, shops", "Склад, магазин"},
     {"Macros", "Макросы"},     {"Plugins", "Плагины"},  {"All settings", "Все настройки"},
     {"Files", "Файлы"},        {"Log", "Журнал"}};
 
@@ -91,13 +93,51 @@ int BotWindow::sectionCount() { return SectionN; }
 
 // ---- files ----------------------------------------------------------------------------------------------------------
 
-void BotWindow::open(const std::string& dataDir) {
+void BotWindow::open(const std::string& dataDir, const std::string& charName, unsigned charId) {
     open_ = true;
-    if (!loaded_) {
-        dir_ = dataDir + "/bot/control";
-        readAll();
-        loaded_ = true;
+    const std::string tail = " (" + std::to_string(charId) + ")";
+    if (loaded_ && root_ == dataDir + "/bot" && who_.ends_with(tail)) return;
+    if (loaded_) storeDoc(), flush();
+    root_ = dataDir + "/bot";
+    who_.clear();
+    std::error_code ec;
+    for (auto it = stdfs::directory_iterator(u8path(root_ + "/chars"), ec); !ec && it != stdfs::directory_iterator(); it.increment(ec)) {
+        const std::u8string u = it->path().filename().u8string();
+        const std::string name(u.begin(), u.end());
+        if (name.ends_with(tail)) who_ = name;  // the number stays when a character is renamed
     }
+    if (who_.empty()) {
+        for (const char c : charName)
+            who_ += static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ? '_' : c;
+        who_ += tail;
+    }
+    dir_ = root_ + "/chars/" + who_ + "/control";
+    changedAt_ = -1.0;
+    docName_.clear(), focus_.clear(), expanded_.clear(), menu_ = {};
+    readAll();
+    loaded_ = true;
+    if (section_ == Macros || section_ == Files) goTo(section_);
+}
+
+// The settings of another character of this computer, copied into this one's.
+void BotWindow::otherChars(float right, float y) {
+    std::vector<std::string> labels, values;
+    std::error_code ec;
+    for (auto it = stdfs::directory_iterator(u8path(root_ + "/chars"), ec); !ec && it != stdfs::directory_iterator(); it.increment(ec)) {
+        const std::u8string u = it->path().filename().u8string();
+        const std::string name(u.begin(), u.end());
+        std::error_code e2;
+        if (name != who_ && stdfs::exists(it->path() / "control" / "config.txt", e2)) values.push_back(name);
+    }
+    std::sort(values.begin(), values.end(), [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+    for (const std::string& v : values) labels.push_back("   " + v.substr(0, v.rfind(" (")));
+    labels.insert(labels.begin(), values.empty() ? L("No other character has settings yet", "У других персонажей пока нет настроек")
+                                                 : L("Take the settings of", "Взять настройки у"));
+    values.insert(values.begin(), kMenuTitle);
+    focus_.clear();
+    menu_ = {"chars", right - 260.0f, y, 260.0f, std::move(labels), std::move(values), 0, true, [this](const std::string& v) {
+                 if (loadFrom(root_ + "/chars/" + v)) say(L("Settings taken from ", "Взяты настройки: ") + v.substr(0, v.rfind(" (")));
+             }};
 }
 
 void BotWindow::close() {
@@ -115,7 +155,8 @@ void BotWindow::readAll() {
     for (std::size_t i = 0; i < n; ++i) {
         FileText f{d[i].name, std::string(d[i].text), false};
         std::string own;
-        if (readFile(u8path(dir_) / f.name, own)) f.text = std::move(own);
+        // <data>/bot/control: the one set of settings for everybody of 0.0.895 - 0.0.896, a new character starts with it
+        if (readFile(u8path(dir_) / f.name, own) || readFile(u8path(root_ + "/control") / f.name, own)) f.text = std::move(own);
         files_.push_back(std::move(f));
     }
     parseAll();
@@ -163,6 +204,8 @@ void BotWindow::flush() {
     if (changedAt_ < 0.0) return;
     changedAt_ = -1.0;
     std::error_code ec;
+    if (!stdfs::exists(u8path(dir_), ec))  // the first change of this character: all files, so that others can take them
+        for (FileText& f : files_) f.dirty = true;
     stdfs::create_directories(u8path(dir_), ec);
     for (FileText& f : files_) {
         if (!f.dirty) continue;
@@ -384,7 +427,7 @@ void BotWindow::drawMenu(float bottom) {
     const int total = static_cast<int>(menu_.labels.size());
     const int shown = std::min(total, 12);
     float w = menu_.w;
-    for (const std::string& s : menu_.labels) w = std::max(w, std::min(320.0f, h_->font.width(s, kText) + 22.0f));
+    for (const std::string& s : menu_.labels) w = std::max(w, std::min(400.0f, h_->font.width(s, kText) + 22.0f));
     const float hgt = rh * static_cast<float>(shown) + 4.0f;
     float y = menu_.y;
     if (y + hgt > bottom) y = std::max(4.0f, menu_.y - (kRow - 4.0f) - hgt);
@@ -397,9 +440,10 @@ void BotWindow::drawMenu(float bottom) {
     for (int i = 0; i < shown; ++i) {
         const int k = i + menu_.scroll;
         const float ry = y + 2.0f + rh * static_cast<float>(i);
-        const bool hov = in.hit(x, ry, w, rh);
+        const bool title = menu_.values[static_cast<usize>(k)] == kMenuTitle;
+        const bool hov = !title && in.hit(x, ry, w, rh);
         if (hov) ui::panel(h_->sb, x + 1.0f, ry, w - 2.0f, rh, col::kWinSelect), hit = k;
-        h_->font.draw(h_->sb, x + 6.0f, ry + (rh - 8.0f * kText) * 0.5f, kText, col::kWinText,
+        h_->font.draw(h_->sb, x + 6.0f, ry + (rh - 8.0f * kText) * 0.5f, kText, title ? col::kWinAccent : col::kWinText,
                       clip(menu_.labels[static_cast<usize>(k)], kText, w - 14.0f));
     }
     if (total > shown) {
@@ -411,11 +455,166 @@ void BotWindow::drawMenu(float bottom) {
         menu_.fresh = false;
         return;  // the click that opened it
     }
-    if (in.mousePressed) {
+    const bool onTitle = hit < 0 && in.hit(x, y, w, hgt);
+    if (in.mousePressed && !onTitle) {
         const Menu m = std::move(menu_);
         menu_ = {};
         if (hit >= 0) m.pick(m.values[static_cast<usize>(hit)]);
     }
+}
+
+// The skills the character has now, grouped by what this kind of block does with them (S. 23.12): his own first, then
+// those of the worn items, then the scrolls in the bag. A picked one brings its level, range and "cast on myself".
+void BotWindow::skillMenu(const std::string& block, usize n, const std::string& key, float right, float y) {
+    struct Group { const char *en, *ru; std::vector<SkillUse> uses; };
+    using U = SkillUse;
+    std::vector<Group> groups;
+    if (block == "useSelf_skill") {
+        groups = {{"On myself", "На себя", {U::Self}}, {"On myself and others", "На себя и других", {U::Friend}},
+                  {"On the ground", "На землю", {U::GroundHelp}}};
+    } else if (block == "partySkill") {
+        groups = {{"On myself and others", "На себя и других", {U::Friend}}, {"Only on others", "Только на других", {U::Party}},
+                  {"On the ground", "На землю", {U::GroundHelp}}};
+    } else {
+        groups = {{"On a target", "По цели", {U::Target}}, {"Combos", "Комбо", {U::Combo}},
+                  {"On the ground", "По земле", {U::Ground}}, {"Around myself", "Вокруг себя", {U::Around}},
+                  {"Weaken the target", "Ослабить цель", {U::Weaken}}, {"Traps", "Ловушки", {U::Trap}}};
+        if (block == "attackComboSlot") std::swap(groups[0], groups[1]);
+    }
+    std::vector<Known> all = knownSkills ? knownSkills() : std::vector<Known>{};
+    std::sort(all.begin(), all.end(), [](const Known& a, const Known& b) {
+        const std::string x = lower(a.name), z = lower(b.name);
+        return x != z ? x < z : a.level > b.level;
+    });
+    std::vector<std::string> labels, values;
+    const auto addGroup = [&](const std::string& title, const std::vector<SkillUse>& uses, int from) {
+        bool first = true;
+        for (usize i = 0; i < all.size(); ++i) {
+            const Known& k = all[i];
+            const SkillRow* r = skillRow(k.id);
+            if (!r || (k.item.empty() ? 0 : k.amount == 0 ? 1 : 2) != from) continue;
+            if (std::find(uses.begin(), uses.end(), r->use) == uses.end()) continue;
+            if (first) labels.push_back(title), values.emplace_back(kMenuTitle);
+            first = false;
+            std::string s = "   " + k.name + "  " + L("lv ", "ур. ") + std::to_string(k.level);
+            if (!k.item.empty()) s += "  (" + k.item + (k.amount > 0 ? ", " + std::to_string(k.amount) : "") + ")";
+            labels.push_back(std::move(s)), values.push_back(std::to_string(i));
+        }
+    };
+    std::vector<SkillUse> every;
+    for (const Group& g : groups) {
+        addGroup(L(g.en, g.ru), g.uses, 0);
+        every.insert(every.end(), g.uses.begin(), g.uses.end());
+    }
+    addGroup(L("From worn items", "С надетых предметов"), every, 1);
+    if (key.empty()) addGroup(L("Items in the bag", "Предметы в сумке"), every, 2);
+    if (labels.empty())
+        labels.push_back(L("The character has no such skills", "У персонажа нет таких умений")), values.emplace_back(kMenuTitle);
+    focus_.clear();
+    menu_ = {block + "#skills", right - 300.0f, y + kRow - 2.0f, 300.0f, std::move(labels), std::move(values), 0, true,
+             [this, block, n, key, all](const std::string& v) {
+                 const std::vector<KoreConfig::Block> now = config_.blocks(block);
+                 if (n >= now.size()) return;
+                 const Known& k = all[static_cast<usize>(std::stoi(v))];
+                 const SkillRow* r = skillRow(k.id);
+                 const int at = now[n].open;
+                 if (!key.empty()) {
+                     config_.blockSet(at, key, r->kore);
+                     touch("config.txt");
+                     return;
+                 }
+                 config_.blockValue(at, r->kore);
+                 const auto has = [&](const char* o) {
+                     const std::vector<std::string> sc = blockSchema(block);
+                     return std::find(sc.begin(), sc.end(), o) != sc.end();
+                 };
+                 const auto set = [&](const char* o, const std::string& val) {
+                     if (has(o) && (!val.empty() || !config_.blockGet(now[n], o).empty())) config_.blockSet(at, o, val);
+                 };
+                 const bool mine = r->use == SkillUse::Around;
+                 set("lvl", std::to_string(k.level));
+                 set("dist", !mine && k.range > 1 ? std::to_string(k.range) : "1.5");
+                 if (block != "partySkill") set("isSelfSkill", mine || r->use == SkillUse::Combo ? "1" : "");
+                 set("fromItem", k.amount > 0 ? k.itemKore : "");
+                 touch("config.txt");
+             }};
+}
+
+// The things the character has, those this field is about first (S. 23.12): potions by strength for healing, only what
+// fits the place for equipment, potions and arrows first for buying.
+void BotWindow::itemMenu(const std::string& id, For what, int wear, float right, float y, std::function<void(const std::string&)> pick) {
+    struct Line { int group = 0, strength = 0; std::string name, text, note; bool cart = false; };
+    enum { Hp, Both, Sp, Cure, Casts, Buff, Use, Ammo, Gear, Card, Other };
+    static constexpr struct { const char *en, *ru; } kNames[] = {
+        {"Restores HP", "Лечит HP"}, {"Restores HP and SP", "Лечит HP и SP"}, {"Restores SP", "Восстанавливает SP"},
+        {"Removes ailments", "Снимает эффекты"}, {"Casts a skill", "Применяет умение"}, {"Strengthens", "Усиливает"},
+        {"Other usable items", "Другие расходники"}, {"Arrows and bullets", "Стрелы и пули"}, {"Equipment", "Снаряжение"},
+        {"Cards", "Карты"}, {"Other", "Прочее"}};
+    std::vector<int> order = {Hp, Both, Sp, Cure, Casts, Buff, Use};
+    if (what == For::HealSp) order = {Sp, Both, Hp, Cure, Casts, Buff, Use};
+    if (what == For::Cast) order = {Casts};
+    if (what == For::Stock) order = {Hp, Both, Sp, Ammo, Cure, Casts, Buff, Use, Other, Gear, Card};
+    if (what == For::Any || what == For::InCart) order = {Other, Card, Gear, Hp, Both, Sp, Cure, Casts, Buff, Use, Ammo};
+    if (wear != 0) order = {wear == 0x8000 ? Ammo : Gear};
+
+    std::size_t n = 0;
+    const ref::Item* db = ref::items(n);
+    std::vector<Line> lines;
+    for (const Have& h : haveItems ? haveItems() : std::vector<Have>{}) {
+        if (h.cart ? wear != 0 || what == For::Cast : what == For::InCart) continue;
+        const ref::Item* it = nullptr;
+        for (std::size_t i = 0; i < n && !it; ++i)
+            if (db[i].id == static_cast<std::uint32_t>(h.id)) it = &db[i];
+        const int type = it ? it->type : 3;
+        Line l;
+        l.name = h.name, l.cart = h.cart;
+        if (type == 10) l.group = Ammo;
+        else if (type == 4 || type == 5 || type == 8) l.group = Gear;
+        else if (type == 6) l.group = Card;
+        else if (type != 0 && type != 2 && type != 11 && type != 18) l.group = Other;
+        else {
+            bool hp = false, sp = false, cure = false, casts = false, buff = false;
+            std::istringstream ss(it->effect);  // "Restores 50-70 HP; Restores 10-12 SP"
+            for (std::string e; std::getline(ss, e, ';');) {
+                e.erase(0, e.find_first_not_of(' '));
+                if (e.starts_with("Restores ")) {
+                    const bool isSp = e.ends_with(" SP");
+                    (isSp ? sp : hp) = true;
+                    if (isSp == (what == For::HealSp) || l.strength == 0) {
+                        l.strength = std::atoi(e.c_str() + 9);
+                        if (e.find('%') != std::string::npos) l.strength *= 100;  // a share of the whole
+                    }
+                    l.note += (l.note.empty() ? "" : ", ") + e.substr(9);
+                }
+                cure |= e.starts_with("sc_end"), casts |= e.starts_with("Casts "), buff |= e.starts_with("Effect:");
+            }
+            l.group = casts ? Casts : hp && sp ? Both : hp ? Hp : sp ? Sp : cure ? Cure : buff ? Buff : Use;
+        }
+        if (wear != 0 && wear != 0x8000 && (h.wear & wear) == 0) continue;
+        if (std::find(order.begin(), order.end(), l.group) == order.end()) continue;
+        l.text = "   " + h.name + (h.amount > 1 ? "  x" + std::to_string(h.amount) : "") + (l.note.empty() ? "" : "  (" + l.note + ")") +
+                 (h.cart && what != For::InCart ? L("  - in the cart", "  - в тележке") : "");
+        lines.push_back(std::move(l));
+    }
+    std::sort(lines.begin(), lines.end(), [](const Line& a, const Line& b) {
+        if (a.cart != b.cart) return b.cart;
+        if (a.strength != b.strength) return a.strength > b.strength;
+        return lower(a.name) < lower(b.name);
+    });
+    std::vector<std::string> labels, values;
+    for (const int g : order) {
+        bool first = true;
+        for (const Line& l : lines) {
+            if (l.group != g) continue;
+            if (first) labels.push_back(L(kNames[g].en, kNames[g].ru)), values.emplace_back(kMenuTitle);
+            first = false;
+            labels.push_back(l.text), values.push_back(l.name);
+        }
+    }
+    if (labels.empty())
+        labels.push_back(L("Nothing suitable in the bag", "Ничего подходящего нет")), values.emplace_back(kMenuTitle);
+    focus_.clear();
+    menu_ = {id, right - 300.0f, y + kRow - 2.0f, 300.0f, std::move(labels), std::move(values), 0, true, std::move(pick)};
 }
 
 // ---- the scrolled rows ----------------------------------------------------------------------------------------------
@@ -490,7 +689,10 @@ void BotWindow::option(int def) {
         }
         std::string nv = v;
         const float w = d.type == 'n' ? 80.0f : cw_ - 330.0f - 16.0f;
-        if (field(key, vx, y, w, nv)) setOpt(key, d.type == 'n' ? word(nv) : nv);
+        const int wear = d.type == 't' ? wearBits(key) : 0;
+        if (field(key, vx, y, wear != 0 ? w - 68.0f : w, nv)) setOpt(key, d.type == 'n' ? word(nv) : nv);
+        if (wear != 0 && btn(vx + w - 64.0f, y, 64.0f, L("List", "Список")))
+            itemMenu(key, For::Any, wear, vx + w, y, [this, key](const std::string& s) { setOpt(key, s); });
         if (known && *d.unitEn) label(vx + w + 6.0f, y, 150.0f, L(d.unitEn, d.unitRu), col::kWinTextDim);
     });
 }
@@ -508,6 +710,8 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
     const std::vector<KoreConfig::Block> all = config_.blocks(name);
     header(title);
     int remove = -1, move = -1, dir = 0;
+    const bool skill = name == "attackSkillSlot" || name == "useSelf_skill" || name == "partySkill" || name == "attackComboSlot";
+    const bool heal = name == "useSelf_item", things = heal || name == "buyAuto" || name == "getAuto";
     for (usize n = 0; n < all.size(); ++n) {
         const KoreConfig::Block& b = all[n];
         const std::string id = name + "#" + std::to_string(n);
@@ -520,11 +724,29 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
             }
             if (btn(cx_ + 26.0f, y, 22.0f, exp ? "-" : "+")) exp = !exp;
             std::string v = b.value;
-            if (field(id, cx_ + 54.0f, y, cw_ - 54.0f - 104.0f, v, valueHint)) {
+            const float bx = cx_ + cw_ - 14.0f, lw = skill || things ? 68.0f : 0.0f;
+            if (field(id, cx_ + 54.0f, y, cw_ - 54.0f - 104.0f - lw, v, valueHint)) {
                 config_.blockValue(b.open, v);
                 touch("config.txt");
             }
-            const float bx = cx_ + cw_ - 14.0f;
+            if (skill && btn(bx - 150.0f, y, 64.0f, L("List", "Список"))) skillMenu(name, n, "", bx - 86.0f, y);
+            if (things && btn(bx - 150.0f, y, 64.0f, L("List", "Список"))) {
+                const bool sp = !config_.blockGet(b, "sp").empty() && config_.blockGet(b, "hp").empty();
+                itemMenu(id + "#items", !heal ? For::Stock : sp ? For::HealSp : For::HealHp, 0, bx - 86.0f, y,
+                         [this, name, n, heal](const std::string& s) {
+                             const std::vector<KoreConfig::Block> now = config_.blocks(name);
+                             if (n >= now.size()) return;
+                             std::string names;  // healing takes several names: the first one in the bag is used
+                             std::istringstream ss(heal ? now[n].value : "");
+                             for (std::string one; std::getline(ss, one, ',');) {
+                                 one.erase(0, one.find_first_not_of(' '));
+                                 if (lower(one) == lower(s)) return;
+                                 if (!one.empty()) names += one + ", ";
+                             }
+                             config_.blockValue(now[n].open, names + s);
+                             touch("config.txt");
+                         });
+            }
             if (btn(bx - 80.0f, y, 24.0f, "\xE2\x96\xB2", n > 0)) move = b.open, dir = -1;
             if (btn(bx - 54.0f, y, 24.0f, "\xE2\x96\xBC", n + 1 < all.size())) move = b.open, dir = 1;
             if (btn(bx - 28.0f, y, 24.0f, "x")) remove = b.open;
@@ -543,9 +765,22 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
                 std::string v = v0;
                 if (in_.hit(cx_, y, cw_ - 12.0f, kRow)) hoverKey_ = k + (v0.empty() ? "" : " " + v0);
                 label(cx_ + 56.0f, y, 236.0f, L(conditionEn(k), conditionRu(k)), v0.empty() ? col::kWinTextDim : col::kWinText);
-                if (field(id + "." + k, cx_ + 300.0f, y, cw_ - 300.0f - 18.0f, v, conditionHint(k))) {
+                const int wear = name == "equipAuto" || k.starts_with("equip_") ? wearBits(k) : 0;
+                const bool thing = wear != 0 || k == "inInventory" || k == "inCart" || k == "fromItem";
+                const float lw = thing || k == "afterSkill" ? 68.0f : 0.0f;
+                if (field(id + "." + k, cx_ + 300.0f, y, cw_ - 300.0f - 18.0f - lw, v, conditionHint(k))) {
                     config_.blockSet(b.open, k, v);
                     touch("config.txt");
+                }
+                if (lw > 0.0f && btn(cx_ + cw_ - 82.0f, y, 64.0f, L("List", "Список"))) {
+                    if (!thing) skillMenu(name, n, k, cx_ + cw_ - 18.0f, y);
+                    else itemMenu(id + "." + k + "#items", k == "inCart" ? For::InCart : k == "fromItem" ? For::Cast : For::Any, wear,
+                                  cx_ + cw_ - 18.0f, y, [this, name, n, k](const std::string& s) {
+                                      const std::vector<KoreConfig::Block> now = config_.blocks(name);
+                                      if (n >= now.size()) return;
+                                      config_.blockSet(now[n].open, k, k == "inInventory" || k == "inCart" ? s + " > 0" : s);
+                                      touch("config.txt");
+                                  });
                 }
             });
         row([&](float y) {
@@ -559,12 +794,19 @@ void BotWindow::blocksOf(const std::string& name, const std::string& title, cons
         });
     }
     row([&](float y) {
-        if (btn(cx_ + 4.0f, y, 150.0f, L("+ Add", "+ Добавить"))) {
+        const auto add = [&](const std::vector<std::pair<std::string, std::string>>& start) {
             const int at = config_.blockAdd(name, "");
-            for (const auto& [k, v] : blockStart(name)) config_.blockSet(at, k, v);
+            for (const auto& [k, v] : start) config_.blockSet(at, k, v);
             expanded_[name + "#" + std::to_string(all.size())] = true;
             touch("config.txt");
+        };
+        if (!heal) {
+            if (btn(cx_ + 4.0f, y, 150.0f, L("+ Add", "+ Добавить"))) add(blockStart(name));
+            return;
         }
+        if (btn(cx_ + 4.0f, y, 150.0f, L("+ Restore HP", "+ Лечить HP"))) add(blockStart(name));
+        if (btn(cx_ + 160.0f, y, 150.0f, L("+ Restore SP", "+ Восстановить SP"))) add({{"sp", "< 30%"}, {"notInTown", "1"}});
+        if (btn(cx_ + 316.0f, y, 150.0f, L("+ Other", "+ Другое"))) add({{"timeout", "60"}, {"notInTown", "1"}});
     });
     if (remove >= 0) {
         config_.blockRemove(remove);
@@ -736,6 +978,10 @@ void BotWindow::drawPriority() {
 }
 
 void BotWindow::drawPickup() {
+    if (btn(cx_ + 308.0f, cy_, 110.0f, L("From the bag", "Из сумки")))
+        itemMenu("pickup#items", For::Any, 0, cx_ + 418.0f, cy_, [this](const std::string& s) {
+            if (!pickup_.find(s)) pickup_.set(s, {"1"}), touch("pickupitems.txt");
+        });
     searchBox(L("Find or add an item", "Найти или добавить предмет"));
     const std::vector<std::string> v = {"-1", "0", "1", "2"};
     const std::vector<std::string> l = {L("drop it from the bag", "выбрасывать из сумки"), L("leave it", "не поднимать"),
@@ -769,6 +1015,10 @@ void BotWindow::drawPickup() {
 }
 
 void BotWindow::drawItemRules() {
+    if (btn(cx_ + 308.0f, cy_, 110.0f, L("From the bag", "Из сумки")))
+        itemMenu("rules#items", For::Any, 0, cx_ + 418.0f, cy_, [this](const std::string& s) {
+            if (!items_.find(s)) items_.set(s, {"0", "1", "0"}), touch("items_control.txt");
+        });
     searchBox(L("Find or add an item", "Найти или добавить предмет"));
     const char* en[5] = {"Keep", "Store", "Sell", "To cart", "From cart"};
     const char* ru[5] = {"Оставить", "На склад", "Продать", "В тележку", "Из тележки"};
@@ -843,7 +1093,7 @@ void BotWindow::drawPlugins() {
             label(cx_ + 156.0f, y, cw_ - 176.0f, L(p.en, p.ru), col::kWinTextDim);
         });
     header(L("Your own plugins", "Свои плагины"));
-    const stdfs::path dir = u8path(dir_).parent_path() / "plugins";
+    const stdfs::path dir = u8path(root_) / "plugins";
     std::error_code ec;
     int n = 0;
     if (!stdfs::is_directory(dir, ec)) stdfs::create_directories(dir, ec);
@@ -1162,7 +1412,7 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
             break;
         case Town:
             tabs({L("Storage and selling", "Склад и продажа"), L("Buying", "Покупка"), L("From the storage", "Со склада")});
-            if (tab_ == 0) optionsOf(Town, 0);
+            if (tab_ == 0) hint(L("What to store and what to sell: Items, the \"Store and sell\" tab.", "Что на склад, а что продать: раздел «Предметы», вкладка «Склад и продажа».")), optionsOf(Town, 0);
             if (tab_ == 1) blocksOf("buyAuto", L("Buy when it runs out", "Докупать, когда кончается"), L("Item name", "Название предмета"));
             if (tab_ == 2) blocksOf("getAuto", L("Take from the storage when it runs out", "Брать со склада, когда кончается"), L("Item name", "Название предмета"));
             endRows();
@@ -1184,9 +1434,12 @@ void BotWindow::draw(const Host& host, float x, float y, float w, float hgt) {
         if (btn(x + w - 226.0f, by, 108.0f, L("Load...", "Загрузить..."))) picking_ = 1, askFolder();
         if (btn(x + w - 114.0f, by, 108.0f, L("Save as...", "Сохранить..."))) picking_ = 2, askFolder();
     }
-    const float sx = x + kSide + 8.0f, sw = w - (askFolder ? 226.0f : 0.0f) - kSide - 16.0f;
+    const float right = x + w - (askFolder ? 230.0f : 6.0f);
+    if (btn(right - 134.0f, by, 134.0f, L("Another character", "Другой персонаж"))) otherChars(right, by);
+    const float sx = x + kSide + 8.0f, sw = right - 140.0f - sx;
     if (!status_.empty() && host.time - statusAt_ < 6.0) label(sx, by, sw, status_, statusBad_ ? rgba(200, 40, 40) : rgba(30, 130, 50));
     else if (!hoverKey_.empty()) label(sx, by, sw, hoverKey_, col::kWinTextDim);
+    else label(sx, by, sw, who_.substr(0, who_.rfind(" (")), col::kWinTextDim);  // whose settings these are
 
     drawMenu(y + hgt);
     if (changedAt_ >= 0.0 && host.time - changedAt_ > 1.0) flush();

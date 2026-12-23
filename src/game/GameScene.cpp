@@ -2769,6 +2769,7 @@ void GameScene::onEnter(Application& app) {
 
 void GameScene::onExit(Application& app) {
     app.bproxy().leaveGame();
+    bot_.flush();
     onlinemark::clear(app.session().login);  // this window no longer plays this login
     writeHotbar(app);  // flush the latest layout (incl. any debounced change) immediately on leaving
     if (collDirty_) collSave(app);
@@ -15606,7 +15607,11 @@ void GameScene::drawMinimap(Application& app) {
             ui::panel(sb, bx2 - tw - 4.0f, in.mouseY - 9.0f, tw, 18.0f, ui::rgba(0, 0, 0, 220));
             font.draw(sb, bx2 - tw + 1.0f, in.mouseY - 8.0f, 0.9f, ui::color::kText, tip);
         }
-        uiBlockRects_.push_back({bx2, y, bw2, step * 2.0f + bh2});
+        // the built-in bot, under bProxy: hidden until S. approves its window (23.12), Ctrl+B opens it meanwhile
+        constexpr bool kBotButton = false;
+        if constexpr (kBotButton)
+            if (ui::button(sb, font, in, bx2, y + step * 3.0f, bw2, bh2, tr("bot.title"), 0.85f, true)) toggleBotWindow(app);
+        uiBlockRects_.push_back({bx2, y, bw2, step * (kBotButton ? 3.0f : 2.0f) + bh2});
     }
     {  // map name + player coordinates above the minimap (S.: "координаты над миникартой")
         u16 ccx = auth_.x, ccy = auth_.y, ctx = 0, cty = 0;
@@ -17201,7 +17206,7 @@ void GameScene::drawHotbar(Application& app) {
 
     // Activate a slot by its bound key. All 4 rows' binds work regardless of how many rows are
     // shown (the mode is just visual); ignored while typing in chat.
-    if (!chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && !in.ctrl && !(inventoryOpen_ && invFilterFocus_) && !(storageOpen_ && storageFilterFocus_) &&
+    if (!chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && !botTyping() && !in.ctrl && !(inventoryOpen_ && invFilterFocus_) && !(storageOpen_ && storageFilterFocus_) &&
         bindEditIndex_ < 0 && in.hotkeyRow >= 0 && in.hotkeyRow < 5 && in.hotkeyCol >= 0 &&
         in.hotkeyCol < 12 &&
         !(dialogOpen_ && dialogMode_ == DialogMode::Menu && in.hotkeyRow == 4) &&  // 1..9 pick an NPC menu entry
@@ -18135,6 +18140,8 @@ void GameScene::update(Application& app, double dt) {
                         conn_.send(net::buildGlobalMessage(app.session().charName, line));
                 }
             }
+        } else if (botTyping()) {  // the windows read the keys when they are drawn; Esc closes them below
+            chatConsumedKey = !in.escape;
         } else if (refSearchFocused_ && refOpen_) {  // typing the Reference search
             chatConsumedKey = true;
             if (in.escape) {  // Esc while typing the search closes the whole Reference (S.), one press
@@ -18496,6 +18503,8 @@ void GameScene::update(Application& app, double dt) {
         collOpen_ = !collOpen_;
         collScroll_ = 0;
     }
+    // Ctrl+B -> the built-in bot (S. 23.12)
+    if (in.ctrl && in.hotkeyRow == 3 && in.hotkeyCol == 4 && !chatFocused_) toggleBotWindow(app);
     // Ctrl+F -> the Reference (the F key by its position, any layout)
     if (in.ctrl && in.hotkeyRow == 2 && in.hotkeyCol == 3 && !chatFocused_) {
         refOpen_ = !refOpen_;
@@ -18555,7 +18564,7 @@ void GameScene::update(Application& app, double dt) {
     }
     // Alt+1..9/0 OR numpad 1..9/0 fires that bind-panel slot -- not while typing or editing a bind.
     // Typing includes the inventory/storage name-filter boxes (S.): a keystroke there must not cast.
-    const bool typingInUi = chatFocused_ || chatWhisperFocused_ || homunRenameOpen_ ||
+    const bool typingInUi = chatFocused_ || botTyping() || chatWhisperFocused_ || homunRenameOpen_ ||
                             (inventoryOpen_ && invFilterFocus_) || (storageOpen_ && storageFilterFocus_);
     if (in.altDigit >= 0 && !typingInUi && bindEditIndex_ < 0)
         fireBind(app, in.altDigit == 0 ? 9 : in.altDigit - 1);
@@ -18594,6 +18603,8 @@ void GameScene::update(Application& app, double dt) {
             vendSetupOpen_ = false;
             vendAddOpen_ = false;
             myVendOpen_ = false;
+        } else if (bot_.isOpen()) {
+            bot_.close();
         } else if (bproxyOpen_) {
             bproxyOpen_ = false;
             bproxyFocus_ = -1;
@@ -18695,13 +18706,13 @@ void GameScene::update(Application& app, double dt) {
     // of worldOctant, then stepped out in world space until it lands in the next cell (scale-agnostic).
     // Walk mode (S. 2026-11-23, after uaRO HD): ` / ё toggles it outside the chat (typing there types the
     // letter); while on, W A S D lead the character relative to the screen and are not hotbar keys.
-    if (in.keyGrave && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && haveAuth_) {
+    if (in.keyGrave && !botTyping() && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && haveAuth_) {
         app.session().walkMode = !app.session().walkMode;
         chatLog_.push_back({app.session().walkMode ? "Walk mode ON: W A S D move, Space attacks, Tab picks a target, G (Shift+G back) picks one of us for support skills (` to turn off)"
                                                    : "Walk mode OFF: W A S D are hotbar keys again, Tab toggles the minimap",
                             kChatServer});
     }
-    if (worldInput && !chatFocused_ && !dead_ && !dialogOpen_ && haveAuth_) {
+    if (worldInput && !chatFocused_ && !botTyping() && !dead_ && !dialogOpen_ && haveAuth_) {
         // Gamepad Standard-mode movement (#102/#115, Phase 2) folds into this tank-nav so all the tested
         // glide/moonwalk/turn-throttle logic is reused: right stick X turns 45deg, left stick = fwd/back
         // (Y) + true strafe (X). Gated on pad.connected -> keyboard players untouched. Camera mode (R3)
@@ -19024,7 +19035,7 @@ void GameScene::update(Application& app, double dt) {
         // server ignores the target id for these and echoes ZC_NOTIFY_ACT, which reconciles
         // sitting_ authoritatively (here we toggle optimistically for instant feedback; the
         // /sit and /stand chat commands and the walk-stand-up path do the same).
-        if (in.keyInsert && !dialogOpen_ && !dead_ && !chatFocused_ &&
+        if (in.keyInsert && !botTyping() && !dialogOpen_ && !dead_ && !chatFocused_ &&
             shopMode_ == ShopMode::None) {
             sitting_ = !sitting_;
             conn_.send(net::buildAttack(0, sitting_ ? net::ACT_SIT : net::ACT_STAND));
@@ -29982,6 +29993,14 @@ void GameScene::render(Application& app) {
             ScopedLayer layerBProxy(*this, sb, uin, 100 + (POPUP_BPROXY), false);
             const float cy = popupWindow(POPUP_BPROXY, bx, by, bw, bh, "bProxy");
             drawBProxyWindow(app, uin, bx, by, bw, cy);
+        }
+        if (bot_.isOpen()) {
+            const float bw = std::min(bot::BotWindow::kW, static_cast<float>(uiW)), bh = std::min(bot::BotWindow::kH + 26.0f, static_cast<float>(uiH));
+            float bx = (static_cast<float>(uiW) - bw) * 0.5f, by = (static_cast<float>(uiH) - bh) * 0.35f;
+            ScopedLayer layerBot(*this, sb, uin, 100 + (POPUP_BOT), false);
+            const float cy = popupWindow(POPUP_BOT, bx, by, bw, bh, tr("bot.title"));
+            drawBotWindow(app, uin, bx, cy, bw, by + bh - cy);
+            if (ui::closeButton(sb, font, uin, bx + bw - 22.0f, by + (cy - by - 16.0f) * 0.5f, 16.0f)) bot_.close();
         }
         // Create chat room window (Alt+C, #78 part 3): just title + limit; always public, no password (S.).
         if (chatRoomOpen_) {

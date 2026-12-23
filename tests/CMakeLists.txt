@@ -53,6 +53,7 @@ add_executable(client_core_tests ${_tests_all}
   test_clientinfo.cpp
   test_socket.cpp
   test_bproxy.cpp
+  test_korefiles.cpp
   test_thread.cpp
   test_perf.cpp
   test_bcencode.cpp

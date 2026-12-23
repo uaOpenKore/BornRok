@@ -1,0 +1,14 @@
+# Macros and automacros of the "macro" plugin, for example:
+#
+# macro greet {
+#	log Hello
+#	do c hi there
+# }
+#
+# automacro lowSP {
+#	sp < 10%
+#	timeout 60
+#	call {
+#		do sit
+#	}
+# }

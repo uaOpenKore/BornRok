@@ -11,6 +11,8 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <optional>
 
 #include "core/Log.hpp"
 #include "platform/FileSystem.hpp"
@@ -58,6 +60,33 @@ std::string pref_dir(const std::string& org, const std::string& app) {
     std::string result = p ? std::string(p) : std::string("./");
     if (p) SDL_free(p);
     return result;
+}
+
+namespace {
+std::mutex g_folderLock;  // SDL may answer from another thread
+std::optional<std::string> g_folder;
+void SDLCALL onFolder(void*, const char* const* list, int) {
+    std::lock_guard<std::mutex> l(g_folderLock);
+    g_folder = list && *list ? std::string(*list) : std::string();
+    if (!list) log::warn("folder dialog: {}", SDL_GetError());
+}
+}  // namespace
+
+bool ask_folder() {
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+    return false;  // SDL has no folder dialog there
+#else
+    SDL_ShowOpenFolderDialog(onFolder, nullptr, SDL_GetKeyboardFocus(), nullptr, false);
+    return true;
+#endif
+}
+
+bool take_folder(std::string& path) {
+    std::lock_guard<std::mutex> l(g_folderLock);
+    if (!g_folder) return false;
+    path = std::move(*g_folder);
+    g_folder.reset();
+    return true;
 }
 
 bool has_userdata_marker() {

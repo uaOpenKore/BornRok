@@ -27,6 +27,7 @@
 #include "game/ShadowRenderer.hpp"
 #include "game/LightGlowRenderer.hpp"
 #include "game/SettingsMenu.hpp"
+#include "bot/BotWindow.hpp"
 #include "net/BProxy.hpp"
 #include "net/BProxyPriority.hpp"
 #include "net/Connection.hpp"
@@ -1157,6 +1158,10 @@ private:
     void drawBProxyWindow(Application& app, InputState& uin, float bx, float by, float w, float cy);
     float bproxyWindowH() const;
     void drawBProxyPlayPause(Application& app, float x, float y);
+    // The built-in bot's window (S. 23.12): Ctrl+B; its button under bProxy stays hidden until S. says so.
+    bot::BotWindow bot_;
+    void toggleBotWindow(Application& app);
+    void drawBotWindow(Application& app, InputState& uin, float x, float y, float w, float h);
     std::string mapBase_;
 
     // Billboard pass: actors drawn as depth-tested quads in the 3D view (view 0)
@@ -1819,9 +1824,11 @@ private:
     // inventory/storage filters give up their focus while one is open, so the keys go to one field only.
     // A text field has keyboard focus or a window with fields is up: Tab moves between its fields there and
     // never reaches the world (the minimap toggle / walk-mode targeting), S. 15.12.
+    // Typing in the bProxy or the bot window: no key goes to the hotbar, the chat or the character.
+    bool botTyping() const { return bot_.typing() || (bproxyOpen_ && bproxyFocus_ >= 0); }
     bool uiTextFocus() const {
         return chatFocused_ || chatWhisperFocused_ || chatSearchFocused_ || refSearchFocused_ || invFilterFocus_ ||
-               storageFilterFocus_ || petRenameFocus_ || textDialogOpen() || vendSetupOpen_ || chatRoomOpen_ || (bproxyOpen_ && bproxyFocus_ >= 0) ||
+               storageFilterFocus_ || petRenameFocus_ || textDialogOpen() || vendSetupOpen_ || chatRoomOpen_ || botTyping() ||
                buyStoreOpen_ || guildNoticeEdit_;
     }
     bool textDialogOpen() const {
@@ -1894,7 +1901,7 @@ private:
         POPUP_AUTOATTACK, POPUP_SHORTCUT, POPUP_STATUS_ALT, POPUP_EQUIP_ALT, POPUP_DEAD,
         POPUP_GUILD_INVITE, POPUP_POT_HP, POPUP_POT_SP, POPUP_MERC, POPUP_HOMUN, POPUP_RENT,
         POPUP_PET, POPUP_PET_EGG, POPUP_CARD_DESC, POPUP_SENSE, POPUP_AUTOSPELL, POPUP_PARTY_INVITE,
-        POPUP_GUILD_ALLY, POPUP_QTY, POPUP_IDENTIFY, POPUP_NPC_DIALOG, POPUP_BPROXY  // new ids at the end: saved by number
+        POPUP_GUILD_ALLY, POPUP_QTY, POPUP_IDENTIFY, POPUP_NPC_DIALOG, POPUP_BPROXY, POPUP_BOT  // new ids at the end: saved by number
     };
     struct PopupPos { float x = 0.0f, y = 0.0f; bool placed = false; };
     std::unordered_map<int, PopupPos> popupPos_;

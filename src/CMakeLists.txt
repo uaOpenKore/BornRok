@@ -234,6 +234,7 @@ add_library(client_net STATIC
   net/Connection.cpp
   net/BProxyMirror.cpp
   net/BProxy.cpp
+  bot/KoreFiles.cpp
   net/Protocol.cpp
   net/PacketTable.cpp
   net/ClientInfo.cpp
@@ -600,6 +601,9 @@ add_library(client_app STATIC
   game/CharSelectScene.cpp
   game/GameScene.cpp
   game/GameSceneBProxy.cpp
+  game/GameSceneBot.cpp
+  bot/BotWindow.cpp
+  bot/EmbeddedKore.cpp
   game/HomunAi.cpp
   game/ViewerScene2D.cpp
   game/EffectConstList.cpp

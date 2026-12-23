@@ -4,6 +4,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 #include "bot/BotOptions.hpp"
@@ -635,6 +636,14 @@ void BotWindow::row(F&& f) {
     f(cy_ + kRow * static_cast<float>(i));
 }
 
+// A row above the list that does not scroll: the head of a table, its common rule.
+template <class F>
+void BotWindow::pinned(F&& f) {
+    f(cy_);
+    cy_ += kRow;
+    ch_ -= kRow;
+}
+
 void BotWindow::endRows() {
     const int vis = std::max(1, static_cast<int>((ch_ + 0.5f) / kRow));
     const int maxS = std::max(0, rowN_ - vis);
@@ -863,39 +872,118 @@ void BotWindow::searchBox(const std::string& hintText) {
 // ---- the sections ---------------------------------------------------------------------------------------------------
 
 namespace {
-std::vector<std::string> mobNames(const std::string& q, const KoreTable& have, usize most) {
-    std::vector<std::string> out;
-    std::size_t n = 0;
-    const ref::Mob* m = ref::mobs(n);
-    for (std::size_t i = 0; i < n && out.size() < most; ++i) {
-        const std::string s = m[i].name;
-        if (contains(s, q) && !have.find(s) && std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
+// Every monster / item of the server once, in the order of the alphabet.
+struct Named { std::string name, low; std::vector<std::string> ids; };
+void tidy(std::vector<Named>& v) {
+    std::stable_sort(v.begin(), v.end(), [](const Named& a, const Named& b) { return a.low < b.low; });
+    std::vector<Named> out;  // one name may belong to several numbers
+    for (Named& n : v) {
+        if (n.low.empty()) continue;
+        if (!out.empty() && out.back().low == n.low) out.back().ids.push_back(n.ids[0]);
+        else out.push_back(std::move(n));
     }
+    v = std::move(out);
+}
+const std::vector<Named>& allMobs() {
+    static const std::vector<Named> all = [] {
+        std::vector<Named> v;
+        std::size_t n = 0;
+        const ref::Mob* m = ref::mobs(n);
+        for (std::size_t i = 0; i < n; ++i) v.push_back({m[i].name, lower(m[i].name), {std::to_string(m[i].id)}});
+        tidy(v);
+        return v;
+    }();
+    return all;
+}
+const std::vector<Named>& allItems() {
+    static const std::vector<Named> all = [] {
+        std::vector<Named> v;
+        std::size_t n = 0;
+        const ref::Item* it = ref::items(n);
+        for (std::size_t i = 0; i < n; ++i) v.push_back({it[i].name, lower(it[i].name), {std::to_string(it[i].id)}});
+        tidy(v);
+        return v;
+    }();
+    return all;
+}
+const Named* named(const std::vector<Named>& all, const std::string& name) {
+    const std::string low = lower(name);
+    const auto it = std::lower_bound(all.begin(), all.end(), low, [](const Named& a, const std::string& b) { return a.low < b; });
+    return it != all.end() && it->low == low ? &*it : nullptr;
+}
+// The search goes by the name or by the beginning of the number; the number that fits ("" = none).
+std::string fitId(const Named* m, const std::string& q) {
+    if (m && !q.empty() && q.find_first_not_of("0123456789") == std::string::npos)
+        for (const std::string& id : m->ids)
+            if (id.starts_with(q)) return id;
+    return {};
+}
+bool fits(const std::vector<Named>& all, const std::string& name, const std::string& q) {
+    return contains(name, q) || !fitId(named(all, name), q).empty();
+}
+// "Poring (1002)" while a number is searched for, else the name alone.
+std::string titled(const Named* m, const std::string& name, const std::string& q) {
+    const std::string id = fitId(m, q);
+    return id.empty() ? name : name + " (" + id + ")";
+}
+// Those that the search shows and that have no row of their own yet.
+std::vector<const Named*> others(const std::vector<Named>& all, const std::string& q, const KoreTable& have) {
+    std::set<std::string> own;
+    for (const KoreTable::Row& r : have.rows()) own.insert(lower(r.name));
+    std::vector<const Named*> out;
+    const std::string low = lower(q);
+    for (const Named& m : all)
+        if ((m.low.find(low) != std::string::npos || !fitId(&m, q).empty()) && !own.contains(m.low)) out.push_back(&m);
     return out;
+}
+// The rows of a table as the window lists them: "all" first, then by the alphabet.
+std::vector<KoreTable::Row> sorted(std::vector<KoreTable::Row> v) {
+    std::stable_sort(v.begin(), v.end(), [](const KoreTable::Row& a, const KoreTable::Row& b) {
+        const std::string x = lower(a.name), y = lower(b.name);
+        return (x == "all") != (y == "all") ? x == "all" : x < y;
+    });
+    return v;
+}
+// Homunculi (6001 - 6016, homunculus_db.txt) and mercenaries (6017 - 6046, mercenary_db.txt) of the players walk about
+// as monsters; the bot leaves them alone. What this server has not got (6047 and up) is a homunculus elsewhere.
+const char* companion(const std::string& id) {
+    static constexpr const char* kHomun[4] = {"Lif", "Amistr", "Filir", "Vanilmirth"};
+    static constexpr const char* kMerc[30] = {
+        "Mina",  "Dororu", "Nami",   "Elfin", "Clara",   "Dali",  "Karaya", "Hiyori", "Kero",     "Sukye",
+        "David", "Ellen",  "Luise",  "Frank", "Ryan",    "Paolo", "Jens",   "Thierry", "Steven",  "Wayne",
+        "Rodin", "Lancer", "Nathan", "Roan",  "Orizaro", "Thyla", "Ben",    "Pinaka", "Kuhlmann", "Roux"};
+    if (id.size() != 4 || id.compare(0, 2, "60") != 0 || !number(id)) return nullptr;
+    const int n = std::stoi(id) - 6001;
+    return n < 0 ? nullptr : n < 16 ? kHomun[n % 4] : n < 46 ? kMerc[n - 16] : "Homunculus";
 }
 // A monster may be written by its number: its name beside it.
 std::string mobTitle(const std::string& name) {
     if (!number(name)) return name;
+    if (const char* c = companion(name)) return std::string(c) + " (" + name + ")";
     std::size_t n = 0;
     const ref::Mob* m = ref::mobs(n);
     for (std::size_t i = 0; i < n; ++i)
         if (std::to_string(m[i].id) == name) return std::string(m[i].name) + " (" + name + ")";
     return name;
 }
-std::vector<std::string> itemNames(const std::string& q, const KoreTable& have, usize most) {
-    std::vector<std::string> out;
-    std::size_t n = 0;
-    const ref::Item* it = ref::items(n);
-    for (std::size_t i = 0; i < n && out.size() < most; ++i) {
-        const std::string s = it[i].name;
-        if (contains(s, q) && !have.find(s) && std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
-    }
-    return out;
-}
 }  // namespace
 
 void BotWindow::drawMonsters() {
-    searchBox(L("Find or add a monster", "Найти или добавить монстра"));
+    // The rule "all" of the bot counts for every monster without a row of its own.
+    const auto common = [](const KoreTable::Row& r) { return lower(r.name) == "all"; };
+    const std::vector<KoreTable::Row> rows = mons_.rows();
+    const bool own = std::any_of(rows.begin(), rows.end(), [&](const KoreTable::Row& r) { return !common(r) && !companion(r.name); });
+    if (check(cx_ + 504.0f, cy_, ownOnly_)) ownOnly_ = !ownOnly_, scroll_ = 0;
+    label(cx_ + 526.0f, cy_, 88.0f, L("Own rules", "Свои правила"), col::kWinText);
+    if (btn(cx_ + 308.0f, cy_, 188.0f, L("Apply the rule to everyone", "Применить правило ко всем"), own)) {
+        for (const KoreTable::Row& r : rows)
+            if (!common(r) && !companion(r.name)) mons_.remove(r.name);
+        touch("mon_control.txt");
+        focus_.clear();
+        say(L("Every monster follows the common rule now.", "Теперь все монстры подчиняются общему правилу."));
+        return;
+    }
+    searchBox(L("Find a monster: name or ID", "Найти монстра: имя или ID"));
     const std::vector<std::string> av = {"-1", "0", "1", "2", "3"};
     const std::vector<std::string> al = {L("leave alone always", "не трогать никогда"), L("only answer", "только отвечать"),
                                          L("attack", "атаковать"), L("attack even from sitting", "атаковать, даже если сидит"),
@@ -904,64 +992,68 @@ void BotWindow::drawMonsters() {
     const std::vector<std::string> tl = {L("no", "нет"), L("on sight", "если видит"), L("if it attacks", "если атакует"),
                                          L("disconnect on sight", "увидел: выйти из игры")};
     const float xa = cx_ + 180.0f, xt = cx_ + 350.0f, xl = cx_ + 500.0f;
-    row([&](float y) {
+    std::string removed;
+    const auto line = [&](float y, const std::string& name, const std::string& title, const std::vector<std::string>& args, u32 color, bool canRemove) {
+        if (in_.hit(cx_, y, cw_ - 12.0f, kRow)) ui::panel(h_->sb, cx_, y, cw_ - 12.0f, kRow, col::kWinRowHover);
+        label(cx_ + 4.0f, y, 170.0f, title, color);
+        auto shown = [](const std::string& v, const std::vector<std::string>& vals, const std::vector<std::string>& labs) {
+            for (usize i = 0; i < vals.size(); ++i)
+                if (vals[i] == v) return labs[i];
+            return v;
+        };
+        const auto put = [this, name, args](usize i, const std::string& v) {
+            mons_.set(name, withArg(args.empty() ? std::vector<std::string>{"1", "0", "0"} : args, i, v));
+            touch("mon_control.txt");
+        };
+        choice("ma" + name, xa, y, 164.0f, shown(arg(args, 0, "1"), av, al), al, av, [put](const std::string& v) { put(0, v); });
+        choice("mt" + name, xt, y, 144.0f, shown(arg(args, 1, "0"), tv, tl), tl, tv, [put](const std::string& v) { put(1, v); });
+        std::string lv = arg(args, 4, "");
+        if (lv == "0") lv.clear();
+        if (field("ml" + name, xl, y, 46.0f, lv)) {
+            lv = word(lv);
+            if (lv.empty() || number(lv)) put(4, lv);
+        }
+        if (canRemove && btn(cx_ + cw_ - 38.0f, y, 24.0f, "x")) removed = name;
+    };
+    const KoreTable::Row* all = mons_.find("all");
+    const std::vector<std::string> allArgs = all ? all->args : std::vector<std::string>{"1", "0", "0"};
+    pinned([&](float y) {
         label(cx_ + 4.0f, y, 170.0f, L("Monster", "Монстр"), col::kWinAccent);
         label(xa, y, 160.0f, L("What to do", "Что делать"), col::kWinAccent);
         label(xt, y, 140.0f, L("Teleport away", "Телепортироваться"), col::kWinAccent);
         label(xl, y, 60.0f, L("From lv", "С уровня"), col::kWinAccent);
     });
-    std::string removed;
-    const std::vector<KoreTable::Row> rows = mons_.rows();
+    pinned([&](float y) { line(y, "all", L("All monsters", "Все монстры"), allArgs, col::kWinAccent, false); });
+    // One list by the alphabet, so that a monster stays where it is when it gets a rule of its own; the dim ones follow
+    // the common rule. Homunculi and mercenaries at the end.
+    struct Entry { std::string title, key; const KoreTable::Row* own; const Named* mob = nullptr; };
+    std::vector<Entry> list, pets;
     for (const KoreTable::Row& r : rows) {
-        if (!contains(mobTitle(r.name), sectionSearch_)) continue;
-        row([&](float y) {
-            if (in_.hit(cx_, y, cw_ - 12.0f, kRow)) ui::panel(h_->sb, cx_, y, cw_ - 12.0f, kRow, col::kWinRowHover);
-            label(cx_ + 4.0f, y, 170.0f, mobTitle(r.name), col::kWinText);
-            const std::string a = arg(r.args, 0, "1"), t = arg(r.args, 1, "0");
-            auto shown = [](const std::string& v, const std::vector<std::string>& vals, const std::vector<std::string>& labs) {
-                for (usize i = 0; i < vals.size(); ++i)
-                    if (vals[i] == v) return labs[i];
-                return v;
-            };
-            choice("ma" + r.name, xa, y, 164.0f, shown(a, av, al), al, av, [this, r](const std::string& v) {
-                mons_.set(r.name, withArg(r.args, 0, v));
-                touch("mon_control.txt");
-            });
-            choice("mt" + r.name, xt, y, 144.0f, shown(t, tv, tl), tl, tv, [this, r](const std::string& v) {
-                mons_.set(r.name, withArg(r.args.empty() ? std::vector<std::string>{"1"} : r.args, 1, v));
-                touch("mon_control.txt");
-            });
-            std::string lv = arg(r.args, 4, "");
-            if (lv == "0") lv.clear();
-            if (field("ml" + r.name, xl, y, 46.0f, lv)) {
-                lv = word(lv);
-                if (lv.empty() || number(lv)) {
-                    mons_.set(r.name, withArg(r.args.empty() ? std::vector<std::string>{"1"} : r.args, 4, lv));
-                    touch("mon_control.txt");
-                }
-            }
-            if (btn(cx_ + cw_ - 38.0f, y, 24.0f, "x")) removed = r.name;
-        });
+        if (common(r)) continue;
+        const std::string title = mobTitle(r.name);
+        if (fits(allMobs(), title, sectionSearch_))
+            (companion(r.name) ? pets : list).push_back({titled(named(allMobs(), title), title, sectionSearch_), lower(title), &r});
     }
+    if (!ownOnly_)
+        for (const Named* m : others(allMobs(), sectionSearch_, mons_)) list.push_back({titled(m, m->name, sectionSearch_), m->low, nullptr, m});
+    for (std::vector<Entry>* v : {&list, &pets})
+        std::stable_sort(v->begin(), v->end(), [](const Entry& a, const Entry& b) { return a.key < b.key; });
+    const auto show = [&](const Entry& e) {
+        row([&](float y) {
+            line(y, e.own ? e.own->name : e.mob->name, e.title, e.own ? e.own->args : allArgs, e.own ? col::kWinText : col::kWinTextDim, e.own != nullptr);
+        });
+    };
+    for (const Entry& e : list) show(e);
+    if (!pets.empty()) header(L("Homunculi and mercenaries of the players", "Гомункулы и наёмники игроков"));
+    for (const Entry& e : pets) show(e);
     if (!removed.empty()) {
         mons_.remove(removed);
         touch("mon_control.txt");
     }
-    if (sectionSearch_.size() >= 2) {
-        header(L("Add from the list of monsters", "Добавить из списка монстров"));
-        for (const std::string& s : mobNames(sectionSearch_, mons_, 40))
-            row([&](float y) {
-                if (btn(cx_ + 4.0f, y, 24.0f, "+")) {
-                    mons_.set(s, {"1", "0", "0"});
-                    touch("mon_control.txt");
-                }
-                label(cx_ + 36.0f, y, 300.0f, s, col::kWinText);
-            });
-    }
 }
 
 void BotWindow::drawPriority() {
-    searchBox(L("Find or add a monster", "Найти или добавить монстра"));
+    searchBox(L("Find or add a monster: name or ID", "Найти или добавить: имя или ID"));
     hint(L("The bot attacks the upper ones first.", "Бот сначала атакует тех, кто выше."));
     std::string removed, moved;
     int dir = 0;
@@ -977,12 +1069,11 @@ void BotWindow::drawPriority() {
     }
     if (!removed.empty()) prio_.remove(removed), touch("priority.txt");
     if (!moved.empty()) prio_.move(moved, dir), touch("priority.txt");
-    if (sectionSearch_.size() < 2) return;
     header(L("Add from the list of monsters", "Добавить из списка монстров"));
-    for (const std::string& s : mobNames(sectionSearch_, prio_, 40))
+    for (const Named* m : others(allMobs(), sectionSearch_, prio_))
         row([&](float y) {
-            if (btn(cx_ + 4.0f, y, 24.0f, "+")) prio_.set(s, {}), touch("priority.txt");
-            label(cx_ + 36.0f, y, 300.0f, s, col::kWinText);
+            if (btn(cx_ + 4.0f, y, 24.0f, "+")) prio_.set(m->name, {}), touch("priority.txt");
+            label(cx_ + 36.0f, y, 300.0f, titled(m, m->name, sectionSearch_), col::kWinText);
         });
 }
 
@@ -991,17 +1082,17 @@ void BotWindow::drawPickup() {
         itemMenu("pickup#items", For::Any, 0, cx_ + 418.0f, cy_, [this](const std::string& s) {
             if (!pickup_.find(s)) pickup_.set(s, {"1"}), touch("pickupitems.txt");
         });
-    searchBox(L("Find or add an item", "Найти или добавить предмет"));
+    searchBox(L("Find or add an item: name or ID", "Найти или добавить: имя или ID"));
     const std::vector<std::string> v = {"-1", "0", "1", "2"};
     const std::vector<std::string> l = {L("drop it from the bag", "выбрасывать из сумки"), L("leave it", "не поднимать"),
                                         L("pick up", "поднимать"), L("pick up first of all", "поднимать в первую очередь")};
     std::string removed;
-    const std::vector<KoreTable::Row> rows = pickup_.rows();
+    const std::vector<KoreTable::Row> rows = sorted(pickup_.rows());
     for (const KoreTable::Row& r : rows) {
         const bool all = lower(r.name) == "all";
-        if (!all && !contains(r.name, sectionSearch_)) continue;
+        if (!all && !fits(allItems(), r.name, sectionSearch_)) continue;
         row([&](float y) {
-            label(cx_ + 4.0f, y, 270.0f, all ? L("All other items", "Все остальные предметы") : r.name, col::kWinText);
+            label(cx_ + 4.0f, y, 270.0f, all ? L("All other items", "Все остальные предметы") : titled(named(allItems(), r.name), r.name, sectionSearch_), col::kWinText);
             const std::string a = arg(r.args, 0, "1");
             std::string shown = a;
             for (usize i = 0; i < v.size(); ++i)
@@ -1016,10 +1107,10 @@ void BotWindow::drawPickup() {
     if (!removed.empty()) pickup_.remove(removed), touch("pickupitems.txt");
     if (sectionSearch_.size() < 2) return;
     header(L("Add from the list of items", "Добавить из списка предметов"));
-    for (const std::string& s : itemNames(sectionSearch_, pickup_, 60))
+    for (const Named* m : others(allItems(), sectionSearch_, pickup_))
         row([&](float y) {
-            if (btn(cx_ + 4.0f, y, 24.0f, "+")) pickup_.set(s, {"0"}), touch("pickupitems.txt");
-            label(cx_ + 36.0f, y, 300.0f, s, col::kWinText);
+            if (btn(cx_ + 4.0f, y, 24.0f, "+")) pickup_.set(m->name, {"0"}), touch("pickupitems.txt");
+            label(cx_ + 36.0f, y, 300.0f, titled(m, m->name, sectionSearch_), col::kWinText);
         });
 }
 
@@ -1028,22 +1119,22 @@ void BotWindow::drawItemRules() {
         itemMenu("rules#items", For::Any, 0, cx_ + 418.0f, cy_, [this](const std::string& s) {
             if (!items_.find(s)) items_.set(s, {"0", "1", "0"}), touch("items_control.txt");
         });
-    searchBox(L("Find or add an item", "Найти или добавить предмет"));
+    searchBox(L("Find or add an item: name or ID", "Найти или добавить: имя или ID"));
     const char* en[5] = {"Keep", "Store", "Sell", "To cart", "From cart"};
     const char* ru[5] = {"Оставить", "На склад", "Продать", "В тележку", "Из тележки"};
     const float x0 = cx_ + 230.0f, step = 70.0f;
-    row([&](float y) {
+    pinned([&](float y) {
         label(cx_ + 4.0f, y, 200.0f, L("Item", "Предмет"), col::kWinAccent);
         for (int i = 0; i < 5; ++i) label(x0 + step * static_cast<float>(i), y, step - 4.0f, L(en[i], ru[i]), col::kWinAccent);
     });
     std::string removed;
-    const std::vector<KoreTable::Row> rows = items_.rows();
+    const std::vector<KoreTable::Row> rows = sorted(items_.rows());
     for (const KoreTable::Row& r : rows) {
         const bool all = lower(r.name) == "all";
-        if (!all && !contains(r.name, sectionSearch_)) continue;
+        if (!all && !fits(allItems(), r.name, sectionSearch_)) continue;
         row([&](float y) {
             if (in_.hit(cx_, y, cw_ - 12.0f, kRow)) ui::panel(h_->sb, cx_, y, cw_ - 12.0f, kRow, col::kWinRowHover);
-            label(cx_ + 4.0f, y, 220.0f, all ? L("All other items", "Все остальные предметы") : r.name, col::kWinText);
+            label(cx_ + 4.0f, y, 220.0f, all ? L("All other items", "Все остальные предметы") : titled(named(allItems(), r.name), r.name, sectionSearch_), col::kWinText);
             std::string keep = arg(r.args, 0, "0");
             if (field("ik" + r.name, x0, y, 50.0f, keep)) {
                 keep = word(keep);
@@ -1062,10 +1153,10 @@ void BotWindow::drawItemRules() {
     if (!removed.empty()) items_.remove(removed), touch("items_control.txt");
     if (sectionSearch_.size() < 2) return;
     header(L("Add from the list of items", "Добавить из списка предметов"));
-    for (const std::string& s : itemNames(sectionSearch_, items_, 60))
+    for (const Named* m : others(allItems(), sectionSearch_, items_))
         row([&](float y) {
-            if (btn(cx_ + 4.0f, y, 24.0f, "+")) items_.set(s, {"0", "1", "0"}), touch("items_control.txt");
-            label(cx_ + 36.0f, y, 300.0f, s, col::kWinText);
+            if (btn(cx_ + 4.0f, y, 24.0f, "+")) items_.set(m->name, {"0", "1", "0"}), touch("items_control.txt");
+            label(cx_ + 36.0f, y, 300.0f, titled(m, m->name, sectionSearch_), col::kWinText);
         });
 }
 

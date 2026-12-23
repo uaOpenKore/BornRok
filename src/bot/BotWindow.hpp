@@ -107,6 +107,7 @@ private:
     std::string focus_;  // the field being typed in
     ui::TextField edit_;
     std::string search_, sectionSearch_;
+    bool ownOnly_ = false;  // monsters: only those with a rule of their own
     Menu menu_;
     std::map<std::string, bool> expanded_;
     bool sbDrag_ = false;
@@ -153,6 +154,7 @@ private:
     float cx_ = 0, cy_ = 0, cw_ = 0, ch_ = 0;
     int rowN_ = 0;
     template <class F> void row(F&& f);
+    template <class F> void pinned(F&& f);
     void endRows();
     void header(const std::string& s);
     void hint(const std::string& s);

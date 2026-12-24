@@ -601,6 +601,7 @@ add_library(client_app STATIC
   game/LoginView.cpp
   game/CharSelectScene.cpp
   game/CharSelectView.cpp
+  game/BasicInfoView.cpp
   game/GameScene.cpp
   game/GameSceneBProxy.cpp
   game/GameSceneBot.cpp

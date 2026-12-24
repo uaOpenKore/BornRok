@@ -1,3 +1,4 @@
+#include "game/BasicInfoView.hpp"
 #include "game/GameScene.hpp"
 #include "core/ClientFacts.hpp"
 #ifndef UARO_VERSION_STR
@@ -15719,108 +15720,38 @@ void GameScene::drawBasicInfo(Application& app) {
     const std::string name = app.session().charName;
     const std::string job = net::jobName(app.session().charClass);
 
-    // Skinned "Basic Information" window — the original client's main panel + menu, drawn from
-    // the real basewin_bg.bmp skin in the GRF (S.: "basic-info IS the main menu, skinned, buttons
-    // on the side"). Top-left like the reference; the window-toggle buttons (Status/Item/Equip/
-    // Skill) form a column on its right. Value positions are over the 280x120 skin (fine-tunable).
-    // Only the FULL state (2) shows the big skinned panel; Alt+V cycles to short (1) / collapsed (0),
-    // which fall through to the slim bars below. Without this gate the skinned panel always drew and
-    // Alt+V did nothing (S.: "не сворачивает панель совсем").
-    const ui::UiImage* bg = app.uiSkin().get("basewin_bg.bmp");
-    if (basicInfoState_ == 2 && bg && bg->valid()) {
-        const float w = static_cast<float>(bg->w), h = static_cast<float>(bg->h);
-        ui::image(sb, *bg, px, py);
-        font.draw(sb, px + 20.0f, py + 3.0f, 1.0f, ui::color::kWinText, tr("info.basic"));
-        // collapse by mouse (S. 18.12), the same as Alt+V
-        if (ui::glyphButton(sb, font, app.input(), px + w - 18.0f, py + 1.0f, 16.0f, "\xE2\x80\x93")) basicInfoState_ = 1;
-        auto fill = [&](float bx, float by, float bw, float bh, i32 cur, i32 mx, u32 c) {
-            const float fr = mx > 0 ? std::clamp(static_cast<float>(cur) / static_cast<float>(mx),
-                                                 0.0f, 1.0f)
-                                    : 0.0f;
-            sb.draw(px + bx, py + by, bw * fr, bh, c);
-        };
-        // Name + job, top-left.
-        font.draw(sb, px + 14.0f, py + 21.0f, 1.1f, ui::color::kWinText, name);
-        // Job dropped BELOW the HP/SP block (S.: "профессию ниже, под полосой СП — будет красивее").
-        font.draw(sb, px + 14.0f, py + 55.0f, 1.0f, ui::color::kWinAccent, job);
-        // HP / SP — drawn INTO their baked slots (measured off basewin_bg: x110..194,
-        // y21..31 and y41..51), value centred on the bar (S.: "хп и сп не в своих слотах").
-        auto barVal = [&](float by, int cur, int mx, u32 c) {
-            fill(110.0f, by + 1.0f, 84.0f, 8.0f, cur, mx, c);
-            const std::string s = std::to_string(cur) + " / " + std::to_string(mx);
-            // inside its bar both ways (S. 18.12: «цифры выскакивают с полосок»): fit the width, centre the caps
-            const float vs = std::min(0.8f, 80.0f / std::max(1.0f, font.width(s, 1.0f)));
-            font.draw(sb, px + 110.0f + (84.0f - font.width(s, vs)) * 0.5f, py + by + 1.0f + (8.0f - 8.0f * vs) * 0.5f, vs,
-                      ui::color::kWinText, s);
-        };
-        font.draw(sb, px + 92.0f, py + 21.0f, 0.9f, ui::color::kWinText, "HP");
-        const u32 hpCol = (playerMaxHp_ > 0 && playerHp_ * 100 < playerMaxHp_ * 40)
-                              ? ui::rgba(220, 70, 70, 220)    // < 40% HP -> red (S. request)
-                              : ui::rgba(110, 200, 110, 220);
-        barVal(21.0f, playerHp_, playerMaxHp_, hpCol);
-        font.draw(sb, px + 92.0f, py + 41.0f, 0.9f, ui::color::kWinText, "SP");
-        barVal(41.0f, playerSp_, playerMaxSp_, ui::rgba(95, 155, 230, 220));
-        // Base / Job level + EXP — the baked panel is x9..197, y73..96 (S.: "полосок опыта нету").
-        // Base / Job level + EXP: label left, a TALL bar right (S.: "вдвое выше"); the groove
-        // keeps it visible at 0 exp; hovering shows the percentage "XX.YY%" (S. request).
-        auto expBar = [&](float ty, const std::string& lbl, i32 lvl, u32 cur, u32 nxt, u32 c) {
-            const std::string t = lbl + " " + std::to_string(lvl);  // translated (S. 18.12); a long one shrinks to fit
-            const float ls = std::min(0.8f, 76.0f / std::max(1.0f, font.width(t, 1.0f)));
-            font.draw(sb, px + 14.0f, py + ty, ls, ui::color::kWinText, t);  // 0.8: keep the label clear of the bar (S.)
-            sb.draw(px + 92.0f, py + ty, 103.0f, 8.0f, ui::rgba(30, 34, 46, 160));  // groove
-            fill(92.0f, ty, 103.0f, 8.0f, static_cast<i32>(cur), static_cast<i32>(nxt), c);
-            if (app.input().hit(px + 92.0f, py + ty, 103.0f, 8.0f)) {
-                const int bp = nxt > 0 ? static_cast<int>(10000.0 * static_cast<double>(cur) / nxt) : 0;
-                const std::string s = std::to_string(bp / 100) + "." +
-                                      (bp % 100 < 10 ? "0" : "") + std::to_string(bp % 100) + "%";
-                font.draw(sb, px + 92.0f + (103.0f - font.width(s, 0.8f)) * 0.5f, py + ty, 0.8f,
-                          ui::color::kWhite, s);
-            }
-        };
-        expBar(76.0f, tr("info.base_lv"), baseLevel_, baseExp_, nextBaseExp_, ui::rgba(120, 200, 90, 235));
-        expBar(88.0f, tr("info.job_lv"), jobLevel_, jobExp_, nextJobExp_, ui::rgba(230, 180, 70, 235));
-        // Weight / Zeny (bottom strip). Zeny drawn separately in blue (S.: "зени синим, броско").
-        const std::string wlabel =
-            tr("info.weight") + ": " + std::to_string(weight_ / 10) + "/" + std::to_string(maxWeight_ / 10);
-        font.draw(sb, px + 14.0f, py + 103.0f, 0.8f, ui::color::kWinTextDim, wlabel);
-        // the zeny 6 spaces off the weight (S. 18.12) + short "Z:" instead of "Zeny:" (S.).
-        font.draw(sb, px + 14.0f + font.width(wlabel, 0.8f) + 6.0f * font.advance(0.8f), py + 103.0f, 0.8f,
-                  ui::color::kZeny, "Z:" + std::to_string(zeny_));
+    // Only the FULL state (2) is the big panel with the menu buttons; Alt+V cycles to short (1) / collapsed (0), the
+    // slim bars below (S.: "не сворачивает панель совсем").
+    if (basicInfoState_ == 2) {
+        const float w = basicinfo::kW, h = basicinfo::kH;
+        basicinfo::Info v;
+        v.title = tr("info.basic");
+        v.name = name;
+        v.job = job;
+        v.baseLabel = tr("info.base_lv");
+        v.jobLabel = tr("info.job_lv");
+        v.weightLabel = tr("info.weight");
+        v.hp = playerHp_, v.maxHp = playerMaxHp_, v.sp = playerSp_, v.maxSp = playerMaxSp_;
+        v.baseLevel = baseLevel_, v.jobLevel = jobLevel_;
+        v.baseExp = static_cast<u32>(baseExp_), v.nextBaseExp = static_cast<u32>(nextBaseExp_);
+        v.jobExp = static_cast<u32>(jobExp_), v.nextJobExp = static_cast<u32>(nextJobExp_);
+        v.weight = static_cast<i32>(weight_ / 10), v.maxWeight = static_cast<i32>(maxWeight_ / 10);
+        v.zeny = static_cast<long long>(zeny_);
+        if (basicinfo::panel(sb, font, app.input(), px, py, v)) basicInfoState_ = 1;
         uiBlockRects_.push_back({px, py, w, h});
-        // Button bar: a 2x4 grid in the baked SIDE PANEL (x200..278) from the skin — the original
-        // basic-info button bar (S.: "кнопки в боковой панели"): status/option, items/equip,
-        // skill/map, comm/friend. The first four toggle our windows; option -> menu, map -> minimap;
-        // comm/friend have no window yet (drawn for parity with the reference).
         if (!dead_ && !menuOpen_ && !dialogOpen_ && shopMode_ == ShopMode::None) {
-            ui::UiSkin& sk = app.uiSkin();
-            if (const ui::UiImage* b0 = sk.get("btn_status_off.bmp"); b0 && b0->valid()) {
-                const float bw0 = static_cast<float>(b0->w), bh0 = static_cast<float>(b0->h);
-                // Distribute the side panel's (x200..278) empty width as edge:gap:edge = 0.5:1:0.5
-                // (S.) — the inter-button gap is twice each edge margin.
-                const float gy = py + 19.0f, gyp = 6.0f;
-                const float panelL = px + 200.0f, panelW = 78.0f;
-                const float gapT = panelW - 2.0f * bw0;  // total empty horizontal space
-                const float col0x = panelL + gapT * 0.25f;
-                const float col1x = col0x + bw0 + gapT * 0.5f;
-                uiBlockRects_.push_back({col0x, gy, col1x - col0x + bw0, (bh0 + gyp) * 4.0f});
-                padStatusCx_ = col0x + bw0 * 0.5f;  // #102/#115: Status button centre (focus target on
-                padStatusCy_ = gy + bh0 * 0.5f;      // entering the gamepad menu mode)
-                auto btn = [&](int col, int row, const char* base) -> bool {
-                    const float bxp = (col == 0) ? col0x : col1x;
-                    const float byp = gy + static_cast<float>(row) * (bh0 + gyp);
-                    const std::string off = std::string("btn_") + base + "_off.bmp";
-                    const std::string on = std::string("btn_") + base + "_on.bmp";
-                    return ui::imageButton(sb, app.input(), bxp, byp, sk.get(off.c_str()),
-                                           sk.get(on.c_str()), sk.get(on.c_str()));
-                };
-                if (btn(0, 0, "status")) statusOpen_ = !statusOpen_;
-                if (btn(1, 0, "option")) menuOpen_ = !menuOpen_;
-                if (btn(0, 1, "items")) inventoryOpen_ = !inventoryOpen_;
-                if (btn(1, 1, "equip")) equipOpen_ = !equipOpen_;
-                if (btn(0, 2, "skill")) skillsOpen_ = !skillsOpen_;
-                if (btn(1, 2, "map")) minimapOpen_ = !minimapOpen_;
-                if (btn(0, 3, "comm")) chatRoomOpen_ = !chatRoomOpen_;    // community / chat room (Alt+C)
-                if (btn(1, 3, "friend")) friendsOpen_ = !friendsOpen_;    // friends list (Alt+H)
+            padStatusCx_ = px + basicinfo::btnX(0) + basicinfo::kBtnW * 0.5f;  // #102/#115: Status button centre
+            padStatusCy_ = py + basicinfo::btnY(0) + basicinfo::kBtnH * 0.5f;  // (focus on entering the gamepad menu)
+            switch (basicinfo::buttons(sb, font, app.input(), px, py)) {
+            case 0: statusOpen_ = !statusOpen_; break;
+            case 1: menuOpen_ = !menuOpen_; break;
+            case 2: inventoryOpen_ = !inventoryOpen_; break;
+            case 3: equipOpen_ = !equipOpen_; break;
+            case 4: skillsOpen_ = !skillsOpen_; break;
+            case 5: minimapOpen_ = !minimapOpen_; break;
+            case 6: chatRoomOpen_ = !chatRoomOpen_; break;  // chat room (Alt+C)
+            case 7: friendsOpen_ = !friendsOpen_; break;    // friends list (Alt+H)
+            default: break;
             }
         }
         drawBProxyPlayPause(app, px, py + h + 4.0f);
@@ -15830,7 +15761,7 @@ void GameScene::drawBasicInfo(Application& app) {
     if (basicInfoState_ != 2) {
         // Collapsed (S. 18.12): no name / job -- the HP and SP bars run the whole width (handier, more telling),
         // and a title-bar button expands it again by mouse (Alt+V still toggles).
-        const float w = bg && bg->valid() ? std::min(200.0f, static_cast<float>(bg->w)) : 200.0f;
+        const float w = 200.0f;
         const float th = 17.0f, h = th + 38.0f;
         ui::frame(sb, px, py, w, h);
         ui::style::roundedFill(sb, px, py, w, th + 1.0f, 4.0f, ui::color::kWinTitle);
@@ -27116,8 +27047,7 @@ void GameScene::render(Application& app) {
             // no character name line, the margins over and under the rows as small as the frames allow (S. 20.12)
             const float winH = titleH + 6.0f * rowH + 8.0f * S;
             // Default position: below the expanded BasicInfo/main-menu panel (top-left), as before.
-            const ui::UiImage* biBg = app.uiSkin().get("basewin_bg.bmp");
-            const float biBottom = 12.0f + (biBg && biBg->valid() ? static_cast<float>(biBg->h) : 120.0f);
+            const float biBottom = 12.0f + basicinfo::kH;
             winPlace(WIN_STATUS, 12.0f, biBottom + 4.0f);
             WinPos& wp = winPos_[WIN_STATUS];
             wp.x = std::clamp(wp.x, 0.0f, std::max(0.0f, static_cast<float>(uiW) - colW));

@@ -29,12 +29,10 @@ private:
     enum class Phase { Connecting, WaitList, Select, WaitZone, WaitDelete, WaitMake, Failed, Done };
 
     struct Layout {
-        float W, H, wx, wy;          // win_select (576x342) origin
+        float W, H, wx, wy;          // the window's top left corner
         float slotX[3], slotY, slotW, slotH;
         float leftArrowX, rightArrowX, arrowY;  // page rotation arrows
-        float stX, stY, rowH;        // stats panel
         float okX, makeX, cancelX, deleteX, btnY;
-        float winW, winH, btnW, btnH, txt;  // scaled window/button size + text scale (S.: half size)
     };
     Layout layout(Application& app) const;
 
@@ -52,8 +50,7 @@ private:
     int charAtSlot(int slot) const;  // index into chars_ for visible slot, or -1
     int maxPage() const;             // highest selectable page (slots 0..MAX_CHARS-1 / 3 cards)
     void restoreSelection(Application& app);  // highlight the last-used char (per-account) or the first
-    void renderSkinned(Application& app, const Layout& L);
-    void renderFlat(Application& app, const Layout& L);
+    void renderWindow(Application& app, const Layout& L);
 
     net::Connection conn_;
     bool sentEnter_ = false;

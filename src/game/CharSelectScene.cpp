@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "app/Application.hpp"
+#include "game/CharSelectView.hpp"
 #include "core/Log.hpp"
 #include "game/GameScene.hpp"
 #include "game/SceneAudio.hpp"
@@ -21,8 +22,7 @@
 namespace uaro {
 
 namespace {
-constexpr float kWinW = 576, kWinH = 342;
-constexpr float kBtnW = 42, kBtnH = 20;
+namespace view = charselectview;
 
 // Per-account "last selected character" memory. PACKETVER 7 has no server-side
 // notion of a default char, so we remember the last-entered charId in a small
@@ -140,7 +140,7 @@ NoticeDialog noticeDialog(Font& font, float W, float H) {
     d.w = tw + 40.0f;
     d.bw = 92.0f;
     d.bh = 28.0f;
-    d.textY = 48.0f;
+    d.textY = 40.0f;
     d.h = d.textY + lines * kLangNoticeLineH + 14.0f + d.bh + 14.0f;
     d.x = (W - d.w) * 0.5f;
     d.y = (H - d.h) * 0.5f;
@@ -240,32 +240,20 @@ CharSelectScene::Layout CharSelectScene::layout(Application& app) const {
     const float uis = app.uiScale();
     L.W = static_cast<float>(app.render().width()) / uis;
     L.H = static_cast<float>(app.render().height()) / uis;
-    // Draw the char-select window (backing + slots + buttons + text) at half the 576x342 skin size,
-    // the same way the login/service windows shrink (S.: "чарселект так же уменьшить в 2 раза подложку
-    // и кнопки"). Every window-relative offset multiplies by `s`, so hit-testing stays in sync.
-    const float s = 1.0f;  // full size (S.: 0.5x made the char-select window too small -> back to 1x)
-    L.winW = kWinW * s; L.winH = kWinH * s;
-    L.btnW = kBtnW * s; L.btnH = kBtnH * s;
-    L.txt = s;
-    L.wx = (L.W - L.winW) * 0.5f;
-    L.wy = (L.H - L.winH) * 0.5f;
-    L.slotY = L.wy + 40 * s;
-    L.slotW = 120 * s;
-    L.slotH = 135 * s;
-    L.slotX[0] = L.wx + 62 * s;
-    L.slotX[1] = L.wx + 225 * s;
-    L.slotX[2] = L.wx + 388 * s;
-    L.leftArrowX = L.wx + 12 * s;
-    L.rightArrowX = L.wx + L.winW - 54 * s;
-    L.arrowY = L.slotY + L.slotH * 0.5f - L.btnH * 0.5f;
-    L.stX = L.wx + 15 * s;
-    L.stY = L.wy + 207 * s;
-    L.rowH = 15 * s;
-    L.btnY = L.wy + L.winH - 22 * s;  // sit lower in the window's bottom panel (S.: too high)
-    L.cancelX = L.wx + 16 * s;
-    L.makeX = L.wx + 62 * s;
-    L.okX = L.wx + 108 * s;
-    L.deleteX = L.wx + 154 * s;  // Delete button, after OK in the bottom button row
+    L.wx = (L.W - view::kWinW) * 0.5f;
+    L.wy = (L.H - view::kWinH) * 0.5f;
+    L.slotY = L.wy + view::kSlotY;
+    L.slotW = view::kSlotW;
+    L.slotH = view::kSlotH;
+    for (int v = 0; v < 3; ++v) L.slotX[v] = L.wx + view::kSlotX[v];
+    L.leftArrowX = L.wx + view::kLeftArrowX;
+    L.rightArrowX = L.wx + view::kRightArrowX;
+    L.arrowY = L.wy + view::kArrowY;
+    L.btnY = L.wy + view::kBtnY;
+    L.cancelX = L.wx + view::btnX(0);
+    L.makeX = L.wx + view::btnX(1);
+    L.okX = L.wx + view::btnX(2);
+    L.deleteX = L.wx + view::btnX(3);
     return L;
 }
 
@@ -638,15 +626,15 @@ void CharSelectScene::update(Application& app, double dt) {
         }
 
         if (in.mousePressed) {
-            if (in.hit(L.cancelX, L.btnY, L.btnW, L.btnH)) {  // Cancel -> back to login
+            if (in.hit(L.cancelX, L.btnY, view::kBtnW, view::kBtnH)) {  // Cancel -> back to login
                 conn_.disconnect();
                 app.scenes().requestPop();
                 return;
             }
             if (phase_ == Phase::Select) {
                 // Page paging arrows: step one page, clamped to 0..maxPage (3 pages of 3).
-                if (in.hit(L.leftArrowX, L.arrowY, L.btnW, L.btnH) && page_ > 0) --page_;
-                if (in.hit(L.rightArrowX, L.arrowY, L.btnW, L.btnH) && page_ < maxPage()) ++page_;
+                if (in.hit(L.leftArrowX, L.arrowY, view::kArrowW, view::kArrowH) && page_ > 0) --page_;
+                if (in.hit(L.rightArrowX, L.arrowY, view::kArrowW, view::kArrowH) && page_ < maxPage()) ++page_;
                 for (int v = 0; v < 3; ++v) {
                     if (in.hit(L.slotX[v], L.slotY, L.slotW, L.slotH)) {
                         const int absSlot = page_ * 3 + v;  // visible card -> absolute slot
@@ -666,12 +654,12 @@ void CharSelectScene::update(Application& app, double dt) {
                         }
                     }
                 }
-                if (in.hit(L.okX, L.btnY, L.btnW, L.btnH) && selIdx_ >= 0 &&
+                if (in.hit(L.okX, L.btnY, view::kBtnW, view::kBtnH) && selIdx_ >= 0 &&
                     selIdx_ < static_cast<int>(chars_.size()))
                     selectSlot(app, chars_[selIdx_]);
                 // Delete button: open the confirm dialog for the highlighted character (same as
                 // the Del key — S.: "нету кнопки удалить чара").
-                if (in.hit(L.deleteX, L.btnY, L.btnW, L.btnH) && selIdx_ >= 0 &&
+                if (in.hit(L.deleteX, L.btnY, view::kBtnW, view::kBtnH) && selIdx_ >= 0 &&
                     selIdx_ < static_cast<int>(chars_.size())) {
                     confirmDelete_ = true;
                     delIdx_ = selIdx_;
@@ -680,7 +668,7 @@ void CharSelectScene::update(Application& app, double dt) {
                 }
                 // The "New" toolbar button creates in the first empty card of this page,
                 // falling back to the first empty slot overall.
-                if (in.hit(L.makeX, L.btnY, L.btnW, L.btnH)) {
+                if (in.hit(L.makeX, L.btnY, view::kBtnW, view::kBtnH)) {
                     int slot = -1;
                     for (int v = 0; v < 3 && slot < 0; ++v)
                         if (charAtSlot(page_ * 3 + v) < 0) slot = page_ * 3 + v;
@@ -732,119 +720,35 @@ void CharSelectScene::update(Application& app, double dt) {
     }
 }
 
-void CharSelectScene::renderSkinned(Application& app, const Layout& L) {
+void CharSelectScene::renderWindow(Application& app, const Layout& L) {
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
-    ui::UiSkin& skin = app.uiSkin();
     InputState in = app.input();  // logical-space copy so UI hit-tests match the scaled canvas (#134)
     if (app.uiScale() > 1.001f) {
         in.mouseX = static_cast<int>(in.mouseX / app.uiScale());
         in.mouseY = static_cast<int>(in.mouseY / app.uiScale());
     }
-    auto img = [&](const char* n) { return skin.get(n); };
-
-    // Background image removed (S.: "убрать фоновую картинку"); render() draws the dark-grey fill.
-    if (const ui::UiImage* w = img("win_select.bmp"))
-        ui::imageScaled(sb, *w, L.wx, L.wy, L.winW, L.winH);
-
-    // Character slots (3 visible of the current page).
-    for (int v = 0; v < 3; ++v) {
+    view::window(sb, font, L.wx, L.wy, tr("charselect.title"));
+    for (int v = 0; v < 3; ++v) {  // the 3 slots of the current page
         const int absSlot = page_ * 3 + v;
-        const float x = L.slotX[v], y = L.slotY;
-        // Highlight the selected SLOT even when it is empty, so arrow-key navigation onto an
-        // empty slot is visible (the cursor can land there to create a character).
-        if (absSlot == selSlot_) ui::border(sb, x, y, L.slotW, L.slotH, ui::color::kBorderFocus, 2);
+        // The selected SLOT is marked even when it is empty: the arrow keys can land there to create a character.
+        view::slot(sb, in, L.wx, L.wy, v, absSlot == selSlot_);
         const int idx = charAtSlot(absSlot);
         if (idx < 0) continue;
-        const auto& c = chars_[idx];
         // Composed character sprite (body + head), feet near the slot bottom.
         if (static_cast<usize>(idx) < actors_.size() && actors_[idx].ready())
-            actors_[idx].renderScaled(sb, x + L.slotW * 0.5f, y + L.slotH - 24 * L.txt, L.txt, time_);
-        const std::string nm = c.name.empty() ? "(unnamed)" : c.name;
-        font.draw(sb, x + (L.slotW - font.width(nm, L.txt)) * 0.5f, y + L.slotH - 28 * L.txt, L.txt,
-                  ui::color::kSkinText, nm);
-        const std::string lv = "Lv " + std::to_string(c.baseLevel);
-        font.draw(sb, x + (L.slotW - font.width(lv, L.txt)) * 0.5f, y + L.slotH - 16 * L.txt, L.txt,
-                  ui::color::kSkinText, lv);
+            actors_[idx].renderScaled(sb, L.slotX[v] + L.slotW * 0.5f, L.slotY + L.slotH - 32.0f, 1.0f, time_);
+        view::slotText(sb, font, L.wx, L.wy, v, chars_[idx]);
     }
-
-    // Page rotation arrows.
-    ui::imageButtonScaled(sb, in, L.leftArrowX, L.arrowY, L.btnW, L.btnH, img("btn_back.bmp"), nullptr, nullptr);
-    ui::imageButtonScaled(sb, in, L.rightArrowX, L.arrowY, L.btnW, L.btnH, img("btn_next.bmp"), nullptr, nullptr);
-
-    // Stats panel for the highlighted character (values overlaid on baked labels).
-    if (selIdx_ >= 0 && selIdx_ < static_cast<int>(chars_.size())) {
-        const auto& c = chars_[selIdx_];
-        const u32 col = ui::color::kSkinText;
-        const float vx = L.stX + 52 * L.txt, sx = L.stX + 190 * L.txt, ts = L.txt;
-        auto row = [&](int r) { return L.stY + r * L.rowH; };
-        font.draw(sb, vx, row(0), ts, col, c.name);
-        font.draw(sb, vx, row(1), ts, col, net::jobName(c.class_));  // name, not raw class id
-        font.draw(sb, vx, row(2), ts, col, std::to_string(c.baseLevel));
-        font.draw(sb, vx, row(3), ts, col, std::to_string(c.baseExp));
-        font.draw(sb, vx, row(4), ts, col, std::to_string(c.hp) + "/" + std::to_string(c.maxHp));
-        font.draw(sb, vx, row(5), ts, col, std::to_string(c.sp) + "/" + std::to_string(c.maxSp));
-        font.draw(sb, sx, row(0), ts, col, std::to_string(c.str));
-        font.draw(sb, sx, row(1), ts, col, std::to_string(c.agi));
-        font.draw(sb, sx, row(2), ts, col, std::to_string(c.vit));
-        font.draw(sb, sx, row(3), ts, col, std::to_string(c.int_));
-        font.draw(sb, sx, row(4), ts, col, std::to_string(c.dex));
-        font.draw(sb, sx, row(5), ts, col, std::to_string(c.luk));
-    }
-
-    ui::imageButtonScaled(sb, in, L.okX, L.btnY, L.btnW, L.btnH, img("btn_ok.bmp"), img("btn_ok_a.bmp"),
-                          img("btn_ok_b.bmp"));
-    ui::imageButtonScaled(sb, in, L.makeX, L.btnY, L.btnW, L.btnH, img("btn_make.bmp"), nullptr, nullptr);
-    ui::imageButtonScaled(sb, in, L.cancelX, L.btnY, L.btnW, L.btnH, img("btn_cancel.bmp"), nullptr, nullptr);
-    // No delete-button skin image ships in the GRF, so draw a text button (S.: "нету кнопки
-    // удалить чара"). Clicking it opens the same confirm dialog as the Del key.
-    ui::button(sb, font, in, L.deleteX, L.btnY, L.btnW, L.btnH, tr("charselect.del"), L.txt);
-
+    const net::CharInfo* sel =
+        selIdx_ >= 0 && selIdx_ < static_cast<int>(chars_.size()) ? &chars_[selIdx_] : nullptr;
+    view::stats(sb, font, L.wx, L.wy, sel, sel ? std::string(net::jobName(sel->class_)) : std::string());
+    view::buttons(sb, font, in, L.wx, L.wy,
+                  {tr("menu.back"), tr("charselect.new"), tr("common.ok"), tr("charselect.delete")}, page_ > 0,
+                  page_ < maxPage(), sel != nullptr, chars_.size() < static_cast<usize>(net::kMaxChars));
     if (!status_.empty()) {
         const u32 col = (phase_ == Phase::Failed) ? ui::color::kError : ui::color::kWhite;
         font.draw(sb, L.wx, L.wy - 18, 1.0f, col, status_);
-    }
-}
-
-void CharSelectScene::renderFlat(Application& app, const Layout& L) {
-    SpriteBatch& sb = app.sprites();
-    Font& font = app.font();
-    InputState in = app.input();  // logical-space copy so UI hit-tests match the scaled canvas (#134)
-    if (app.uiScale() > 1.001f) {
-        in.mouseX = static_cast<int>(in.mouseX / app.uiScale());
-        in.mouseY = static_cast<int>(in.mouseY / app.uiScale());
-    }
-
-    ui::frame(sb, L.wx, L.wy, L.winW, L.winH);
-    const float titleS = 2.0f * L.txt;
-    font.draw(sb, L.wx + (L.winW - font.width(tr("charselect.title"), titleS)) * 0.5f, L.wy + 10 * L.txt,
-              titleS, ui::color::kWinText, tr("charselect.title"));
-
-    for (int v = 0; v < 3; ++v) {
-        const float x = L.slotX[v], y = L.slotY;
-        const int idx = charAtSlot(page_ * 3 + v);
-        ui::panel(sb, x, y, L.slotW, L.slotH,
-                  idx == selIdx_ ? ui::color::kWinSelect : ui::color::kWinContent);
-        ui::border(sb, x, y, L.slotW, L.slotH, ui::color::kWinBorder);
-        if (static_cast<usize>(idx) < actors_.size() && idx >= 0 && actors_[idx].ready())
-            actors_[idx].renderScaled(sb, x + L.slotW * 0.5f, y + L.slotH - 24 * L.txt, L.txt, time_);
-        if (idx >= 0) {
-            const auto& c = chars_[idx];
-            font.draw(sb, x + 8 * L.txt, y + L.slotH - 30 * L.txt, L.txt, ui::color::kWinText,
-                      c.name.empty() ? "(unnamed)" : c.name);
-            font.draw(sb, x + 8 * L.txt, y + L.slotH - 16 * L.txt, L.txt, ui::color::kWinTextDim,
-                      "Lv " + std::to_string(c.baseLevel));
-        }
-    }
-    ui::button(sb, font, in, L.leftArrowX, L.arrowY, L.btnW, L.btnH, "<", L.txt);
-    ui::button(sb, font, in, L.rightArrowX, L.arrowY, L.btnW, L.btnH, ">", L.txt);
-    ui::button(sb, font, in, L.okX, L.btnY, L.btnW, L.btnH, tr("common.ok"), L.txt);
-    ui::button(sb, font, in, L.makeX, L.btnY, L.btnW, L.btnH, tr("charselect.new"), L.txt);
-    ui::button(sb, font, in, L.cancelX, L.btnY, L.btnW, L.btnH, tr("menu.back"), L.txt);
-    ui::button(sb, font, in, L.deleteX, L.btnY, L.btnW, L.btnH, tr("charselect.del"), L.txt);
-    if (!status_.empty()) {
-        const u32 col = (phase_ == Phase::Failed) ? ui::color::kError : ui::color::kWinTextDim;
-        font.draw(sb, L.wx, L.wy - 18, 1.5f, col, status_);
     }
 }
 
@@ -861,20 +765,20 @@ void CharSelectScene::renderDeleteDialog(Application& app) {
     const DelDialog d = delDialog(W, H);
 
     sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
-    ui::frame(sb, d.x, d.y, d.w, d.h);
+    ui::frameTitled(sb, font, d.x, d.y, d.w, d.h, view::kTitleH, tr("charselect.delete"));
 
     const std::string nm = (delIdx_ >= 0 && delIdx_ < static_cast<int>(chars_.size()))
                                ? chars_[delIdx_].name
                                : std::string("?");
     const std::string q = "Delete \"" + nm + "\"?";
-    font.draw(sb, d.x + (d.w - font.width(q, 1.5f)) * 0.5f, d.y + 22, 1.5f, ui::color::kWinText, q);
+    font.draw(sb, d.x + (d.w - font.width(q, 1.1f)) * 0.5f, d.y + 32, 1.1f, ui::color::kWinText, q);
     const char* warn = "Enter your account e-mail to confirm:";
-    font.draw(sb, d.x + (d.w - font.width(warn, 1.0f)) * 0.5f, d.y + 46, 1.0f, ui::color::kWinTextDim,
+    font.draw(sb, d.x + (d.w - font.width(warn, 1.0f)) * 0.5f, d.y + 48, 1.0f, ui::color::kWinTextDim,
               warn);
     deleteEmail_.draw(sb, font, d.fieldX, d.fieldY, d.fieldW, d.fieldH, /*focused=*/true, time_,
                       "e-mail");
-    ui::button(sb, font, in, d.yesX, d.btnY, d.bw, d.bh, tr("common.delete"), 1.5f);
-    ui::button(sb, font, in, d.noX, d.btnY, d.bw, d.bh, tr("common.cancel"), 1.5f);
+    view::fitButton(sb, font, in, d.yesX, d.btnY, d.bw, d.bh, tr("common.delete"), 1.0f);
+    view::fitButton(sb, font, in, d.noX, d.btnY, d.bw, d.bh, tr("common.cancel"), 1.0f);
 }
 
 int CharSelectScene::maxPage() const {
@@ -957,8 +861,7 @@ void CharSelectScene::renderCreateDialog(Application& app) {
     const MakeDialog d = makeDialog(W, H);
 
     sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
-    ui::frame(sb, d.x, d.y, d.w, d.h);
-    font.draw(sb, d.x + 16.0f, d.y + 14.0f, 1.5f, ui::color::kWinText, tr("charselect.create_title"));
+    ui::frameTitled(sb, font, d.x, d.y, d.w, d.h, view::kTitleH, tr("charselect.create_title"));
     font.draw(sb, d.fieldX, d.fieldY - 15.0f, 1.0f, ui::color::kWinTextDim,
               "Name (slot " + std::to_string(makeSlot_) + ")");
     makeName_.draw(sb, font, d.fieldX, d.fieldY, d.fieldW, d.fieldH, /*focused=*/true, time_,
@@ -982,7 +885,7 @@ void CharSelectScene::renderCreateDialog(Application& app) {
                 sb.draw(x0 + dx * f - t * 0.5f, y0 + dy * f - t * 0.5f, t, t, c);
             }
         };
-        const u32 grid = ui::rgba(255, 255, 255, 50), axis = ui::rgba(255, 255, 255, 35);
+        const u32 grid = ui::rgba(130, 148, 200, 130), axis = ui::rgba(130, 148, 200, 80);
         for (int ring = 1; ring <= 3; ++ring)  // 3, 6, 9
             for (int k = 0; k < 6; ++k) {
                 float ax, ay, bx2, by2;
@@ -1028,8 +931,8 @@ void CharSelectScene::renderCreateDialog(Application& app) {
               pts);
 
     const bool ok = !makeName_.value.empty() && createValid();
-    ui::button(sb, font, in, d.makeX, d.btnY, d.bw, d.bh, tr("common.create"), 1.5f, ok);
-    ui::button(sb, font, in, d.cancelX, d.btnY, d.bw, d.bh, tr("common.cancel"), 1.5f);
+    view::fitButton(sb, font, in, d.makeX, d.btnY, d.bw, d.bh, tr("common.create"), 1.0f, ok);
+    view::fitButton(sb, font, in, d.cancelX, d.btnY, d.bw, d.bh, tr("common.cancel"), 1.0f);
 }
 
 void CharSelectScene::renderLangNotice(Application& app) {
@@ -1045,16 +948,13 @@ void CharSelectScene::renderLangNotice(Application& app) {
     const NoticeDialog d = noticeDialog(font, W, H);
 
     sb.draw(0.0f, 0.0f, W, H, ui::rgba(0, 0, 0, 130));  // dim the screen behind
-    ui::frame(sb, d.x, d.y, d.w, d.h);
-    const std::string title = tr("charselect.lang_title");
-    font.draw(sb, d.x + (d.w - font.width(title, 1.5f)) * 0.5f, d.y + 16.0f, 1.5f, ui::color::kWinText,
-              title);
+    ui::frameTitled(sb, font, d.x, d.y, d.w, d.h, view::kTitleH, tr("charselect.lang_title"));
     float y = d.y + d.textY;
     for (const std::string& l : d.lines) {
         font.draw(sb, d.x + 20.0f, y, 1.0f, ui::color::kWinText, l);
         y += kLangNoticeLineH;
     }
-    ui::button(sb, font, in, d.okX, d.btnY, d.bw, d.bh, tr("common.ok"), 1.5f);
+    view::fitButton(sb, font, in, d.okX, d.btnY, d.bw, d.bh, tr("common.ok"), 1.0f);
 }
 
 void CharSelectScene::render(Application& app) {
@@ -1068,10 +968,7 @@ void CharSelectScene::render(Application& app) {
              static_cast<int>(app.render().height() / uis));
     // Dark-grey background instead of the old picture (S.: "тёмно-серый фон").
     sb.draw(0.0f, 0.0f, L.W, L.H, ui::rgba(48, 48, 52, 255));
-    if (app.uiSkin().ready())
-        renderSkinned(app, L);
-    else
-        renderFlat(app, L);
+    renderWindow(app, L);
     if (confirmDelete_) renderDeleteDialog(app);
     if (creating_) renderCreateDialog(app);
     if (langNotice_) renderLangNotice(app);

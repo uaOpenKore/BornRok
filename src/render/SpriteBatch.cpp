@@ -10,6 +10,10 @@
 namespace uaro {
 
 namespace {
+// The indices are 16-bit: past this many vertices the numbers start again from 0 and the text already in the batch
+// is drawn once more over itself while the new one is lost (S. 24.12: /help twice in the chat; the outline makes 25
+// quads of every letter).
+constexpr usize kMaxBatchVerts = 65532;  // (never index 0xFFFF: it restarts a strip on some GPUs)
 constexpr u64 kState2D = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
 }
 
@@ -65,6 +69,7 @@ void SpriteBatch::draw(f32 x, f32 y, f32 w, f32 h, u32 abgr, const Texture& tex)
 
     if (bgfx::isValid(curTex_) && curTex_.idx != t.idx) flush();
     curTex_ = t;
+    if (verts_.size() + 4 > kMaxBatchVerts) flush();
 
     const u16 base = static_cast<u16>(verts_.size());
     verts_.push_back({x,     y,     0.0f, 0.0f, abgr});
@@ -91,6 +96,7 @@ void SpriteBatch::draw(f32 x, f32 y, f32 w, f32 h, f32 u0, f32 v0, f32 u1, f32 v
 
     if (bgfx::isValid(curTex_) && curTex_.idx != t.idx) flush();
     curTex_ = t;
+    if (verts_.size() + 4 > kMaxBatchVerts) flush();
 
     const u16 base = static_cast<u16>(verts_.size());
     verts_.push_back({x,     y,     u0, v0, abgr});
@@ -112,6 +118,7 @@ void SpriteBatch::drawRotated(f32 cx, f32 cy, f32 w, f32 h, f32 radians, u32 abg
     bgfx::TextureHandle t = tex.valid() ? tex.handle() : white_.handle();
     if (bgfx::isValid(curTex_) && curTex_.idx != t.idx) flush();
     curTex_ = t;
+    if (verts_.size() + 4 > kMaxBatchVerts) flush();
 
     const f32 c = std::cos(radians), s = std::sin(radians);
     const f32 hw = w * 0.5f, hh = h * 0.5f;

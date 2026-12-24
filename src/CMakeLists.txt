@@ -598,6 +598,7 @@ add_library(client_app STATIC
   game/ActorSprites.cpp
   game/AccessorySprites.cpp
   game/LoginScene.cpp
+  game/LoginView.cpp
   game/CharSelectScene.cpp
   game/GameScene.cpp
   game/GameSceneBProxy.cpp

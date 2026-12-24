@@ -29,7 +29,7 @@ private:
     enum class Phase { Input, Connecting, WaitReply, Failed, Done };  // network state
 
     // Layout rectangles, computed from the window size (shared by update/render so
-    // hit-testing and drawing stay in sync). Both skin and flat modes use these.
+    // hit-testing and drawing stay in sync). The sizes come from LoginView.hpp.
     struct Layout {
         float W, H, cx;
         float lx, ly;                       // login window (280x120) origin
@@ -40,17 +40,15 @@ private:
         float listX, listY, listW, rowH;
         float svcBtnX, svcBtnY, svcExitX, svcExitY;
         float statusY;
-        float winW, winH;                   // drawn window size (skin scaled down, S.: 0.5x)
-        float btnW, btnH;                   // drawn button size (scaled with the window)
-        float txt;                          // text scale for labels/fields inside the scaled window
+        float winW, winH;                   // window size
+        float btnW, btnH;                   // button size
     };
     Layout layout(Application& app) const;
 
     void submit(Application& app);
     void pumpReplies(Application& app);
     void onAccept(Application& app, const net::AcceptLogin& a);
-    void renderSkinned(Application& app, const Layout& L);
-    void renderFlat(Application& app, const Layout& L);
+    void renderWindows(Application& app, const Layout& L);
 
     net::Connection conn_;
     ui::TextField user_;

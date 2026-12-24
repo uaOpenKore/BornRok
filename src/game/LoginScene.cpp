@@ -15,15 +15,11 @@
 #include "game/CharacterActor.hpp"
 #include "game/CharSelectScene.hpp"
 #include "net/Protocol.hpp"
+#include "game/LoginView.hpp"
 #include "game/SceneAudio.hpp"
 #include "ui/Widgets.hpp"
 
 namespace uaro {
-
-namespace {
-constexpr float kWinW = 280, kWinH = 120;  // win_login / win_service native size
-constexpr float kBtnW = 42, kBtnH = 20;    // button native size
-} // namespace
 
 void LoginScene::onEnter(Application& app) {
     user_.maxLen = 23;
@@ -96,27 +92,21 @@ LoginScene::Layout LoginScene::layout(Application& app) const {
     L.H = static_cast<float>(app.render().height()) / uis;
     L.cx = L.W * 0.5f;
 
-    // Draw the login + service windows (and their buttons) at half the 280x120 skin size (S.: "окно
-    // логина/выбора сервиса большое — подложку и кнопки в 2 раза"). Every window-relative offset,
-    // button size and inner text scale is multiplied by `s`, so hit-testing stays in sync with drawing.
-    const float s = 1.0f;  // full size (S.: 0.5x made the login/service windows too small -> back to 1x)
-    L.winW = kWinW * s; L.winH = kWinH * s;
-    L.btnW = kBtnW * s; L.btnH = kBtnH * s;
-    L.txt = s;  // font scale factor for labels/fields inside the shrunk window
+    namespace lv = loginview;  // the windows themselves and what is where in them
+    L.winW = lv::kWinW; L.winH = lv::kWinH;
+    L.btnW = lv::kBtnW; L.btnH = lv::kBtnH;
 
     L.lx = L.cx - L.winW * 0.5f;
     L.ly = L.H * 0.5f - L.winH * 0.5f;
-    L.idX = L.lx + 92 * s; L.idY = L.ly + 31 * s; L.idW = 158 * s; L.idH = 20 * s;
-    L.pwX = L.lx + 92 * s; L.pwY = L.ly + 64 * s; L.pwW = 158 * s; L.pwH = 20 * s;
-    // Buttons sit INSIDE the window's bottom panel (the empty strip below the password
-    // field at y~88..118 in the 280x120 skin), not floating below the window (S. report).
-    L.loginBtnX = L.cx - 47 * s; L.loginBtnY = L.ly + 98 * s;
-    L.backBtnX = L.cx + 5 * s;  L.backBtnY = L.ly + 98 * s;
+    L.idX = L.lx + lv::kFieldX; L.idY = L.ly + lv::kIdY; L.idW = lv::kFieldW; L.idH = lv::kFieldH;
+    L.pwX = L.idX; L.pwY = L.ly + lv::kPassY; L.pwW = lv::kFieldW; L.pwH = lv::kFieldH;
+    L.loginBtnX = L.cx - lv::kBtnGap * 0.5f - L.btnW; L.loginBtnY = L.ly + lv::kBtnY;
+    L.backBtnX = L.cx + lv::kBtnGap * 0.5f; L.backBtnY = L.loginBtnY;
 
     L.sx = L.lx; L.sy = L.ly;
-    L.listX = L.sx + 10 * s; L.listY = L.sy + 24 * s; L.listW = L.winW - 20 * s; L.rowH = 15 * s;
-    L.svcBtnX = L.cx - 47 * s; L.svcBtnY = L.sy + 98 * s;
-    L.svcExitX = L.cx + 5 * s; L.svcExitY = L.sy + 98 * s;
+    L.listX = L.sx + lv::kListX; L.listY = L.sy + lv::kListY; L.listW = L.winW - 2.0f * lv::kListX; L.rowH = lv::kRowH;
+    L.svcBtnX = L.loginBtnX; L.svcBtnY = L.loginBtnY;
+    L.svcExitX = L.backBtnX; L.svcExitY = L.backBtnY;
 
     L.statusY = L.ly + L.winH + 8;  // status line below the window
     return L;
@@ -357,59 +347,29 @@ void LoginScene::update(Application& app, double dt) {
     }
 }
 
-void LoginScene::renderSkinned(Application& app, const Layout& L) {
+void LoginScene::renderWindows(Application& app, const Layout& L) {
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
-    ui::UiSkin& skin = app.uiSkin();
     InputState in = app.input();  // logical-space copy: all login UI scales with the UI-scale (#134),
     if (app.uiScale() > 1.001f) {  // and login has no 3D world-pick, so nothing needs physical coords
         in.mouseX = static_cast<int>(in.mouseX / app.uiScale());
         in.mouseY = static_cast<int>(in.mouseY / app.uiScale());
     }
     const auto& conns = app.clientInfo().connections;
-    auto img = [&](const char* n) { return skin.get(n); };
-
-    // Background image removed (S.: "фоновую картинку нужно убрать") -- the flat clear colour shows.
+    std::vector<std::string> names;
+    for (const auto& c : conns) names.push_back(c.display.empty() ? c.address : c.display);
 
     if (uiState_ == UiState::Service) {
-        if (const ui::UiImage* w = img("win_service.bmp"))
-            ui::imageScaled(sb, *w, L.sx, L.sy, L.winW, L.winH);
-        for (usize i = 0; i < conns.size(); ++i) {
-            const float ry = L.listY + i * L.rowH;
-            if (i == activeServer_)
-                sb.draw(L.listX, ry, L.listW, L.rowH, ui::rgba(90, 140, 210, 120));
-            const std::string& nm = conns[i].display.empty() ? conns[i].address : conns[i].display;
-            font.draw(sb, L.listX + 4 * L.txt, ry + 3 * L.txt, L.txt, ui::color::kSkinText, nm);
-        }
-        if (conns.empty())
-            font.draw(sb, L.listX + 4 * L.txt, L.listY + 4 * L.txt, L.txt, ui::color::kError,
-                      "no server in sclientinfo.xml");
-        ui::imageButtonScaled(sb, in, L.svcBtnX, L.svcBtnY, L.btnW, L.btnH, img("btn_connect.bmp"),
-                              img("btn_connect_a.bmp"), img("btn_connect_b.bmp"));
-        ui::imageButtonScaled(sb, in, L.svcExitX, L.svcExitY, L.btnW, L.btnH, img("btn_exit.bmp"),
-                              img("btn_exit_a.bmp"), img("btn_exit_b.bmp"));
+        loginview::service(sb, font, in, L.sx, L.sy, names, activeServer_, tr("login.service_select"), tr("common.ok"),
+                           tr("menu.exit"));
         return;
     }
-
-    // Login state
-    if (const ui::UiImage* w = img("win_login.bmp"))
-        ui::imageScaled(sb, *w, L.lx, L.ly, L.winW, L.winH);
-    user_.drawInField(sb, font, L.idX + 4 * L.txt, L.idY, L.idH, focus_ == 0, time_, ui::color::kSkinFieldText);
-    pass_.drawInField(sb, font, L.pwX + 4 * L.txt, L.pwY, L.pwH, focus_ == 1, time_, ui::color::kSkinFieldText);
-    ui::imageButtonScaled(sb, in, L.loginBtnX, L.loginBtnY, L.btnW, L.btnH, img("btn_connect.bmp"),
-                          img("btn_connect_a.bmp"), img("btn_connect_b.bmp"));
-    ui::imageButtonScaled(sb, in, L.backBtnX, L.backBtnY, L.btnW, L.btnH,
-                          img("btn_cancel.bmp") ? img("btn_cancel.bmp") : img("btn_exit.bmp"),
-                          img("btn_cancel_a.bmp"), img("btn_cancel_b.bmp"));
-
-    if (activeServer_ < conns.size()) {
-        const std::string& nm =
-            conns[activeServer_].display.empty() ? conns[activeServer_].address
-                                                 : conns[activeServer_].display;
-        font.draw(sb, L.lx, L.ly - 18, 1.0f, ui::color::kWhite, nm);
-    }
+    // "ID" in every language, as in the old picture: the guide (login.howto) names the field so
+    loginview::login(sb, font, in, L.lx, L.ly, user_, pass_, focus_, time_,
+                     activeServer_ < names.size() ? names[activeServer_] : tr("login.login"), "ID", tr("login.pass"),
+                     tr("login.login"), tr("menu.back"));
     if (!status_.empty()) {
-        const u32 col = (phase_ == Phase::Failed) ? ui::color::kError : ui::color::kWhite;
+        const u32 col = (phase_ == Phase::Failed) ? ui::rgba(180, 30, 30, 255) : ui::color::kWinText;
         font.draw(sb, L.lx, L.statusY, 1.0f, col, status_);
     }
     drawElsewhere(app, L.lx, L.ly + L.winH + 4.0f);
@@ -425,46 +385,6 @@ void LoginScene::drawElsewhere(Application& app, float x, float y) {
     font.draw(sb, x + 6.0f, y + 3.0f, 1.1f, ui::rgba(255, 210, 90, 255), s);
 }
 
-void LoginScene::renderFlat(Application& app, const Layout& L) {
-    SpriteBatch& sb = app.sprites();
-    Font& font = app.font();
-    InputState in = app.input();  // logical-space copy: all login UI scales with the UI-scale (#134),
-    if (app.uiScale() > 1.001f) {  // and login has no 3D world-pick, so nothing needs physical coords
-        in.mouseX = static_cast<int>(in.mouseX / app.uiScale());
-        in.mouseY = static_cast<int>(in.mouseY / app.uiScale());
-    }
-    const auto& conns = app.clientInfo().connections;
-
-    if (uiState_ == UiState::Service) {
-        ui::frame(sb, L.sx, L.sy, L.winW, L.winH);
-        font.draw(sb, L.sx + 8 * L.txt, L.sy + 6 * L.txt, 1.5f * L.txt, ui::color::kWinText,
-                  tr("login.service_select"));
-        for (usize i = 0; i < conns.size(); ++i) {
-            const float ry = L.listY + i * L.rowH;
-            if (i == activeServer_) sb.draw(L.listX, ry, L.listW, L.rowH, ui::color::kWinSelect);
-            const std::string& nm = conns[i].display.empty() ? conns[i].address : conns[i].display;
-            font.draw(sb, L.listX + 4 * L.txt, ry + 3 * L.txt, L.txt, ui::color::kWinText, nm);
-        }
-        ui::button(sb, font, in, L.svcBtnX, L.svcBtnY, L.btnW, L.btnH, tr("common.ok"), L.txt);
-        ui::button(sb, font, in, L.svcExitX, L.svcExitY, L.btnW, L.btnH, tr("menu.exit"), L.txt);
-        return;
-    }
-    ui::frame(sb, L.lx, L.ly, L.winW, L.winH);
-    font.draw(sb, L.lx + 12 * L.txt, L.idY - 16 * L.txt, 1.5f * L.txt, ui::color::kWinTextDim,
-              tr("login.account"));
-    user_.draw(sb, font, L.idX, L.idY, L.idW, L.idH, focus_ == 0, time_, "account");
-    font.draw(sb, L.lx + 12 * L.txt, L.pwY - 16 * L.txt, 1.5f * L.txt, ui::color::kWinTextDim,
-              tr("login.pass"));
-    pass_.draw(sb, font, L.pwX, L.pwY, L.pwW, L.pwH, focus_ == 1, time_, "password");
-    drawElsewhere(app, L.lx, L.ly + L.winH + 4.0f);
-    ui::button(sb, font, in, L.loginBtnX, L.loginBtnY, L.btnW, L.btnH, tr("login.login"), L.txt);
-    ui::button(sb, font, in, L.backBtnX, L.backBtnY, L.btnW, L.btnH, tr("menu.back"), L.txt);
-    if (!status_.empty()) {
-        const u32 col = (phase_ == Phase::Failed) ? ui::color::kError : ui::color::kWinTextDim;
-        font.draw(sb, L.lx, L.statusY, 1.5f, col, status_);
-    }
-}
-
 void LoginScene::render(Application& app) {
     SpriteBatch& sb = app.sprites();
     if (!sb.ready()) return;
@@ -476,10 +396,7 @@ void LoginScene::render(Application& app) {
              static_cast<int>(app.render().height() / uis));
     // Light-blue background instead of the old picture (S.: "фон должен быть светло голубой").
     sb.draw(0.0f, 0.0f, L.W, L.H, ui::rgba(173, 216, 235, 255));
-    if (app.uiSkin().ready())
-        renderSkinned(app, L);
-    else
-        renderFlat(app, L);
+    renderWindows(app, L);
 
     // Two text blocks framing the login window: one above, one below (S.). Text from the i18n table
     // (login.top / login.bottom), editable via texts/<lang>.cfg. 18px gold with a black outline (S.).
@@ -587,17 +504,14 @@ void LoginScene::render(Application& app) {
             if (uin.mouseX >= px && uin.mouseX < px + pw && uin.mouseY >= py && uin.mouseY < py + ph)
                 howtoScroll_ -= uin.wheel * lh * 3.0f;
             howtoScroll_ = std::clamp(howtoScroll_, 0.0f, maxScroll);
-            ui::panel(sb, px - 2.0f, py - 2.0f, pw + 4.0f, ph + 4.0f, ui::rgba(20, 24, 34, 255));
-            ui::panel(sb, px, py, pw, titleH, ui::rgba(46, 74, 120, 255));
-            ui::panel(sb, px, py + titleH, pw, ph - titleH, ui::rgba(238, 240, 246, 255));
-            font.draw(sb, px + tpad, py + 7.0f, 1.2f, ui::rgba(255, 255, 255, 255), tr("login.howto_btn"));
+            ui::frameTitled(sb, font, px, py, pw, ph, titleH, tr("login.howto_btn"));
             // Draw only the lines within the scrolled body window.
             const float bodyTop = py + titleH + tpad * 0.5f;
             const int first = static_cast<int>(howtoScroll_ / lh);
             for (int i = first; i < static_cast<int>(lines.size()); ++i) {
                 const float ly = bodyTop + static_cast<float>(i) * lh - howtoScroll_;
                 if (ly > bodyTop + bodyH) break;
-                font.draw(sb, px + tpad, ly, tsc, ui::rgba(30, 34, 44, 255), lines[static_cast<usize>(i)]);
+                font.draw(sb, px + tpad, ly, tsc, ui::color::kWinText, lines[static_cast<usize>(i)]);
             }
             // Scrollbar (right edge of the body) when the text overflows.
             if (maxScroll > 0.0f) {

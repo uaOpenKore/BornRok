@@ -68,7 +68,8 @@ public:
     // map cannot be read or has no ground. `threads` = worker threads for the image work (1 = this one only).
     static std::unique_ptr<MapPrep> prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
                                             bool healFiller = false, bool half = false,
-                                            const std::atomic<bool>* stop = nullptr);  // set: give up, nullptr
+                                            const std::atomic<bool>* stop = nullptr,    // set: give up, nullptr
+                                            const std::atomic<bool>* hurry = nullptr);  // see prepareTextures
     // A map prepared at half size (MapPrep::half) made current: its ground and model textures read again at full
     // size on a worker and swapped in by pumpUploads (its relief maps stay as they are).
     void startTextureUpgrade(Vfs& vfs);

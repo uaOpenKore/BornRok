@@ -403,10 +403,12 @@ struct ModelTexPrep {
     std::unordered_map<std::string, PreparedTex> prepared;
     usize sharedSkipped = 0;  // resident for another map: not read nor decoded
     bool half = false;        // made at half size per side (low video memory)
+    std::unordered_set<std::string> late;  // not made: the player went through the portal first (hurry)
 };
 
 std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const MapData& map, unsigned threads,
-                                                             bool half, const std::unordered_set<std::string>* only) {
+                                                             bool half, const std::unordered_set<std::string>* only,
+                                                             const std::atomic<bool>* hurry) {
     std::vector<std::string> list;
     std::unordered_set<std::string> seen;
     for (const Rsm& rsm : map.rsmCache)
@@ -438,11 +440,12 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const Map
     for (unsigned t = 1; t < std::max(1u, threads) && t < leafNames.size(); ++t) pool.emplace_back(work);
     work();
     for (std::thread& t : pool) t.join();
-    return prepareNamed(vfs, list, threads, half);
+    return prepareNamed(vfs, list, threads, half, hurry);
 }
 
 std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::vector<std::string>& list,
-                                                          unsigned threads, bool half) {
+                                                          unsigned threads, bool half, const std::atomic<bool>* hurry) {
+    const auto hurried = [hurry] { return hurry && hurry->load(std::memory_order_relaxed); };
     auto out = std::make_shared<ModelTexPrep>();
     out->half = half;
     auto& prepared = out->prepared;
@@ -454,6 +457,10 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
             ++out->sharedSkipped;
             continue;
         }
+        if (hurried()) {
+            out->late.insert(n);
+            continue;
+        }
         prepared.emplace(n, PreparedTex{});
         if (auto bytes = vfs.readPreferPng("data/texture/" + n)) {  // hi-res .png first (S.)
             names.push_back(n);
@@ -461,12 +468,13 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
         }
     }
     std::vector<PreparedTex> results(names.size());
+    std::vector<char> made(names.size(), 0);
     std::atomic<usize> next{0};
     auto work = [&] {
-        for (usize i; (i = next.fetch_add(1)) < names.size();)
-        {
+        for (usize i; !hurried() && (i = next.fetch_add(1)) < names.size();) {
             const std::string vp = "data/texture/" + names[i];
             results[i] = prepareTex(blobs[i], names[i].c_str(), true, half, &vp, &vfs);
+            made[i] = 1;
         }
     };
     const unsigned nThreads = std::max(1u, threads);
@@ -476,7 +484,14 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
         pool.emplace_back([&work, ps] { prepstat::onHelper(ps, work); });
     work();
     for (auto& t : pool) t.join();
-    for (usize i = 0; i < names.size(); ++i) prepared[names[i]] = std::move(results[i]);
+    for (usize i = 0; i < names.size(); ++i) {
+        if (made[i]) {
+            prepared[names[i]] = std::move(results[i]);
+        } else {
+            prepared.erase(names[i]);
+            out->late.insert(names[i]);
+        }
+    }
     return out;
 }
 
@@ -583,6 +598,18 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 pendingTex_.push_back(std::move(p));
             }
             prepared.erase(pi);
+        } else if (prep->late.count(name)) {
+            // clear for the plants' (or they stand as boards), else the grey of a wall
+            const bool plant = leafMask(name) != nullptr;
+            const u8 px[4] = {u8(plant ? 0 : 118), u8(plant ? 0 : 112), u8(plant ? 0 : 104), u8(plant ? 0 : 255)};
+            h = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_POINT, bgfx::copy(px, 4));
+            LateTex l;
+            l.name = name;
+            AsyncTex a;
+            a.placeholder = h;
+            a.fut = l.out.get_future();
+            asyncTex_.push_back(std::move(a));
+            lateTex_.push_back(std::move(l));
         } else if (auto bytes = app.vfs().readPreferPng("data/texture/" + name)) {
             // a name no model listed up front, or a shared one freed since the prepare skipped it: a worker
             // decodes + mips + compresses it (S. 17.12: that took up to 287 ms of a frame here), pumpUploads swaps it in
@@ -945,11 +972,48 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         log::info("ModelRenderer: {} fountain model(s) with water to mirror in", fountains);
     }
     ready_ = true;
+    startLateTextures(app.vfs());
     log::info("ModelRenderer: {} model(s), {} placement(s), {} texture(s) ready, {} of them shared with the maps loaded "
               "({} not decoded) ({:.0f} ms: textures {:.0f}, meshes {:.0f}, relief maps {:.0f})",
               models_.size(), placed_.size(), textures_.size() + sharedRefs_.size(), sharedHits, sharedSkipped,
               msTex + msMeshes + msNormals, msTex, msMeshes, msNormals);
     return true;
+}
+
+// The textures a hurried prepare left out (S. 26.12 log: 7.5 s frozen on Payon's portal, waiting for them): made on
+// workers, uploaded by pumpUploads one after another.
+void ModelRenderer::startLateTextures(const Vfs& vfs) {
+    if (lateTex_.empty()) return;
+    log::info("ModelRenderer: {} texture(s) come in after the map (the prepare was cut short)", lateTex_.size());
+    lateStop_ = std::make_shared<std::atomic<bool>>(false);
+    auto todo = std::make_shared<std::vector<LateTex>>(std::move(lateTex_));
+    lateTex_.clear();
+    auto next = std::make_shared<std::atomic<usize>>(0);
+    const usize workers = std::min<usize>(todo->size(), std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u));
+    for (usize w = 0; w < workers; ++w)
+        std::thread([feed = upscale::Feed(), vfsp = &vfs, stop = lateStop_, todo, next]() {
+            configureCurrentThread(ThreadRole::NetSend, "late textures");  // below normal: he is looking at them
+            prof::g_background = true;                                     // not a frame's work
+            for (usize i; (i = next->fetch_add(1)) < todo->size();) {
+                LateTex& t = (*todo)[i];
+                PendingTex p;
+                p.name = t.name;
+                const std::string vp = "data/texture/" + t.name;
+                if (const auto bytes = stop->load() ? std::nullopt : vfsp->readPreferPng(vp)) {
+                    PreparedTex pt = prepareTex(*bytes, nullptr, true, false, &vp, vfsp);
+                    if (pt.ok) {
+                        p.w = static_cast<u16>(pt.img.width);
+                        p.h = static_cast<u16>(pt.img.height);
+                        p.mips = !pt.chain.empty();
+                        p.cut = pt.keyed > 8;
+                        p.fmt = pt.fmt;
+                        p.translucent = pt.translucent;
+                        p.data = p.mips ? std::move(pt.chain) : std::move(pt.img.rgba);
+                    }
+                }
+                t.out.set_value(std::move(p));  // every promise is kept, or its future would throw
+            }
+        }).detach();
 }
 
 void ModelRenderer::buildNormals(Application& app) {
@@ -1441,6 +1505,9 @@ void ModelRenderer::destroy() {
     upscale::freeLater(std::exchange(upWaiting_, {}));
     texNowUp_.reset();
     upscale::freeLater(std::exchange(pendingTex_, {}));  // their placeholders are in textures_, freed below
+    if (lateStop_) lateStop_->store(true);
+    lateStop_.reset();
+    lateTex_.clear();
     for (auto& a : asyncTex_)
         if (a.fut.valid()) a.fut.wait();  // the workers (they own copies of their bytes); placeholders as above
     upscale::freeLater(std::exchange(asyncTex_, {}));

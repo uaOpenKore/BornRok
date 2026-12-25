@@ -37,11 +37,15 @@ public:
     // Read + decode + key + mip every texture the map's models name (pure CPU and VFS reads, safe off the main
     // thread: the seamless-warp prefetch runs it in the background). load() takes the result instead of doing it.
     // half: at half size per side (low video memory, MapPrep::half); only: just these names (the upgrade)
+    // hurry (set while it runs: the player is through the portal already): what is not converted yet is left to load(),
+    // which shows the map at once and has workers bring those textures in
     static std::shared_ptr<ModelTexPrep> prepareTextures(Vfs& vfs, const MapData& map, unsigned threads,
                                                          bool half = false,
-                                                         const std::unordered_set<std::string>* only = nullptr);
+                                                         const std::unordered_set<std::string>* only = nullptr,
+                                                         const std::atomic<bool>* hurry = nullptr);
     static std::shared_ptr<ModelTexPrep> prepareNamed(Vfs& vfs, const std::vector<std::string>& names,
-                                                      unsigned threads, bool half);
+                                                      unsigned threads, bool half,
+                                                      const std::atomic<bool>* hurry = nullptr);
     // its half-size textures read again at full size on a worker, swapped in by pumpUploads (MapRenderer upgrade)
     void startUpgrade(Vfs& vfs, const MapData& map);
     // Lazy neural x2 (S. 20.12) of the current map's model textures: read again on a background thread (until `stop`)
@@ -142,6 +146,13 @@ private:
         std::future<PendingTex> fut;
     };
     std::vector<AsyncTex> asyncTex_;
+    struct LateTex {
+        std::string name;
+        std::promise<PendingTex> out;
+    };
+    std::vector<LateTex> lateTex_;                 // left out by a hurried prepare, met by load()
+    std::shared_ptr<std::atomic<bool>> lateStop_;  // tells their threads to stop
+    void startLateTextures(const Vfs& vfs);
     struct Batch {
         bgfx::TextureHandle tex = BGFX_INVALID_HANDLE;
         bgfx::TextureHandle nrm = BGFX_INVALID_HANDLE;  // optional _n.png normal map (#107)

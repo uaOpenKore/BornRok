@@ -3,6 +3,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -129,6 +130,12 @@ void Store::scan() {
     evictLocked();
 }
 
+bool Store::usedBefore(u64 key, i64 ticks) const {
+    std::lock_guard lk(mu_);
+    const auto it = recs_.find(key);
+    return it == recs_.end() || it->second.used < ticks;
+}
+
 void Store::note(u64 key, u64 size, i64 used) {
     std::lock_guard lk(mu_);
     auto [it, fresh] = recs_.try_emplace(key);
@@ -179,6 +186,7 @@ void Store::evictLocked() {
 std::optional<Entry> Store::get(u64 key) {
     if (dir_.empty()) return std::nullopt;
     const std::string path = pathOf(key);
+    const auto t0 = std::chrono::steady_clock::now();
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) {
         ++misses;
@@ -189,6 +197,9 @@ std::optional<Entry> Store::get(u64 key) {
     in.seekg(0);
     const bool readOk = sz > 0 && static_cast<bool>(in.read(reinterpret_cast<char*>(b.data()), sz));
     in.close();
+    const u32 ms = static_cast<u32>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+    for (u32 was = slowestMs; ms > was && !slowestMs.compare_exchange_weak(was, ms);) {}
     auto bad = [&] {
         std::error_code ec;
         fsys::remove(path, ec);
@@ -214,10 +225,14 @@ std::optional<Entry> Store::get(u64 key) {
     if (crcOf(pay, static_cast<usize>(nChain) + nRgba) != crc) return bad();
     e.chain.assign(pay, pay + nChain);
     e.rgba.assign(pay + nChain, pay + nChain + nRgba);
-    std::error_code ec;
+    // used: the last to go. Told to the disk once a day at most -- a write for every texture read otherwise.
     const auto now = fsys::file_time_type::clock::now();
-    fsys::last_write_time(path, now, ec);  // used: the last to go
-    note(key, b.size(), static_cast<i64>(now.time_since_epoch().count()));
+    const i64 ticks = static_cast<i64>(now.time_since_epoch().count());
+    if (usedBefore(key, ticks - std::chrono::duration_cast<fsys::file_time_type::duration>(std::chrono::hours(24)).count())) {
+        std::error_code ec;
+        fsys::last_write_time(path, now, ec);
+    }
+    note(key, b.size(), ticks);
     ++hits;
     return e;
 }

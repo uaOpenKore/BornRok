@@ -67,6 +67,7 @@ public:
     std::string pathOf(u64 key) const;
 
     std::atomic<u64> hits{0}, misses{0}, puts{0}, evicted{0};
+    std::atomic<u32> slowestMs{0};  // the slowest file read since it was last set to 0
 
 private:
     struct Rec {
@@ -75,6 +76,7 @@ private:
     };
     void scan();
     void note(u64 key, u64 size, i64 used);
+    bool usedBefore(u64 key, i64 ticks) const;  // or not known yet
     void forget(u64 key);
     void evictLocked();
 

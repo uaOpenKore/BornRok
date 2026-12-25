@@ -10845,6 +10845,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         if (!readyMap && prefetchFut_.valid() && prefetchName_ == base) {
             // Through the portal before its background prepare was done: wait for it (the rest of a load).
             const auto tw = std::chrono::steady_clock::now();
+            if (prefetchHurry_) prefetchHurry_->store(true);  // the model textures not in yet come after the map
             while (prefetchFut_.wait_for(std::chrono::milliseconds(15)) != std::future_status::ready) {
                 app.platform().keepAlive();  // the window alive and the loading screen moving meanwhile
                 if (!app.seamlessWarp())
@@ -11684,10 +11685,11 @@ void GameScene::updatePrefetch(Application& app) {
         const unsigned thr = deepPick ? 1u : 2u;
         prefetchDeepDepth_ = deepPick ? std::max(2, deepDepth) : 0;
         if (deepPick) deepNextT_ = time_ + 1e9;  // until this one is done
-        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_, thr, stop = prefetchStop_]() {
+        prefetchHurry_ = std::make_shared<std::atomic<bool>>(false);
+        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_, thr, stop = prefetchStop_, hurry = prefetchHurry_]() {
             prof::g_background = true;
             configureCurrentThread(ThreadRole::Background, "map prefetch");
-            return MapRenderer::prepare(*vfs, name, thr, /*healFiller=*/true, half, stop.get());  // 2 threads (S. 17.12: «долго»)
+            return MapRenderer::prepare(*vfs, name, thr, /*healFiller=*/true, half, stop.get(), hurry.get());  // 2 threads (S. 17.12: «долго»)
         });
         return;
     }
@@ -11705,10 +11707,11 @@ void GameScene::updatePrefetch(Application& app) {
     prefetchRss0_ = readProcessPrivateBytes();
     Vfs* vfs = &app.vfs();
     ++memEvents_;  // a footprint being measured now is not one map's alone
-    prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads, half = memHalf_, stop = prefetchStop_]() {
+    prefetchHurry_ = std::make_shared<std::atomic<bool>>(false);
+    prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads, half = memHalf_, stop = prefetchStop_, hurry = prefetchHurry_]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
         configureCurrentThread(ThreadRole::Background, "map prefetch");
-        return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true, half, stop.get());
+        return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true, half, stop.get(), hurry.get());
     });
 }
 

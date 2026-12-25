@@ -182,13 +182,15 @@ std::vector<u8> MapRenderer::lightmapChain(const Gnd& gnd, int& w, int& h) {
 }
 
 std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
-                                              bool healFiller, bool half, const std::atomic<bool>* stop) {
+                                              bool healFiller, bool half, const std::atomic<bool>* stop,
+                                              const std::atomic<bool>* hurry) {
     const auto stopped = [stop] { return stop && stop->load(std::memory_order_relaxed); };
     using LoadClock = std::chrono::steady_clock;
     const auto t0 = LoadClock::now();
     threads = std::max(1u, threads);
     prepstat::Stats pst;
     prepstat::Bind pbind(&pst);
+    texcache::global().slowestMs = 0;
     const u64 cacheHits0 = texcache::global().hits, cacheMiss0 = texcache::global().misses;
     // The filler is healed only on a map of the world sheet (one that can have neighbours beside it): a dungeon's
     // maze walls are topped with that same BLACK / BACKSIDE picture (in_sphinx1, moc_pryd01: S. 17.12 «нету стен у
@@ -326,7 +328,10 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     const double msCellLight = sec();
     buildSandMask(map, mapName.rfind("xmas", 0) == 0, p->sandCells, p->sandW, p->sandH);  // Lutie: xmas*
     const double msSand = sec();
-    p->models = ModelRenderer::prepareTextures(vfs, map, threads);
+    p->models = ModelRenderer::prepareTextures(vfs, map, threads, false, nullptr, hurry);
+    // the game waits for the rest: not at the lowest priority
+    std::optional<NormalPriorityScope> awaited;
+    if (hurry && hurry->load()) awaited.emplace();
     const double msModels = sec();
     if (stopped()) return nullptr;
     p->water = WaterRenderer::decodeFrames(vfs, p->map);
@@ -358,9 +363,9 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
                   all > 0.0 ? static_cast<int>((conv + ms(prepstat::Relief)) * 100.0 / all) : 0);
         const u64 hits = texcache::global().hits - cacheHits0, miss = texcache::global().misses - cacheMiss0;
         if (hits + miss > 0)
-            log::info("MapRenderer: '{}' textures from the disk cache: {} of {} (the rest converted and kept; cache {} MB "
-                      "in {} files)",
-                      mapName, hits, hits + miss, texcache::global().bytes() >> 20, texcache::global().files());
+            log::info("MapRenderer: '{}' textures from the disk cache (slowest read {} ms): {} of {} (the rest converted and "
+                      "kept; cache {} MB in {} files)",
+                      mapName, texcache::global().slowestMs.load(), hits, hits + miss, texcache::global().bytes() >> 20, texcache::global().files());
     }
     return p;
 }

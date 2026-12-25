@@ -147,3 +147,30 @@ TEST_CASE(texcache_remove_drops_file_and_bytes) {
     st.remove(99);  // unknown: nothing happens
     CHECK(st.get(2).has_value());
 }
+
+// S. 26.12: a read marks the file as used once a day, not each time.
+TEST_CASE(texcache_read_touches_an_old_file_only) {
+    namespace fsys = std::filesystem;
+    const fsys::path dir = fsys::temp_directory_path() / "uaro_texcache_touch";
+    fsys::remove_all(dir);
+    {
+        texcache::Entry e;
+        e.w = e.h = 4;
+        e.chain.assign(64, 7);
+        texcache::Store st;
+        st.open(dir.string(), 1u << 20, false);
+        CHECK(st.put(1, e));
+        CHECK(st.put(2, e));
+        const auto now = fsys::file_time_type::clock::now();
+        fsys::last_write_time(st.pathOf(1), now - std::chrono::hours(1));
+        fsys::last_write_time(st.pathOf(2), now - std::chrono::hours(48));
+    }
+    texcache::Store st;
+    st.open(dir.string(), 1u << 20, false);
+    const auto t1 = fsys::last_write_time(st.pathOf(1)), t2 = fsys::last_write_time(st.pathOf(2));
+    CHECK(st.get(1).has_value());
+    CHECK(st.get(2).has_value());
+    CHECK(fsys::last_write_time(st.pathOf(1)) == t1);
+    CHECK(fsys::last_write_time(st.pathOf(2)) > t2);
+    fsys::remove_all(dir);
+}

@@ -618,7 +618,7 @@ int Application::run(const AppConfig& cfg) {
                     if (ms(tPresent, tDone) >= 10.0) {
                         char b[64];
                         std::snprintf(b, sizeof(b), ", RAM %.0f MB", static_cast<double>(readProcessPrivateBytes()) / 1048576.0);
-                        gpu += " | " + render_.presentLine() + b;
+                        gpu += " | " + render_.presentLine(ms(tPresent, tDone)) + b;
                     }
                     // the longest parts between the marks (the sections of the update and the render), when either was long
                     if (std::max(ms(tUpd, tRender), ms(tRender, tPresent)) >= 10.0) {

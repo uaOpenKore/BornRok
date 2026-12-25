@@ -17,6 +17,7 @@
 
 #include "core/ClientFacts.hpp"
 #include "core/Log.hpp"
+#include "render/BgfxSteps.hpp"
 #include "render/Shader.hpp"
 #include "render/VulkanProbe.hpp"
 
@@ -62,9 +63,10 @@ struct BgfxLogCallback : public bgfx::CallbackI {
         while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = '\0';
         if (n > 0) log::info("bgfx: {}", buf);
     }
-    void profilerBegin(const char*, uint32_t, const char*, uint16_t) override {}
-    void profilerBeginLiteral(const char*, uint32_t, const char*, uint16_t) override {}
-    void profilerEnd() override {}
+    void profilerBegin(const char* name, uint32_t, const char*, uint16_t) override { steps.begin(name, false); }
+    void profilerBeginLiteral(const char* name, uint32_t, const char*, uint16_t) override { steps.begin(name, true); }
+    void profilerEnd() override { steps.end(); }
+    BgfxSteps steps;  // nothing comes in without BGFX_CONFIG_PROFILER (phones, consoles)
     // Shader program / pipeline cache (GL program binaries, the Vulkan pipeline cache, D3D12 PSOs):
     // bgfx hands us opaque blobs keyed by a hash; we keep them as files so the next session skips the
     // driver compile (the first-use hitches every session). Runs on bgfx's render thread; cacheDir_ is
@@ -914,7 +916,7 @@ void RenderDevice::gpuStats(double& gpuMs, double& vramMb) const {
     if (tex + rt > 0.0) vramMb = (tex + rt) / 1048576.0;
 }
 
-std::string RenderDevice::presentLine() const {
+std::string RenderDevice::presentLine(double frameMs) const {
     if (!inited_) return {};
     const bgfx::Stats* st = bgfx::getStats();
     if (!st || st->cpuTimerFreq <= 0) return {};
@@ -923,7 +925,8 @@ std::string RenderDevice::presentLine() const {
     std::snprintf(buf, sizeof(buf), "render thread %.1f ms, wait render %.1f, wait submit %.1f, gpu mem %.0f MB, textures %d",
                   toMs(st->cpuTimeEnd - st->cpuTimeBegin), toMs(st->waitRender), toMs(st->waitSubmit),
                   static_cast<double>(st->gpuMemoryUsed) / 1048576.0, static_cast<int>(st->numTextures));
-    return buf;
+    const std::string steps = g_bgfxCallback.steps.longest(frameMs + 5.0);
+    return (steps.empty() ? std::string() : "held by: " + steps + " | ") + buf;
 }
 
 std::string RenderDevice::gpuFrameLine() const {

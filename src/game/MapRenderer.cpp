@@ -17,6 +17,7 @@
 #include <limits>
 #include <optional>
 #include <thread>
+#include <utility>
 
 #include "app/Application.hpp"
 #include "core/simd/Kernels.hpp"
@@ -586,11 +587,10 @@ void MapRenderer::ensureCpuTextures(Application& app) {
 void MapRenderer::releaseCpuTextures() {
     if (cpuTexReleased_) return;
     usize bytes = 0;
-    for (auto& img : map_.textures) {
+    for (const auto& img : map_.textures)
         if (img) bytes += img->rgba.size();
-        img.reset();
-    }
-    std::vector<std::optional<Image>>().swap(map_.textures);  // the vector's own storage too
+    // on a thread of its own: giving 44 MB back held the game thread 675 ms once (S. 25.12 log, prt_fild07)
+    upscale::freeLater(std::exchange(map_.textures, {}));
     cpuTexReleased_ = true;
     log::info("MapRenderer: ground textures freed from RAM ({} MB; they stay in video memory)", bytes >> 20);
 }
@@ -758,20 +758,26 @@ void MapRenderer::loadExtras(Application& app) {
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         return;
     }
+    const auto msSince = [t0] {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
+    double loadMs = 0.0;
     extrasPending_ = false;
     deferExtras_ = false;
     grassLoaded_ = false;
     if (deferredGrass_ && deferredGrass_->ok && g_grassEnabled) {
         grass_.load(app, map_, water_.ready(), deferredGrass_.get());
         grassLoaded_ = true;
+        loadMs = msSince();
         if (groundBlended_) grass_.reground(map_.gnd);  // the seams moved the ground after the tufts were made
     } else if (deferredGrass_ && deferredGrass_->none && g_grassEnabled) {
         grassLoaded_ = true;
     }
     deferredGrass_.reset();
+    const double groundMs = msSince();
     syncGrass(app);
-    log::info("MapRenderer: '{}' grass in ({:.0f} ms)", map_.name,
-              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    log::info("MapRenderer: '{}' grass in ({:.0f} ms: load {:.0f}, on the seams' ground {:.0f}, the rest {:.0f})",
+              map_.name, msSince(), loadMs, groundMs - loadMs, msSince() - groundMs);
 }
 
 void MapRenderer::syncGrass(Application& app) {

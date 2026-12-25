@@ -18,6 +18,12 @@ vcpkg_extract_source_archive(
     android-mediacodec-api31.patch  # bgfx video_mediacodec.cpp: AHardwareBuffer_getId is API 31+, loaded by hand (we target 28)
     vk-shading-rate-query.patch  # bgfx master 480b3045 (#4236): no FSR properties in the chain without the extension (Android emulator / strict drivers abort)
 )
+# The PC builds time bgfx's own steps (texture creation, vkAllocateMemory, vkQueuePresent...): the hitch line of the
+# log names what held the render thread (render/BgfxSteps.hpp). A few hundred clock reads a frame.
+if((VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_UWP) OR VCPKG_TARGET_IS_LINUX OR VCPKG_TARGET_IS_OSX)
+  vcpkg_replace_string("${SOURCE_PATH}/bgfx/src/config.h" "define BGFX_CONFIG_PROFILER 0" "define BGFX_CONFIG_PROFILER 1")
+endif()
+
 # bimg's dependencies come from vcpkg through vcpkg-bgfx-deps.cmake. The shader toolchain
 # (glslang, spirv-*, tint) stays vendored: tint builds against SPIRV-Tools internals.
 # cgltf, dear-imgui, meshoptimizer and bgfx's stb only serve the viewers and examples, which are not built.

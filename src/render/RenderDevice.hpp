@@ -50,7 +50,8 @@ public:
     void gpuStats(double& gpuMs, double& vramMb) const;
     // The GPU time of the last frame bgfx measured, with its costliest views: "gpu 31.2 ms (0:28.1 4:1.2 2:0.5)";
     // empty when not measured. For the hitch line (S. 21.12: present freezes -- the game's work or an x2 tile?).
-    std::string presentLine() const;  // the render thread's part of the last frame (a long present)
+    // what the render thread did in the last `frameMs` ms (a long present), and bgfx's numbers of the frame before
+    std::string presentLine(double frameMs) const;
     std::string gpuFrameLine() const;
     static const char* rendererLabel(int code);
     void shutdown();

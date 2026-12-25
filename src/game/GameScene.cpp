@@ -30434,7 +30434,7 @@ void GameScene::render(Application& app) {
                 } else {
                     for (usize i = 0; i < skillShown; ++i) {
                         const net::HomSkill& s = homunSkills_[i];
-                        font.draw(sb, lx, sy, 0.85f, ui::color::kWinText, s.name);
+                        font.draw(sb, lx, sy, 0.85f, ui::color::kWinText, net::skillName(s.name));
                         const std::string lv = "Lv " + std::to_string(s.level);
                         font.draw(sb, hx + hw - 12.0f - font.width(lv, 0.85f), sy, 0.85f,
                                   ui::color::kWinTextDim, lv);

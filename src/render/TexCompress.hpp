@@ -8,6 +8,7 @@
 #include "core/BcEncode.hpp"
 #include "core/FrameProf.hpp"
 #include "core/PrepStats.hpp"
+#include "core/thread/FreeLater.hpp"
 #include "render/SamplerFilter.hpp"
 
 namespace uaro {
@@ -36,7 +37,7 @@ inline const bgfx::Memory* takeMemory(std::vector<u8>&& v) {
     auto* owned = new std::vector<u8>(std::move(v));
     return bgfx::makeRef(
         owned->data(), static_cast<u32>(owned->size()),
-        [](void*, void* user) { delete static_cast<std::vector<u8>*>(user); }, owned);
+        [](void*, void* user) { deleteVector(static_cast<std::vector<u8>*>(user)); }, owned);
 }
 
 inline bgfx::TextureFormat::Enum texFormatOf(u8 fmt) {

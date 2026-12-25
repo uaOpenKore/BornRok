@@ -18,6 +18,7 @@
 #include "app/Application.hpp"
 #include "core/FrameProf.hpp"
 #include "core/Log.hpp"
+#include "core/thread/FreeLater.hpp"
 #include "core/thread/ThreadRole.hpp"
 #include "render/SamplerFilter.hpp"  // g_grassEnabled / g_grassHeightFrac
 #include "render/BgfxCompat.hpp"
@@ -559,7 +560,7 @@ template <class T>
 const bgfx::Memory* ownedMemory(std::vector<T>&& v) {
     auto* held = new std::vector<T>(std::move(v));
     return bgfx::makeRef(held->data(), static_cast<u32>(held->size() * sizeof(T)),
-                         [](void*, void* user) { delete static_cast<std::vector<T>*>(user); }, held);
+                         [](void*, void* user) { deleteVector(static_cast<std::vector<T>*>(user)); }, held);
 }
 }  // namespace
 

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/BcEncode.hpp"
+#include "core/thread/FreeLater.hpp"
 #include "render/TexCompress.hpp"
 
 namespace uaro {
@@ -38,7 +39,7 @@ public:
     void begin(u16 w, u16 h, bool mips, u8 fmt, u64 flags, std::vector<u8>&& data) {
         reset();
         w_ = w, h_ = h, mips_ = mips, fmt_ = fmt, flags_ = flags;
-        data_ = std::make_shared<std::vector<u8>>(std::move(data));
+        data_ = std::shared_ptr<std::vector<u8>>(new std::vector<u8>(std::move(data)), deleteVector<u8>);
         active_ = true;
     }
     bool active() const { return active_; }

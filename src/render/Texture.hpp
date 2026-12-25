@@ -8,6 +8,7 @@
 #include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "core/Types.hpp"
+#include "core/thread/FreeLater.hpp"
 
 namespace uaro {
 
@@ -107,7 +108,7 @@ public:
         if (owned) {
             auto* px = new std::vector<u8>(std::move(*owned));
             mem = bgfx::makeRef(px->data(), static_cast<u32>(px->size()),
-                                [](void*, void* user) { delete static_cast<std::vector<u8>*>(user); }, px);
+                                [](void*, void* user) { deleteVector(static_cast<std::vector<u8>*>(user)); }, px);
         } else {
             mem = bgfx::copy(rgba8, static_cast<u32>(w) * h * 4);
         }

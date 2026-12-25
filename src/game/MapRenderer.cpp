@@ -22,6 +22,7 @@
 #include "app/Application.hpp"
 #include "core/simd/Kernels.hpp"
 #include "core/Log.hpp"
+#include "core/thread/FreeLater.hpp"
 #include "formats/ImageIO.hpp"
 #include "render/SamplerFilter.hpp"
 #include "render/Shader.hpp"
@@ -1201,7 +1202,7 @@ void MapRenderer::groundRefRelease(void*, void* user) {
 }
 
 namespace {
-void heapBytesRelease(void*, void* user) { delete static_cast<std::vector<u8>*>(user); }
+void heapBytesRelease(void*, void* user) { deleteVector(static_cast<std::vector<u8>*>(user)); }
 }  // namespace
 
 // the mesh bgfx may still read: its buffers move into the GroundRef (their memory stays where it is), ours let go

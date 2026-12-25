@@ -1134,6 +1134,8 @@ private:
     std::vector<MapStrFx> mapStrFx_;
     struct MapTorch { Vec3 pos; float halfSide = 1.0f; const char* name = ""; };  // RSW coloured torches
     std::vector<MapTorch> mapTorches_;
+    struct MapGlow { Vec3 pos; float corner = 3.0f, angle = 0.0f; const char* tex = ""; bool teal = false; };  // RSW glows
+    std::vector<MapGlow> mapGlows_;
     std::unordered_map<u32, std::string> names_;       // gid -> name (from ZC_ACK_REQNAME)
     std::unordered_map<u32, std::string> charNames_;   // char id -> name (0x194): forgers / brewers of items
     std::unordered_set<u32> charNameAsked_;            // char ids already asked for (0x00a2), once each

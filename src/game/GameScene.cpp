@@ -17470,6 +17470,7 @@ void GameScene::spawnMapEffects(Application& app) {
     const float hw = md.gnd.width() * 0.5f, hh = md.gnd.height() * 0.5f;
     mapStrFx_.clear();
     mapTorches_.clear();
+    mapGlows_.clear();
     ambientEmitters_.clear();
     ambientFx_.clear();
     footTracks_.clear();
@@ -17501,6 +17502,17 @@ void GameScene::spawnMapEffects(Application& app) {
             t.halfSide = (e.param[0] > 0.0f ? e.param[0] : 20.0f) * cfx::kWorldPerUnit * 0.70710678f;  // centre to corner
             t.name = e.id == 690 ? "torch_red" : e.id == 691 ? "torch_green" : "torch_violet";
             mapTorches_.push_back(t);
+            continue;
+        }
+        // The glows over lamps and crystals (Manuk, Splendide, Midgard camp, Nidhoggur's Nest; rbl MapGlow.js, S. 25.12)
+        if (e.id == 693 || e.id == 694 || e.id == 701 || e.id == 702) {
+            MapGlow g;
+            g.pos = {hw - e.pos[0] * 0.1f, -e.pos[1] * 0.1f, e.pos[2] * 0.1f + hh};
+            g.corner = (e.param[0] > 0.0f ? e.param[0] : 30.0f) * cfx::kWorldPerUnit;
+            g.angle = static_cast<float>(mapGlows_.size() * 137 % 360);  // each its own (the client's is random)
+            g.tex = e.id == 693 ? "glow01.bmp" : e.id == 694 ? "glow02.bmp" : e.id == 701 ? "glow11.bmp" : "glow12b .bmp";
+            g.teal = e.id == 701;
+            mapGlows_.push_back(g);
             continue;
         }
         // Known sprite effects (roBrowser EffectTable): id 47 = looping torch flame.
@@ -17543,6 +17555,7 @@ void GameScene::spawnMapEffects(Application& app) {
     if (!mapEffects_.empty())
         log::info("game: spawned {} map effect sprite(s)", mapEffects_.size());
     if (!mapTorches_.empty()) log::info("game: {} coloured torch(es)", mapTorches_.size());
+    if (!mapGlows_.empty()) log::info("game: {} map glow(s)", mapGlows_.size());
 
     // Dungeon light glows (#117 B): lift the RSW point lights (until now parsed but unused) into the
     // glow renderer. Same RSW->world mapping as the torches; colour 0..255 -> 0..1; the glow half-size
@@ -21619,6 +21632,31 @@ void GameScene::render(Application& app) {
                         q.abgr = cfx::packColor(l[0], l[1], l[2], 130);
                         cfxBatch_.add(q);
                     }
+                }
+                cfxBatch_.flush(pass);
+            }
+            if (!mapGlows_.empty()) {
+                // One texture on a square facing the camera: it turns 30 degrees and swells by a twentieth through 120
+                // degrees of a sine a second. The client adds it in five colours at alpha 50 of 255: their sum here
+                // (701: teal alone, at 250).
+                const float swell = 1.0f + 0.05f * static_cast<float>(std::sin(std::fmod(time_ * 120.0, 360.0) * 0.017453292519943295));
+                const float turned = static_cast<float>(std::fmod(time_ * 30.0, 360.0));
+                for (const MapGlow& g : mapGlows_) {
+                    cfx::Quad q;
+                    q.tex = fxTexture(app, g.tex);
+                    if (!q.tex) continue;
+                    static constexpr float kCorner[4] = {135.0f, 45.0f, 225.0f, 315.0f};  // left top, right top, left bottom, right bottom
+                    for (int c = 0; c < 4; ++c) {
+                        const float a = (kCorner[c] + g.angle + turned) * 0.017453293f;
+                        const float x = std::cos(a) * g.corner * swell, y = std::sin(a) * g.corner * swell;
+                        q.p[c] = {g.pos.x + pass.right.x * x + pass.up.x * y, g.pos.y + pass.right.y * x + pass.up.y * y,
+                                  g.pos.z + pass.right.z * x + pass.up.z * y};
+                        q.u[c] = (c & 1) ? 1.0f : 0.0f;
+                        q.v[c] = (c & 2) ? 1.0f : 0.0f;
+                    }
+                    q.clamp = true;
+                    q.abgr = g.teal ? cfx::packColor(50, 150, 150, 255) : cfx::packColor(124, 169, 144, 255);
+                    cfxBatch_.add(q);
                 }
                 cfxBatch_.flush(pass);
             }

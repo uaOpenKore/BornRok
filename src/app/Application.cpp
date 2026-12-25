@@ -1050,6 +1050,7 @@ void Application::loadConfig() {
     bool langInCfg = false;      // did the file pin a language? if not, auto-detect from the OS locale
     bool gamemodeInCfg = false;  // did the file pin a control mode? if not, auto-pick (touch on Android)
     bool fsrInCfg = false;       // did the file pin a render scale? if not, power-saver default on Android
+    bool fps30Seen = false;      // saved since the phones' default cap went from 25 to 30
     bool fpslimitInCfg = false;  // did the file pin an fps cap? if not, a lower default on Android
     // Конфиг собирается СЛИЯНИЕМ, по-ключу (S. 2026-09-10: "брать из контента, если НЕТ определения
     // в settings/game.cfg"). БАЗА — game.cfg, упакованный в контент (VFS data/game.cfg: внутри пака-zip
@@ -1136,6 +1137,7 @@ void Application::loadConfig() {
                 render_.setFrameLatency(frameLatency_);
             }
             else if (key == "fpslimit") { fpsLimit_ = std::clamp(static_cast<int>(v), 0, 240); fpslimitInCfg = true; }
+            else if (key == "fps30") fps30Seen = true;
             else if (key == "worldfilter") worldFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "objfilter") objFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "gamemode") { gameMode_ = std::clamp(static_cast<int>(v), 0, 2); gamemodeInCfg = true; }
@@ -1281,12 +1283,14 @@ void Application::loadConfig() {
     // (FSR upscales it) to cut GPU load/heat on phones. HDR/volumetric/godrays are already off by
     // default. The UI is drawn at native res so it stays crisp. Video settings can override. Persisted.
     if (!fsrInCfg) {
-        fsr_ = 0.5f;  // "Performance" render-scale preset (S.: "дефолтный рендер ставь на перфоманс")
-        log::info("video: first run on Android -> Performance render scale {}", fsr_);
+        fsr_ = 0.77f;  // "Quality" render-scale preset (S. 25.12; "Performance" before). Not applied: see setFsr
+        log::info("video: first run on Android -> Quality render scale {}", fsr_);
     }
-    if (!fpslimitInCfg) {
-        fpsLimit_ = 25;  // lower fps cap on Android to cut heat/battery (S.: "по дефолту 25 кадров")
-        log::info("video: first run on Android -> fps cap {}", fpsLimit_);
+    // A lower fps cap on Android to cut heat/battery: 30 (S. 25.12: "поднимем фпс с 25 до 30"). A saved 25 is the old
+    // default and goes up once; picked again in Settings it stays (the file then has the fps30 key).
+    if (!fpslimitInCfg || (fpsLimit_ == 25 && !fps30Seen)) {
+        fpsLimit_ = 30;
+        log::info("video: Android default fps cap {}", fpsLimit_);
     }
 #endif
     // Switch under L4T and other ARM64 Linux boards (S. 2026-11-19): 4 slow cores and ~4 GB of memory
@@ -1434,6 +1438,7 @@ void Application::saveConfig() const {
         << "refresh " << refreshHz_ << "\n"
         << "latency " << frameLatency_ << "\n"
         << "fpslimit " << fpsLimit_ << "\n"
+        << "fps30 1\n"
         << "worldfilter " << worldFilter_ << "\n"
         << "objfilter " << objFilter_ << "\n"
         << "gamemode " << gameMode_ << "\n"

@@ -2750,7 +2750,13 @@ void GameScene::onEnter(Application& app) {
     if (app.gameMode() == 2 || app.touchMode()) chatCollapsed_ = true;  // GamePad/Touch: chat collapsed by default (S.)
 
     drawLoadingOverlay(app);        // show "Loading, please wait" before the blocking map load
+    const auto loadT0 = std::chrono::steady_clock::now();
     loadMapResponsive(app, mapBase_);  // visuals are best-effort; the link can work regardless
+    // the map's buffers and textures go to the GPU, then the world's render targets one a frame, while the loading
+    // screen is up: together they held the first frame of the world (S. 25.12 log)
+    const auto loadFor = [&loadT0] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - loadT0).count(); };
+    drawLoadingOverlay(app, loadFor());
+    for (int i = 0; i < 4 && app.render().prepareWorldTarget(); ++i) drawLoadingOverlay(app, loadFor());
     applySkyColor(app);             // background from the map's RSW light (light outdoors, dark in dungeons)
     spawnMapEffects(app);           // torch flames etc. from the map's RSW effects
     playerLookPending_.clear();

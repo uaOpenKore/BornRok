@@ -1049,6 +1049,23 @@ std::string RenderDevice::statsLine() const {
     return line;
 }
 
+bool RenderDevice::prepareWorldTarget() {
+    if (!inited_ || width_ <= 0 || height_ <= 0) return false;
+    // as beginFrame makes them
+    if ((upscaling() || supersampling()) && postReady_ && bgfx::isValid(fsrFb_) && (fsrW_ != sceneW_ || fsrH_ != sceneH_)) {
+        createFsrTargets();
+        return bgfx::isValid(fsrFb_);
+    }
+    if (waterReflect_ >= 2) {
+        const int w = std::max(1, static_cast<int>(width_ * kReflectScale)), h = std::max(1, static_cast<int>(height_ * kReflectScale));
+        if (!bgfx::isValid(reflectFb_) || reflectW_ != w || reflectH_ != h) {
+            createReflectTarget();
+            return bgfx::isValid(reflectFb_);
+        }
+    }
+    return false;
+}
+
 void RenderDevice::beginFrame() {
     if (fsrActive()) {
         // 3D-only render-scale: view 0 (3D) draws into the off-screen scene target at the scaled

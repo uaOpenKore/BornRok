@@ -185,6 +185,9 @@ public:
     // whether the frame is the 3D world; render-scale is suppressed otherwise. HDR/grade are unaffected
     // (their off-screen is native-sized, so the native UI rect matches). Default false = safe (native).
     void setWorldScene(bool v) { worldScene_ = v; }
+    // Makes one of the targets the 3D world will want and does not have yet; false when none is left. Called behind the
+    // loading screen, a frame apart: all at once they held the first frame of the world (S. 25.12 log: 50-66 ms).
+    bool prepareWorldTarget();
 
 private:
     void createHdrTarget();   // (re)create the offscreen HDR framebuffer at the current render size

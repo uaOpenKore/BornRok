@@ -30312,7 +30312,7 @@ void GameScene::render(Application& app) {
                 for (int i = 0; i < mSkillN; ++i) {
                     const net::HomSkill& s = mercSkills_[static_cast<usize>(i)];
                     font.draw(sb, lx + 6.0f, ry, 0.85f, ui::color::kWinText,
-                              s.name + " Lv" + std::to_string(s.level));
+                              net::skillName(s.name) + " Lv" + std::to_string(s.level));
                     ry += 13.0f;
                 }
             }

@@ -1,5 +1,8 @@
 #include "game/WaterRenderer.hpp"
 
+#include "render/TexCompress.hpp"
+
+#include <cstring>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -79,7 +82,178 @@ std::vector<Image> WaterRenderer::decodeFrames(const Vfs& vfs, const MapData& ma
     return out;
 }
 
-bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image>* pre) {
+std::shared_ptr<WaterRenderer::Mesh> WaterRenderer::buildMesh(const MapData& map) {
+    // Water plane Y uses the same -h*0.1 world convention as the ground/models, so it
+    // sits in one Y space with the terrain. Span the whole map in X/Z.
+    const float waterY = -map.rsw.water().level * 0.1f;
+    const u32 W = map.gnd.width(), H = map.gnd.height();
+    if (W == 0 || H == 0 || map.ground.vertices.empty()) {
+        return nullptr;
+    }
+    // Build the water surface PER CELL, exactly like roBrowser (Ground.js compile): a cell gets a
+    // water quad only when it has a top face AND at least one corner dips below the water plane
+    // (height > level - waveHeight in RO's raw height units -> the ground there sits under the
+    // surface). This replaces the old single map-wide quad + terrain min/max cull, which could only
+    // flood or hide the whole map and so missed canal maps where water fills just the sunken
+    // channels (ptr_sewb1 — S.: "в каналах должна быть вода"). Indoor maps whose leftover water.level
+    // is under every floor produce no qualifying cells, so they stay dry with no special-case.
+    const auto& cubes = map.gnd.cubes();
+    if (cubes.size() < static_cast<usize>(W) * H) {
+        return nullptr;
+    }
+    const float level = map.rsw.water().level;
+    const float threshold = level - map.rsw.water().waveHeight;  // corner above this => underwater
+    auto urepeat = [](u32 a) { return static_cast<float>(a % 5) / 5.0f; };  // texture tiles every 5 cells
+    auto out = std::make_shared<Mesh>();
+    std::vector<WVertex> verts;
+    std::vector<u32> idx;
+    // Diagnostics (S.: canal water not appearing) -- the GND height range vs the water level tells us
+    // at a glance whether ANY cell is underwater and whether the height sign is what we expect.
+    float minH = 1e9f, maxH = -1e9f;
+    u32 topCells = 0, underCells = 0;
+    std::vector<u8> wet(static_cast<usize>(W) * H, 0);  // cells that got a water quad
+    for (u32 y = 0; y < H; ++y) {
+        for (u32 x = 0; x < W; ++x) {
+            const GndCube& c = cubes[x + y * W];
+            for (int k = 0; k < 4; ++k) { minH = std::min(minH, c.height[k]); maxH = std::max(maxH, c.height[k]); }
+            const bool under = c.height[0] > threshold || c.height[1] > threshold ||
+                               c.height[2] > threshold || c.height[3] > threshold;
+            if (under) ++underCells;
+            if (c.tileUp < 0) continue;  // no top surface -> no water (roBrowser gates on tile_up)
+            ++topCells;
+            if (!under) continue;  // this cell's ground stays above the water plane
+            wet[x + y * W] = 1;
+            out->quadCell.push_back(x + y * W);
+            // Mirror X exactly like GroundMesh (xm = W - x) -- it bakes an X flip into the terrain for
+            // the original client's handedness. The old map-wide quad spanned 0..W symmetrically so the
+            // flip didn't matter, but a PER-CELL quad must sit on the mirrored cell or it lands on the
+            // dry walkway (mirror image of the channel) and is hidden under the terrain (S.: no canal water).
+            const float x0 = static_cast<float>(W - x), x1 = static_cast<float>(W - (x + 1));
+            const float z0 = static_cast<float>(y), z1 = z0 + 1.0f;
+            const float u0 = urepeat(x);
+            float u1 = urepeat(x + 1);
+            if (u1 == 0.0f) u1 = 1.0f;  // ||1 wrap so a quad ending on a 5-cell boundary spans a full tile
+            const float v0 = urepeat(y);
+            float v1 = urepeat(y + 1);
+            if (v1 == 0.0f) v1 = 1.0f;
+            const u32 b = static_cast<u32>(verts.size());
+            verts.push_back({x0, waterY, z0, u0, v0, 0xffffffffu});
+            verts.push_back({x1, waterY, z0, u1, v0, 0xffffffffu});
+            verts.push_back({x1, waterY, z1, u1, v1, 0xffffffffu});
+            verts.push_back({x0, waterY, z1, u0, v1, 0xffffffffu});
+            idx.push_back(b + 0); idx.push_back(b + 1); idx.push_back(b + 2);
+            idx.push_back(b + 0); idx.push_back(b + 2); idx.push_back(b + 3);
+        }
+    }
+    // Water by the map's edge goes on to the horizon (S. 15.12: «если вода у края, то её нужно продолжать до
+    // горизонта»): from the outermost water cell within kEdgeReach of an edge, a strip out to kHorizon cells past
+    // it, per column/row, and the corner squares where both sides go on. The ground in between (the healed rim)
+    // stands above the plane and hides it; so does a neighbour map's ground drawn beside us.
+    u32 edgeStrips = 0;
+    out->w = W;
+    out->h = H;
+    out->waterY = waterY;
+    out->cellIdx = static_cast<u32>(idx.size());
+    if (!verts.empty()) {
+        constexpr int kEdgeReach = 20;
+        constexpr float kHorizon = 150.0f;  // gnd cubes = 300 cells (S. 16.12: «до 300 клеток»; was 1000 = 2000)
+        const int iW = static_cast<int>(W), iH = static_cast<int>(H);
+        auto isWet = [&](int x, int y) { return wet[static_cast<usize>(x) + static_cast<usize>(y) * W] != 0; };
+        // a rectangle in cell space [cx0,cx1] x [cz0,cz1] (cx unmirrored), UVs continuous with the cells' tiling
+        // strips by the side they go out from (bits: 1 world z low, 2 z high, 4 world x high = cell x low, 8 world
+        // x low): drawn only where no other map lies beside that side (render's edgeBlock)
+        std::vector<std::pair<u8, std::vector<u32>>> groups;
+        auto groupIdx = [&](u8 mask) -> std::vector<u32>& {
+            for (auto& g : groups)
+                if (g.first == mask) return g.second;
+            groups.push_back({mask, {}});
+            return groups.back().second;
+        };
+        u8 cur = 0;
+        auto quad = [&](float cx0, float cx1, float cz0, float cz1) {
+            out->stripDefs.push_back({cx0, cx1, cz0, cz1, cur});
+            const float wx0 = static_cast<float>(W) - cx0, wx1 = static_cast<float>(W) - cx1;
+            const u32 b = static_cast<u32>(verts.size());
+            verts.push_back({wx0, waterY, cz0, cx0 / 5.0f, cz0 / 5.0f, 0xffffffffu});
+            verts.push_back({wx1, waterY, cz0, cx1 / 5.0f, cz0 / 5.0f, 0xffffffffu});
+            verts.push_back({wx1, waterY, cz1, cx1 / 5.0f, cz1 / 5.0f, 0xffffffffu});
+            verts.push_back({wx0, waterY, cz1, cx0 / 5.0f, cz1 / 5.0f, 0xffffffffu});
+            std::vector<u32>& gi = groupIdx(cur);
+            gi.push_back(b + 0); gi.push_back(b + 1); gi.push_back(b + 2);
+            gi.push_back(b + 0); gi.push_back(b + 2); gi.push_back(b + 3);
+            ++edgeStrips;
+        };
+        bool low0 = false, lowW = false, highW = false, high0 = false;  // corner flags: (x side, z side)
+        bool zLo0 = false, zLoW = false, zHi0 = false, zHiW = false;
+        for (int x = 0; x < iW; ++x) {
+            for (int y = 0; y < std::min(kEdgeReach, iH); ++y)
+                if (isWet(x, y)) {
+                    out->edgeCells[0].push_back(static_cast<u32>(x));
+                    cur = 1;
+                    quad(static_cast<float>(x), static_cast<float>(x + 1), -kHorizon, static_cast<float>(y));
+                    if (x == 0) zLo0 = true;
+                    if (x == iW - 1) zLoW = true;
+                    break;
+                }
+            for (int y = iH - 1; y >= std::max(0, iH - kEdgeReach); --y)
+                if (isWet(x, y)) {
+                    out->edgeCells[1].push_back(static_cast<u32>(x));
+                    cur = 2;
+                    quad(static_cast<float>(x), static_cast<float>(x + 1), static_cast<float>(y + 1), iH + kHorizon);
+                    if (x == 0) zHi0 = true;
+                    if (x == iW - 1) zHiW = true;
+                    break;
+                }
+        }
+        for (int y = 0; y < iH; ++y) {
+            for (int x = 0; x < std::min(kEdgeReach, iW); ++x)
+                if (isWet(x, y)) {
+                    out->edgeCells[2].push_back(static_cast<u32>(y));
+                    cur = 4;
+                    quad(-kHorizon, static_cast<float>(x), static_cast<float>(y), static_cast<float>(y + 1));
+                    if (y == 0) low0 = true;
+                    if (y == iH - 1) high0 = true;
+                    break;
+                }
+            for (int x = iW - 1; x >= std::max(0, iW - kEdgeReach); --x)
+                if (isWet(x, y)) {
+                    out->edgeCells[3].push_back(static_cast<u32>(y));
+                    cur = 8;
+                    quad(static_cast<float>(x + 1), iW + kHorizon, static_cast<float>(y), static_cast<float>(y + 1));
+                    if (y == 0) lowW = true;
+                    if (y == iH - 1) highW = true;
+                    break;
+                }
+        }
+        // the corners: open water past both edges there
+        if (zLo0 && low0) { cur = 1 | 4; quad(-kHorizon, 0.0f, -kHorizon, 0.0f); }
+        if (zLoW && lowW) { cur = 1 | 8; quad(static_cast<float>(iW), iW + kHorizon, -kHorizon, 0.0f); }
+        if (zHi0 && high0) { cur = 2 | 4; quad(-kHorizon, 0.0f, static_cast<float>(iH), iH + kHorizon); }
+        if (zHiW && highW) { cur = 2 | 8; quad(static_cast<float>(iW), iW + kHorizon, static_cast<float>(iH), iH + kHorizon); }
+        out->cellIdx = static_cast<u32>(idx.size());
+        for (auto& [mask, gi] : groups) {
+            out->strips.push_back({mask, static_cast<u32>(idx.size()), static_cast<u32>(gi.size())});
+            idx.insert(idx.end(), gi.begin(), gi.end());
+        }
+    }
+    if (verts.empty()) {
+        // underCells>0 but no quads => the underwater cells lack a top tile (channel bottom is an RSM
+        // model, not GND). underCells==0 with maxH<=level => nothing dips below; if maxH is well above
+        // level the sign/scale would be wrong (it isn't -- see below), so this is genuinely a dry GND.
+        log::info("WaterRenderer: no water. level={} threshold={} GND height range [{}..{}] "
+                  "underwaterCells={} cellsWithTopTile={}",
+                  level, threshold, minH, maxH, underCells, topCells);
+        return out;  // empty: worked out, load() does not look again
+    }
+    out->edgeStrips = edgeStrips;
+    out->wet = std::move(wet);
+    out->idx = std::move(idx);
+    out->vb.resize(verts.size() * sizeof(WVertex));
+    std::memcpy(out->vb.data(), verts.data(), out->vb.size());
+    return out;
+}
+
+bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image>* pre, std::shared_ptr<Mesh> mesh) {
     // Pair fs_sprite3d with vs_sprite3d, NOT vs_model: vs_model emits v_wnormal/v_wtangent varyings
     // that fs_sprite3d doesn't read, so that program fails to LINK on strict backends (DX11) and the
     // water silently vanished (S. log: "createProgram vs_model+fs_sprite3d FAILED (dx11)"). vs_sprite3d
@@ -111,178 +285,23 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         return false;
     }
 
-    // Water plane Y uses the same -h*0.1 world convention as the ground/models, so it
-    // sits in one Y space with the terrain. Span the whole map in X/Z.
-    const float waterY = -map.rsw.water().level * 0.1f;
-    const u32 W = map.gnd.width(), H = map.gnd.height();
-    if (W == 0 || H == 0 || map.ground.vertices.empty()) {
+    if (!mesh) mesh = buildMesh(map);
+    if (!mesh || mesh->vb.empty()) {
         release_program(program_);
         program_ = BGFX_INVALID_HANDLE;
         return false;
     }
-    // Build the water surface PER CELL, exactly like roBrowser (Ground.js compile): a cell gets a
-    // water quad only when it has a top face AND at least one corner dips below the water plane
-    // (height > level - waveHeight in RO's raw height units -> the ground there sits under the
-    // surface). This replaces the old single map-wide quad + terrain min/max cull, which could only
-    // flood or hide the whole map and so missed canal maps where water fills just the sunken
-    // channels (ptr_sewb1 — S.: "в каналах должна быть вода"). Indoor maps whose leftover water.level
-    // is under every floor produce no qualifying cells, so they stay dry with no special-case.
-    const auto& cubes = map.gnd.cubes();
-    if (cubes.size() < static_cast<usize>(W) * H) {
-        release_program(program_);
-        program_ = BGFX_INVALID_HANDLE;
-        return false;
-    }
-    const float level = map.rsw.water().level;
-    const float threshold = level - map.rsw.water().waveHeight;  // corner above this => underwater
-    auto urepeat = [](u32 a) { return static_cast<float>(a % 5) / 5.0f; };  // texture tiles every 5 cells
-    std::vector<WVertex> verts;
-    std::vector<u32> idx;
-    // Diagnostics (S.: canal water not appearing) -- the GND height range vs the water level tells us
-    // at a glance whether ANY cell is underwater and whether the height sign is what we expect.
-    float minH = 1e9f, maxH = -1e9f;
-    u32 topCells = 0, underCells = 0;
-    std::vector<u8> wet(static_cast<usize>(W) * H, 0);  // cells that got a water quad
-    for (u32 y = 0; y < H; ++y) {
-        for (u32 x = 0; x < W; ++x) {
-            const GndCube& c = cubes[x + y * W];
-            for (int k = 0; k < 4; ++k) { minH = std::min(minH, c.height[k]); maxH = std::max(maxH, c.height[k]); }
-            const bool under = c.height[0] > threshold || c.height[1] > threshold ||
-                               c.height[2] > threshold || c.height[3] > threshold;
-            if (under) ++underCells;
-            if (c.tileUp < 0) continue;  // no top surface -> no water (roBrowser gates on tile_up)
-            ++topCells;
-            if (!under) continue;  // this cell's ground stays above the water plane
-            wet[x + y * W] = 1;
-            quadCell_.push_back(x + y * W);
-            // Mirror X exactly like GroundMesh (xm = W - x) -- it bakes an X flip into the terrain for
-            // the original client's handedness. The old map-wide quad spanned 0..W symmetrically so the
-            // flip didn't matter, but a PER-CELL quad must sit on the mirrored cell or it lands on the
-            // dry walkway (mirror image of the channel) and is hidden under the terrain (S.: no canal water).
-            const float x0 = static_cast<float>(W - x), x1 = static_cast<float>(W - (x + 1));
-            const float z0 = static_cast<float>(y), z1 = z0 + 1.0f;
-            const float u0 = urepeat(x);
-            float u1 = urepeat(x + 1);
-            if (u1 == 0.0f) u1 = 1.0f;  // ||1 wrap so a quad ending on a 5-cell boundary spans a full tile
-            const float v0 = urepeat(y);
-            float v1 = urepeat(y + 1);
-            if (v1 == 0.0f) v1 = 1.0f;
-            const u32 b = static_cast<u32>(verts.size());
-            verts.push_back({x0, waterY, z0, u0, v0, 0xffffffffu});
-            verts.push_back({x1, waterY, z0, u1, v0, 0xffffffffu});
-            verts.push_back({x1, waterY, z1, u1, v1, 0xffffffffu});
-            verts.push_back({x0, waterY, z1, u0, v1, 0xffffffffu});
-            idx.push_back(b + 0); idx.push_back(b + 1); idx.push_back(b + 2);
-            idx.push_back(b + 0); idx.push_back(b + 2); idx.push_back(b + 3);
-        }
-    }
-    // Water by the map's edge goes on to the horizon (S. 15.12: «если вода у края, то её нужно продолжать до
-    // горизонта»): from the outermost water cell within kEdgeReach of an edge, a strip out to kHorizon cells past
-    // it, per column/row, and the corner squares where both sides go on. The ground in between (the healed rim)
-    // stands above the plane and hides it; so does a neighbour map's ground drawn beside us.
-    u32 edgeStrips = 0;
-    strips_.clear();
-    for (auto& e : edgeCells_) e.clear();
-    stripDefs_.clear();
-    w_ = W;
-    h_ = H;
-    waterY_ = waterY;
-    wet_ = wet;
-    cellIdx_ = static_cast<u32>(idx.size());
-    if (!verts.empty()) {
-        constexpr int kEdgeReach = 20;
-        constexpr float kHorizon = 150.0f;  // gnd cubes = 300 cells (S. 16.12: «до 300 клеток»; was 1000 = 2000)
-        const int iW = static_cast<int>(W), iH = static_cast<int>(H);
-        auto isWet = [&](int x, int y) { return wet[static_cast<usize>(x) + static_cast<usize>(y) * W] != 0; };
-        // a rectangle in cell space [cx0,cx1] x [cz0,cz1] (cx unmirrored), UVs continuous with the cells' tiling
-        // strips by the side they go out from (bits: 1 world z low, 2 z high, 4 world x high = cell x low, 8 world
-        // x low): drawn only where no other map lies beside that side (render's edgeBlock)
-        std::vector<std::pair<u8, std::vector<u32>>> groups;
-        auto groupIdx = [&](u8 mask) -> std::vector<u32>& {
-            for (auto& g : groups)
-                if (g.first == mask) return g.second;
-            groups.push_back({mask, {}});
-            return groups.back().second;
-        };
-        u8 cur = 0;
-        auto quad = [&](float cx0, float cx1, float cz0, float cz1) {
-            stripDefs_.push_back({cx0, cx1, cz0, cz1, cur});
-            const float wx0 = static_cast<float>(W) - cx0, wx1 = static_cast<float>(W) - cx1;
-            const u32 b = static_cast<u32>(verts.size());
-            verts.push_back({wx0, waterY, cz0, cx0 / 5.0f, cz0 / 5.0f, 0xffffffffu});
-            verts.push_back({wx1, waterY, cz0, cx1 / 5.0f, cz0 / 5.0f, 0xffffffffu});
-            verts.push_back({wx1, waterY, cz1, cx1 / 5.0f, cz1 / 5.0f, 0xffffffffu});
-            verts.push_back({wx0, waterY, cz1, cx0 / 5.0f, cz1 / 5.0f, 0xffffffffu});
-            std::vector<u32>& gi = groupIdx(cur);
-            gi.push_back(b + 0); gi.push_back(b + 1); gi.push_back(b + 2);
-            gi.push_back(b + 0); gi.push_back(b + 2); gi.push_back(b + 3);
-            ++edgeStrips;
-        };
-        bool low0 = false, lowW = false, highW = false, high0 = false;  // corner flags: (x side, z side)
-        bool zLo0 = false, zLoW = false, zHi0 = false, zHiW = false;
-        for (int x = 0; x < iW; ++x) {
-            for (int y = 0; y < std::min(kEdgeReach, iH); ++y)
-                if (isWet(x, y)) {
-                    edgeCells_[0].push_back(static_cast<u32>(x));
-                    cur = 1;
-                    quad(static_cast<float>(x), static_cast<float>(x + 1), -kHorizon, static_cast<float>(y));
-                    if (x == 0) zLo0 = true;
-                    if (x == iW - 1) zLoW = true;
-                    break;
-                }
-            for (int y = iH - 1; y >= std::max(0, iH - kEdgeReach); --y)
-                if (isWet(x, y)) {
-                    edgeCells_[1].push_back(static_cast<u32>(x));
-                    cur = 2;
-                    quad(static_cast<float>(x), static_cast<float>(x + 1), static_cast<float>(y + 1), iH + kHorizon);
-                    if (x == 0) zHi0 = true;
-                    if (x == iW - 1) zHiW = true;
-                    break;
-                }
-        }
-        for (int y = 0; y < iH; ++y) {
-            for (int x = 0; x < std::min(kEdgeReach, iW); ++x)
-                if (isWet(x, y)) {
-                    edgeCells_[2].push_back(static_cast<u32>(y));
-                    cur = 4;
-                    quad(-kHorizon, static_cast<float>(x), static_cast<float>(y), static_cast<float>(y + 1));
-                    if (y == 0) low0 = true;
-                    if (y == iH - 1) high0 = true;
-                    break;
-                }
-            for (int x = iW - 1; x >= std::max(0, iW - kEdgeReach); --x)
-                if (isWet(x, y)) {
-                    edgeCells_[3].push_back(static_cast<u32>(y));
-                    cur = 8;
-                    quad(static_cast<float>(x + 1), iW + kHorizon, static_cast<float>(y), static_cast<float>(y + 1));
-                    if (y == 0) lowW = true;
-                    if (y == iH - 1) highW = true;
-                    break;
-                }
-        }
-        // the corners: open water past both edges there
-        if (zLo0 && low0) { cur = 1 | 4; quad(-kHorizon, 0.0f, -kHorizon, 0.0f); }
-        if (zLoW && lowW) { cur = 1 | 8; quad(static_cast<float>(iW), iW + kHorizon, -kHorizon, 0.0f); }
-        if (zHi0 && high0) { cur = 2 | 4; quad(-kHorizon, 0.0f, static_cast<float>(iH), iH + kHorizon); }
-        if (zHiW && highW) { cur = 2 | 8; quad(static_cast<float>(iW), iW + kHorizon, static_cast<float>(iH), iH + kHorizon); }
-        cellIdx_ = static_cast<u32>(idx.size());
-        for (auto& [mask, gi] : groups) {
-            strips_.push_back({mask, static_cast<u32>(idx.size()), static_cast<u32>(gi.size())});
-            idx.insert(idx.end(), gi.begin(), gi.end());
-        }
-    }
-    if (verts.empty()) {
-        // underCells>0 but no quads => the underwater cells lack a top tile (channel bottom is an RSM
-        // model, not GND). underCells==0 with maxH<=level => nothing dips below; if maxH is well above
-        // level the sign/scale would be wrong (it isn't -- see below), so this is genuinely a dry GND.
-        log::info("WaterRenderer: no water. level={} threshold={} GND height range [{}..{}] "
-                  "underwaterCells={} cellsWithTopTile={}",
-                  level, threshold, minH, maxH, underCells, topCells);
-        release_program(program_);
-        program_ = BGFX_INVALID_HANDLE;
-        return false;
-    }
-
+    const float waterY = waterY_ = mesh->waterY;
+    const u32 W = w_ = mesh->w, H = h_ = mesh->h;
+    const u32 edgeStrips = mesh->edgeStrips;
+    quadCell_ = std::move(mesh->quadCell);
+    strips_ = std::move(mesh->strips);
+    stripDefs_ = std::move(mesh->stripDefs);
+    edgeCells_ = std::move(mesh->edgeCells);
+    wet_ = std::move(mesh->wet);
+    cellIdx_ = mesh->cellIdx;
+    std::vector<u32> idx = std::move(mesh->idx);
+    const usize nVerts = mesh->vb.size() / sizeof(WVertex);
     lap("program+mesh");
     animSpeed_ = map.rsw.water().animSpeed > 0 ? map.rsw.water().animSpeed : 3;
     const int type = std::clamp(map.rsw.water().type, 0, 7);
@@ -336,7 +355,7 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
         .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
         .end();
     vbh_ = bgfx::createVertexBuffer(
-        bgfx::copy(verts.data(), static_cast<u32>(verts.size() * sizeof(WVertex))), layout);
+        takeMemory(std::move(mesh->vb)), layout);
     ibh_ = bgfx::createIndexBuffer(
         bgfx::copy(idx.data(), static_cast<u32>(idx.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
     idx0_ = std::move(idx);
@@ -349,10 +368,10 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     setStripBlocks({});  // to the horizon on every side until told where other maps lie
     lap("strips");
     if (lapAll >= 8.0)
-        log::info("WaterRenderer: load {:.1f} ms ({}; {}x{} cells, {} quads)", lapAll, laps, W, H, verts.size() / 4);
+        log::info("WaterRenderer: load {:.1f} ms ({}; {}x{} cells, {} quads)", lapAll, laps, W, H, nVerts / 4);
     log::info("WaterRenderer: type {} ({} frames) at y={}, {} water cells on {}x{} + {} strips to the horizon "
-              "(level={} GND height [{}..{}])",
-              type, frames_.size(), waterY, verts.size() / 4 - edgeStrips, W, H, edgeStrips, level, minH, maxH);
+              "(level={})",
+              type, frames_.size(), waterY, nVerts / 4 - edgeStrips, W, H, edgeStrips, map.rsw.water().level);
     return true;
 }
 

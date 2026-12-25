@@ -996,6 +996,15 @@ private:
     void drawSkillParticles(const WorldSpritePass& pass);  // additive billboard pass over live particles
     std::vector<bgfx::TextureHandle> fxTextures_;     // registry; Particle.fxTex indexes this
     std::unordered_map<std::string, int> codedFxTex_;        // data/texture/effect/<name> -> registry index
+    enum class FxTexState : u8 { Ready, Loading, Missing, BuiltInGlow };
+    std::vector<FxTexState> fxTexState_;              // parallel to fxTextures_
+    struct CodedFxLoad {
+        std::string name;
+        int idx = 0;
+        std::future<std::optional<Image>> img;
+    };
+    std::vector<CodedFxLoad> codedFxLoads_;           // read + decoded on workers
+    void pumpCodedFxTextures();
     // Load a plain GRF effect texture (e.g. ring_yellow.tga) into fxTextures_ for Particle.fxTex.
     int codedFxTexId(Application& app, const char* effName, bool flipV = false, bool cornerKey = false);
     // Ambient map effects (#32): RSW effect emitters with a CODED look (no .str) — 44 = chimney
@@ -1386,6 +1395,14 @@ private:
     ui::UiImage dmgDigit_[10];
     ui::UiImage dmgMiss_, dmgCritTxt_, dmgBurst_, dmgLucky_;
     bool dmgDigitsTried_ = false;
+    // The damage sprites: read + decoded on a worker, uploaded when ready (called every frame until then)
+    struct DmgSheet {
+        ui::UiImage* out = nullptr;
+        Image img;
+        int w = 0, h = 0;
+        u64 src = 0;
+    };
+    std::future<std::vector<DmgSheet>> dmgDigitsFut_;
     void loadDmgDigits(Application& app);
 
 

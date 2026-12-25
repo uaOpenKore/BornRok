@@ -48,6 +48,7 @@ struct MapPrep {
     float radius = 100.0f;
     std::shared_ptr<ModelTexPrep> models;
     std::vector<Image> water;   // the 32 water frames decoded (WaterRenderer::decodeFrames); empty = decode later
+    std::shared_ptr<WaterRenderer::Mesh> waterMesh;
     std::shared_ptr<GrassRenderer::Prepared> grass;  // the tufts + mesh (GrassRenderer::prepare); null/!ok = in finish
     double msRead = 0, msCpu = 0;  // timings for the log
     // Low video memory (S. 17.12: «что будет на видеокартах с маленькой памятью»): a neighbour's textures at half
@@ -205,6 +206,7 @@ private:
     bool extrasWaterDone_ = false;
     bool hasSea_ = false;  // hasSea()  // loadExtras: the water went in, the grass next call
     std::vector<Image> deferredWater_;
+    std::shared_ptr<WaterRenderer::Mesh> deferredWaterMesh_;
     std::shared_ptr<GrassRenderer::Prepared> deferredGrass_;
     bool grassLoaded_ = false;  // grass was loaded for this map (Grass on); off frees it
     bool ready_ = false;

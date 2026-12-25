@@ -2778,6 +2778,8 @@ void GameScene::onExit(Application& app) {
     playerLookPending_.clear();
     if (pcLookFut_.valid()) pcLookFut_.get();  // a look loading on the worker ends before the caches go
     cancelEffectTextures();  // none put into a texture of this scene after it is gone
+    codedFxLoads_.clear();   // waits for the reads running, as does the next one
+    dmgDigitsFut_ = {};
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
     warps_.clear();
     groundUnits_.clear();
@@ -3003,6 +3005,8 @@ void GameScene::destroySpritePass() {
             bgfx::destroy(t);
         }
     fxTextures_.clear();
+    fxTexState_.clear();
+    codedFxTex_.clear();
     spriteProg_ = BGFX_INVALID_HANDLE;
     spriteLitProg_ = BGFX_INVALID_HANDLE;
     spriteNrmSampler_ = BGFX_INVALID_HANDLE;
@@ -5123,8 +5127,11 @@ void GameScene::loadPcLook(Application& app, u32 gid, MapActor& a, bool riding) 
     // One lock over the check and the load: a worker taking the caches in between would hold this frame up
     std::unique_lock<std::recursive_mutex> caches(CharacterActor::cacheMutex(), std::try_to_lock);
     if (caches.owns_lock() && CharacterActor::lookCached(j.key)) {  // composed before: instant
-        a.sprite.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
-                      j.clothColor);
+        CharacterActor look;
+        look.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
+                  j.clothColor);
+        look.takesPlaceOf(std::move(a.sprite));
+        a.sprite = std::move(look);
         a.lookPending.clear();
         return;
     }
@@ -5145,8 +5152,11 @@ void GameScene::reloadPlayerLook(Application& app) {
     // One lock over the check and the load: a worker taking the caches in between would hold this frame up
     std::unique_lock<std::recursive_mutex> caches(CharacterActor::cacheMutex(), std::try_to_lock);
     if (caches.owns_lock() && CharacterActor::lookCached(j.key)) {  // composed before: instant
-        player_.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
-                     j.clothColor);
+        CharacterActor look;
+        look.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
+                  j.clothColor);
+        look.takesPlaceOf(std::move(player_));
+        player_ = std::move(look);
         playerLookPending_.clear();
         return;
     }
@@ -5164,14 +5174,14 @@ void GameScene::pumpPcLooks(Application& app) {
         if (d.job.gid == app.session().accountId) {
             if (playerLookPending_ == d.job.key) {
                 if (d.actor.ready()) {  // else the old one stays
-                    d.actor.takesPlaceOf(player_);
+                    d.actor.takesPlaceOf(std::move(player_));
                     player_ = std::move(d.actor);
                 }
                 playerLookPending_.clear();
             }
         } else if (it != actors_.end() && it->second.lookPending == d.job.key) {
             MapActor& a = it->second;
-            d.actor.takesPlaceOf(a.sprite);
+            d.actor.takesPlaceOf(std::move(a.sprite));
             a.sprite = std::move(d.actor);
             a.lookPending.clear();
             a.spriteTried = a.sprite.ready();
@@ -5192,6 +5202,7 @@ void GameScene::pumpPcLooks(Application& app) {
         PcLookDone d;
         d.actor.load(*vfs, j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
                      j.clothColor);
+        d.actor.warmGround();
         d.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         d.job = std::move(j);
         return d;
@@ -13130,57 +13141,82 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
 }
 
 void GameScene::loadDmgDigits(Application& app) {
-    if (dmgDigitsTried_) return;
-    dmgDigitsTried_ = true;
-    // data/sprite/이팩트/ : 숫자.spr (digits 0-9) + msg.spr (0 Miss / 2 Critical / 3 burst / 5 Lucky).
-    static const std::string kEff = "data/sprite/\xc0\xcc\xc6\xd1\xc6\xae/";
-    // The .spr-less WebP content pack authors at K× the 1k base (2k->2, 4k->4); shrink the digit/msg
-    // quad to the 1k logical size while uploading the full-res texture (same rule as the char sprites).
-    const std::string sq = app.spriteQuality();
-    const float kScale = (sq == "4k") ? 4.0f : (sq == "2k") ? 2.0f : 1.0f;
-    auto loadFrame = [&](const std::string& file, int frame, ui::UiImage& out) {
-        if (auto bytes = app.vfs().read(kEff + file)) {  // classic <name>.spr
-            if (auto spr = Sprite::parse(*bytes)) {
-                const auto& frames = spr->indexedFrames();
-                if (frame >= 0 && static_cast<usize>(frame) < frames.size()) {
-                    const SprFrame& fr = frames[static_cast<usize>(frame)];
-                    std::vector<u8> rgba = spr->indexedToRgba(static_cast<usize>(frame));
-                    if (fr.width && fr.height && !rgba.empty()) {
-                        out.w = static_cast<int>(fr.width);
-                        out.h = static_cast<int>(fr.height);
-                        out.tex.createUp(fr.width, fr.height, rgba.data(), /*smooth=*/true,
-                                         upscale::sourceId("spr:" + file + "#" + std::to_string(frame)), upscale::kPrioFx);
-                        return;
-                    }
+    if (!dmgDigitsTried_) {
+        dmgDigitsTried_ = true;
+        // data/sprite/이팩트/ : 숫자.spr (digits 0-9) + msg.spr (0 Miss / 2 Critical / 3 burst / 5 Lucky).
+        // The .spr-less WebP content pack authors at K× the 1k base (2k->2, 4k->4); shrink the digit/msg
+        // quad to the 1k logical size while uploading the full-res texture (same rule as the char sprites).
+        const std::string quality = app.spriteQuality();
+        const float kScale = (quality == "4k") ? 4.0f : (quality == "2k") ? 2.0f : 1.0f;
+        struct Want {
+            const char* file;
+            int frame;
+            ui::UiImage* out;
+        };
+        std::vector<Want> wants;
+        for (int i = 0; i < 10; ++i) wants.push_back({"\xbc\xfd\xc0\xda.spr", i, &dmgDigit_[i]});  // 숫자.spr
+        wants.push_back({"msg.spr", 0, &dmgMiss_});     // "Miss"
+        wants.push_back({"msg.spr", 2, &dmgCritTxt_});  // "Critical !!"
+        wants.push_back({"msg.spr", 3, &dmgBurst_});    // red star burst (crit cloud)
+        wants.push_back({"msg.spr", 5, &dmgLucky_});    // "LUCKY!!"
+        dmgDigitsFut_ = std::async(std::launch::async, [vfs = &app.vfs(), kScale, wants = std::move(wants)] {
+            prof::g_background = true;  // not a frame's work
+            static const std::string kEff = "data/sprite/\xc0\xcc\xc6\xd1\xc6\xae/";
+            std::map<std::string, std::optional<Sprite>> sheets;  // classic <name>.spr
+            std::vector<DmgSheet> out;
+            for (const Want& w : wants) {
+                const std::string file = w.file;
+                auto it = sheets.find(file);
+                if (it == sheets.end()) {
+                    std::optional<Sprite> spr;
+                    if (auto bytes = vfs->read(kEff + file)) spr = Sprite::parse(*bytes);
+                    it = sheets.emplace(file, std::move(spr)).first;
                 }
+                const usize f = static_cast<usize>(w.frame);
+                DmgSheet d;
+                d.out = w.out;
+                if (it->second && f < it->second->indexedFrames().size()) {
+                    const SprFrame& fr = it->second->indexedFrames()[f];
+                    d.img.width = fr.width;
+                    d.img.height = fr.height;
+                    d.img.rgba = it->second->indexedToRgba(f);
+                    d.w = fr.width;
+                    d.h = fr.height;
+                    d.src = upscale::sourceId("spr:" + file + "#" + std::to_string(w.frame));
+                }
+                if (!d.img.valid()) {
+                    // No .spr (pack converted to WebP): <name>.png.d/<frame>.webp IS this frame's image (S. 2026-09-12:
+                    // "со спрайтами 2к нету цифр урона и миссов"), shown at the 1k logical size.
+                    const std::string dir =
+                        kEff + file.substr(0, file.rfind(".spr")) + ".png.d/" + std::to_string(w.frame);
+                    auto wb = vfs->readQuiet(dir + ".webp");
+                    if (!wb) wb = vfs->readQuiet(dir + ".png");
+                    if (!wb) continue;
+                    auto img = decodeImage(*wb);
+                    if (!img || !img->valid()) continue;
+                    d.w = std::max(1, static_cast<int>(static_cast<float>(img->width) / kScale));
+                    d.h = std::max(1, static_cast<int>(static_cast<float>(img->height) / kScale));
+                    d.src = upscale::sourceId("img:" + dir);
+                    d.img = std::move(*img);
+                }
+                out.push_back(std::move(d));
             }
-        }
-        // No .spr (pack converted to WebP): <name>.png.d/<frame>.webp IS this frame's image (S. 2026-09-12:
-        // "со спрайтами 2к нету цифр урона и миссов"). Load it directly + downscale to the 1k logical size.
-        std::string base = file;
-        if (auto d = base.rfind(".spr"); d != std::string::npos) base.erase(d);
-        const std::string dir = kEff + base + ".png.d/" + std::to_string(frame);
-        auto wb = app.vfs().readQuiet(dir + ".webp");
-        if (!wb) wb = app.vfs().readQuiet(dir + ".png");
-        if (!wb) return;
-        auto img = decodeImage(*wb);
-        if (!img || !img->valid()) return;
-        out.w = std::max(1, static_cast<int>(img->width / kScale));
-        out.h = std::max(1, static_cast<int>(img->height / kScale));
-        out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
-                       /*smooth=*/true, upscale::sourceId("img:" + dir), upscale::kPrioFx);
-    };
-    for (int i = 0; i < 10; ++i) loadFrame("\xbc\xfd\xc0\xda.spr", i, dmgDigit_[i]);  // 숫자.spr
-    loadFrame("msg.spr", 0, dmgMiss_);     // "Miss"
-    loadFrame("msg.spr", 2, dmgCritTxt_);  // "Critical !!"
-    loadFrame("msg.spr", 3, dmgBurst_);    // red star burst (crit cloud)
-    loadFrame("msg.spr", 5, dmgLucky_);    // "LUCKY!!"
+            return out;
+        });
+    }
+    if (!dmgDigitsFut_.valid() || dmgDigitsFut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    for (const DmgSheet& d : dmgDigitsFut_.get()) {
+        d.out->w = d.w;
+        d.out->h = d.h;
+        d.out->tex.createUp(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(),
+                            /*smooth=*/true, d.src, upscale::kPrioFx);
+    }
     // which of them came (S. 17.12: «у крита исчезла красная подложка»)
     int digits = 0;
     for (const auto& d : dmgDigit_) digits += d.valid() ? 1 : 0;
     log::info("game: damage sprites: digits {}/10, Miss {}, Critical {}, crit burst {} ({}x{}), Lucky {} (quality '{}')",
               digits, dmgMiss_.valid() ? "ok" : "MISSING", dmgCritTxt_.valid() ? "ok" : "MISSING",
-              dmgBurst_.valid() ? "ok" : "MISSING", dmgBurst_.w, dmgBurst_.h, dmgLucky_.valid() ? "ok" : "MISSING", sq);
+              dmgBurst_.valid() ? "ok" : "MISSING", dmgBurst_.w, dmgBurst_.h, dmgLucky_.valid() ? "ok" : "MISSING", app.spriteQuality());
 }
 
 // An unidentified item's label (S. 22.12 «неопределённые вещи должны подписываться как "неизвестное"»): "Unknown" in
@@ -13257,52 +13293,74 @@ const ui::UiImage* GameScene::statusIcon(Application& app, u16 si) {
 // shards erupting from the ground cell. (S.: "magnum break / гримтус не рисует шипы".)
 int GameScene::codedFxTexId(Application& app, const char* effName, bool flipV, bool cornerKey) {
     if (auto it = codedFxTex_.find(effName); it != codedFxTex_.end()) return it->second;
-    // alpha_center = the soft-glow PRIMITIVE. A PROPER alpha_center.webp (real alpha gradient) is used
-    // directly. But an older broken flattened re-export was a solid-white square (no alpha), which
-    // readPreferPng prefers over the real .tga -> every coded particle rendered as a hard WHITE SQUARE
-    // (S.: "белый/серый квадрат"). So: load it, and only if it came back OPAQUE (broken flatten, no
-    // alpha) fall back to -1 = the renderer's built-in soft radial glow. With alpha assets it uses the
-    // real texture. (S. 2026-08-09: "ассеты будут с альфаканалом".)
-    const bool isAlphaCenter = std::strcmp(effName, "alpha_center.tga") == 0;
-    int idx = -1;
-    if (auto bytes = app.vfs().readPreferPng(std::string("data/texture/effect/") + effName))
-        if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
-            // an opaque pack override: the original's alpha first (the corner key below guesses it)
-            restoreOverrideAlpha(*dec, std::string("data/texture/effect/") + effName, &app.vfs());
-            applyMagentaKey(*dec);  // RO effect .bmp (cross_old etc.) use a magenta transparent key (no-op on webp-with-alpha)
-            // ALWAYS corner-key, not just when the caller asked (S. 2026-11-13: ice/stone/폭발 etc. drew
-            // as big opaque SQUARES). applyCornerKey self-guards on hasTransparentPixels, so it acts ONLY
-            // on fully-opaque flattened re-exports (the webp effect pack baked the colour-key into an
-            // opaque background with a full alpha channel -> applyMagentaKey's magenta no-op left it a
-            // solid box). Real-alpha webp (any transparent pixel) is untouched. cornerKey is kept only to
-            // let a caller FORCE a tighter tolerance later; the default path now keys every opaque bg.
-            applyCornerKey(*dec);
-            (void)cornerKey;
-            if (isAlphaCenter && !hasTransparentPixels(*dec)) {  // broken flattened glow -> built-in soft glow
-                codedFxTex_[effName] = -1;
-                return -1;
-            }
-            if (flipV) {  // RO effect .bmp storing text (agi_up "AGI UP!") come out upside-down (S.) -> flip rows
-                const int W = static_cast<int>(dec->width), H = static_cast<int>(dec->height);
-                for (int y = 0; y < H / 2; ++y)
-                    std::swap_ranges(dec->rgba.begin() + static_cast<isize>(y) * W * 4,
-                                     dec->rgba.begin() + static_cast<isize>(y + 1) * W * 4,
-                                     dec->rgba.begin() + static_cast<isize>(H - 1 - y) * W * 4);
-            }
-            const u64 flags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;  // glow, clamp edges
-            bgfx::TextureHandle h = bgfx::createTexture2D(
-                static_cast<u16>(dec->width), static_cast<u16>(dec->height), false, 1,
-                bgfx::TextureFormat::RGBA8, flags,
+    // Read and decoded on a worker (S. 25.12): the particles of this texture are left out until it is in.
+    fxTextures_.push_back(BGFX_INVALID_HANDLE);
+    fxTexState_.push_back(FxTexState::Loading);
+    const int idx = static_cast<int>(fxTextures_.size()) - 1;
+    codedFxTex_[effName] = idx;
+    (void)cornerKey;
+    CodedFxLoad load;
+    load.name = effName;
+    load.idx = idx;
+    load.img = std::async(std::launch::async, [vfs = &app.vfs(), name = std::string(effName), flipV]() -> std::optional<Image> {
+        prof::g_background = true;  // not a frame's work
+        const std::string path = "data/texture/effect/" + name;
+        auto bytes = vfs->readPreferPng(path);
+        if (!bytes) return std::nullopt;
+        auto dec = decodeImage(*bytes);
+        if (!dec || !dec->valid()) return std::nullopt;
+        // an opaque pack override: the original's alpha first (the corner key below guesses it)
+        restoreOverrideAlpha(*dec, path, vfs);
+        applyMagentaKey(*dec);  // RO effect .bmp (cross_old etc.) use a magenta transparent key (no-op on webp-with-alpha)
+        // ALWAYS corner-key, not just when the caller asked (S. 2026-11-13: ice/stone/폭발 etc. drew
+        // as big opaque SQUARES). applyCornerKey self-guards on hasTransparentPixels, so it acts ONLY
+        // on fully-opaque flattened re-exports (the webp effect pack baked the colour-key into an
+        // opaque background with a full alpha channel -> applyMagentaKey's magenta no-op left it a
+        // solid box). Real-alpha webp (any transparent pixel) is untouched.
+        applyCornerKey(*dec);
+        if (flipV) {  // RO effect .bmp storing text (agi_up "AGI UP!") come out upside-down (S.) -> flip rows
+            const int W = static_cast<int>(dec->width), H = static_cast<int>(dec->height);
+            for (int y = 0; y < H / 2; ++y)
+                std::swap_ranges(dec->rgba.begin() + static_cast<isize>(y) * W * 4,
+                                 dec->rgba.begin() + static_cast<isize>(y + 1) * W * 4,
+                                 dec->rgba.begin() + static_cast<isize>(H - 1 - y) * W * 4);
+        }
+        return dec;
+    });
+    codedFxLoads_.push_back(std::move(load));
+    return idx;
+}
+
+void GameScene::pumpCodedFxTextures() {
+    for (auto it = codedFxLoads_.begin(); it != codedFxLoads_.end();) {
+        if (it->img.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            ++it;
+            continue;
+        }
+        const std::optional<Image> dec = it->img.get();
+        const usize i = static_cast<usize>(it->idx);
+        fxTexState_[i] = FxTexState::Missing;
+        // alpha_center = the soft-glow PRIMITIVE. A PROPER alpha_center.webp (real alpha gradient) is used directly. But
+        // an older broken flattened re-export was a solid-white square (no alpha), which readPreferPng prefers over the
+        // real .tga -> every coded particle rendered as a hard WHITE SQUARE (S.: "белый/серый квадрат"): then the
+        // renderer's built-in soft radial glow. (S. 2026-08-09: "ассеты будут с альфаканалом".)
+        if (dec && it->name == "alpha_center.tga" && !hasTransparentPixels(*dec)) {
+            fxTexState_[i] = FxTexState::BuiltInGlow;
+        } else if (dec) {
+            const bgfx::TextureHandle h = bgfx::createTexture2D(
+                static_cast<u16>(dec->width), static_cast<u16>(dec->height), false, 1, bgfx::TextureFormat::RGBA8,
+                BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,  // glow, clamp edges
                 bgfx::copy(dec->rgba.data(), static_cast<u32>(dec->rgba.size())));
             if (bgfx::isValid(h)) {
                 texup::adopt(h, dec->rgba.data(), static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                             texup::kClamp, upscale::kPrioFx, upscale::sourceId(std::string("fx:") + effName));  // the lazy x2
-                fxTextures_.push_back(h);
-                idx = static_cast<int>(fxTextures_.size()) - 1;
+                             texup::kClamp, upscale::kPrioFx, upscale::sourceId("fx:" + it->name));  // the lazy x2
+                fxTextures_[i] = h;
+                fxTexState_[i] = FxTexState::Ready;
             }
         }
-    codedFxTex_[effName] = idx;
-    return idx;
+        if (fxTexState_[i] != FxTexState::Ready) codedFxTex_[it->name] = -1;  // the next caller falls back by itself
+        it = codedFxLoads_.erase(it);
+    }
 }
 
 bool GameScene::anyGameWindowOpen() const {
@@ -14006,6 +14064,10 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
             {p.pos.x - ax.x * hx + ay.x * hy, p.pos.y - ax.y * hx + ay.y * hy, p.pos.z - ax.z * hx + ay.z * hy}};
         // A coded effect texture (Particle.fxTex) overrides the generic glow.
         bgfx::TextureHandle ptex = particleTex_;
+        if (p.fxTex >= 0 && static_cast<usize>(p.fxTex) < fxTexState_.size() &&
+            (fxTexState_[static_cast<usize>(p.fxTex)] == FxTexState::Loading ||
+             fxTexState_[static_cast<usize>(p.fxTex)] == FxTexState::Missing))
+            return;
         if (p.fxTex >= 0 && static_cast<usize>(p.fxTex) < fxTextures_.size() &&
             bgfx::isValid(fxTextures_[p.fxTex]))
             ptex = texup::resolve(fxTextures_[p.fxTex]);
@@ -17776,6 +17838,11 @@ void GameScene::update(Application& app, double dt) {
     prof::where("game: effect textures");
     CharacterActor::setContentSpriteScale(app.spriteQuality());  // 1k base; 2k/4k pack -> shrink to 1k
     pumpEffectTextures();          // effect textures read on the background loader (S. 17.12)
+    pumpCodedFxTextures();
+    if (phase_ == Phase::InGame) {
+        loadDmgDigits(app);  // before the first hit needs them
+        codedFxTexId(app, "alpha_center.tga");
+    }
     prof::where("game: sprite cache");
     CharacterActor::beginFrame();  // sprite texture cache clock + budget (releases long-unused frames)
     prof::where("game: relief maps");

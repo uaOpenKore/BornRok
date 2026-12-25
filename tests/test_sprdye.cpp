@@ -89,3 +89,21 @@ TEST_CASE(sprdye_identity_dye_changes_nothing) {
     dyeTruecolorFromGuide(w, g, pal);
     CHECK(w.rgbaFrames()[0].pixels == before);
 }
+
+// A lazily decoded frame: the pixels come out each time, the frame itself is left as it is (any thread may ask).
+TEST_CASE(sprrgba_leaves_the_frame_encoded) {
+    // 1x1 24-bit BMP, colour (10, 20, 30)
+    std::vector<u8> bmp(58, 0);
+    bmp[0] = 'B', bmp[1] = 'M', bmp[2] = 58, bmp[10] = 54, bmp[14] = 40, bmp[18] = 1, bmp[22] = 1, bmp[26] = 1, bmp[28] = 24;
+    bmp[54] = 30, bmp[55] = 20, bmp[56] = 10;
+    SprFrame f;
+    f.width = f.height = 1;
+    f.encoded = std::make_shared<const std::vector<u8>>(bmp);
+    f.post = std::make_shared<const std::function<void(const SprFrame&)>>([](const SprFrame& t) { t.pixels[0] = 99; });
+    for (int i = 0; i < 2; ++i) {
+        const std::vector<u8> px = sprRgba(f);
+        CHECK(px.size() == 4);
+        CHECK(px.size() == 4 && px[0] == 99 && px[1] == 20 && px[2] == 30);
+        CHECK(f.pixels.empty() && f.encoded != nullptr);
+    }
+}

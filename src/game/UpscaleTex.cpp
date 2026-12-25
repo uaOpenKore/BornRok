@@ -116,16 +116,16 @@ void pump() {
                                   : flags;
             upBytes = d.e.chain.size();
             up = bgfx::createTexture2D(d.e.w, d.e.h, hasMips, 1, texFormatOf(d.e.fmt), f,
-                                       bgfx::copy(d.e.chain.data(), static_cast<u32>(upBytes)));
+                                       takeMemory(std::move(d.e.chain)));
         } else if (mips) {  // emblems on castle flags (S. 20.12 «сглаживание»): smooth far off and at a slant
-            const std::vector<u8> chain = mipChain(d.e.rgba, d.e.w, d.e.h);
+            std::vector<u8> chain = mipChain(d.e.rgba, d.e.w, d.e.h);
             up = bgfx::createTexture2D(d.e.w, d.e.h, true, 1, bgfx::TextureFormat::RGBA8,
                                        BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                            BGFX_SAMPLER_MAG_ANISOTROPIC,
-                                       bgfx::copy(chain.data(), static_cast<u32>(chain.size())));
+                                       takeMemory(std::move(chain)));
         } else {
             up = bgfx::createTexture2D(d.e.w, d.e.h, false, 1, bgfx::TextureFormat::RGBA8, flags,
-                                       bgfx::copy(d.e.rgba.data(), static_cast<u32>(n)));
+                                       takeMemory(std::move(d.e.rgba)));
         }
         if (!bgfx::isValid(up)) continue;  // refused: the original stays
         if (bgfx::isValid(s->up)) {

@@ -6,15 +6,17 @@
 
 namespace uaro {
 
-const std::vector<u8>& sprRgba(const SprFrame& f) {
-    if (f.pixels.empty() && f.encoded) {
-        if (auto img = decodeImage(*f.encoded); img && img->valid() && img->width == f.width && img->height == f.height)
-            f.pixels = std::move(img->rgba);
-        f.encoded.reset();  // decoded (or undecodable: stays empty -> drawn as nothing, as before)
-        if (f.post && !f.pixels.empty()) (*f.post)(f);  // e.g. the dye of this frame
-        f.post.reset();
-    }
-    return f.pixels;
+std::vector<u8> sprRgba(const SprFrame& f) {
+    if (!f.pixels.empty() || !f.encoded) return f.pixels;
+    auto img = decodeImage(*f.encoded);
+    if (!img || !img->valid() || img->width != f.width || img->height != f.height) return {};  // drawn as nothing
+    if (!f.post) return std::move(img->rgba);
+    SprFrame t;  // e.g. the dye of this frame
+    t.width = f.width;
+    t.height = f.height;
+    t.pixels = std::move(img->rgba);
+    (*f.post)(t);
+    return std::move(t.pixels);
 }
 
 namespace {

@@ -17,12 +17,13 @@
 #include "formats/Imf.hpp"
 #include "formats/Spr.hpp"
 #include "render/Texture.hpp"
+#include "world/SpriteComposer.hpp"
 
 namespace uaro {
 
 class Vfs;
 class SpriteBatch;
-struct ComposedQuad;
+struct FrameSrc;  // CharacterActor.cpp
 
 // Per-frame context for drawing actors as world-space, camera-facing billboards
 // in the 3D pass, so the map depth-buffer occludes them. right/up are the camera
@@ -281,17 +282,26 @@ public:
     // the wheels only while walking). By default a non-player sprite loops its idle in place (poring
     // bounce / falcon flap); set this so its Idle holds frame 0 instead. Walk still animates. (S.)
     void setHoldIdle(bool on) { holdIdle_ = on; }
-    // This one takes the place of `old` on screen (a new look): it is not held back as a unit that just came in
-    void takesPlaceOf(const CharacterActor& old) { shown_ = old.shown_; }
+    // This one takes the place of `old` on screen (a new look): `old` is drawn until this one's frames are ready
+    void takesPlaceOf(CharacterActor&& old) {
+        old.prev_.reset();
+        attackScale_ = old.attackScale_;  // a swing under way keeps its speed
+        prev_ = std::make_unique<CharacterActor>(std::move(old));
+    }
+    // A mounted body's ground lines, measured on the loading thread (else on the first draw, frame by frame)
+    void warmGround();
 
 private:
     Texture& frameTex(int part, int idx, bool indexed);
-    bool frameCached(int part, int idx, bool indexed) const;  // its texture is there already
+    // The textures of these quads (with their normal maps when `lit`) are there; the missing ones are asked from the
+    // frame workers, `ahead` = wanted soon, not now
+    bool framesReady(const std::vector<ComposedQuad>& quads, bool lit, bool ahead);
     // Per-frame normal map generated from the frame's own luminance (bump-from-diffuse); used
     // by the lit-sprite path. Cached like frameTex; returns failedTex_ (invalid) on failure.
     Texture& frameNrmTex(int part, int idx, bool indexed);
     void buildQuads(int action, int frameSeed, std::vector<ComposedQuad>& out,
                     int frameSeedNext = -1, float t = 0.0f);
+    FrameSrc frameSrc(int part, int idx, bool indexed) const;
     void drawQuads(SpriteBatch& sb, const std::vector<ComposedQuad>& quads, float x, float y,
                    float scale);
     // Compose one optional part (head / headgear) anchored to the body anchor `ba`.
@@ -314,7 +324,6 @@ private:
     // dir-0 walk action, so the peco stands on one fixed line and never bobs/floats. Cached per action.
     float ridingGroundPx(int refAction, int nframes);
     std::unordered_map<int, float> contentBottomCache_;  // action*10000+frame -> content-bottom px
-    std::unordered_map<int, float> ridingGroundCache_;   // refAction -> steady peco ground px
 
     // Sprite parts, by composition order: 0 body, 1 head, 2/3/4 headgear
     // bottom/mid/top, 5 weapon (the equipped right-hand sprite), 6 shield (the
@@ -335,7 +344,14 @@ private:
     std::shared_ptr<Sprite> spr_[kParts];
     std::shared_ptr<Action> act_[kParts];
     std::shared_ptr<Imf> imf_;   // optional data/imf/<job>_<sex>.imf: per-frame body layer/attach adj
-    bool shown_ = false;  // drawn in the world at least once: never held back again (see kFirstDrawBudgetUs)
+    // The pose drawn last: it stays while the workers prepare the frames of the next one
+    struct HeldPose {
+        std::vector<ComposedQuad> quads;
+        float feetPx = 0.0f;
+        int action = -1;
+    } held_;
+    int aheadAction_ = -1, aheadFrame_ = -1;  // the pose whose following frames were asked for already
+    std::unique_ptr<CharacterActor> prev_;    // the look this one replaces, until its own frames are ready
     std::string appearanceKey_;                   // identity string (all pixel-affecting load params) -> shared-cache prefix
     std::shared_ptr<AsyncReq> pending_;  // a loadActorAsync on the background loader (see ready())
     void pollAsync();

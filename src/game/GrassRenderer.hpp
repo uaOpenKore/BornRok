@@ -1,6 +1,7 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -20,6 +21,7 @@ struct MapData;
 // is g_grassEnabled. Reuses the sprite3d shaders (no dedicated program). Owned by MapRenderer, drawn
 // after the ground.
 class Gnd;
+struct GndCube;
 class GrassRenderer {
 public:
     struct Prepared;  // below: the CPU half of load()
@@ -38,7 +40,8 @@ public:
     // fr: the camera frustum in this grass's own space -- chunks outside it are skipped (S. 15.12).
     void render(double time, float playerX, float playerZ, const float* offset = nullptr,
                 const Frustum* fr = nullptr, float maxDist = 0.0f);  // maxDist > 0: chunks past it left out
-    // The ground's heights changed (seamless warps' rim rebuilt): each tuft set on it again, the mesh rebuilt.
+    // The ground's heights changed (seamless warps' rim rebuilt): each tuft is set on it again and the mesh rebuilt on a
+    // worker (10 ms a map on the game thread, S. 25.12); render() takes the result.
     void reground(const Gnd& gnd);
 
     struct Clump {
@@ -76,7 +79,7 @@ public:
 
 private:
     void buildMesh(float heightFrac);  // (re)upload the cross-quad mesh at the given height fraction
-    static void regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd);
+    static void regroundClumps(std::vector<Clump>& clumps, int W, int H, const std::vector<GndCube>& cubes);
     static bool prepareClumps(const MapData& map, bool hasWater, std::vector<Clump>& clumps, u32& grassyTex);
     static void meshOf(const std::vector<Clump>& clumps, float heightFrac, bool flowers, std::vector<u8>& vb,
                        std::vector<u32>& idx, std::vector<Chunk>& chunks);
@@ -103,6 +106,11 @@ private:
     float builtHeight_ = -1.0f;  // height fraction the current VB was built at
     bool builtFlowers_ = false;  // whether the current VB was built with flower heads (#grassflowers)
     bool ready_ = false;
+    struct Reground {  // held by the worker and by us: one replaced meanwhile just finishes
+        std::atomic<bool> done{false};
+        Prepared p;
+    };
+    std::shared_ptr<Reground> reground_;
 };
 
 } // namespace uaro

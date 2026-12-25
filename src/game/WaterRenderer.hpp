@@ -2,6 +2,7 @@
 #include <bgfx/bgfx.h>
 
 #include <array>
+#include <memory>
 #include <vector>
 
 #include "core/Types.hpp"
@@ -44,7 +45,10 @@ public:
     // The 32 animation frames read + decoded off the game thread (seamless warps' background prepare); none when
     // the map has no water level. load() takes them instead of decoding on the game thread (S. log 15.12: 253 ms).
     static std::vector<Image> decodeFrames(const Vfs& vfs, const MapData& map);
-    bool load(Application& app, const MapData& map, std::vector<Image>* frames = nullptr);
+    struct Mesh;
+    // The surface's vertices and indices (CPU), made on the preparing thread; load() makes them itself without.
+    static std::shared_ptr<Mesh> buildMesh(const MapData& map);
+    bool load(Application& app, const MapData& map, std::vector<Image>* frames = nullptr, std::shared_ptr<Mesh> mesh = nullptr);
     void destroy();
     u64 cpuBytes() const;  // RAM it holds (frames waiting for upload, the cell table)
     bool ready() const { return ready_; }
@@ -107,6 +111,18 @@ private:
     int animSpeed_ = 3;
     int type_ = 0;                              // RSW water type (the shared frames' key)                         // RSW water anim speed (frame pacing)
     bool ready_ = false;
+
+public:
+    struct Mesh {
+        std::vector<u8> vb;  // empty = no water on this map
+        std::vector<u32> idx, quadCell;
+        std::vector<Strip> strips;
+        std::vector<StripDef> stripDefs;
+        std::array<std::vector<u32>, 4> edgeCells;
+        std::vector<u8> wet;
+        u32 cellIdx = 0, edgeStrips = 0, w = 0, h = 0;
+        float waterY = 0.0f;
+    };
 };
 
 } // namespace uaro

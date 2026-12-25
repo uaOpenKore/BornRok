@@ -24,17 +24,18 @@ struct SprFrame {
     u16 width = 0;
     u16 height = 0;
     // indexed: 1 byte/pixel; rgba: 4 bytes/pixel (RGBA8). A synthetic WebP-pack frame starts EMPTY with its
-    // file bytes in `encoded` (width/height from the header): sprRgba() decodes it on first use, so a new
+    // file bytes in `encoded` (width/height from the header): sprRgba() decodes it when asked, so a new
     // look no longer decodes all its ~100-200 frames up front (S. 2026-11-30 hitch log: ~80 ms per look).
     mutable std::vector<u8> pixels;
-    mutable std::shared_ptr<const std::vector<u8>> encoded;
+    std::shared_ptr<const std::vector<u8>> encoded;
     // Work to do on the pixels right after the lazy decode (a WebP dye, formats/SprDye): set instead of
     // decoding every frame of a dyed look up front (S. 2026-11-30 hitch log: ~50 ms per dyed part).
-    mutable std::shared_ptr<const std::function<void(const SprFrame&)>> post;
+    std::shared_ptr<const std::function<void(const SprFrame&)>> post;
 };
 
-// A truecolor frame's RGBA8 pixels, decoding a lazily-loaded (encoded) frame on first use. Game thread.
-const std::vector<u8>& sprRgba(const SprFrame& f);
+// A truecolor frame's RGBA8 pixels, decoded from the file bytes of a lazily-loaded (encoded) frame. The frame itself is
+// left as it is: any thread may ask, and the decoded pixels are not kept in memory next to the texture made of them.
+std::vector<u8> sprRgba(const SprFrame& f);
 
 // Parsed RO sprite: palette-indexed frames, optional truecolor frames, and the
 // 256-colour palette. Frame rendering happens later (v3/v5); this is the decode.

@@ -1287,7 +1287,9 @@ void CharacterActor::destroy() {
     pending_.reset();  // a background load on its way is not wanted any more
     pngOverride_.clear();
     contentBottomCache_.clear();  // peco content-bottom depends on part-0 pixels, which reload here
-    ridingGroundCache_.clear();
+    held_ = {};
+    aheadAction_ = aheadFrame_ = -1;
+    prev_.reset();
     for (int i = 0; i < kParts; ++i) {
         spr_[i].reset();
         act_[i].reset();
@@ -1330,10 +1332,9 @@ void CharacterActor::loadPngOverrides(const Vfs& vfs, int part, const std::strin
 }
 
 // The decoded override of one frame (#109), or an invalid Image (none / undecodable).
-static Image decodeOverride(const std::unordered_map<int, std::shared_ptr<const std::vector<u8>>>& ovr, int key) {
-    auto ov = ovr.find(key);
-    if (ov == ovr.end() || !ov->second) return {};
-    auto img = decodeImage(*ov->second);
+static Image decodeOverride(const std::vector<u8>* bytes, int key) {
+    if (!bytes) return {};
+    auto img = decodeImage(*bytes);
     if (!img || !img->valid()) {
         log::warn("CharacterActor: bad PNG/WebP frame override (part {}, frame {})", key / 100000, key % 100000);
         return {};
@@ -1362,20 +1363,6 @@ u64 s_texFrame = 0;
 double s_nowSec = 0.0;  // steady seconds at the last beginFrame
 std::unordered_map<std::string, u64> s_texRetryAt;
 constexpr u64 kTexRetryFrames = 30;   // ~1 s at the 30 fps cap
-// Sprite frames decoded + uploaded for their first draw, this game frame, microseconds. A crowd coming into view cost
-// 15-35 ms in one frame (logs of 21-22.12): past the budget a unit never drawn before waits for the next frame, whole.
-i64 s_firstDrawUs = 0;
-constexpr i64 kFirstDrawBudgetUs = 6000;
-struct FirstDrawTimer {
-    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-    FirstDrawTimer() = default;
-    FirstDrawTimer(const FirstDrawTimer&) = delete;
-    FirstDrawTimer& operator=(const FirstDrawTimer&) = delete;
-    ~FirstDrawTimer() {
-        s_firstDrawUs +=
-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
-    }
-};
 constexpr u64 kTexMinIdleFrames = 90; // never release a frame drawn in the last ~3 s
 }  // namespace
 
@@ -1458,10 +1445,9 @@ constexpr usize kUpUploadsPerFrame = 6;  // lazy x2 results swapped in per frame
 
 // Lazy neural x2 (S. 20.12): queue a frame just uploaded. Keyed by its pixels, so a dyed frame is its own image and
 // the same frame in another actor's appearance comes back from the upscale cache at once.
-void queueSpriteUpscale(const std::string& skey, const std::vector<u8>& rgba, int w, int h) {
-    if (!g_upscaleSprites || w <= 0 || h <= 0) return;
-    auto& svc = upscale::Service::get();
-    if (!svc.enabled()) return;
+// Made on any thread (it hashes and copies the pixels), pushed by the game thread once the plain frame is in the cache.
+std::optional<upscale::Job> spriteUpscaleJob(const std::string& skey, const std::vector<u8>& rgba, int w, int h, int prio) {
+    if (!g_upscaleSprites || w <= 0 || h <= 0 || !upscale::Service::get().enabled()) return std::nullopt;
     upscale::Job j;
     j.group = upscale::kSprites;
     j.tag = skey;
@@ -1479,10 +1465,204 @@ void queueSpriteUpscale(const std::string& skey, const std::vector<u8>& rgba, in
     j.rgba = rgba;
     j.w = w;
     j.h = h;
-    j.prio = upscale::g_spritePrio;  // whose sprite (GameScene sets it around each actor drawn)
+    j.prio = prio;  // whose sprite (upscale::g_spritePrio, GameScene sets it around each actor drawn)
     j.src = upscale::sourceId("spr:" + skey);  // this frame of this appearance: a new sprite file expires the old x2
-    svc.push(std::move(j));
+    return j;
 }
+
+}  // namespace
+
+// One sprite frame to prepare. Everything it needs is held here, so any thread does it.
+struct FrameSrc {
+    std::shared_ptr<const Sprite> spr;
+    std::shared_ptr<const std::vector<u8>> ovr;  // the PNG / WebP override of an indexed frame (#109)
+    int key = 0;                                 // part * 100000 + frame
+    bool indexed = false, effectFolder = false;
+};
+
+namespace {
+struct FramePixels {
+    std::vector<u8> rgba;
+    int w = 0, h = 0;
+    Image nrm;
+};
+
+FramePixels prepareFrame(const FrameSrc& src, bool wantTex, bool wantNrm) {
+    FramePixels out;
+    Image raw;
+    bool override = false;
+    // PNG frame override (#109): replaces the palette expansion for this frame. Truecolor, so .pal dyes don't recolour
+    // it (documented CM limitation).
+    if (src.indexed && src.ovr) raw = decodeOverride(src.ovr.get(), src.key), override = raw.valid();
+    const int idx = src.key % 100000;
+    if (!override && src.spr) {
+        const auto& frames = src.indexed ? src.spr->indexedFrames() : src.spr->rgbaFrames();
+        if (idx >= 0 && static_cast<usize>(idx) < frames.size()) {
+            const SprFrame& fr = frames[static_cast<usize>(idx)];
+            raw.width = fr.width;
+            raw.height = fr.height;
+            raw.rgba = src.indexed ? src.spr->indexedToRgba(static_cast<usize>(idx)) : sprRgba(fr);
+        }
+    }
+    if (raw.width == 0 || raw.height == 0 || raw.rgba.size() < static_cast<usize>(raw.width) * raw.height * 4) return out;
+    // normals from the luminance of the frame as it is in the file (S.: sprite relief)
+    if (wantNrm && raw.valid()) out.nrm = normalFromLuminance(raw, 4.0f);  // x2 base; Normals toggle scales the mix
+    if (!wantTex) return out;
+    const int w = static_cast<int>(raw.width), h = static_cast<int>(raw.height);
+    std::vector<u8> rgba = std::move(raw.rgba);
+    if (override) {
+        keyBlackBackground(rgba, w, h);  // webp exported w/ opaque black bg -> transparent
+    } else if (src.indexed) {
+        if (src.effectFolder) keyMagentaRgba(rgba);  // effect-folder .spr: magenta bg at a non-zero index -> transparent
+    } else {
+        keyMagentaRgba(rgba);  // truecolor peco/mount frames: 0xFF00FF -> transparent
+        if (!hasTransparentPixels(rgba) && alphaFromGuide(*src.spr, idx, rgba, w, h)) {
+            static std::atomic<bool> said{false};
+            if (!said.exchange(true)) log::info("sprites: opaque WebP frames take the alpha of their 1k original");
+        }
+        // PNG-sprite (#109) / webp-synthesized frames may be flattened opaque RGB with a solid BLACK background instead
+        // of alpha (S. 2026-08-07: black box around NPCs). Key it out. Safe on magenta sprites: keyMagentaRgba already
+        // zeroed their corner, so the alpha==255 guard in keyBlackBackground skips them; only a truly opaque
+        // black-cornered frame is cut.
+        keyBlackBackground(rgba, w, h);
+    }
+    bleedEdges(rgba, w, h);
+    out.rgba = std::move(rgba);
+    out.w = w;
+    out.h = h;
+    return out;
+}
+
+// Sprite frames prepared off the game thread (S. 25.12 «разгружай основной поток»): the decode, the colour keys, the edge
+// bleed, the normal map and the hash of the lazy x2. The game thread only uploads what is ready (beginFrame).
+struct FrameTask {
+    std::string skey, nkey;  // the texture's / the normal map's cache key; empty = not wanted
+    FrameSrc src;
+    int prio = 0;  // upscale::g_spritePrio when it was asked
+    FramePixels px;
+    std::optional<upscale::Job> up;
+};
+class FramePool {
+public:
+    ~FramePool() {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        for (auto& t : threads_)
+            if (t.joinable()) t.join();
+    }
+    void push(FrameTask t, bool ahead) {
+        if (threads_.empty()) {
+            const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
+            for (unsigned i = 0; i < n; ++i) threads_.emplace_back([this] { run(); });
+        }
+        {
+            std::lock_guard<std::mutex> l(m_);
+            (ahead ? ahead_ : now_).push_back(std::move(t));
+        }
+        cv_.notify_one();
+    }
+    // Asked ahead and wanted on screen now
+    void hurry(const std::string& skey, const std::string& nkey) {
+        std::lock_guard<std::mutex> l(m_);
+        for (auto it = ahead_.begin(); it != ahead_.end(); ++it)
+            if (it->skey == skey && it->nkey == nkey) {
+                now_.push_back(std::move(*it));
+                ahead_.erase(it);
+                return;
+            }
+    }
+    void takeDone(std::deque<FrameTask>& into) {
+        std::lock_guard<std::mutex> l(m_);
+        for (auto& t : done_) into.push_back(std::move(t));
+        done_.clear();
+    }
+    void clear() {
+        std::lock_guard<std::mutex> l(m_);
+        now_.clear();
+        ahead_.clear();
+        done_.clear();
+        ++gen_;
+    }
+
+private:
+    void run() {
+        prof::g_background = true;  // not a frame's work
+        configureCurrentThread(ThreadRole::Logic, "sprite frames");
+        for (;;) {
+            FrameTask t;
+            u64 gen = 0;
+            {
+                std::unique_lock<std::mutex> l(m_);
+                cv_.wait(l, [this] { return stop_ || !now_.empty() || !ahead_.empty(); });
+                if (stop_) return;
+                auto& q = now_.empty() ? ahead_ : now_;
+                t = std::move(q.front());
+                q.pop_front();
+                gen = gen_;
+            }
+            t.px = prepareFrame(t.src, !t.skey.empty(), !t.nkey.empty());
+            if (!t.px.rgba.empty()) t.up = spriteUpscaleJob(t.skey, t.px.rgba, t.px.w, t.px.h, t.prio);
+            t.src = {};
+            std::lock_guard<std::mutex> l(m_);
+            if (!stop_ && gen == gen_) done_.push_back(std::move(t));
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::deque<FrameTask> now_, ahead_;
+    std::vector<FrameTask> done_;
+    std::vector<std::thread> threads_;
+    bool stop_ = false;
+    u64 gen_ = 0;
+};
+FramePool s_framePool;
+std::deque<FrameTask> s_frameReady;                    // prepared, waiting for their upload (game thread only)
+std::unordered_map<std::string, bool> s_framePending;  // cache keys on their way -> asked ahead only (game thread only)
+constexpr double kFrameUploadMs = 3.0;                 // uploads per game frame, at least one
+
+// The frame's texture into the cache. An empty frame is cached too (nothing to draw). A real upload the GPU rejected
+// (transient out-of-memory / handle pressure during the heavy map-entry burst) must NOT be: the render skips
+// invalid-texture quads, so a cached dead handle left a player who spawned during map entry permanently invisible until
+// they left and re-entered view (S.). It is tried again ~1 s later (not every frame: each attempt prepares it again).
+bool storeFrame(const std::string& skey, FramePixels& px, std::optional<upscale::Job> up) {
+    Texture t;
+    if (!px.rgba.empty()) {
+        t.create(static_cast<u16>(px.w), static_cast<u16>(px.h), px.rgba.data(), /*smooth=*/true);
+        if (!t.valid()) {
+            s_texRetryAt[skey] = s_texFrame + kTexRetryFrames;
+            return false;
+        }
+        if (up) upscale::Service::get().push(std::move(*up));
+        // #xbr: the 4x texture replaces this one when a worker is done (the frame's size stays logical for composeFrame)
+        if (g_xbrUpscale) s_xbrPool.push({skey, std::move(px.rgba), px.w, px.h});
+    }
+    s_frameTex.emplace(skey, CachedTex{t, s_texFrame, s_nowSec});
+    return true;
+}
+bool storeNormal(const std::string& nkey, const Image& nrm) {
+    Texture t;
+    if (nrm.valid()) {
+        t.create(static_cast<u16>(nrm.width), static_cast<u16>(nrm.height), nrm.rgba.data(), /*smooth=*/true);
+        if (!t.valid()) {
+            s_texRetryAt[nkey] = s_texFrame + kTexRetryFrames;
+            return false;
+        }
+    }
+    s_nrmTex.emplace(nkey, CachedTex{t, s_texFrame, s_nowSec});
+    return true;
+}
+
+// beginFrame ran lately: only then do prepared frames get uploaded (other scenes have no frame clock)
+bool frameClockRuns() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - s_nowSec < 0.5;
+}
+
+// The ground line of a mounted look per action (ridingGroundPx), measured on the loading thread when it can be
+std::mutex s_groundMx;
+std::unordered_map<std::string, float> s_groundPx;
 }  // namespace
 
 struct CharacterActor::AsyncReq {
@@ -1635,8 +1815,15 @@ void CharacterActor::pollAsync() {
 void CharacterActor::clearSharedCache() {
     actorLoadPool().drain();  // before the lock: a running job takes it
     std::lock_guard<std::recursive_mutex> cacheLock(cacheMutex());
+    s_framePool.clear();
+    s_frameReady.clear();
+    s_framePending.clear();
     s_xbrPool.clear();
     s_xbrReady.clear();
+    {
+        std::lock_guard<std::mutex> l(s_groundMx);
+        s_groundPx.clear();
+    }
     upscale::Service::get().dropGroup(upscale::kSprites);
     for (auto& [k, e] : s_frameTex) e.tex.destroy();
     s_frameTex.clear();
@@ -1726,8 +1913,23 @@ u64 CharacterActor::evictIdleOlderThan(double idleSec, usize* count) {
 
 void CharacterActor::beginFrame() {
     ++s_texFrame;
-    s_firstDrawUs = 0;
     s_nowSec = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    // The sprite frames the workers prepared
+    s_framePool.takeDone(s_frameReady);
+    if (!s_frameReady.empty()) {
+        prof::Scope ps(prof::FrameTex);
+        const double t0 = s_nowSec;
+        do {
+            FrameTask t = std::move(s_frameReady.front());
+            s_frameReady.pop_front();
+            if (!t.skey.empty() && s_framePending.erase(t.skey) != 0 && !s_frameTex.count(t.skey))
+                storeFrame(t.skey, t.px, std::move(t.up));
+            if (!t.nkey.empty() && s_framePending.erase(t.nkey) != 0 && !s_nrmTex.count(t.nkey))
+                storeNormal(t.nkey, t.px.nrm);
+        } while (!s_frameReady.empty() &&
+                 (std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - t0) * 1000.0 <
+                     kFrameUploadMs);
+    }
     // Swap in the xBR upscales the workers finished (a few per frame, so a crowd's batch spreads out).
     s_xbrPool.takeDone(s_xbrReady);
     for (int n = 0; n < kXbrUploadsPerFrame && !s_xbrReady.empty(); ++n) {
@@ -1840,135 +2042,95 @@ static void xbrUpscaleFrame(std::vector<u8>& rgba, int& w, int& h) {
     }
 }
 
-bool CharacterActor::frameCached(int part, int idx, bool indexed) const {
-    return s_frameTex.count(appearanceKey_ + (indexed ? "#i" : "#r") + std::to_string(part * 100000 + idx)) != 0;
+bool CharacterActor::framesReady(const std::vector<ComposedQuad>& quads, bool lit, bool ahead) {
+    bool all = true;
+    for (const ComposedQuad& q : quads) {
+        const int key = q.part * 100000 + q.sprIndex;
+        const std::string num = std::to_string(key);
+        // there, or refused by the GPU a moment ago (then it is skipped, as frameTex does)
+        const auto have = [&](const std::unordered_map<std::string, CachedTex>& cache, const std::string& k) {
+            if (cache.count(k)) return true;
+            const auto r = s_texRetryAt.find(k);
+            return r != s_texRetryAt.end() && s_texFrame < r->second;
+        };
+        std::string skey = appearanceKey_ + (q.indexed ? "#i" : "#r") + num;
+        std::string nkey = lit ? appearanceKey_ + (q.indexed ? "#ni" : "#nr") + num : std::string();
+        if (have(s_frameTex, skey)) skey.clear();
+        if (lit && have(s_nrmTex, nkey)) nkey.clear();
+        if (skey.empty() && nkey.empty()) continue;
+        all = false;
+        const auto wait = [&](std::string& k) {  // on its way already: not asked twice
+            if (k.empty()) return;
+            const auto it = s_framePending.find(k);
+            if (it == s_framePending.end()) return;
+            if (it->second && !ahead) {
+                it->second = false;
+                s_framePool.hurry(skey, nkey);
+            }
+            k.clear();
+        };
+        const bool texWaits = !skey.empty() && s_framePending.count(skey) != 0;
+        const bool nrmWaits = !nkey.empty() && s_framePending.count(nkey) != 0;
+        if (texWaits) wait(skey);
+        if (nrmWaits) wait(nkey);
+        if (skey.empty() && nkey.empty()) continue;
+        FrameTask t;
+        if (!skey.empty()) s_texRetryAt.erase(skey), s_framePending[skey] = ahead;
+        if (!nkey.empty()) s_texRetryAt.erase(nkey), s_framePending[nkey] = ahead;
+        t.skey = std::move(skey);
+        t.nkey = std::move(nkey);
+        t.src = frameSrc(q.part, q.sprIndex, q.indexed);
+        t.prio = upscale::g_spritePrio;
+        s_framePool.push(std::move(t), ahead);
+    }
+    return all;
+}
+
+FrameSrc CharacterActor::frameSrc(int part, int idx, bool indexed) const {
+    FrameSrc f;
+    f.key = part * 100000 + idx;
+    f.indexed = indexed;
+    f.effectFolder = effectFolderSprite_;
+    if (part >= 0 && part < kParts) f.spr = spr_[part];
+    if (indexed)
+        if (const auto it = pngOverride_.find(f.key); it != pngOverride_.end()) f.ovr = it->second;
+    return f;
 }
 
 Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
-    const int key = part * 100000 + idx;  // pngOverride_ (per-actor) is still int-keyed
-    const std::string skey = appearanceKey_ + (indexed ? "#i" : "#r") + std::to_string(key);
+    const std::string skey = appearanceKey_ + (indexed ? "#i" : "#r") + std::to_string(part * 100000 + idx);
     auto it = s_frameTex.find(skey);
-    if (it != s_frameTex.end()) {
-        it->second.lastUse = s_texFrame;
-        it->second.lastSec = s_nowSec;
-        return it->second.tex;
-    }
-    if (auto r = s_texRetryAt.find(skey); r != s_texRetryAt.end()) {  // refused recently: wait (see below)
-        if (s_texFrame < r->second) return failedTex_;
-        s_texRetryAt.erase(r);
-    }
-    prof::Scope ps(prof::FrameTex);  // hitch log: a frame decoded + uploaded on its first draw
-    FirstDrawTimer budget;
-
-    Sprite* sp = (part >= 0 && part < kParts && spr_[part]) ? &*spr_[part] : nullptr;
-    Texture t;
-    bool uploaded = false;  // a real pixel upload was attempted (vs. no sprite / empty frame)
-    if (indexed) {
-        // PNG frame override (#109): replaces the palette expansion for this frame. Truecolor,
-        // so .pal dyes don't recolour it (documented CM limitation).
-        if (Image ov = decodeOverride(pngOverride_, key); ov.valid()) {
-            std::vector<u8> rgba = std::move(ov.rgba);
-            keyBlackBackground(rgba, static_cast<int>(ov.width),
-                               static_cast<int>(ov.height));  // webp exported w/ opaque black bg -> transparent
-            bleedEdges(rgba, static_cast<int>(ov.width), static_cast<int>(ov.height));
-            const int tw = static_cast<int>(ov.width), th = static_cast<int>(ov.height);
-            t.create(static_cast<u16>(tw), static_cast<u16>(th), rgba.data(), /*smooth=*/true);
-            uploaded = true;
-            if (t.valid()) queueSpriteUpscale(skey, rgba, tw, th);
-            if (g_xbrUpscale && t.valid())  // #xbr: the 4x texture replaces this one when a worker is done
-                s_xbrPool.push({skey, std::move(rgba), tw, th});
+    if (it == s_frameTex.end()) {
+        if (auto r = s_texRetryAt.find(skey); r != s_texRetryAt.end()) {  // refused recently: wait
+            if (s_texFrame < r->second) return failedTex_;
+            s_texRetryAt.erase(r);
         }
+        prof::Scope ps(prof::FrameTex);  // hitch log: a frame prepared here, not on the workers (2D windows)
+        FramePixels px = prepareFrame(frameSrc(part, idx, indexed), true, false);
+        std::optional<upscale::Job> up;
+        if (!px.rgba.empty()) up = spriteUpscaleJob(skey, px.rgba, px.w, px.h, upscale::g_spritePrio);
+        if (!storeFrame(skey, px, std::move(up))) return failedTex_;
+        it = s_frameTex.find(skey);
     }
-    if (sp && !uploaded) {
-        const auto& frames = indexed ? sp->indexedFrames() : sp->rgbaFrames();
-        if (static_cast<usize>(idx) < frames.size()) {
-            const SprFrame& fr = frames[idx];
-            std::vector<u8> rgba = indexed ? sp->indexedToRgba(idx) : sprRgba(fr);
-            if (indexed && effectFolderSprite_)
-                keyMagentaRgba(rgba);  // 이펙트/ effect .spr: magenta bg at a non-zero index -> transparent
-            if (!indexed) {
-                keyMagentaRgba(rgba);  // truecolor peco/mount frames: 0xFF00FF -> transparent
-                if (!hasTransparentPixels(rgba) && alphaFromGuide(*sp, idx, rgba, fr.width, fr.height)) {
-                    static bool said = false;
-                    if (!said) said = true, log::info("sprites: opaque WebP frames take the alpha of their 1k original");
-                }
-                // PNG-sprite (#109) / webp-synthesized frames may be flattened opaque RGB with a solid
-                // BLACK background instead of alpha (S. 2026-08-07: black box around NPCs). Key it out.
-                // Safe on magenta sprites: keyMagentaRgba already zeroed their corner, so the alpha==255
-                // guard in keyBlackBackground skips them; only a truly opaque black-cornered frame is cut.
-                keyBlackBackground(rgba, static_cast<int>(fr.width), static_cast<int>(fr.height));
-            }
-            if (fr.width > 0 && fr.height > 0 && !rgba.empty()) {
-                bleedEdges(rgba, static_cast<int>(fr.width), static_cast<int>(fr.height));
-                const int tw = static_cast<int>(fr.width), th = static_cast<int>(fr.height);
-                t.create(static_cast<u16>(tw), static_cast<u16>(th), rgba.data(), /*smooth=*/true);
-                uploaded = true;
-                if (t.valid()) queueSpriteUpscale(skey, rgba, tw, th);
-                // #xbr: the 4x texture replaces this one when a worker is done (fr.width/height stay
-                // logical for composeFrame, so only the texture gets denser)
-                if (g_xbrUpscale && t.valid()) s_xbrPool.push({skey, std::move(rgba), tw, th});
-            }
-        }
-    }
-    // A real upload the GPU rejected (transient out-of-memory / handle pressure during the heavy
-    // map-entry burst) must NOT be cached: the render skips invalid-texture quads, so a cached dead
-    // handle left a player who spawned during map entry permanently invisible until they left and
-    // re-entered view (S.). Return an uncached invalid placeholder and retry the upload ~1 s later
-    // (not every frame: each attempt redoes the decode/keying/edge bleed); once it succeeds the valid
-    // texture is cached and the retry stops.
-    if (uploaded && !t.valid()) {
-        s_texRetryAt[skey] = s_texFrame + kTexRetryFrames;
-        return failedTex_;
-    }
-    return s_frameTex.emplace(skey, CachedTex{t, s_texFrame, s_nowSec}).first->second.tex;
+    it->second.lastUse = s_texFrame;
+    it->second.lastSec = s_nowSec;
+    return it->second.tex;
 }
 
 Texture& CharacterActor::frameNrmTex(int part, int idx, bool indexed) {
-    const int key = part * 100000 + idx;  // pngOverride_ (per-actor) is still int-keyed
-    const std::string skey = appearanceKey_ + (indexed ? "#ni" : "#nr") + std::to_string(key);
-    auto it = s_nrmTex.find(skey);
-    if (it != s_nrmTex.end()) {
-        it->second.lastUse = s_texFrame;
-        it->second.lastSec = s_nowSec;
-        return it->second.tex;
-    }
-    if (auto r = s_texRetryAt.find(skey); r != s_texRetryAt.end()) {  // refused recently: wait (see frameTex)
-        if (s_texFrame < r->second) return failedTex_;
-        s_texRetryAt.erase(r);
-    }
-
-    FirstDrawTimer budget;
-    // Rebuild the frame's RGBA exactly like frameTex (PNG override first, then the palette
-    // expansion) and derive the normal map from its luminance (S.: sprite relief).
-    Image src;
-    if (indexed) {
-        src = decodeOverride(pngOverride_, key);
-    }
-    Sprite* sp = (part >= 0 && part < kParts && spr_[part]) ? &*spr_[part] : nullptr;
-    if (!src.valid() && sp) {
-        const auto& frames = indexed ? sp->indexedFrames() : sp->rgbaFrames();
-        if (static_cast<usize>(idx) < frames.size()) {
-            const SprFrame& fr = frames[idx];
-            if (fr.width > 0 && fr.height > 0) {
-                src.width = fr.width;
-                src.height = fr.height;
-                src.rgba = indexed ? sp->indexedToRgba(idx) : sprRgba(fr);
-            }
+    const std::string nkey = appearanceKey_ + (indexed ? "#ni" : "#nr") + std::to_string(part * 100000 + idx);
+    auto it = s_nrmTex.find(nkey);
+    if (it == s_nrmTex.end()) {
+        if (auto r = s_texRetryAt.find(nkey); r != s_texRetryAt.end()) {  // refused recently: wait
+            if (s_texFrame < r->second) return failedTex_;
+            s_texRetryAt.erase(r);
         }
+        if (!storeNormal(nkey, prepareFrame(frameSrc(part, idx, indexed), false, true).nrm)) return failedTex_;
+        it = s_nrmTex.find(nkey);
     }
-    const Image gen = src.valid() ? normalFromLuminance(src, 4.0f) : Image{};  // x2 base; Normals toggle scales the mix
-    Texture t;
-    bool uploaded = false;
-    if (gen.valid()) {
-        t.create(static_cast<u16>(gen.width), static_cast<u16>(gen.height), gen.rgba.data(),
-                 /*smooth=*/true);
-        uploaded = true;
-    }
-    if (uploaded && !t.valid()) {  // GPU pressure: retry ~1 s later (see frameTex)
-        s_texRetryAt[skey] = s_texFrame + kTexRetryFrames;
-        return failedTex_;
-    }
-    return s_nrmTex.emplace(skey, CachedTex{t, s_texFrame, s_nowSec}).first->second.tex;
+    it->second.lastUse = s_texFrame;
+    it->second.lastSec = s_nowSec;
+    return it->second.tex;
 }
 
 // Align an optional part (head / headgear) so its anchor coincides with the body
@@ -2190,12 +2352,26 @@ float CharacterActor::bodyContentBottomPx(int action, int frame) {
 }
 
 float CharacterActor::ridingGroundPx(int refAction, int nframes) {
-    if (auto it = ridingGroundCache_.find(refAction); it != ridingGroundCache_.end()) return it->second;
+    const std::string key = appearanceKey_ + "#" + std::to_string(refAction);
+    {
+        std::lock_guard<std::mutex> l(s_groundMx);
+        if (auto it = s_groundPx.find(key); it != s_groundPx.end()) return it->second;
+    }
     float g = -1e9f;
     for (int f = 0; f < std::max(1, nframes); ++f) g = std::max(g, bodyContentBottomPx(refAction, f));
     if (g <= -1e8f) g = 0.0f;
-    ridingGroundCache_[refAction] = g;
+    std::lock_guard<std::mutex> l(s_groundMx);
+    s_groundPx[key] = g;
     return g;
+}
+
+void CharacterActor::warmGround() {
+    if (!riding_ || !spr_[0] || !act_[0]) return;
+    const auto& acts = act_[0]->actions();
+    for (const int motion : {0, 1, 2, 4, attackMotion_, 6, 8, 12}) {
+        const usize a = static_cast<usize>(motion) * 8;
+        if (a < acts.size()) ridingGroundPx(static_cast<int>(a), static_cast<int>(acts[a].frames.size()));
+    }
 }
 
 void CharacterActor::drawQuads(SpriteBatch& sb, const std::vector<ComposedQuad>& quads, float x,
@@ -2484,6 +2660,26 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
                                    [](const ComposedQuad& q) { return q.part == 6; }),
                     quads.end());
 
+    // The frames are prepared on the workers: until they are here the old look, or the pose drawn last, stays on screen.
+    // A unit (or an effect's action) not drawn before waits for them.
+    const bool clock = frameClockRuns();
+    const bool lit = bgfx::isValid(pass.litProgram) && !additive && pass.lightTS[3] > 0.001f;
+    bool holding = false;
+    if (clock && !framesReady(quads, lit, false)) {
+        if (prev_) {
+            prev_->renderWorld(pass, feetWorld, dir, anim, time, animStart, depthBias, alpha, sizeScale, originAnchor,
+                               additive, onTop, flat, roll, envLight, interpolate);
+            pickHiY_ = prev_->pickHiY_, pickLoY_ = prev_->pickLoY_, pickHalfW_ = prev_->pickHalfW_;
+            return;
+        }
+        if (held_.quads.empty() || (anim == Anim::Effect && held_.action != action) || !framesReady(held_.quads, lit, false))
+            return;
+        holding = true;
+        quads = held_.quads;
+    } else {
+        prev_.reset();
+    }
+
     // Vertical anchor (feetPx) must stay constant as the camera spins the unit through its 8 facing
     // sprites, or a standing unit bobs up and down by the per-direction difference in the body's
     // lowest pixel (S.: "нпц под разными углами отрисованы на разной высоте" — Prontera guards).
@@ -2495,8 +2691,9 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     // UP to keep that pixel on the ground -> the corpse "climbs" into the air instead of collapsing,
     // S.: "остатки взлетают а потом растворяются"). A fixed frame-0 anchor lets the squash play down.
     const int feetFrame = (anim == Anim::Dead) ? 0 : frame;
-    float feetPx = 0.0f;
-    {
+    float feetPx = held_.feetPx;
+    if (!holding) {
+        feetPx = 0.0f;
         int refAction = motion * 8;  // same motion group, direction 0
         if (refAction >= nActions) refAction = 0;
         if (riding_) {
@@ -2610,12 +2807,6 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     // Each composed layer becomes a camera-facing quad on the actor's billboard
     // plane (feet at the world cell), sized in world units so perspective scales
     // it and the map depth-buffer occludes it. fs_sprite3d alpha-cuts + fades the sprite.
-    // (only while beginFrame runs every frame: other scenes have no frame clock to give a fresh budget)
-    if (!shown_ && s_firstDrawUs >= kFirstDrawBudgetUs &&
-        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - s_nowSec < 0.5)
-        for (const ComposedQuad& q : quads)
-            if (!frameCached(q.part, q.sprIndex, q.indexed)) return;  // the next frame, with a fresh budget
-    shown_ = true;
     for (usize qi = 0; qi < quads.size(); ++qi) {
         const ComposedQuad& q = quads[qi];
         Texture& t = frameTex(q.part, q.sprIndex, q.indexed);
@@ -2694,6 +2885,22 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
             }
         }
         bgfx::submit(pass.view, pass.program);
+    }
+    if (!clock || holding || ghost) return;
+    held_.quads.swap(quads);
+    held_.feetPx = feetPx;
+    held_.action = action;
+    if (aheadAction_ == action && (aheadFrame_ == frame || anim == Anim::Effect)) return;
+    // the frames that come next, asked before they are due: all of an effect's action, else the next two
+    const bool fresh = aheadAction_ != action;
+    aheadAction_ = action, aheadFrame_ = frame;
+    if (nf < 2 || holds) return;
+    const int n = anim == Anim::Effect ? nf - 1 : std::min(nf - 1, fresh ? 2 : 1);
+    for (int i = 1; i <= n; ++i) {
+        if (!loops && frame + i >= nf) break;
+        std::vector<ComposedQuad> next;
+        buildQuads(action, (frame + i) % nf, next);
+        framesReady(next, lit, true);
     }
 }
 

@@ -321,6 +321,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     p->models = ModelRenderer::prepareTextures(vfs, map, threads);
     const double msModels = sec();
     p->water = WaterRenderer::decodeFrames(vfs, p->map);
+    p->waterMesh = WaterRenderer::buildMesh(p->map);
     const double msWater = sec();
     p->grass = GrassRenderer::prepare(p->map, !p->water.empty());  // the tufts + their mesh (CPU), off the game thread
     const double msGrass = sec();
@@ -531,6 +532,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     const double msModels = lapMs(tLap);
     if (deferExtras_) {  // a neighbour: its water and grass come later (loadExtras)
         deferredWater_ = std::move(prep->water);
+        deferredWaterMesh_ = std::move(prep->waterMesh);
         deferredGrass_ = std::move(prep->grass);
         extrasPending_ = true;
         extrasWaterDone_ = false;
@@ -542,7 +544,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
                   msModels);
         return true;
     }
-    water_.load(app, map_, &prep->water);  // animated water surface (best-effort; skipped if none)
+    water_.load(app, map_, &prep->water, std::move(prep->waterMesh));  // animated water surface (best-effort; skipped if none)
     const double msWater = lapMs(tLap);
     grassLoaded_ = false;
     if (prep->grass && prep->grass->ok && g_grassEnabled) {  // tufts and mesh made in the background: upload only
@@ -747,7 +749,8 @@ void MapRenderer::loadExtras(Application& app) {
     // the water in one call, the grass in the next (S. 21.12 log: both in one frame took 19-75 ms)
     if (!extrasWaterDone_) {
         extrasWaterDone_ = true;
-        water_.load(app, map_, &deferredWater_);
+        water_.load(app, map_, &deferredWater_, std::move(deferredWaterMesh_));
+        if (groundBlended_) water_.reshape(map_.gnd);  // the seams were cut before it came in
         deferredWater_.clear();
         deferredWater_.shrink_to_fit();
         log::info("MapRenderer: '{}' water in ({:.0f} ms)", map_.name,
@@ -760,6 +763,7 @@ void MapRenderer::loadExtras(Application& app) {
     if (deferredGrass_ && deferredGrass_->ok && g_grassEnabled) {
         grass_.load(app, map_, water_.ready(), deferredGrass_.get());
         grassLoaded_ = true;
+        if (groundBlended_) grass_.reground(map_.gnd);  // the seams moved the ground after the tufts were made
     } else if (deferredGrass_ && deferredGrass_->none && g_grassEnabled) {
         grassLoaded_ = true;
     }
@@ -1077,8 +1081,10 @@ u8 MapRenderer::groundKind(float wx, float wz) const {
 }
 
 void MapRenderer::destroy() {
+    groundBlended_ = false;  // the next map loaded into this one has its own ground
     deferExtras_ = extrasPending_ = extrasWaterDone_ = false;
     deferredWater_.clear();
+    deferredWaterMesh_.reset();
     deferredGrass_.reset();
     sandCells_.clear();
     sandW_ = sandH_ = 0;

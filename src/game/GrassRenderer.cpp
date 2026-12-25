@@ -11,11 +11,14 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 #include "app/Application.hpp"
+#include "core/FrameProf.hpp"
 #include "core/Log.hpp"
+#include "core/thread/ThreadRole.hpp"
 #include "render/SamplerFilter.hpp"  // g_grassEnabled / g_grassHeightFrac
 #include "render/BgfxCompat.hpp"
 #include "render/Shader.hpp"
@@ -640,6 +643,7 @@ void GrassRenderer::destroy() {
     gfade_ = BGFX_INVALID_HANDLE;
     program_ = BGFX_INVALID_HANDLE;
     clumps_.clear();
+    reground_.reset();
     quadCount_ = 0;
     builtHeight_ = -1.0f;
     ready_ = false;
@@ -647,8 +651,24 @@ void GrassRenderer::destroy() {
 
 void GrassRenderer::reground(const Gnd& gnd) {
     if (!ready_ || clumps_.empty()) return;
-    regroundClumps(clumps_, gnd);
-    if (builtHeight_ >= 0.0f) buildMesh(builtHeight_);
+    if (builtHeight_ < 0.0f) {  // no mesh yet: the first render builds it
+        regroundClumps(clumps_, static_cast<int>(gnd.width()), static_cast<int>(gnd.height()), gnd.cubes());
+        return;
+    }
+    auto job = std::make_shared<Reground>();
+    job->p.clumps = clumps_;
+    job->p.frac = builtHeight_;
+    job->p.flowers = builtFlowers_;
+    reground_ = job;
+    std::thread([job, W = static_cast<int>(gnd.width()), H = static_cast<int>(gnd.height()), cubes = gnd.cubes()] {
+        prof::g_background = true;  // not a frame's work
+        configureCurrentThread(ThreadRole::Logic, "grass");
+        Prepared& q = job->p;
+        regroundClumps(q.clumps, W, H, cubes);
+        meshOf(q.clumps, q.frac, q.flowers, q.vb, q.idx, q.chunks);
+        q.ok = true;
+        job->done.store(true);
+    }).detach();
 }
 
 std::shared_ptr<GrassRenderer::Prepared> GrassRenderer::snapshot() const {
@@ -661,13 +681,14 @@ std::shared_ptr<GrassRenderer::Prepared> GrassRenderer::snapshot() const {
 }
 
 void GrassRenderer::regroundPrepared(Prepared& p, const Gnd& gnd) {
-    regroundClumps(p.clumps, gnd);
+    regroundClumps(p.clumps, static_cast<int>(gnd.width()), static_cast<int>(gnd.height()), gnd.cubes());
     meshOf(p.clumps, p.frac, p.flowers, p.vb, p.idx, p.chunks);
     p.ok = true;
 }
 
 void GrassRenderer::adopt(Prepared& p) {
     if (!ready_ || !p.ok || p.clumps.size() != clumps_.size()) return;
+    reground_.reset();  // for a ground older than this one
     Laps laps;
     clumps_ = std::move(p.clumps);
     laps.lap("clumps");
@@ -679,16 +700,15 @@ void GrassRenderer::adopt(Prepared& p) {
     if (laps.all >= 8.0) log::info("GrassRenderer: adopt {:.1f} ms ({}; {} tufts)", laps.all, laps.parts, clumps_.size());
 }
 
-void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd) {
-    const int W = static_cast<int>(gnd.width()), H = static_cast<int>(gnd.height());
-    if (W <= 0 || H <= 0 || gnd.cubes().size() < static_cast<usize>(W) * H) return;
+void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, int W, int H, const std::vector<GndCube>& cubes) {
+    if (W <= 0 || H <= 0 || cubes.size() < static_cast<usize>(W) * H) return;
     for (Clump& c : clumps) {
         const float gx = static_cast<float>(W) - c.x;  // un-mirror (world = W - cell)
         const int ix = std::clamp(static_cast<int>(std::floor(gx)), 0, W - 1);
         const int iy = std::clamp(static_cast<int>(std::floor(c.z)), 0, H - 1);
         const float jx = std::clamp(gx - static_cast<float>(ix), 0.0f, 1.0f);
         const float jz = std::clamp(c.z - static_cast<float>(iy), 0.0f, 1.0f);
-        const GndCube& q = gnd.cubes()[static_cast<usize>(iy) * W + ix];
+        const GndCube& q = cubes[static_cast<usize>(iy) * W + ix];
         // no ground there any more (dropped under the other map's): no grass (S. 15.12)
         c.gone = q.tileUp < 0;
         const float top = q.height[0] + (q.height[1] - q.height[0]) * jx;
@@ -700,6 +720,10 @@ void GrassRenderer::regroundClumps(std::vector<Clump>& clumps, const Gnd& gnd) {
 void GrassRenderer::render(double time, float playerX, float playerZ, const float* offset, const Frustum* fr,
                            float maxDist) {
     if (!ready_ || !g_grassEnabled) return;
+    if (reground_ && reground_->done.load()) {
+        const std::shared_ptr<Reground> job = std::move(reground_);
+        adopt(job->p);
+    }
     if (g_grassHeightFrac != builtHeight_ || g_grassFlowers != builtFlowers_) buildMesh(g_grassHeightFrac);
     if (quadCount_ == 0 || !bgfx::isValid(vbh_)) return;
     const float fade[4] = {1.0f, 0.0f, 0.0f, 0.0f};

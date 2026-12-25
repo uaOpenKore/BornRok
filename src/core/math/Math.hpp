@@ -147,7 +147,7 @@ struct Mat4 {
         const auto sgn = [](f32 v) { return v > 0.0f ? 1.0f : v < 0.0f ? -1.0f : 0.0f; };
         // the corner of the view volume opposite to the plane, back in view space (w clip = 1 there)
         const Vec4 q{(sgn(p.x) + m[8]) / m[0], (sgn(p.y) + m[9]) / m[5], -1.0f,
-                     homogeneousDepth ? (1.0f + m[10]) / m[14] : (1.0f + m[10]) / m[14]};
+                     (1.0f + m[10]) / m[14]};
         const f32 d = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
         if (std::fabs(d) < 1e-9f) return *this;
         const f32 s = (homogeneousDepth ? 2.0f : 1.0f) / d;

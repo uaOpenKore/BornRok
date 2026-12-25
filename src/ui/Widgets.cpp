@@ -79,6 +79,10 @@ bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float 
     return glyphButton(sb, font, in, x, y, size, "\xC3\x97");  // U+00D7 multiplication sign
 }
 
+bool windowClose(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w, float th) {
+    return closeButton(sb, font, in, x + w - kCloseSize - kCloseMargin, y + (th - kCloseSize) * 0.5f, kCloseSize);
+}
+
 bool glyphButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size,
                  const char* glyph) {
     const bool hov = in.hit(x, y, size, size);
@@ -119,8 +123,7 @@ bool titleBar(SpriteBatch& sb, const Font& font, const InputState& in, float x, 
               const std::string& title, bool closeX) {
     roTitle(sb, font, x, y, w, th, title);
     if (!closeX) return false;
-    const float cs = th - 2.0f;
-    return closeButton(sb, font, in, x + w - cs - 4.0f, y + 1.0f, cs);
+    return windowClose(sb, font, in, x, y, w, th);
 }
 
 float window(SpriteBatch& sb, const Font& font, float x, float y, float w, float h,

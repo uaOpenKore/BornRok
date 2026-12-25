@@ -2320,6 +2320,11 @@ float skinWindow(Application& app, float x, float y, float w, float h, const std
     return ui::frameTitled(app.sprites(), app.font(), x, y, w, h, kSkinTitleH, title);
 }
 
+// The close box of a skinWindow / popupWindow at (x, y), w wide: the same one skinTitlebar draws.
+bool skinClose(Application& app, const InputState& in, float x, float y, float w) {
+    return ui::windowClose(app.sprites(), app.font(), in, x, y, w, kSkinTitleH);
+}
+
 // roBrowser inventory tab bucket for an ItemType: 0 = Usable (heal/usable/usable_skill/
 // usable_unk), 1 = Equip (weapon/equip/petegg/petequip), 2 = Etc (etc/card/ammo + rest).
 // An item's type when the packet does not carry it (0xf4 / 0x124): the server's item_db (EmbeddedReference) --
@@ -16239,7 +16244,7 @@ void GameScene::drawBindsWindow(Application& app) {
         }
         sb.draw(x + w * 0.04f, ry + rowH - 1.0f, w * 0.92f, 1.0f, ui::rgba(255, 255, 255, 28));
     }
-    if (ui::button(sb, font, in, x + w - 20.0f, y + 3.0f, 16.0f, 16.0f, "x", 1.1f) ||
+    if (skinClose(app, in, x, y, w) ||
         (in.escape && bindEditIndex_ < 0)) {
         commit();
         bindEditIndex_ = -1;
@@ -24999,7 +25004,7 @@ void GameScene::render(Application& app) {
             ScopedLayer layerPopup1(*this, sb, uin, 100 + (POPUP_SENSE), false);
             float ty = popupWindow(POPUP_SENSE, fx, fy, fw, fh, "Monster Property");
             // Close via a ui::button (X) so it's reachable with the gamepad too (S.: окна на геймпаде).
-            if (ui::button(sb, font, uin, fx + fw - 20.0f, fy + 2.0f, 16.0f, 14.0f, "x", 1.1f)) senseOpen_ = false;
+            if (skinClose(app, uin, fx, fy, fw)) senseOpen_ = false;
             if (app.input().escape) senseOpen_ = false;
             auto line = [&](const std::string& l, const std::string& r, u32 rc) {
                 font.draw(sb, fx + 12.0f, ty, 1.0f, ui::color::kWinTextDim, l);
@@ -25055,7 +25060,7 @@ void GameScene::render(Application& app) {
             // Closing must cancel the SA_AUTOSPELL menuskill on the server (else the char freezes waiting
             // for the reply, S.). buildAutoSpellReply(0) -> skill_autospell(sd,0) fails but clears menuskill.
             bool closeAutospell = app.input().escape;
-            if (ui::button(sb, font, uin, fx + fw - 20.0f, fy + 2.0f, 16.0f, 14.0f, "x", 1.1f)) closeAutospell = true;
+            if (skinClose(app, uin, fx, fy, fw)) closeAutospell = true;
             if (closeAutospell) { conn_.send(net::buildAutoSpellReply(0)); autospellOpen_ = false; }
             for (u16 id : autospellIds_) {
                 const char* nm = spellName(id);
@@ -25081,6 +25086,7 @@ void GameScene::render(Application& app) {
             float fy = std::max(40.0f, static_cast<float>(uiH) - fh - 40.0f);
             ScopedLayer layerPopup3(*this, sb, uin, 100 + (POPUP_AUTOATTACK), false);
             float ty = popupWindow(POPUP_AUTOATTACK, fx, fy, fw, fh, tr("auto.filter_title"));
+            if (skinClose(app, uin, fx, fy, fw)) autoFilterOpen_ = false;
             if (kinds.empty())
                 font.draw(sb, fx + 10.0f, ty + 4.0f, 1.0f, ui::color::kWinTextDim, "(no mobs in view)");
             for (auto& [cls, rep] : kinds) {
@@ -25107,7 +25113,7 @@ void GameScene::render(Application& app) {
         }
         // Auto HP / Auto SP basket windows (#76): drag items from the bag into the basket; the char
         // auto-uses them below the % (click the % line to set it; RMB an item to remove it).
-        auto potWindow = [&](int popupId, bool open, const std::string& title, std::vector<u16>& items, int pct,
+        auto potWindow = [&](int popupId, bool& open, const std::string& title, std::vector<u16>& items, int pct,
                              float rect[4], int qtyAction, float wy) {
             if (!open) {
                 rect[2] = 0.0f;  // closed -> no drop target
@@ -25118,6 +25124,7 @@ void GameScene::render(Application& app) {
             float fx = static_cast<float>(uiW) - fw - 97.0f;  // left of the (81 px) right column; movable
             ScopedLayer layerPopup4(*this, sb, uin, 100 + (popupId), false);
             const float wty = popupWindow(popupId, fx, wy, fw, fh, title);
+            if (skinClose(app, uin, fx, wy, fw)) open = false;
             const std::string tl = std::string("Use below ") + std::to_string(pct) + "%";
             // "Use below %" is now 3x taller (S.) -- the main, easy-to-tap control of the window.
             if (ui::button(sb, font, uin, fx + 8.0f, wty + 2.0f, fw - 16.0f, 32.0f, tl, 0.95f) &&
@@ -25795,9 +25802,7 @@ void GameScene::render(Application& app) {
         // прервать диалог"). A menu aborts with the 0xff cancel code the server accepts (clif.c:10101);
         // every other state sends CZ_CLOSE_DIALOG (0x146). Then drop the dialog locally.
         {
-            const float xs = ui::kTitleBarH - 8.0f;
-            if (ui::button(sb, font, app.input(), bx + bw - xs - 5.0f, by + 4.0f, xs, xs,
-                           std::string("x"), 1.2f)) {
+            if (skinClose(app, app.input(), bx, by, bw)) {
                 if (dialogMode_ == DialogMode::Menu)
                     conn_.send(net::buildNpcMenu(dialogNpc_, 0xff));
                 else
@@ -25951,7 +25956,8 @@ void GameScene::render(Application& app) {
             if (ui::button(sb, font, app.input(), bx + pad, cy + rowH + 6.0f, bw - pad * 2.0f, rowH,
                            tr("shop.sell"), 1.5f))
                 conn_.send(net::buildDealSelect(shopNpc_, 1));
-            if (ui::button(sb, font, app.input(), bx + pad, by + bh - 34.0f, bw - pad * 2.0f, rowH,
+            if (skinClose(app, app.input(), bx, by, bw) |
+                ui::button(sb, font, app.input(), bx + pad, by + bh - 34.0f, bw - pad * 2.0f, rowH,
                            tr("win.close"), 1.5f))
                 shopMode_ = ShopMode::None;
         } else {
@@ -26243,7 +26249,8 @@ void GameScene::render(Application& app) {
                 shopQty_.assign(shopQty_.size(), 0);  // reset so a stray click doesn't re-submit
                 if (cartCount > 0) shopMode_ = ShopMode::None;  // close after a transaction (S.)
             }
-            if (ui::button(sb, font, app.input(), bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f,
+            if (skinClose(app, app.input(), bx, by, bw) |
+                ui::button(sb, font, app.input(), bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f,
                            tr("common.cancel_lc"), 1.5f))
                 shopMode_ = ShopMode::None;
         }
@@ -26437,7 +26444,8 @@ void GameScene::render(Application& app) {
             }
             uiBlockRects_.push_back({dx - 2.0f, dy - 2.0f, dw + 4.0f, dh + 4.0f});
         }
-        if (ui::button(sb, font, uin, bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.cancel_lc"), 1.5f))
+        if (skinClose(app, uin, bx, by, bw) |
+                ui::button(sb, font, uin, bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.cancel_lc"), 1.5f))
             vendingOpen_ = false;
         if (time_ < shopMsgUntil_ && !shopMsg_.empty())
             font.draw(sb, bx + pad, by + bh - 56.0f, 1.2f, ui::color::kError, shopMsg_);
@@ -26588,7 +26596,8 @@ void GameScene::render(Application& app) {
                 vendPricesSave();
             }
         }
-        if (ui::button(sb, font, app.input(), bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.cancel_lc"), 1.5f))
+        if (skinClose(app, app.input(), bx, by, bw) |
+                ui::button(sb, font, app.input(), bx + bw - 104.0f, by + bh - 36.0f, 90.0f, 28.0f, tr("common.cancel_lc"), 1.5f))
             vendSetupOpen_ = false;
         if (time_ < shopMsgUntil_ && !shopMsg_.empty())  // the warning, above the buttons
             font.draw(sb, bx + pad, by + bh - 58.0f, 1.1f, ui::color::kError, shopMsg_);
@@ -27215,15 +27224,10 @@ void GameScene::render(Application& app) {
 
             // RO-in-HD chrome (S. 18.12): blue title band with the title + the close box, white body.
             ui::frameTitled(sb, font, bx, wy, colW, winH, titleH, tr("win.stats"));
-            const float clSz = titleH - 2.0f;  // as ui::titleBar's close box
-            const float clX = bx + colW - clSz - 4.0f, clY = wy + 1.0f;
-            const bool clHov = uin.hit(clX, clY, clSz, clSz);
-            ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
-            bool closeIt = false;
-            if (clHov && uin.mousePressed) { ui::markButtonClicked(); closeIt = true; }
+            const bool closeIt = skinClose(app, uin, bx, wy, colW);
             // Drag by the title band (minus the close button).
             if (draggingWin_ < 0 && uin.mousePressed && !closeIt &&
-                uin.hit(bx, wy, colW - clSz - 8.0f, titleH)) {
+                uin.hit(bx, wy, colW - ui::kCloseSize - 2.0f * ui::kCloseMargin, titleH)) {
                 draggingWin_ = WIN_STATUS;
                 dragGrabX_ = static_cast<float>(uin.mouseX) - wp.x;
                 dragGrabY_ = static_cast<float>(uin.mouseY) - wp.y;
@@ -27363,12 +27367,11 @@ void GameScene::render(Application& app) {
                 // behind each slot. All slot geometry + drag/drop below is unchanged.
                 const float by = wy + kSkinTitleH;  // content sits below the title band
                 // RO-in-HD chrome (S. 18.12): blue title band + white rounded body, title text inside the band.
-                ui::frameTitled(sb, font, bx, wy, EW, kSkinTitleH + EBH, 18.0f, tr("win.equip"));
+                ui::frameTitled(sb, font, bx, wy, EW, kSkinTitleH + EBH, kSkinTitleH, tr("win.equip"));
                 {
-                    const float clSz = 16.0f, clX = bx + EW - clSz - 5.0f, clY = wy + 1.0f;
+                    const float clSz = ui::kCloseSize, clX = bx + EW - clSz - ui::kCloseMargin, clY = wy + (kSkinTitleH - clSz) * 0.5f;
                     const float setSz = 13.0f;  // the 1-2-3 set buttons: small (S. 18.12)
-                    const bool clHov = uin.hit(clX, clY, clSz, clSz);
-                    ui::closeButton(sb, font, uin, clX, clY, clSz);  // drawn only; the press is handled below
+                    const bool closeIt = skinClose(app, uin, bx, wy, EW);
                     // Sets 1 2 3: click = wear, Shift+click = save what is worn now (S. 2026-11-23, from uaRO HD)
                     bool setHit = false;
                     for (int n = 0; n < 3; ++n) {
@@ -27396,8 +27399,7 @@ void GameScene::render(Application& app) {
                     }
                     if (setHit) {
                         // a set button took the press: no close, no window drag
-                    } else if (clHov && uin.mousePressed) {
-                        ui::markButtonClicked();
+                    } else if (closeIt) {
                         equipOpen_ = false;
                     }
                     else if (draggingWin_ < 0 && uin.mousePressed &&
@@ -27642,7 +27644,8 @@ void GameScene::render(Application& app) {
                                    rmLbl, 1.1f))
                         conn_.send(net::buildRemoveOption());
                 }
-                if (ui::button(sb, font, app.input(), bx + bw - 90.0f, by + bh - 34.0f, 78.0f,
+                if (skinClose(app, app.input(), bx, by, bw) |
+                ui::button(sb, font, app.input(), bx + bw - 90.0f, by + bh - 34.0f, 78.0f,
                                26.0f, tr("win.close"), 1.5f))
                     equipOpen_ = false;
             }
@@ -27799,9 +27802,7 @@ void GameScene::render(Application& app) {
             const float fH = static_cast<float>(uiH);
             const float ww = 200.0f, wh = 210.0f;
             const float wx = (fW - ww) * 0.5f, wy = (fH - wh) * 0.5f;
-            ui::frame(sb, wx, wy, ww, wh);
-            font.draw(sb, wx + (ww - font.width(std::string("Taming"), 1.3f)) * 0.5f, wy + 8.0f, 1.3f,
-                      ui::color::kWinText, std::string("Taming"));
+            skinWindow(app, wx, wy, ww, wh, "Taming");
             // The reels: loop the slotmachine.spr while spinning; hold once the result is in.
             if (slotSprite_.ready()) {
                 // slotmachine.act actions: 0 = reveal cycle (frames spell Failure->Success), 2 = the
@@ -27827,7 +27828,8 @@ void GameScene::render(Application& app) {
                 slotSpinStart_ = time_;
                 petCatching_ = false;
             }
-            if (ui::button(sb, font, app.input(), wx + ww - 90.0f, wy + wh - 30.0f, 72.0f, 22.0f,
+            if (skinClose(app, app.input(), wx, wy, ww) |
+                ui::button(sb, font, app.input(), wx + ww - 90.0f, wy + wh - 30.0f, 72.0f, 22.0f,
                            std::string("Close"), 1.1f)) {
                 slotOpen_ = false;
                 petCatching_ = false;
@@ -28214,9 +28216,7 @@ void GameScene::render(Application& app) {
                     }
                     cardDescHover_ = app.input().hit(cx, cy, cw, ch);
                     uiBlockRects_.push_back({cx, cy, cw, ch});
-                    const float cxb = 16.0f;
-                    const bool cxClicked = ui::button(sb, font, app.input(), cx + cw - cxb - 4.0f,
-                                                      cy + 4.0f, cxb, 16.0f, "x", 1.1f);
+                    const bool cxClicked = skinClose(app, app.input(), cx, cy, cw);
                     const bool cOut = uin.mousePressed && !app.input().hit(cx, cy, cw, ch) &&
                                       !app.input().hit(dx, dy, dw, dh);  // a click on the parent keeps it
                     if (cxClicked || cOut || app.input().escape) { cardDescId_ = 0; cardClosed = true; }
@@ -28224,9 +28224,7 @@ void GameScene::render(Application& app) {
                 // Explicit close button top-right (S.: "нужна кнопка закрытия инфо-окна"); Esc and a
                 // click OUTSIDE the popup also dismiss it, but a click INSIDE no longer closes it so
                 // the text can be read/clicked without it vanishing.
-                const float xbw = 16.0f;
-                const bool xClicked = ui::button(sb, font, app.input(), dx + dw - xbw - 4.0f,
-                                                 dy + 4.0f, xbw, 16.0f, "x", 1.1f);
+                const bool xClicked = skinClose(app, app.input(), dx, dy, dw);
                 const bool onCard = cardRw > 0 && app.input().hit(cardRx, cardRy, cardRw, cardRh);
                 const bool outside = uin.mousePressed && !app.input().hit(dx, dy, dw, dh) && !onCard;
                 // A click/Esc that just closed the card window must NOT also close the parent.
@@ -28294,9 +28292,7 @@ void GameScene::render(Application& app) {
                     ui::panel(sb, trkX, thumbY(), 4.0f, th, ui::color::kWinSelect);
                 }
                 uiBlockRects_.push_back({dx, dy, dw, dh});
-                const float xbw = 16.0f;
-                const bool xClicked = ui::button(sb, font, app.input(), dx + dw - xbw - 4.0f, dy + 4.0f,
-                                                 xbw, 16.0f, "x", 1.1f);
+                const bool xClicked = skinClose(app, app.input(), dx, dy, dw);
                 const bool outside = uin.mousePressed && !app.input().hit(dx, dy, dw, dh);
                 if (xClicked || outside || app.input().escape) skillDescName_.clear();
             }
@@ -28416,13 +28412,13 @@ void GameScene::render(Application& app) {
             const float bw = 220.0f, rowH = 24.0f;
             const int nDest = static_cast<int>(warpDests_.size());
             const int rows = nDest + 1;  // + Cancel
-            const float bh = 30.0f + static_cast<float>(rows) * rowH + 8.0f;
+            const float headH = kSkinTitleH + 6.0f;  // the title bar
+            const float bh = headH + static_cast<float>(rows) * rowH + 8.0f;
             const float bx = (fW - bw) * 0.5f, by = 100.0f;
-            ui::frame(sb, bx, by, bw, bh);
             winBlock(bx, by, bw, bh);
             std::string wtitle = tr("win.warp");
             if (wtitle == "win.warp") wtitle = "Warp";  // fallback if the lang table lacks the key
-            font.draw(sb, bx + 12.0f, by + 9.0f, 1.1f, ui::color::kWinText, wtitle);
+            skinWindow(app, bx, by, bw, bh, wtitle);
             // Keyboard / gamepad focus (S.): first row focused, Up/Down (or d-pad / left stick) move the
             // focus cyclically, Enter / gamepad-South activate it, Esc / gamepad-East cancel the window.
             const bool up = uin.keyUp || uin.pad.dpadUp || uin.pad.ly > 0.6f;
@@ -28438,9 +28434,10 @@ void GameScene::render(Application& app) {
                 conn_.send(net::buildSelectWarpPoint(warpSkillId_, sendMap));
                 warpOpen_ = false;
             };
-            if (cancelKey) { activate(rows - 1); }  // Esc / gamepad-East = pick Cancel
+            const bool crossed = skinClose(app, uin, bx, by, bw);
+            if (cancelKey || crossed) { activate(rows - 1); }  // Esc / gamepad-East / the cross = pick Cancel
             else if (confirm) { activate(warpSel_); }
-            float ry = by + 30.0f;
+            float ry = by + headH;
             int ri = 0;
             auto row = [&](const std::string& label, const std::string& sendMap) {
                 const bool hov = uin.hit(bx + 6.0f, ry, bw - 12.0f, rowH - 2.0f);
@@ -28479,19 +28476,14 @@ void GameScene::render(Application& app) {
             const int navRows = nItem + 2;                     // items + Cancel + Close (gamepad focus set)
             const float listH = static_cast<float>(visRows) * rowH;
             const float footH = 30.0f;
-            const float bh = 30.0f + listH + 6.0f + footH + 8.0f;
+            const float headH = kSkinTitleH + 6.0f;  // the title bar
+            const float bh = headH + listH + 6.0f + footH + 8.0f;
             const float bx = (fW - bw) * 0.5f, by = 96.0f;
-            ui::frame(sb, bx, by, bw, bh);
             winBlock(bx, by, bw, bh);
-            // Titlebar with a Close (X) box on the right (S.: "кнопка закрытия окна").
             std::string ctitle = tr("win.cardinsert");
             if (ctitle == "win.cardinsert") ctitle = "Insert Card";
-            font.draw(sb, bx + 12.0f, by + 9.0f, 1.1f, ui::color::kWinText, ctitle);
-            const float xbw = 18.0f, xbx = bx + bw - xbw - 6.0f, xby = by + 6.0f;
-            const bool xHov = uin.hit(xbx, xby, xbw, xbw);
-            ui::panel(sb, xbx, xby, xbw, xbw, xHov ? ui::rgba(200, 90, 90, 255) : ui::rgba(150, 60, 60, 255));
-            font.draw(sb, xbx + 5.0f, xby + 2.0f, 1.0f, ui::rgba(255, 255, 255, 255), "x");
-            bool doClose = xHov && uin.mousePressed;
+            skinWindow(app, bx, by, bw, bh, ctitle);
+            bool doClose = skinClose(app, uin, bx, by, bw);
             // Keyboard / gamepad focus, same scheme as the warp picker.
             const bool up = uin.keyUp || uin.pad.dpadUp || uin.pad.ly > 0.6f;
             const bool down = uin.keyDown || uin.pad.dpadDown || uin.pad.ly < -0.6f;
@@ -28520,7 +28512,7 @@ void GameScene::render(Application& app) {
                 const int selItem = std::min(cardSel_, nItem - 1);
                 if (selItem >= visRows) first = std::min(selItem - visRows + 1, nItem - visRows);
             }
-            float ry = by + 30.0f;
+            float ry = by + headH;
             if (nItem == 0)
                 font.draw(sb, bx + 14.0f, ry + 4.0f, 1.0f, ui::color::kWinTextDim, "(no items)");
             for (int r = first; r < std::min(first + visRows, nItem); ++r) {
@@ -28544,7 +28536,7 @@ void GameScene::render(Application& app) {
                 ry += rowH;
             }
             // Footer: Cancel + Close side by side (both simply close; S. asked for both buttons).
-            const float fy = by + 30.0f + listH + 6.0f;
+            const float fy = by + headH + listH + 6.0f;
             const float halfW = (bw - 12.0f - 6.0f) * 0.5f;
             auto footBtn = [&](float fx, const char* label, int navIdx) {
                 const bool hov = uin.hit(fx, fy, halfW, footH);
@@ -30020,7 +30012,8 @@ void GameScene::render(Application& app) {
                         conn_.send(net::buildAddFriend(net::utf8ToCp1251(friendAddField_.value)));
                     friendAddOpen_ = false;
                 }
-                if (ui::button(sb, font, uin, axp + aw - 78.0f, acy + 26.0f, 70.0f, 20.0f, tr("common.cancel"), 1.1f))
+                if (skinClose(app, uin, axp, ayp, aw) |
+                    ui::button(sb, font, uin, axp + aw - 78.0f, acy + 26.0f, 70.0f, 20.0f, tr("common.cancel"), 1.1f))
                     friendAddOpen_ = false;
                 winBlock(axp, ayp, aw, ah);
             }
@@ -30037,7 +30030,8 @@ void GameScene::render(Application& app) {
                         conn_.send(net::buildPartyInviteByName(partyInviteField_.value));
                     partyInviteOpen_ = false;
                 }
-                if (ui::button(sb, font, uin, axp + aw - 78.0f, acy + 26.0f, 70.0f, 20.0f, tr("common.cancel"), 1.1f))
+                if (skinClose(app, uin, axp, ayp, aw) |
+                    ui::button(sb, font, uin, axp + aw - 78.0f, acy + 26.0f, 70.0f, 20.0f, tr("common.cancel"), 1.1f))
                     partyInviteOpen_ = false;
                 winBlock(axp, ayp, aw, ah);
             }
@@ -30054,7 +30048,8 @@ void GameScene::render(Application& app) {
                         conn_.send(net::buildPartyCreate(partyCreateField_.value));
                     partyCreateOpen_ = false;
                 }
-                if (ui::button(sb, font, uin, axp + aw - 78.0f, acy + 26.0f, 70.0f, 20.0f, tr("common.cancel"), 1.1f))
+                if (skinClose(app, uin, axp, ayp, aw) |
+                    ui::button(sb, font, uin, axp + aw - 78.0f, acy + 26.0f, 70.0f, 20.0f, tr("common.cancel"), 1.1f))
                     partyCreateOpen_ = false;
                 winBlock(axp, ayp, aw, ah);
             }
@@ -30086,6 +30081,7 @@ void GameScene::render(Application& app) {
             ScopedLayer layerBProxy(*this, sb, uin, 100 + (POPUP_BPROXY), false);
             const float cy = popupWindow(POPUP_BPROXY, bx, by, bw, bh, "bProxy");
             drawBProxyWindow(app, uin, bx, by, bw, cy);
+            if (skinClose(app, uin, bx, by, bw)) bproxyOpen_ = false;
         }
         if (bot_.isOpen()) {
             const float bw = std::min(bot::BotWindow::kW, static_cast<float>(uiW)), bh = std::min(bot::BotWindow::kH + 26.0f, static_cast<float>(uiH));
@@ -30093,7 +30089,7 @@ void GameScene::render(Application& app) {
             ScopedLayer layerBot(*this, sb, uin, 100 + (POPUP_BOT), false);
             const float cy = popupWindow(POPUP_BOT, bx, by, bw, bh, tr("bot.title"));
             drawBotWindow(app, uin, bx, cy, bw, by + bh - cy);
-            if (ui::closeButton(sb, font, uin, bx + bw - 22.0f, by + (cy - by - 16.0f) * 0.5f, 16.0f)) bot_.close();
+            if (skinClose(app, uin, bx, by, bw)) bot_.close();
         }
         // Create chat room window (Alt+C, #78 part 3): just title + limit; always public, no password (S.).
         if (chatRoomOpen_) {
@@ -30127,7 +30123,8 @@ void GameScene::render(Application& app) {
                     chatRoomOpen_ = false;
                 }
             }
-            if (ui::button(sb, font, uin, bx + cw - 130.0f, by + ch - 32.0f, 110.0f, 24.0f, tr("common.cancel"), 1.2f))
+            if (skinClose(app, uin, bx, by, cw) |
+                ui::button(sb, font, uin, bx + cw - 130.0f, by + ch - 32.0f, 110.0f, 24.0f, tr("common.cancel"), 1.2f))
                 chatRoomOpen_ = false;
             uiBlockRects_.push_back({bx, by, cw, ch});
         }
@@ -30171,7 +30168,8 @@ void GameScene::render(Application& app) {
                 roomInput_.caret = 0;
             }
             // Leave: a button at the bottom-right (shortened to leave room for the resize grip).
-            if (ui::button(sb, font, uin, memX, inY - 2.0f, memW - 18.0f, 22.0f, tr("common.leave"), 1.1f)) {
+            if (skinClose(app, uin, bx, by, rw) |
+                ui::button(sb, font, uin, memX, inY - 2.0f, memW - 18.0f, 22.0f, tr("common.leave"), 1.1f)) {
                 conn_.send(net::buildLeaveChatRoom());
                 roomActive_ = false;
                 roomMembers_.clear();
@@ -30315,7 +30313,8 @@ void GameScene::render(Application& app) {
             ry += 4.0f;
             if (ui::button(sb, font, uin, lx, my + mh - 28.0f, 80.0f, 20.0f, tr("common.dismiss"), 1.0f))
                 conn_.send(net::buildMercCommand(2));
-            if (ui::button(sb, font, uin, mx + mw - 90.0f, my + mh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
+            if (skinClose(app, uin, mx, my, mw) |
+                ui::button(sb, font, uin, mx + mw - 90.0f, my + mh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
                 mercOpen_ = false;
             uiBlockRects_.push_back({mx, my, mw, mh});
         }
@@ -30328,7 +30327,8 @@ void GameScene::render(Application& app) {
             ScopedLayer layerPopup24(*this, sb, uin, 100 + (popupId), false);
             const float top = popupWindow(popupId, sx, sy, sw, sh, title);
             font.draw(sb, sx + 12.0f, top + 10.0f, 1.0f, ui::color::kWinTextDim, note);
-            if (ui::button(sb, font, uin, sx + sw - 90.0f, sy + sh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
+            if (skinClose(app, uin, sx, sy, sw) |
+                ui::button(sb, font, uin, sx + sw - 90.0f, sy + sh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
                 open = false;
         };
         if (mercOpen_ && !mercActive_)
@@ -30436,7 +30436,8 @@ void GameScene::render(Application& app) {
                     }
                 }
             }
-            if (ui::button(sb, font, uin, hx + hw - 90.0f, hy + hh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
+            if (skinClose(app, uin, hx, hy, hw) |
+                ui::button(sb, font, uin, hx + hw - 90.0f, hy + hh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
                 homunOpen_ = false;
             uiBlockRects_.push_back({hx, hy, hw, hh});
             // One-time rename modal: type a new name, OK sends CZ_RENAME_MER (0x231); the server applies
@@ -30544,7 +30545,8 @@ void GameScene::render(Application& app) {
                 if (ui::button(sb, font, uin, lx, ry + 24.0f, 110.0f, 20.0f, tr("pet.unequip_acc"),
                                0.9f))
                     conn_.send(net::buildPetMenu(4));
-            if (ui::button(sb, font, uin, px2 + pw - 90.0f, py2 + ph - 28.0f, 80.0f, 20.0f,
+            if (skinClose(app, uin, px2, py2, pw) |
+                ui::button(sb, font, uin, px2 + pw - 90.0f, py2 + ph - 28.0f, 80.0f, 20.0f,
                            tr("win.close"), 1.0f))
                 petOpen_ = false;
             uiBlockRects_.push_back({px2, py2, pw, ph});
@@ -30571,7 +30573,8 @@ void GameScene::render(Application& app) {
                 }
                 ly += 20.0f;
             }
-            if (ui::button(sb, font, uin, exp + ew - 90.0f, eyp + eh - 28.0f, 80.0f, 20.0f,
+            if (skinClose(app, uin, exp, eyp, ew) |
+                ui::button(sb, font, uin, exp + ew - 90.0f, eyp + eh - 28.0f, 80.0f, 20.0f,
                            tr("common.cancel"), 1.0f))
                 petEggOpen_ = false;
             uiBlockRects_.push_back({exp, eyp, ew, eh});
@@ -30615,7 +30618,8 @@ void GameScene::render(Application& app) {
                           left <= 60 ? ui::rgba(230, 90, 90, 255) : ui::color::kWinTextDim, t);
                 ly += 20.0f;
             }
-            if (ui::button(sb, font, uin, rxp + rw - 90.0f, ryp + rh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
+            if (skinClose(app, uin, rxp, ryp, rw) |
+                ui::button(sb, font, uin, rxp + rw - 90.0f, ryp + rh - 28.0f, 80.0f, 20.0f, tr("win.close"), 1.0f))
                 rentOpen_ = false;
             uiBlockRects_.push_back({rxp, ryp, rw, rh});
         } else {
@@ -31162,7 +31166,8 @@ void GameScene::render(Application& app) {
             ry += 24.0f;
             if (ui::button(sb, font, uin, lx, ry, 200.0f, 20.0f, tr("store.sell"), 1.0f))
                 cmd("@sellto " + bsStoreId_.value + " " + bsItemId_.value + " " + bsAmount_.value);
-            if (ui::button(sb, font, uin, bx + bw - 70.0f, by + bh - 28.0f, 60.0f, 22.0f, tr("win.close"), 1.1f))
+            if (skinClose(app, uin, bx, by, bw) |
+                ui::button(sb, font, uin, bx + bw - 70.0f, by + bh - 28.0f, 60.0f, 22.0f, tr("win.close"), 1.1f))
                 buyStoreOpen_ = false;
             winBlock(bx, by, bw, bh);
         }
@@ -31260,7 +31265,8 @@ void GameScene::render(Application& app) {
                            bothLocked) &&
                 bothLocked)
                 conn_.send(net::buildTradeConfirm());
-            if (ui::button(sb, font, uin, bx + bw - pad - btw, bty, btw, 24.0f, tr("common.cancel_lc"), 1.1f)) {
+            if (skinClose(app, uin, bx, by, bw) |
+                ui::button(sb, font, uin, bx + bw - pad - btw, bty, btw, 24.0f, tr("common.cancel_lc"), 1.1f)) {
                 conn_.send(net::buildTradeCancel());
                 tradeOpen_ = false;  // close at once; the server cancels for the partner too (S.: cancel
                                      // did nothing when the server's 0xee wasn't reflected back in time)
@@ -31296,7 +31302,7 @@ void GameScene::render(Application& app) {
             float dy = (static_cast<float>(uiH) - dh) * 0.5f;
             // one window class with all the others (S. 18.12): a movable popupWindow + the title-bar close box
             popupWindow(POPUP_IDENTIFY, dx, dy, dw, dh, tr("identify.title"));
-            if (ui::closeButton(sb, font, uin, dx + dw - kSkinTitleH - 2.0f, dy + 1.0f, kSkinTitleH - 2.0f)) {
+            if (skinClose(app, uin, dx, dy, dw)) {
                 identifyOpen_ = false;
                 identifyList_.clear();
             }
@@ -31377,7 +31383,7 @@ void GameScene::render(Application& app) {
                 default: dTitle = tr("qty.drop") + ": " + nm; break;         // bag -> map
             }
             popupWindow(POPUP_QTY, dx, dy, dw, dh, dTitle);
-            if (ui::closeButton(sb, font, din, dx + dw - kSkinTitleH - 2.0f, dy + 1.0f, kSkinTitleH - 2.0f))
+            if (skinClose(app, din, dx, dy, dw))
                 dropDialogOpen_ = false;
             // Quantity: a typeable field (S.: a real input, not "1/17"), with [-]/[+] either side
             // and the wheel. Keep only digits; the field, buttons and wheel stay in sync; clamp to
@@ -31966,10 +31972,7 @@ void GameScene::drawTargetCard(Application& app) {
         }
     }
     if (autoBoss) {  // shown on its own: an x hides it (this one, until it is gone)
-        const float bx = x0 + w - 16.0f, by = y + 2.0f;
-        const bool xh = in.hit(bx, by, 14.0f, 14.0f);
-        font.draw(sb, bx + 3.0f, by, 1.0f, xh ? ui::rgba(255, 120, 110, 255) : ui::rgba(200, 200, 200, 230), "x");
-        if (xh && in.mousePressed) {
+        if (ui::closeButton(sb, font, in, x0 + w - 16.0f, y + 2.0f, 14.0f)) {
             bossCardHidden_.insert(gid);
             uiBlockRects_.push_back({x0, y, w, h});
             return;
@@ -32035,9 +32038,9 @@ void GameScene::drawPartyFrames(Application& app) {
         font.draw(sb, x + 6.0f, y + 4.0f, 1.0f, m->online ? ui::rgba(230, 230, 230, 255) : ui::rgba(150, 150, 150, 255),
                   title);
         // x (top right)
-        const float bx = x + w - 14.0f, by = y + 3.0f;
-        const bool xh = in.hit(bx, by, 12.0f, 12.0f);
-        font.draw(sb, bx + 2.0f, by - 1.0f, 1.0f, xh ? ui::rgba(255, 120, 110, 255) : ui::rgba(190, 190, 190, 230), "x");
+        const float xs = 14.0f, bx = x + w - xs - 3.0f, by = y + 3.0f;
+        const bool xh = in.hit(bx, by, xs, xs);
+        ui::closeButton(sb, font, in, bx, by, xs);  // drawn only; the press is handled below
         // HP bar with numbers
         const float hx = x + 6.0f, hy = y + 20.0f, hw = w - 12.0f, hh = 10.0f;
         sb.draw(hx, hy, hw, hh, ui::rgba(38, 38, 44, 230));
@@ -32191,7 +32194,7 @@ void GameScene::drawCollection(Application& app) {
     const float x = (uiW - w) * 0.5f, y = std::max(40.0f, (uiH - h) * 0.5f);
     ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 205));
     font.draw(sb, x + 6.0f, y + 3.0f, 0.95f, ui::rgba(255, 225, 60, 255), "Collection  (Ctrl+L)");
-    if (ui::button(sb, font, in, x + w - 20.0f, y + 2.0f, 16.0f, 16.0f, "x", 0.9f)) collOpen_ = false;
+    if (ui::windowClose(sb, font, in, x, y, w, 20.0f)) collOpen_ = false;
     static const char* kTabs[3] = {"Cards", "Pets", "Kills"};
     for (int t = 0; t < 3; ++t) {
         const float bx = x + 6.0f + static_cast<float>(t) * 82.0f;
@@ -32387,7 +32390,7 @@ void GameScene::drawHuntPanel(Application& app) {
     ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 195));
     font.draw(sb, x + 6.0f, y + 3.0f, 0.95f, ui::rgba(255, 225, 60, 255), "Hunt  " + hms(el));
     if (ui::button(sb, font, in, x + w - 62.0f, y + 2.0f, 40.0f, 16.0f, "reset", 0.85f)) huntReset();
-    if (ui::button(sb, font, in, x + w - 20.0f, y + 2.0f, 16.0f, 16.0f, "x", 0.9f)) huntOpen_ = false;
+    if (ui::windowClose(sb, font, in, x, y, w, 20.0f)) huntOpen_ = false;
     float ry = y + 22.0f;
     for (const std::string& l : lines) {
         font.draw(sb, x + 6.0f, ry, 0.9f, ui::rgba(225, 225, 230, 255), l);
@@ -32418,7 +32421,7 @@ void GameScene::drawMvpTimers(Application& app) {
     const u32 yellow = ui::rgba(255, 225, 60, 255);  // S. 2026-11-24: the timers in yellow
     font.draw(sb, x + 6.0f, y + 3.0f, 0.95f, yellow, "MVP timers");
     const InputState& in = app.input();
-    if (ui::button(sb, font, in, x + w - 20.0f, y + 2.0f, 16.0f, 16.0f, "x", 0.9f)) mvpHidden_ = true;
+    if (ui::windowClose(sb, font, in, x, y, w, 20.0f)) mvpHidden_ = true;
     float ry = y + 20.0f;
     for (const MvpTimer* t : shown) {
         const long long left = t->died + t->respawnMs / 1000 - now;

@@ -75,6 +75,11 @@ float frameTitled(SpriteBatch& sb, const Font& font, float x, float y, float w, 
                   const std::string& title);
 // The RO close box (light-blue ramp, dark x; lighter on hover). Returns true on click.
 bool closeButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size);
+// The close box of a window: the one place that says how big it is and where it sits -- at the right end of a title bar
+// `th` tall, centred over its height (S. 25.12: every window had its own). x, y, w: the window. True on click.
+constexpr float kCloseSize = 15.0f;    // its click area (the box drawn is 11)
+constexpr float kCloseMargin = 4.0f;   // from the window's right edge
+bool windowClose(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w, float th);
 // The same RO title-bar box with another glyph (e.g. "\xE2\x80\x93" collapse, "+" expand).
 bool glyphButton(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float size,
                  const char* glyph);

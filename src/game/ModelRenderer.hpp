@@ -240,6 +240,7 @@ private:
     };
     mutable std::vector<Glass> glass_;
     mutable Vec3 glassCam_{};      // this frame's camera (the glass order)
+    mutable f32 reliefX_ = 0.0f, reliefZ_ = 0.0f;  // the player, for the shader: relief 50 cells round
     mutable bool glassDefer_ = false;  // flushInstanced leaves the glass to render() (not in the water mirror)
     void markTranslucent(const std::string& name);
     void flushInstanced(bgfx::ViewId view, u64 state, bool relief, std::vector<std::vector<Mat4>>& scratch,

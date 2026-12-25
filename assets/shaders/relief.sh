@@ -91,6 +91,34 @@ float reliefFill(vec3 _bump, float _z, vec3 _n, vec3 _v, float _h)
     return clamp(1.0 + 1.1 * d, 0.45, 1.5) * mix(0.72, 1.0, smoothstep(0.1, 0.6, _h));
 }
 
+// The relief as it shows from straight ahead too (S. 25.12 «при виде сбоку тоже был объём, а не только под косым углом»;
+// the shift above is nothing there): what stands out throws a small shadow into the seams beside it, away from the light
+// _l, and its rim is lighter, the foot beside it darker. 1 = no change.
+float reliefShade(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, vec3 _l, float _depth)
+{
+    vec3 px = cross(_dpy, _n), py = cross(_n, _dpx);
+    float det = dot(_dpx, px);
+    if (abs(det) < 1.0e-12)
+        return 1.0;
+    // where the light comes from, across the texture; a low light, whatever way the wall looks
+    vec3 side = _l - _n * dot(_n, _l);
+    side *= _depth * 2.2 / max(length(side), 0.2);
+    vec2 way = vec2(dot(side, px * _dx.x + py * _dy.x), dot(side, px * _dx.y + py * _dy.y)) / det;
+    float pix = max(max(length(_dx), length(_dy)), 1.0e-6);
+    float seen = smoothstep(0.8, 2.5, length(way) / pix);  // far away it is finer than a pixel
+    if (seen <= 0.0)
+        return 1.0;
+    float len = max(pix, 0.002);
+    float h = reliefHeight(_uv, len), over = 0.0;
+    for (int i = 1; i <= 4; ++i)
+    {
+        float t = float(i) * 0.25;
+        over = max(over, reliefHeight(_uv + way * t, len) - h - 0.5 * t);
+    }
+    float rim = h - reliefHeight(_uv, max(len * 4.0, 0.03));
+    return mix(1.0, (1.0 - 0.6 * smoothstep(0.02, 0.25, over)) * clamp(1.0 + 1.4 * rim, 0.65, 1.2), seen);
+}
+
 // 0 = a mirror, 1 = chalk. Grey and bright (metal, polished or wet stone) is smooth, coloured or dark is dull; the
 // middle of a stone is smoother than its seam.
 float reliefRoughness(vec3 _soft)

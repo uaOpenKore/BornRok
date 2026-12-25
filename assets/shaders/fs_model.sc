@@ -7,6 +7,7 @@ SAMPLER2D(s_nrm, 1);  // normal map (texture_n.png); only sampled when u_nrmPara
 
 // u_fade.x scales the final alpha: 1.0 = opaque, <1.0 = camera-occlude fade so a
 // building between the camera and the player goes semi-transparent (set per draw).
+// zw = the player's x and z: the relief is drawn 50 cells round (S. 25.12), 0 0 = everywhere.
 uniform vec4 u_fade;
 // Normal-mapping controls (#107): x = has-normal-map (1/0), y = bump strength; z = surface depth (world units, 0 off),
 // w = gloss (0 off).
@@ -31,8 +32,11 @@ void main()
     vec2 uvx = dFdx(v_texcoord0), uvy = dFdy(v_texcoord0);
     vec3 px = dFdx(v_wpos), py = dFdy(v_wpos);
     vec3 V = normalize(mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - v_wpos);
-    if (u_nrmParams.x > 0.5 && u_nrmParams.z > 0.0) {
-        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, normalize(v_wnormal), V, u_nrmParams.z);
+    float depth = u_nrmParams.z;
+    if (dot(abs(u_fade.zw), vec2_splat(1.0)) > 0.0)
+        depth *= 1.0 - smoothstep(21.0, 25.0, length(v_wpos.xz - u_fade.zw));  // a cell is half a unit
+    if (u_nrmParams.x > 0.5 && depth > 0.001) {
+        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, normalize(v_wnormal), V, depth);
         vec4 m = texture2DGrad(s_tex, moved, uvx, uvy);
         if (m.a > 0.5) {  // not over the edge of a cut-out
             uv = moved;
@@ -60,6 +64,12 @@ void main()
 #if HAS_RELIEF
         if (u_nrmParams.w > 0.0 || u_nrmParams.z > 0.0)
             lit *= reliefFill(nt.x * T + nt.y * B, nt.z, N, V, relief.a);
+        if (depth > 0.001) {
+            vec3 facing = dot(N, V) < 0.0 ? -N : N;
+            // the sun where it reaches the wall, else the light from above and aside
+            vec3 from = dot(facing, normalize(u_lightDir.xyz)) > 0.1 ? normalize(u_lightDir.xyz) : vec3(0.4, 0.9, 0.2);
+            lit *= reliefShade(uv, uvx, uvy, px, py, facing, from, depth);
+        }
 #endif
         rgb *= lit;
 #if HAS_RELIEF

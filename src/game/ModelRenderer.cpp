@@ -1384,6 +1384,10 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     // A neighbour map drawn beside ours (seamless warps): its models moved by `offset`; camPos/playerPos come in its
     // own coordinates, so the culling and the fade below work unchanged.
     const Frustum frustum = Frustum::fromViewProj(offset ? proj * view * *offset : proj * view);
+    // the player as the shader sees the world: the relief lies 50 cells round (fs_model.sc)
+    const Vec4 at = offset ? *offset * Vec4{playerPos.x, playerPos.y, playerPos.z, 1.0f}
+                           : Vec4{playerPos.x, playerPos.y, playerPos.z, 1.0f};
+    reliefX_ = at.x, reliefZ_ = at.z;
     // Opaque world geometry: write colour+alpha+depth, depth-test less.
     const u64 opaqueState = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
                             BGFX_STATE_DEPTH_TEST_LESS;
@@ -1494,8 +1498,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         }
         // x-ray fades every model; otherwise only the line occluders fade.
         const f32 fadeVal = xray ? forceFade : (occludes ? kFadeAlpha : 1.0f);
-        const f32 fade[4] = {fadeVal, 0.0f, 0.0f, 0.0f};
-        const f32 fadeGlass[4] = {fadeVal, 1.0f, 0.0f, 0.0f};  // y: the texture's alpha counts (glass)
+        const f32 fade[4] = {fadeVal, 0.0f, reliefX_, reliefZ_};
+        const f32 fadeGlass[4] = {fadeVal, 1.0f, reliefX_, reliefZ_};  // y: the texture's alpha counts (glass)
         const u64 state = (xray || occludes) ? fadeState : opaqueState;
 
         // Past 200 cells of the player no relief (S. 17.12: «нормали дальше 200 клеток не нужны»)
@@ -1567,7 +1571,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         const Batch& b = *g.b;
         const bool hasNrm = g.relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
         const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss()};
-        const f32 fg[4] = {g.fade, 1.0f, 0.0f, 0.0f};
+        const f32 fg[4] = {g.fade, 1.0f, reliefX_, reliefZ_};
         bgfx::setTransform(g.m.m);
         bgfx::setVertexBuffer(0, g.vbh);
         bgfx::setIndexBuffer(g.ibh, b.indexStart, b.indexCount);
@@ -1588,7 +1592,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
 // with its own transform. `relief` false: the flat normal (the water mirror keeps it cheap).
 void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
                                    std::vector<std::vector<Mat4>>& scratch, std::vector<u32>& used) const {
-    const f32 opaque[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    const f32 opaque[4] = {1.0f, 0.0f, reliefX_, reliefZ_};
     for (u32 mi : used) {
         std::vector<Mat4>& mats = scratch[mi];
         const Model& M = models_[mi];

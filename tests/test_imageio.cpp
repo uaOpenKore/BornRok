@@ -183,3 +183,40 @@ TEST_CASE(imageio_relief_map_seams_deep_specks_flat) {
         for (usize i = 0; i < e.rgba.size(); i += 4) CHECK(e.rgba[i + 2] == 255 && e.rgba[i + 3] == e.rgba[3]);
     }
 }
+
+TEST_CASE(imageio_sprite_relief_swells_from_the_outline) {
+    // a disc of one colour, 60 across, in an 80 x 80 frame: a ball
+    Image img;
+    img.width = img.height = 80;
+    img.rgba.assign(static_cast<usize>(80) * 80 * 4, 0);
+    for (int y = 0; y < 80; ++y)
+        for (int x = 0; x < 80; ++x)
+            if ((x - 40) * (x - 40) + (y - 40) * (y - 40) <= 900) {
+                u8* p = &img.rgba[(static_cast<usize>(y) * 80 + static_cast<usize>(x)) * 4];
+                p[0] = p[1] = p[2] = 150, p[3] = 255;
+            }
+    const Image r = spriteRelief(img);
+    CHECK_EQ(r.width, 80u);
+    CHECK_EQ(r.height, 80u);
+    const auto px = [&](usize x, usize y) { return &r.rgba[(y * 80 + x) * 4]; };
+    CHECK(px(40, 40)[2] > 250);  // the middle faces us
+    CHECK(px(14, 40)[0] < 90);   // the left side leans left, the right one right, the top up
+    CHECK(px(66, 40)[0] > 165);
+    CHECK(px(40, 14)[1] < 90);
+    CHECK(px(40, 66)[1] > 165);
+    CHECK(px(25, 40)[0] < 128 && px(25, 40)[0] > px(14, 40)[0]);  // steeper towards the outline
+    // empty and tiny frames
+    CHECK(!spriteRelief(Image{}).valid());
+    Image none;
+    none.width = none.height = 1;
+    none.rgba.assign(4, 0);
+    CHECK_EQ(static_cast<int>(spriteRelief(none).rgba[2]), 255);
+}
+
+TEST_CASE(imageio_relief_map_of_an_enlarged_texture) {
+    Image img;
+    img.width = img.height = 2048;
+    img.rgba.assign(static_cast<usize>(2048) * 2048 * 4, 200);
+    CHECK_EQ(reliefMap(img).width, kReliefDim);
+    CHECK_EQ(reliefMap(img, kReliefDimUp).width, kReliefDimUp);
+}

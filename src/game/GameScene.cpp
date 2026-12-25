@@ -11390,6 +11390,17 @@ void GameScene::updatePrefetch(Application& app) {
     }
     steps.mark("neighbour water+grass");
 
+    // S. 25.12 «сначала нужно подготавливать всё для оригинальных текстур, т.е. апскейлер должен ждать»: while a map's
+    // textures and reliefs, or a crowd's sprites, are on their way. Half a minute at most: something that never ends
+    // (a texture refused, map after map on a ride) must not hold it for good.
+    {
+        const bool waiting = prefetchFut_.valid() || renderer_.originalsWaiting() || CharacterActor::framesWaiting() >= 8 ||
+                             std::any_of(standby_.begin(), standby_.end(),
+                                         [](const StandbyMap& sm) { return sm.r && sm.r->originalsWaiting(); });
+        if (!waiting) originalsSince_ = -1.0;
+        else if (originalsSince_ < 0.0) originalsSince_ = time_;
+        upscale::load().originals = waiting && time_ - originalsSince_ < 30.0;
+    }
     checkMemLimits(app);
     // The map the player is about to walk into (S. 17.12 log: at 20 % the limit held prt_fild05 back while he walked
     // to its portal -> a loading screen; «если я подхожу к какой-то соседней локации близко, то её нужно
@@ -12980,6 +12991,7 @@ void GameScene::pumpRetired(bool all) {
 }
 
 void GameScene::clearStandby() {
+    upscale::load().originals = false;  // the scene may be on its way out: nothing would let the x2 go on
     if (prefetchFut_.valid()) {  // let a running prepare end before the VFS / scene go away; drop its result
         prefetchStop_->store(true);  // it gives up at its next step (S. 25.12 log: 321 ms waited here)
         std::unique_ptr<MapPrep> drop = prefetchFut_.get();

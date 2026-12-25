@@ -3,7 +3,7 @@ $input v_texcoord0, v_color0
 #include <bgfx_shader.sh>
 
 SAMPLER2D(s_tex, 0);
-SAMPLER2D(s_nrm, 1);  // per-frame normal map generated from the sprite's own luminance
+SAMPLER2D(s_nrm, 1);  // per-frame normal map of the sprite's volume and folds (spriteRelief)
 
 // x = sprite alpha (corpse dissolve), same contract as fs_sprite3d.
 uniform vec4 u_spriteFade;
@@ -23,7 +23,7 @@ void main()
     vec3 n = texture2D(s_nrm, v_texcoord0).xyz * 2.0 - 1.0;
     n.y = -n.y;
     float ndl = max(dot(normalize(n), u_spriteLight.xyz), 0.0);
-    // Ambient 0.7 + diffuse 0.6 * N.L, blended by strength so 0 stays identity.
-    float lit = mix(1.0, 0.7 + 0.6 * ndl, u_spriteLight.w);
+    // Ambient 0.6 + diffuse 0.7 * N.L (the figure has a volume since 0.0.951), blended by strength so 0 stays identity.
+    float lit = mix(1.0, 0.6 + 0.7 * ndl, u_spriteLight.w);
     gl_FragColor = vec4(t.rgb * v_color0.rgb * lit, u_spriteFade.x * v_color0.a);
 }

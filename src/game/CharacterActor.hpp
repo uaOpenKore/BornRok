@@ -138,6 +138,7 @@ public:
     // re-uploaded. Before this, player looks were never released and a long town session could run the
     // whole client into bgfx's 4096-texture limit.
     static void beginFrame();
+    static usize framesWaiting();  // sprite frames wanted on screen now and not uploaded yet
     static u64 cacheBytes();  // GPU bytes of the shared frame + relief texture cache (perf log)
     // Warm cache (S. 17.12): frames not drawn for ~3 s are free. Their idle time and size (for the one line of free
     // textures by age, with the free map textures), their sum, and freeing the ones idle at least `idleSec`. Game thread.

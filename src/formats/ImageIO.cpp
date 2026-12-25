@@ -254,13 +254,86 @@ std::vector<float> widen(const std::vector<float>& src, i32 w, i32 h, i32 r, flo
 }
 }  // namespace
 
-Image reliefMap(const Image& diffuse) {
+Image spriteRelief(const Image& frame) {
+    prepstat::Timer pt(prepstat::Relief);
+    Image out;
+    if (!frame.valid()) return out;
+    const i32 fw = static_cast<i32>(frame.width), fh = static_cast<i32>(frame.height);
+    const auto px = [&](i32 x, i32 y) {
+        return &frame.rgba[(static_cast<usize>(y) * frame.width + static_cast<usize>(x)) * 4];
+    };
+    // the figure's own size, not the frame's: its narrower side
+    i32 x0 = fw, x1 = -1, y0 = fh, y1 = -1;
+    for (i32 y = 0; y < fh; ++y)
+        for (i32 x = 0; x < fw; ++x)
+            if (px(x, y)[3] >= 128) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    out.width = frame.width;
+    out.height = frame.height;
+    out.rgba.resize(static_cast<usize>(frame.width) * frame.height * 4);
+    if (x1 < 0) {  // nothing drawn in it: level
+        for (usize i = 0; i < out.rgba.size(); i += 4) out.rgba[i] = out.rgba[i + 1] = 128, out.rgba[i + 2] = out.rgba[i + 3] = 255;
+        return out;
+    }
+    const f32 size = static_cast<f32>(std::min(x1 - x0, y1 - y0) + 1);
+    constexpr f32 kRadii[4] = {0.05f, 0.1f, 0.18f, 0.28f};  // of the size: fingers and blades .. the whole body
+    const i32 pad = std::max(2, static_cast<i32>(size * kRadii[3]) + 2);  // empty round the frame: its edge is the figure's
+    const i32 w = fw + 2 * pad, h = fh + 2 * pad;
+    const usize n = static_cast<usize>(w) * static_cast<usize>(h);
+    const auto at = [w](i32 x, i32 y) { return static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x); };
+    std::vector<float> mask(n, 0.0f), lum(n, 0.0f);
+    for (i32 y = 0; y < fh; ++y)
+        for (i32 x = 0; x < fw; ++x) {
+            const u8* p = px(x, y);
+            if (p[3] < 128) continue;
+            mask[at(x + pad, y + pad)] = 1.0f;
+            lum[at(x + pad, y + pad)] = (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) / 255.0f;
+        }
+    // The volume: how much of the figure lies round a point, over a few distances. A half of it at the outline, all of
+    // it deep inside, so each thickness swells into a round shape of its own with no creases along the middle.
+    std::vector<float> height(n, 0.0f);
+    for (const f32 k : kRadii) {
+        const i32 r = std::max(1, static_cast<i32>(size * k + 0.5f));
+        const std::vector<float> b = boxBlur(boxBlur(mask, w, h, std::max(1, r / 2)), w, h, r);
+        const f32 rise = 0.55f * static_cast<f32>(r);
+        for (usize i = 0; i < n; ++i) height[i] += rise * std::sqrt(std::clamp(2.0f * b[i] - 1.0f, 0.0f, 1.0f));
+    }
+    // The folds and seams on it: the brightness against what is round it, only inside the figure (the blur of the
+    // brightness over the blur of the mask, or the empty side would pass for a dark one).
+    const auto mean = [&](i32 r) {
+        std::vector<float> l = boxBlur(lum, w, h, r);
+        const std::vector<float> m = boxBlur(mask, w, h, r);
+        for (usize i = 0; i < n; ++i) l[i] = m[i] > 1e-4f ? l[i] / m[i] : 0.0f;
+        return l;
+    };
+    const std::vector<float> fine = mean(std::max(1, static_cast<i32>(size / 64.0f)));
+    const std::vector<float> round = mean(std::max(2, static_cast<i32>(size / 12.0f)));
+    for (usize i = 0; i < n; ++i)
+        if (mask[i] > 0.0f) height[i] += size * 0.05f * std::clamp((fine[i] - round[i]) / (round[i] + 0.15f), -0.6f, 0.6f);
+    height = boxBlur(height, w, h, std::max(1, static_cast<i32>(size / 80.0f)));
+
+    const auto pack = [](float v) { return static_cast<u8>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    for (i32 y = 0; y < fh; ++y)
+        for (i32 x = 0; x < fw; ++x) {
+            const i32 cx = x + pad, cy = y + pad;
+            const float nx = 0.5f * (height[at(cx - 1, cy)] - height[at(cx + 1, cy)]);
+            const float ny = 0.5f * (height[at(cx, cy - 1)] - height[at(cx, cy + 1)]);
+            const float inv = 1.0f / std::sqrt(nx * nx + ny * ny + 1.0f);
+            u8* q = &out.rgba[(static_cast<usize>(y) * frame.width + static_cast<usize>(x)) * 4];
+            q[0] = pack(nx * inv * 0.5f + 0.5f);
+            q[1] = pack(ny * inv * 0.5f + 0.5f);
+            q[2] = pack(inv * 0.5f + 0.5f);
+            q[3] = 255;
+        }
+    return out;
+}
+
+Image reliefMap(const Image& diffuse, u32 maxDim) {
     prepstat::Timer pt(prepstat::Relief);
     Image out;
     if (!diffuse.valid()) return out;
-    // brightness, averaged down to kReliefDim; the cut-out texels (keyed to black) take no part
+    // brightness, averaged down to maxDim; the cut-out texels (keyed to black) take no part
     u32 f = 1;
-    while (diffuse.width / f > kReliefDim || diffuse.height / f > kReliefDim) f *= 2;
+    while (diffuse.width / f > maxDim || diffuse.height / f > maxDim) f *= 2;
     const u32 uw = std::max(1u, diffuse.width / f), uh = std::max(1u, diffuse.height / f);
     const i32 w = static_cast<i32>(uw), h = static_cast<i32>(uh);
     const usize n = static_cast<usize>(uw) * uh;
@@ -286,7 +359,7 @@ Image reliefMap(const Image& diffuse) {
         if (v < 0.0f) v = mean;
 
     // the pack's textures are drawn all over with fine grain (S. 25.12: ra_fild01's cliffs looked like hammered metal):
-    // what is smaller than ~1/100 of the texture is no relief
+    // what is smaller than ~1/100 of the texture is no relief, in an enlarged one too
     const i32 side = std::max(w, h), fine = std::max(1, side * 3 / 512), seamR = std::max(2, side * 12 / 512);
     const std::vector<float> soft = boxBlur(boxBlur(lum, w, h, fine), w, h, fine);         // no speckle
     const std::vector<float> filled = widen(widen(soft, w, h, seamR, 1.0f), w, h, seamR, -1.0f);  // dark lines closed
@@ -309,7 +382,7 @@ Image reliefMap(const Image& diffuse) {
     out.height = uh;
     out.rgba.resize(n * 4);
     // a small texture's texel covers more of the surface: the same step in height is a gentler slope there
-    const float slope = 2.6f * std::clamp(static_cast<float>(side) / static_cast<float>(kReliefDim), 0.5f, 1.0f);
+    const float slope = 2.6f * std::clamp(static_cast<float>(side) / static_cast<float>(kReliefDim), 0.5f, 2.0f);
     const auto at = [&](i32 x, i32 y) {
         return height[static_cast<usize>(std::clamp(y, 0, h - 1)) * uw + static_cast<usize>(std::clamp(x, 0, w - 1))];
     };

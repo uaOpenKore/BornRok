@@ -45,6 +45,9 @@ std::string normalMapPath(const std::string& diffusePath);
 // Used as a fallback when no hand-authored <tex>_n.png exists; strength scales the relief
 // (~1.5 = subtle, ~3 = pronounced). Returns an invalid Image for invalid input.
 Image normalFromLuminance(const Image& diffuse, float strength);
+// The relief of a sprite frame (its colour key already transparent), of the frame's size: the figure swells into a round
+// volume from its outline in, with the folds drawn on it as finer relief on top.
+Image spriteRelief(const Image& frame);
 
 // The relief of a ground / model texture (S. 25.12), worked out of its colours: rgb = the tangent-space normal, a = the
 // height it comes from (255 = highest), which the surface depth walks through. Dark lines narrower than a stone are deep
@@ -52,7 +55,10 @@ Image normalFromLuminance(const Image& diffuse, float strength);
 // scratches and pits, are left out. At most kReliefDim a side: finer than that no relief is seen, and it takes less memory
 // than the full-size normal map did. Empty for an invalid image.
 constexpr u32 kReliefDim = 512;
-Image reliefMap(const Image& diffuse);
+// Of an enlarged texture (the lazy upscale: its grain is gone, its lines are sharp): twice as many texels, the same
+// forms with sharper edges.
+constexpr u32 kReliefDimUp = 1024;
+Image reliefMap(const Image& diffuse, u32 maxDim = kReliefDim);
 
 // Texture size cap (Settings -> Video -> Texture Size; 512 on the Switch/L4T profile): halve the image
 // with a 2x2 box filter until neither side exceeds maxDim, like dropping the top mip levels. Colour is

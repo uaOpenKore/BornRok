@@ -49,6 +49,8 @@ public:
     void startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim, std::shared_ptr<std::atomic<bool>> stop,
                       int prio);
     void upscaled(const std::string& name, texcache::Entry&& e);
+    void upscaledRelief(const std::string& name, texcache::Entry&& e);  // the relief made of it (S. 25.12)
+    bool originalsWaiting() const;  // the plain textures or reliefs still on their way
     void destroy();
     u64 cpuBytes() const;  // RAM it holds (textures waiting for upload), for the [mem] log
     bool ready() const { return ready_; }
@@ -104,6 +106,8 @@ public:
         usize n = 0;
         for (const PendingTex& p : pendingTex_) n += p.data.size();
         for (const UpTex& u : upWaiting_) n += u.e.chain.size() + u.e.rgba.size();
+        for (const NrmReady& r : pendingNrm_)
+            if (r.up) n += r.data.size();
         return n;
     }
     void pumpNormals(u64& budgetBytes);  // the background relief maps (buildNormals), when they are done
@@ -210,9 +214,11 @@ private:
         bool mips = false;
         u8 fmt = 0;            // bc::Format of data (a derived relief map: BC on the fly like the ground's)
         std::vector<u8> data;  // RGBA or the mip chain; empty = no relief for this texture
+        bool up = false;       // made of the lazy x2: takes the plain one's place, never the other way round
     };
     std::future<std::vector<NrmReady>> nrmFuture_;
     std::vector<NrmReady> pendingNrm_;
+    std::unordered_set<std::string> nrmUp_;  // textures whose relief is the one of their x2
     NrmReady nrmNow_;  // as texNow_
     TexStream nrmNowUp_;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;

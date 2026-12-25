@@ -649,6 +649,8 @@ struct Service::Impl {
         Done d;
         u64 key = 0;
         std::function<void(texcache::Entry&)> finish;
+        std::function<texcache::Entry(const texcache::Entry&)> relief;
+        bool reliefOnly = false;  // the picture is on disk (key), read back for its relief
     };
     std::deque<Keep> keep;
     std::condition_variable keepCv;
@@ -668,7 +670,9 @@ struct Service::Impl {
     std::vector<Done> done[kGroups];
     std::unordered_map<std::string, usize> held;  // a map ("name#") -> bytes of its results in done[kMap]
     static std::string ownerOf(const std::string& tag) { return tag.substr(0, tag.find('#') + 1); }
-    static usize sizeOf(const Done& d) { return d.e.chain.size() + d.e.rgba.size(); }
+    static usize sizeOf(const Done& d) {
+        return d.e.chain.size() + d.e.rgba.size() + d.relief.chain.size() + d.relief.rgba.size();
+    }
     void addDone(Done&& d) {
         if (d.group == kMap) held[ownerOf(d.tag)] += sizeOf(d);
         done[d.group].push_back(std::move(d));
@@ -869,8 +873,24 @@ void Service::keepRun() {
             k = std::move(m->keep.front());
             m->keep.pop_front();
         }
+        if (k.reliefOnly) {
+            {
+                Locked lk(m->mu);
+                if (m->stop || m->epochs[k.d.group] != k.d.epoch || m->tags[k.d.group].erase(k.d.tag) == 0) continue;
+            }
+            if (auto e = store_.get(k.key)) k.d.relief = k.relief(*e);
+            if (k.d.relief.w == 0) continue;
+            store_.put(reliefKey(k.key), k.d.relief);
+            Locked lk(m->mu);
+            if (!m->stop && m->epochs[k.d.group] == k.d.epoch) m->addDone(std::move(k.d));
+            continue;
+        }
+        if (k.relief) k.d.relief = k.relief(k.d.e);
         if (k.finish) k.finish(k.d.e);
-        if (k.key != 0) store_.put(k.key, k.d.e);
+        if (k.key != 0) {
+            store_.put(k.key, k.d.e);
+            if (k.d.relief.w > 0) store_.put(reliefKey(k.key), k.d.relief);
+        }
         Locked lk(m->mu);
         m->tags[k.d.group].erase(k.d.tag);
         if (m->stop || m->epochs[k.d.group] != k.d.epoch) continue;
@@ -904,6 +924,7 @@ void Service::probeRun() {
         if (j.src && j.key)
             if (const u64 old = m->index.replace(j.src, j.key)) {
                 store_.remove(old);
+                store_.remove(reliefKey(old));
                 Locked lk(m->mu);
                 ++m->st.expired;
             }
@@ -913,6 +934,8 @@ void Service::probeRun() {
         }
         if (j.key != 0)
             if (auto e = store_.get(j.key); e && e->w > 0 && e->h > 0 && (!e->rgba.empty() || !e->chain.empty())) {
+                std::optional<texcache::Entry> relief;
+                if (j.relief && j.group != kHistory) relief = store_.get(reliefKey(j.key));
                 Locked lk(m->mu);
                 ++m->st.cached;
                 m->tags[j.group].erase(j.tag);
@@ -922,9 +945,25 @@ void Service::probeRun() {
                 }
                 if (m->stop || m->epochs[j.group] != ep) continue;
                 ++m->st.done;
-                m->addDone(Done{j.group, ep, j.tag, std::move(*e), true});
+                Done d{j.group, ep, j.tag, {}, true, {}};
+                if (relief) d.relief = std::move(*relief);
+                const bool make = j.relief && d.relief.w == 0;
+                if (!j.reliefOnly) d.e = std::move(*e);
+                if (d.e.w > 0 || d.relief.w > 0) m->addDone(std::move(d));
+                if (make) {
+                    m->tags[j.group].insert(j.tag);  // dropped with its map / group until it is made
+                    // kept before the reliefs were: made now, on the writer's thread
+                    m->keep.push_back(Impl::Keep{Done{j.group, ep, j.tag, {}, true, {}}, j.key, {}, std::move(j.relief), true});
+                    m->keepCv.notify_one();
+                }
                 continue;
             }
+        if (j.reliefOnly) {  // its picture is not kept: nothing to make a relief of
+            Locked lk(m->mu);
+            m->tags[j.group].erase(j.tag);
+            if (j.group == kHistory) m->historyGone(j);
+            continue;
+        }
         {
             Locked lk(m->mu);
             if (m->stop) break;
@@ -1215,7 +1254,7 @@ void Service::run() {
             for (;;) {
                 if (stale()) return false;
                 const Load& l = load();
-                const bool room = !l.paused.load() && l.gpuBusy.load() < kGpuMax &&
+                const bool room = !l.paused.load() && !l.originals.load() && l.gpuBusy.load() < kGpuMax &&
                                   (l.vramShare.load() <= 0.0f || l.vramShare.load() < kVramMax) && m->cpu.busy() < kCpuMax;
                 if (room) break;
                 Locked lk(m->mu);
@@ -1260,7 +1299,7 @@ void Service::run() {
             Locked lk(m->mu);
             m->st.workMs += static_cast<u64>(msSince(t0));
             m->st.pixels += static_cast<u64>(j.w) * j.h;
-            m->keep.push_back(Impl::Keep{std::move(d), j.key, std::move(j.finish)});
+            m->keep.push_back(Impl::Keep{std::move(d), j.key, std::move(j.finish), std::move(j.relief), false});
         }
         m->keepCv.notify_one();
     }

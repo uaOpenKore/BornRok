@@ -734,6 +734,7 @@ int Application::run(const AppConfig& cfg) {
                     if (!up.ready()) t += "starting";
                     else if (left + old == 0) t += "idle";
                     else t += (tiles != ovTiles ? "working, "
+                               : upscale::load().originals.load() ? "waiting for the originals, "
                                : upscale::load().vramShare.load() >= upscale::kVramMax ? "waiting for video memory, "
                                                                                        : "waiting, ") +
                               std::to_string(left) + " left";

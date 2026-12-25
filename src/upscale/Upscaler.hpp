@@ -82,6 +82,9 @@ struct Load {
     std::atomic<float> gpuBusy{0.0f};    // our frame's GPU time / frame time
     std::atomic<float> vramShare{0.0f};  // used / the Max VRAM limit (0 = no limit known)
     std::atomic<bool> paused{true};      // no work (until the first frames; a minimized window works too, S. 20.12)
+    // The world's original textures, with their relief, are still being prepared or uploaded: the x2 waits, they go
+    // first (S. 25.12 «апскейлер должен ждать»). What is kept on disk comes in all the same.
+    std::atomic<bool> originals{false};
     std::atomic<bool> minimized{false};  // nothing to stutter: tiles back to back, no frame pacing (S. 20.12)
     std::atomic<float> frameMs{33.3f};   // the frame time the fps cap allows (a tile should take under half of it)
     std::atomic<bool> late{false};       // the fps (averaged over ~10 frames) fell over 10 % under the cap: the x2 backs
@@ -114,13 +117,23 @@ struct Job {
     // Optional, run on the upscale thread after the x2: turns e.rgba (w*2 x h*2) into what the owner uploads
     // (mips + BC for a map texture). What it leaves in the entry is what the cache keeps.
     std::function<void(texcache::Entry&)> finish;
+    // Optional: the relief (normal + height) made of the enlarged picture, before finish, or of a kept one that has none
+    // yet (S. 25.12). Kept on disk beside it under reliefKey(key) and handed over in Done::relief.
+    std::function<texcache::Entry(const texcache::Entry&)> relief;
+    bool reliefOnly = false;  // the owner has the picture already: only its relief, and only when the picture is kept
 };
+// Bump when the relief is made another way: the kept ones are made again from the kept pictures.
+inline constexpr u64 kReliefVersion = 1;
+inline u64 reliefKey(u64 key) {
+    return texcache::keyOf('Y', reinterpret_cast<const u8*>(&key), sizeof key, kReliefVersion);
+}
 struct Done {
     u32 group = 0;
     u32 epoch = 0;          // the group's epoch when the job was queued (stale ones are already dropped)
     std::string tag;
     texcache::Entry e;      // e.w/e.h = the upscaled size; e.rgba or e.chain as finish left it
     bool fromCache = false;
+    texcache::Entry relief;  // the picture's relief, or empty; it may also come later on its own (e.w == 0 then)
 };
 
 struct Stats {

@@ -593,6 +593,7 @@ add_library(client_app STATIC
   game/StrEffect.cpp
   game/AsyncUiImages.cpp
   game/UpscaleTex.cpp
+  game/ReliefUp.cpp   # the relief of the lazy x2 pictures (S. 25.12)
   game/PrimitiveEffect.cpp
   game/OrigTextures.cpp
   game/ClientFx.cpp

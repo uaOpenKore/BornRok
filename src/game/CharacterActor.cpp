@@ -1,4 +1,5 @@
 #include "game/CharacterActor.hpp"
+#include "game/ReliefUp.hpp"
 
 #include "core/FrameProf.hpp"
 #include "core/thread/ThreadRole.hpp"
@@ -1462,6 +1463,8 @@ std::optional<upscale::Job> spriteUpscaleJob(const std::string& skey, const std:
             e.fmt = bcf;
             e.rgba.clear();
         };
+    if (g_normalsFactor > 0.001f)  // the volume of the enlarged frame, kept beside it (S. 25.12)
+        j.relief = [bcf](const texcache::Entry& e) { return spriteReliefOf(e, bcf); };
     j.rgba = rgba;
     j.w = w;
     j.h = h;
@@ -1505,9 +1508,6 @@ FramePixels prepareFrame(const FrameSrc& src, bool wantTex, bool wantNrm) {
         }
     }
     if (raw.width == 0 || raw.height == 0 || raw.rgba.size() < static_cast<usize>(raw.width) * raw.height * 4) return out;
-    // normals from the luminance of the frame as it is in the file (S.: sprite relief)
-    if (wantNrm && raw.valid()) out.nrm = normalFromLuminance(raw, 4.0f);  // x2 base; Normals toggle scales the mix
-    if (!wantTex) return out;
     const int w = static_cast<int>(raw.width), h = static_cast<int>(raw.height);
     std::vector<u8> rgba = std::move(raw.rgba);
     if (override) {
@@ -1525,6 +1525,14 @@ FramePixels prepareFrame(const FrameSrc& src, bool wantTex, bool wantNrm) {
         // zeroed their corner, so the alpha==255 guard in keyBlackBackground skips them; only a truly opaque
         // black-cornered frame is cut.
         keyBlackBackground(rgba, w, h);
+    }
+    if (wantNrm) {  // the figure's volume and folds (S. 25.12), of the frame with its colour key out: the outline counts
+        Image keyed;
+        keyed.width = raw.width, keyed.height = raw.height;
+        keyed.rgba = std::move(rgba);
+        out.nrm = spriteRelief(keyed);
+        if (!wantTex) return out;
+        rgba = std::move(keyed.rgba);
     }
     bleedEdges(rgba, w, h);
     out.rgba = std::move(rgba);
@@ -1653,6 +1661,13 @@ bool storeNormal(const std::string& nkey, const Image& nrm) {
     }
     s_nrmTex.emplace(nkey, CachedTex{t, s_texFrame, s_nowSec});
     return true;
+}
+
+// A frame's texture key -> its relief's ("..#i123" -> "..#ni123"), empty for any other key
+std::string reliefKeyOf(const std::string& skey) {
+    const usize at = skey.rfind('#');
+    if (at == std::string::npos || at + 1 >= skey.size() || (skey[at + 1] != 'i' && skey[at + 1] != 'r')) return {};
+    return skey.substr(0, at + 1) + "n" + skey.substr(at + 1);
 }
 
 // beginFrame ran lately: only then do prepared frames get uploaded (other scenes have no frame clock)
@@ -1874,6 +1889,11 @@ void CharacterActor::clearActorCache() {
 
 u64 CharacterActor::cacheBytes() { return s_cacheBytes; }
 
+usize CharacterActor::framesWaiting() {
+    return s_frameReady.size() + static_cast<usize>(std::count_if(s_framePending.begin(), s_framePending.end(),
+                                                                  [](const auto& p) { return !p.second; }));
+}
+
 void CharacterActor::idleTextures(std::vector<IdleTex>& out) {
     for (const auto* cache : {&s_frameTex, &s_nrmTex})
         for (const auto& [k, e] : *cache)
@@ -1949,6 +1969,23 @@ void CharacterActor::beginFrame() {
         upDone.clear();
         upscale::Service::get().takeDone(upscale::kSprites, upDone, kUpUploadsPerFrame);
         for (auto& d : upDone) {
+            if (d.relief.w > 0) {  // its relief: in the plain one's place, or before it is asked for
+                const std::string nkey = reliefKeyOf(d.tag);
+                const auto ni = s_nrmTex.find(nkey);
+                Texture nt;
+                if (nkey.empty() || (ni != s_nrmTex.end() && !ni->second.tex.valid())) {
+                } else if (!d.relief.chain.empty()) {
+                    nt.createCompressed(d.relief.w, d.relief.h, texFormatOf(d.relief.fmt), d.relief.chain);
+                } else if (d.relief.rgba.size() == static_cast<usize>(d.relief.w) * d.relief.h * 4) {
+                    nt.create(d.relief.w, d.relief.h, d.relief.rgba.data(), /*smooth=*/true);
+                }
+                if (nt.valid() && ni != s_nrmTex.end()) {
+                    ni->second.tex.destroy();
+                    ni->second.tex = nt;
+                } else if (nt.valid()) {
+                    s_nrmTex.emplace(nkey, CachedTex{nt, s_texFrame, s_nowSec});
+                }
+            }
             auto it = s_frameTex.find(d.tag);
             const usize n = static_cast<usize>(d.e.w) * d.e.h * 4;
             const bool isBc7 = (d.e.fmt == static_cast<u8>(bc::Format::BC7) || d.e.fmt == static_cast<u8>(bc::Format::BC3)) &&
@@ -2896,7 +2933,11 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
             Texture& nt = frameNrmTex(q.part, q.sprIndex, q.indexed);
             if (nt.valid()) {
                 bgfx::setTexture(1, pass.nrmSampler, nt.handle(), oFlags);
-                if (bgfx::isValid(pass.lightUniform)) bgfx::setUniform(pass.lightUniform, pass.lightTS);
+                // a mirrored quad shows its relief mirrored: the light turned the same way, or the lit side would jump
+                // from one side to the other as the figure turns
+                const float light[4] = {q.mirror ? -pass.lightTS[0] : pass.lightTS[0], pass.lightTS[1], pass.lightTS[2],
+                                        pass.lightTS[3]};
+                if (bgfx::isValid(pass.lightUniform)) bgfx::setUniform(pass.lightUniform, light);
                 bgfx::submit(pass.view, pass.litProgram);
                 continue;
             }

@@ -95,6 +95,8 @@ public:
     u64 cpuBytes(std::string* parts = nullptr) const;
     bool ready() const { return ready_; }
     bool busy() const;  // a worker still running for it or its models (destroy would wait for it)
+    // Its original textures or their relief are still being prepared or uploaded: the lazy x2 waits for them.
+    bool originalsWaiting() const;
     // Is the ground at world (wx, wz) sand? Footprints (uaRO-HD 3.0.25). Decided once per map at load from the
     // colour of the part of its texture each ground cell shows (S. 2026-12-13: sand is yellow with shades, and
     // has no grass).
@@ -204,7 +206,8 @@ private:
         u8 fmt = 0;  // bc::Format of chain
         std::vector<u8> chain;
         bool half = false;  // a half-size copy: shared under 'G'
-        char kind = 0;      // 'U': the lazy neural x2 of the tile (shared under 'U'); 0: 'g' / 'G' by half
+        char kind = 0;      // 'U': the lazy neural x2 of the tile (shared under 'U'), in the relief queue 'Y': made of
+                            // the x2 (shared under 'Y'); 0: 'g' / 'G' by half, 'n' / 'N' for a relief
     };
     std::vector<PendingGround> pendingGround_;
     struct UploadNow {  // the one going up in pieces (TexStream)
@@ -255,12 +258,14 @@ private:
         PendingGround tile;   // else the full one, uploaded by pumpUploads
     };
     std::future<std::vector<GroundUpgrade>> groundUpgrade_;
+    int upPrio_ = 0;                            // startUpscale's, to ask again
     bool upOwner_ = false;                      // queued for the lazy x2: takes its own upscale::kMap results
     std::shared_ptr<std::atomic<bool>> upStop_; // tells the feed thread of startUpscale to stop
     std::vector<u8> texUp_;                     // parallel to textures_: 1 = its x2 is in (later plain ones skipped)
     std::vector<bgfx::TextureHandle> normalTextures_;
     LiftStats liftStats_;
     std::vector<u8> nrmShared_;  // parallel to normalTextures_: 1 = held in shared_tex (released, not destroyed)
+    std::vector<u8> nrmUp_;      // parallel to normalTextures_: 1 = made of the tile's x2 (a later plain one is skipped)
     bgfx::TextureHandle flatNrm_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle nrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm (slot 2)
     bgfx::UniformHandle nrmParams_ = BGFX_INVALID_HANDLE;   // u_nrmParams (has-map, strength)

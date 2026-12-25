@@ -1,4 +1,5 @@
 #include "game/ModelRenderer.hpp"
+#include "game/ReliefUp.hpp"
 #include "game/OrigTextures.hpp"
 #include "core/PrepStats.hpp"
 
@@ -937,15 +938,16 @@ void ModelRenderer::buildNormals(Application& app) {
 
 void ModelRenderer::pumpNormals(u64& budgetBytes) {
     if (nrmFuture_.valid() && nrmFuture_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        pendingNrm_ = nrmFuture_.get();
-        log::info("ModelRenderer: relief maps ready ({} textures), uploading", pendingNrm_.size());
+        std::vector<NrmReady> plain = nrmFuture_.get();
+        log::info("ModelRenderer: relief maps ready ({} textures), uploading", plain.size());
+        pendingNrm_.insert(pendingNrm_.end(), std::make_move_iterator(plain.begin()), std::make_move_iterator(plain.end()));
     }
     while ((nrmNowUp_.active() || !pendingNrm_.empty()) && budgetBytes > 0) {
         NrmReady& r = nrmNow_;
         if (!nrmNowUp_.active()) {
             r = std::move(pendingNrm_.back());
             pendingNrm_.pop_back();
-            if (r.data.empty()) continue;
+            if (r.data.empty() || (!r.up && nrmUp_.count(r.name))) continue;
             const u64 flags = r.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                         BGFX_SAMPLER_MAG_ANISOTROPIC)
                                      : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
@@ -955,14 +957,21 @@ void ModelRenderer::pumpNormals(u64& budgetBytes) {
         const bgfx::TextureHandle h = nrmNowUp_.take();
         if (!bgfx::isValid(h)) continue;
         normals_.push_back(h);
+        if (r.up) nrmUp_.insert(r.name);
+        bgfx::TextureHandle old = BGFX_INVALID_HANDLE;  // the plain one the x2's replaces: one per texture name
         auto fill = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
-                if (b.texName == r.name) b.nrm = h;
+                if (b.texName == r.name) {
+                    if (bgfx::isValid(b.nrm)) old = b.nrm;
+                    b.nrm = h;
+                }
         };
         for (Model& m : models_) {
             fill(m.batches);
             for (AnimNode& an : m.animNodes) fill(an.batches);
         }
+        if (bgfx::isValid(old) && std::erase_if(normals_, [&](bgfx::TextureHandle t) { return t.idx == old.idx; }))
+            bgfx::destroy(old);
     }
 }
 
@@ -973,6 +982,7 @@ void ModelRenderer::freeNormals() {
     for (auto t : normals_)
         if (bgfx::isValid(t)) bgfx::destroy(t);
     normals_.clear();
+    nrmUp_.clear();
     auto clear = [](std::vector<Batch>& batches) {
         for (Batch& b : batches) b.nrm = BGFX_INVALID_HANDLE;
     };
@@ -1177,19 +1187,37 @@ void ModelRenderer::upscaled(const std::string& name, texcache::Entry&& e) {
     upWaiting_.push_back({name, std::move(e)});
 }
 
+void ModelRenderer::upscaledRelief(const std::string& name, texcache::Entry&& e) {
+    if (!ready_ || !normalsBuilt_ || e.chain.empty() || !texByName_.count(name)) return;
+    NrmReady r;
+    r.name = name;
+    r.w = e.w, r.h = e.h, r.mips = true, r.fmt = e.fmt;
+    r.data = std::move(e.chain);
+    r.up = true;
+    pendingNrm_.push_back(std::move(r));
+}
+
+bool ModelRenderer::originalsWaiting() const {
+    return busy() || (texNowUp_.active() && !texNow_.up) || (nrmNowUp_.active() && !nrmNow_.up) ||
+           std::any_of(pendingTex_.begin(), pendingTex_.end(), [](const PendingTex& p) { return !p.up; }) ||
+           std::any_of(pendingNrm_.begin(), pendingNrm_.end(), [](const NrmReady& r) { return !r.up; });
+}
+
 void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim,
                                  std::shared_ptr<std::atomic<bool>> stop, int prio) {
     if (!ready_ || !stop) return;
     upscale::freeLater(std::exchange(upWaiting_, {}));  // re-queued: what was waiting comes again
     prof::done("x2 queue: waiting ones let go");
-    std::vector<std::string> names;
+    // its x2 not in yet, or in without its relief (as MapRenderer's)
+    const bool relief = normalsBuilt_;
+    std::vector<std::pair<std::string, bool>> names;  // name, only the relief
     for (const auto& [n, h] : texByName_)
-        if (bgfx::isValid(h) && !texUp_.count(n)) names.push_back(n);  // its x2 not in yet
+        if (bgfx::isValid(h) && (!texUp_.count(n) || (relief && !nrmUp_.count(n)))) names.push_back({n, texUp_.count(n) != 0});
     log::info("ModelRenderer: '{}': {} model textures queued for the lazy x2", mapName, names.size());
-    std::thread([feed = upscale::Feed(), vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim, prio,
+    std::thread([feed = upscale::Feed(), vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim, prio, relief,
                  bc = g_texCompress.load(), bc7 = g_texBc7.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
-        for (const std::string& name : names) {
+        for (const auto& [name, reliefOnly] : names) {
             while (!stop->load() && !upscale::Service::get().feedOn(mapName + "#"))  // its earlier ones first
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             if (stop->load()) return;
@@ -1238,6 +1266,9 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             j.h = static_cast<int>(img->height);
             j.rgba = std::move(img->rgba);
             j.prio = prio;  // the location's textures: with its ground
+            if (relief && !hasAuthoredNormal(*vfsp, name)) j.relief = mapReliefOf;  // as the ground's
+            j.reliefOnly = reliefOnly;
+            if (reliefOnly && !j.relief) continue;
             j.finish = [cutout, keyed, plainKey, bc7, upKey = j.key](texcache::Entry& e) {
                 e.keyed = static_cast<u32>(keyed);
                 if (!cutout) {

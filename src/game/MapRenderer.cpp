@@ -1,4 +1,5 @@
 #include "game/MapRenderer.hpp"
+#include "game/ReliefUp.hpp"
 #include "core/PrepStats.hpp"
 #include "core/math/Frustum.hpp"
 
@@ -726,6 +727,7 @@ void MapRenderer::releaseNormalTextures() {
     }
     normalTextures_.clear();
     nrmShared_.clear();
+    nrmUp_.clear();
 }
 
 void MapRenderer::freeNormalMaps() {
@@ -743,6 +745,7 @@ void MapRenderer::syncNormals(Application& app) {
     if (want) {
         buildNormalMaps(app);
         models_.buildNormals(app);
+        if (upOwner_) startUpscale(app.vfs(), upPrio_);  // the reliefs of the x2 already in, from the disk
     } else {
         freeNormalMaps();
         models_.freeNormals();
@@ -825,6 +828,14 @@ bool MapRenderer::busy() const {
     return models_.busy();
 }
 
+bool MapRenderer::originalsWaiting() const {
+    if (!ready_) return false;
+    const auto plain = [](const PendingGround& p) { return p.kind != 'U' && p.kind != 'Y'; };
+    return busy() || (groundNow_.tex.active() && plain(groundNow_.p)) || (reliefNow_.tex.active() && plain(reliefNow_.p)) ||
+           std::any_of(pendingGround_.begin(), pendingGround_.end(), plain) ||
+           std::any_of(pendingRelief_.begin(), pendingRelief_.end(), plain) || models_.originalsWaiting();
+}
+
 void MapRenderer::stopUpscale() {
     if (upStop_) upStop_->store(true);
     upStop_.reset();
@@ -839,6 +850,7 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
     stopUpscale();
     if (!ready_ || half_ || !g_upscaleTextures || !upscale::Service::get().enabled()) return;
     upOwner_ = true;
+    upPrio_ = prio;
     if (texUp_.size() < textures_.size()) texUp_.resize(textures_.size(), 0);
     upStop_ = std::make_shared<std::atomic<bool>>(false);
     // the x2 must fit the GPU and the Texture Size setting (S. 20.12: the engine keeps the logical size -- ground
@@ -846,15 +858,23 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
     const bgfx::Caps* caps = bgfx::getCaps();
     u32 maxDim = caps ? caps->limits.maxTextureSize : 4096;
     if (g_texMaxDim > 0) maxDim = std::min(maxDim, static_cast<u32>(g_texMaxDim));
-    std::vector<std::pair<usize, std::string>> todo;
+    // its x2 not in yet, or in without its relief (Normals switched on later, or the queue dropped between the two)
+    const bool relief = normalsBuilt_;
+    struct Todo {
+        usize ti;
+        std::string file;
+        bool reliefOnly;
+    };
+    std::vector<Todo> todo;
     for (usize ti = 0; ti < textures_.size() && ti < map_.gnd.textures().size(); ++ti)
-        if (!texUp_[ti]) todo.push_back({ti, map_.gnd.textures()[ti]});  // its x2 not in yet
+        if (!texUp_[ti] || (relief && (ti >= nrmUp_.size() || !nrmUp_[ti])))
+            todo.push_back({ti, map_.gnd.textures()[ti], texUp_[ti] != 0});
     log::info("MapRenderer: '{}' {}: {} ground tiles queued for the lazy x2", map_.name,
               prio == upscale::kPrioMap ? "current" : "neighbour", todo.size());
-    std::thread([feed = upscale::Feed(), vfsp = &vfs, stop = upStop_, name = map_.name, todo = std::move(todo), maxDim, prio, xbr = g_xbrUpscale,
+    std::thread([feed = upscale::Feed(), vfsp = &vfs, stop = upStop_, name = map_.name, todo = std::move(todo), maxDim, prio, relief, xbr = g_xbrUpscale,
                  bc = g_texCompress.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
-        for (const auto& [ti, file] : todo) {
+        for (const auto& [ti, file, reliefOnly] : todo) {
             while (!stop->load() && !upscale::Service::get().feedOn(name + "#"))  // its earlier ones first
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             if (stop->load()) return;
@@ -879,6 +899,10 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
             j.h = static_cast<int>(img->height);
             j.rgba = std::move(img->rgba);
             j.prio = prio;
+            // S. 25.12: the normal and the height of the enlarged tile; a hand-made _n map stays the one used
+            if (relief && !hasAuthoredNormal(*vfsp, file)) j.relief = mapReliefOf;
+            j.reliefOnly = reliefOnly;
+            if (reliefOnly && !j.relief) continue;
             j.finish = [plainKey, upKey = j.key](texcache::Entry& e) {
                 // as groundTile: the mip chain, its 1x1 average, BC on the fly
                 Image up;
@@ -965,16 +989,22 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
         // no more than it can upload soon: what it holds itself counts too (Service::kOwnerHold)
         usize mine = models_.waitingBytes();
         for (const PendingGround& p : pendingGround_) mine += p.chain.size();
+        for (const PendingGround& p : pendingRelief_) mine += p.chain.size();
         if (mine < upscale::Service::kOwnerHold)
             upscale::Service::get().takeDone(upscale::kMap, done, 4, prefix, upscale::Service::kOwnerHold / 2);
         for (upscale::Done& d : done) {
             if (d.tag.rfind(prefix, 0) != 0) continue;
             if (d.tag.compare(prefix.size(), 2, "m:") == 0) {  // a model texture
-                models_.upscaled(d.tag.substr(prefix.size() + 2), std::move(d.e));
+                const std::string name = d.tag.substr(prefix.size() + 2);
+                models_.upscaledRelief(name, std::move(d.relief));
+                models_.upscaled(name, std::move(d.e));
                 continue;
             }
-            if (d.e.chain.empty()) continue;
             const usize ti = static_cast<usize>(std::strtoull(d.tag.c_str() + prefix.size(), nullptr, 10));
+            if (!d.relief.chain.empty() && normalsBuilt_ && ti < normalTextures_.size())
+                pendingRelief_.push_back(
+                    PendingGround{ti, d.relief.w, d.relief.h, d.relief.fmt, std::move(d.relief.chain), false, 'Y'});
+            if (d.e.chain.empty()) continue;
             if (ti >= textures_.size() || half_) continue;
             pendingGround_.push_back(PendingGround{ti, d.e.w, d.e.h, d.e.fmt, std::move(d.e.chain), false, 'U'});
         }
@@ -1005,15 +1035,25 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
             p = std::move(pendingRelief_.back());
             pendingRelief_.pop_back();
             if (p.ti >= normalTextures_.size() || !normalsBuilt_) continue;
+            if (p.kind != 'Y' && p.ti < nrmUp_.size() && nrmUp_[p.ti]) continue;  // the one of its x2 is in already
             reliefNow_.tex.begin(p.w, p.h, true, p.fmt, kTexFlags, std::move(p.chain));
         }
         const usize pBytes = reliefNow_.tex.bytes();
         if (!reliefNow_.tex.step(budgetBytes)) break;
         const bgfx::TextureHandle own = reliefNow_.tex.take();
         if (!bgfx::isValid(own) || p.ti >= normalTextures_.size()) continue;
-        const bgfx::TextureHandle h = shared_tex::publish(reliefKey(p.ti), own, pBytes);
+        const std::string key =
+            p.kind == 'Y' ? shared_tex::key('Y', p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string())
+                          : reliefKey(p.ti);
+        const bgfx::TextureHandle h = shared_tex::publish(key, own, pBytes);
         if (!bgfx::isValid(h)) continue;
+        if (const bgfx::TextureHandle old = normalTextures_[p.ti]; bgfx::isValid(old) && old.idx != flatNrm_.idx) {
+            if (p.ti < nrmShared_.size() && nrmShared_[p.ti]) shared_tex::release(old);
+            else bgfx::destroy(old);
+        }
         normalTextures_[p.ti] = h;
+        if (nrmUp_.size() < normalTextures_.size()) nrmUp_.resize(normalTextures_.size(), 0);
+        nrmUp_[p.ti] = p.kind == 'Y' ? 1 : 0;
         if (p.ti < nrmShared_.size()) nrmShared_[p.ti] = 1;
     }
     lap("relief");

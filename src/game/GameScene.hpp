@@ -452,6 +452,7 @@ private:
     // A point of ours in its own world (the turn undone)
     static Vec3 standbyLocal(const StandbyMap& sm, const Vec3& p);  // its cell -> our world (0x7b01)
     std::shared_ptr<std::atomic<bool>> prefetchStop_ = std::make_shared<std::atomic<bool>>(false);  // the scene is going away
+    double originalsSince_ = -1.0;  // when original textures began to be waited for (the lazy x2 stands), -1 = none
     std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)
     std::string prefetchName_, prefetchSrv_;  // render / server name of the map being prepared
     double prefetchStartT_ = 0.0, prefetchCheckT_ = 0.0;

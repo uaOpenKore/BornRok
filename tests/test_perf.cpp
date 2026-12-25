@@ -220,3 +220,25 @@ TEST_CASE(rxcursor_flush_hands_back_a_clean_buffer) {
     conn.rx() = {1, 2};  // new connection's bytes must not be eaten by the cursor's destructor
     CHECK_EQ(rx.size(), 2u);
 }
+
+TEST_CASE(near_plane_on_the_water_clips_below_and_keeps_the_screen) {
+    using namespace uaro;
+    for (const bool homog : {false, true}) {
+        const Mat4 proj = Mat4::perspective(0.7854f, 1.6f, 1.0f, 4000.0f, homog);
+        const Mat4 view = Mat4::lookAt({30.0f, 40.0f, 60.0f}, {25.0f, 1.0f, 20.0f}, {0.0f, 1.0f, 0.0f});
+        const f32 y0 = 2.5f;
+        Mat4 M = Mat4::identity();
+        M.m[5] = -1.0f;
+        M.m[13] = 2.0f * y0;
+        const Mat4 mv = view * M, inv = mv.inverse();
+        const auto pl = [&](int c) { return inv.at(c, 1) - y0 * inv.at(c, 3); };
+        const Mat4 clip = proj.withNearPlane(Vec4{pl(0), pl(1), pl(2), pl(3)}, homog);
+        for (const f32 y : {-6.0f, 2.4f, 2.6f, 5.0f, 20.0f})
+            for (const f32 x : {15.0f, 25.0f, 33.0f}) {
+                const Vec4 a = proj * mv * Vec4{x, y, 22.0f, 1.0f}, b = clip * mv * Vec4{x, y, 22.0f, 1.0f};
+                CHECK(std::fabs(a.x / a.w - b.x / b.w) < 1e-3f && std::fabs(a.y / a.w - b.y / b.w) < 1e-3f);
+                const f32 z = b.z / b.w, lo = homog ? -1.0f : 0.0f;
+                CHECK(b.w > 0.0f && (y > y0 ? z > lo && z < 1.0f : z < lo));
+            }
+    }
+}

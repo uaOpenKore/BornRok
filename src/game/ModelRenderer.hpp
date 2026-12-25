@@ -9,8 +9,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "core/math/Frustum.hpp"
 #include "core/math/Math.hpp"
 #include "formats/Rsm.hpp"
+#include "game/WaterRenderer.hpp"  // ReflectionParams
 #include "render/TexStream.hpp"
 #include "resource/TexDiskCache.hpp"  // texcache::Entry (the lazy x2 results)   // RsmRotKey — animated node rotation keyframes (spinning airship propellers etc.)
 #include "world/MapData.hpp"
@@ -70,8 +72,21 @@ public:
     // water reflection; cheap-ish — one extra draw per placement into a small offscreen.
     // Placements outside the mirror camera's frustum or the LOD radius around playerPos are skipped.
     // Returns the draws submitted; maxDraws >= 0 caps them (nearest placements first).
+    // The nearest fountain within `maxDist` cells of `from` whose water the frustum sees (world/FountainWater.hpp).
+    struct Pond {
+        bool valid = false;
+        usize placed = 0;    // index into placed_
+        f32 y = 0.0f;        // its surface, world
+        Vec3 center{};
+        f32 dist = 0.0f;     // from `from`, cells
+    };
+    Pond nearestPond(const Vec3& from, f32 maxDist, const Frustum& fr) const;
+    // Its mirrored scene over its surface, `opacity` strong; the model's own texture shows through. `refl`: its mirror.
+    void renderPond(const Pond& p, const ReflectionParams& refl, f32 opacity, double time) const;
+    // maxDist: nothing farther from playerPos (world units), 0 = as far as the water's mirror goes.
     int renderReflection(const MapData& map, const Mat4& mirrorView, const Mat4& proj,
-                         bgfx::ViewId view, double time, const Vec3& playerPos, int maxDraws = -1) const;
+                         bgfx::ViewId view, double time, const Vec3& playerPos, int maxDraws = -1,
+                         f32 maxDist = 0.0f) const;
 
     // Relief (normal) maps exist only while Normals is on: load() builds them if it is, and
     // MapRenderer::syncNormals() calls these when the setting changes on the current map.
@@ -138,6 +153,11 @@ private:
         f32 boundRadius = 0.0f;
         bool cullable = false;  // false when spinning parts reach outside the sphere
         bool ok = false;
+        // a fountain's water: its triangles (indices into vbh), the texture's batch, height and extent (model space)
+        bgfx::IndexBufferHandle waterIbh = BGFX_INVALID_HANDLE;
+        u32 waterCount = 0;
+        usize waterBatch = 0;
+        f32 waterY = 0.0f, waterR = 0.0f;
     };
     // One RSW placement, composed once at load: world matrix + world-space bounding sphere.
     struct Placed {
@@ -207,6 +227,10 @@ private:
     void flushInstanced(bgfx::ViewId view, u64 state, bool relief, std::vector<std::vector<Mat4>>& scratch,
                         std::vector<u32>& used) const;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
+    // the fountains' mirror: the water's program and its uniforms (only on a map that has one)
+    bgfx::ProgramHandle pondProgram_ = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle pondRefl_ = BGFX_INVALID_HANDLE, pondFade_ = BGFX_INVALID_HANDLE, pondParams_ = BGFX_INVALID_HANDLE,
+                        pondSky_ = BGFX_INVALID_HANDLE, pondRipple_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;  // u_fade.x: per-draw alpha (camera-occlude fade)
     bgfx::TextureHandle white_ = BGFX_INVALID_HANDLE;
     // Normal mapping (#107): a second sampler + the RSW-sun lighting uniforms.

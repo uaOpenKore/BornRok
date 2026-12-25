@@ -30,6 +30,7 @@
 #include "render/Shader.hpp"
 #include "render/BgfxCompat.hpp"
 #include "render/TexCompress.hpp"
+#include "world/FountainWater.hpp"
 #include "world/ModelMesh.hpp"
 
 namespace uaro {
@@ -553,6 +554,10 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         return h;
     };
     models_.resize(map.rsmCache.size());
+    std::vector<std::string> modelFile(map.rsmCache.size());
+    for (const auto& [obj, mi] : map.placements)
+        if (mi >= 0 && static_cast<usize>(mi) < modelFile.size() && modelFile[mi].empty()) modelFile[mi] = obj.filename;
+    int fountains = 0;
     for (usize mi = 0; mi < map.rsmCache.size(); ++mi) {
         const Rsm& rsm = map.rsmCache[mi];
         ModelMesh mesh = ModelMesh::build(rsm);
@@ -715,6 +720,22 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 bgfx::copy(indices.data(), static_cast<u32>(indices.size() * sizeof(u32))),
                 BGFX_BUFFER_INDEX32);
             buildBatches(raw, M.batches);
+            if (const FountainRule* fr = mi < modelFile.size() ? fountainRule(modelFile[mi]) : nullptr) {
+                std::vector<u32> cand;
+                for (usize b = 0; b < raw.size(); ++b)
+                    if (fountainTexture(*fr, raw[b].tex)) {
+                        if (cand.empty()) M.waterBatch = b;
+                        cand.insert(cand.end(), indices.begin() + raw[b].start, indices.begin() + raw[b].start + raw[b].count);
+                    }
+                const std::vector<u32> wi = fountainSurface(verts, cand, fr->band, M.waterY);
+                if (!wi.empty()) {
+                    for (const u32 i : wi) M.waterR = std::max(M.waterR, std::hypot(verts[i].x, verts[i].z));
+                    M.waterIbh = bgfx::createIndexBuffer(
+                        bgfx::copy(wi.data(), static_cast<u32>(wi.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
+                    M.waterCount = static_cast<u32>(wi.size());
+                    ++fountains;
+                }
+            }
         }
         // Animated (spinning) sub-parts: own buffer + basePart with the model centre folded in.
         const Mat4 unCentre = Mat4::translation({-cx, -by, -cz});
@@ -778,6 +799,15 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     texByName_ = std::move(texCache);
     texUp_.clear();
     upWaiting_.clear();
+    if (fountains) {
+        pondProgram_ = acquire_program(app.assetDir(), "vs_water", "fs_water");
+        pondRefl_ = bgfx::createUniform("s_refl", bgfx::UniformType::Sampler);
+        pondFade_ = bgfx::createUniform("u_spriteFade", bgfx::UniformType::Vec4);
+        pondParams_ = bgfx::createUniform("u_waterRefl", bgfx::UniformType::Vec4);
+        pondSky_ = bgfx::createUniform("u_waterSky", bgfx::UniformType::Vec4);
+        pondRipple_ = bgfx::createUniform("u_waterRipple", bgfx::UniformType::Vec4);
+        log::info("ModelRenderer: {} fountain model(s) with water to mirror in", fountains);
+    }
     ready_ = true;
     log::info("ModelRenderer: {} model(s), {} placement(s), {} texture(s) ready, {} of them shared with the maps loaded "
               "({} not decoded) ({:.0f} ms: textures {:.0f}, meshes {:.0f}, relief maps {:.0f})",
@@ -1239,6 +1269,7 @@ void ModelRenderer::destroy() {
     for (auto& m : models_) {
         if (bgfx::isValid(m.vbh)) bgfx::destroy(m.vbh);
         if (bgfx::isValid(m.ibh)) bgfx::destroy(m.ibh);
+        if (bgfx::isValid(m.waterIbh)) bgfx::destroy(m.waterIbh);
         for (auto& an : m.animNodes) {
             if (bgfx::isValid(an.vbh)) bgfx::destroy(an.vbh);
             if (bgfx::isValid(an.ibh)) bgfx::destroy(an.ibh);
@@ -1253,6 +1284,12 @@ void ModelRenderer::destroy() {
     if (bgfx::isValid(white_)) bgfx::destroy(white_);
     if (bgfx::isValid(flatNrm_)) bgfx::destroy(flatNrm_);  // was left behind on every map change
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
+    if (bgfx::isValid(pondProgram_)) release_program(pondProgram_);
+    pondProgram_ = BGFX_INVALID_HANDLE;
+    for (bgfx::UniformHandle* u : {&pondRefl_, &pondFade_, &pondParams_, &pondSky_, &pondRipple_}) {
+        if (bgfx::isValid(*u)) bgfx::destroy(*u);
+        *u = BGFX_INVALID_HANDLE;
+    }
     if (bgfx::isValid(fade_)) bgfx::destroy(fade_);
     if (bgfx::isValid(program_)) release_program(program_);
     if (bgfx::isValid(programInst_)) release_program(programInst_);
@@ -1535,8 +1572,54 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
     used.clear();
 }
 
+ModelRenderer::Pond ModelRenderer::nearestPond(const Vec3& from, f32 maxDist, const Frustum& fr) const {
+    Pond best;
+    if (!ready_ || !bgfx::isValid(pondProgram_)) return best;
+    for (usize i = 0; i < placed_.size(); ++i) {
+        const Placed& P = placed_[i];
+        const Model& M = models_[P.mi];
+        if (!M.waterCount || std::fabs(P.place.at(1, 1)) < 0.99f * std::hypot(P.place.at(1, 0), P.place.at(1, 1), P.place.at(1, 2)))
+            continue;  // none, or placed tilted: no level surface
+        const Vec4 c = P.place * Vec4{0.0f, M.waterY, 0.0f, 1.0f};
+        const f32 d = std::hypot(c.x - from.x, c.z - from.z);
+        if (d > maxDist || (best.valid && d >= best.dist)) continue;
+        if (!fr.sphereVisible({c.x, c.y, c.z}, M.waterR * 0.1f * P.sxz)) continue;
+        best.valid = true;
+        best.placed = i;
+        best.y = c.y;
+        best.center = {c.x, c.y, c.z};
+        best.dist = d;
+    }
+    return best;
+}
+
+void ModelRenderer::renderPond(const Pond& p, const ReflectionParams& refl, f32 opacity, double time) const {
+    if (!ready_ || !p.valid || p.placed >= placed_.size() || !refl.reflectReady || !bgfx::isValid(refl.reflectTex)) return;
+    const Placed& P = placed_[p.placed];
+    const Model& M = models_[P.mi];
+    if (!bgfx::isValid(M.waterIbh) || M.waterBatch >= M.batches.size()) return;
+    const Mat4 at = Mat4::translation({0.0f, 0.03f, 0.0f}) * P.place;  // just over the model's own surface
+    const bgfx::TextureHandle tex = M.batches[M.waterBatch].tex;       // only its ripple is read (reflectivity 1)
+    bgfx::setTransform(at.m);
+    bgfx::setVertexBuffer(0, M.vbh);
+    bgfx::setIndexBuffer(M.waterIbh, 0, M.waterCount);
+    bgfx::setTexture(0, sampler_, bgfx::isValid(tex) ? tex : white_);
+    bgfx::setTexture(1, pondRefl_, refl.reflectTex);
+    const f32 one[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    const f32 rp[4] = {3.0f, 1.0f, refl.flipY ? 1.0f : 0.0f, 0.006f};
+    const f32 sky[4] = {refl.sky[0], refl.sky[1], refl.sky[2], opacity};
+    const f32 rip[4] = {g_waterRipples ? 0.02f : 0.0f, static_cast<f32>(time), 0.0f, 0.0f};
+    bgfx::setUniform(pondFade_, one);
+    bgfx::setUniform(pondParams_, rp);
+    bgfx::setUniform(pondSky_, sky);
+    bgfx::setUniform(pondRipple_, rip);
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA);
+    bgfx::submit(0, pondProgram_);
+}
+
 int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, const Mat4& proj,
-                                    bgfx::ViewId view, double time, const Vec3& playerPos, int maxDraws) const {
+                                    bgfx::ViewId view, double time, const Vec3& playerPos, int maxDraws,
+                                    f32 maxDist) const {
     (void)map;  // placements were composed at load (placed_)
     if (!ready_ || !bgfx::isValid(program_)) return 0;
     bgfx::setViewTransform(view, mirrorView.m, proj.m);
@@ -1558,6 +1641,7 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
         const f32 ox = P.place.m[12] - playerPos.x, oz = P.place.m[14] - playerPos.z;
         const f32 d2 = ox * ox + oz * oz;
         if (lodOn && d2 > lodR2) continue;
+        if (maxDist > 0.0f && std::sqrt(d2) - P.radius > maxDist) continue;
         if (d2 > kNoReliefFar * kNoReliefFar) continue;  // not mirrored past 200 cells (S. 17.12)
         // 100-200 cells: only the bigger ones mirrored (S. 17.12: «от 100 клеток до 200 можно удешевить»)
         if (d2 > kNeighborSmallFar * kNeighborSmallFar &&

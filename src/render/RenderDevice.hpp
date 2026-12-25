@@ -34,6 +34,8 @@ public:
     // reflection — a single frame of latency, imperceptible for the slow RO orbit camera, and the only
     // way to avoid reshuffling the whole view order (a known bgfx footgun).
     static constexpr bgfx::ViewId kReflectView = 4;
+    // A fountain's own mirror: its water is not at the map water's height (S. 25.12). Works as kReflectView does.
+    static constexpr bgfx::ViewId kPondView = 5;
 
     RenderDevice() = default;
     ~RenderDevice();
@@ -145,6 +147,12 @@ public:
     // driver crashes in getDescriptorSet (S. 2026-11-23: Vulkan crash on entering a map, gone with Water Reflect off).
     bool reflectSampleable() const { return reflectFrames_ >= 2; }
     bool reflectFlipY() const;
+    // The fountain's mirror: asked for each frame one is near (its target is made on the next beginFrame and freed with
+    // the reflections off); active = this frame's pass may draw, sampleable as above.
+    void wantPondMirror(bool on) { pondWant_ = on; }
+    bool pondActive() const { return pondOn_ && bgfx::isValid(pondFb_); }
+    bool pondSampleable() const { return pondOn_ && pondFrames_ >= 2; }
+    bgfx::TextureHandle pondTexture() const;
     // True while a planar mirror pass is live this frame (mode >= 2, in the 3D world, FB valid). The
     // scene tells MapRenderer to render the mirror pass + feed the texture to the water only then.
     bool reflectActive() const;
@@ -186,6 +194,8 @@ private:
     void destroyGodrayTarget();
     void createReflectTarget(); // (re)create the RGBA8+depth planar-reflection offscreen (#water)
     void destroyReflectTarget();
+    void bindPondTarget();  // beginFrame: kPondView's target
+    void destroyPondTarget();
     // Composable post-process (#ao B): ONE scene offscreen (SAMPLEABLE depth when AO is supported) + two
     // half-res bloom-blur targets + a full-res ping buffer, so AO -> Bloom -> grade stack in one frame.
     void createComposeTargets();
@@ -251,6 +261,10 @@ private:
     int bloomW_ = 0, bloomH_ = 0;    // size composeFb_/composePing_ were created at (native)
     int bloomDW_ = 0, bloomDH_ = 0;  // size the half-res blur targets were created at
     float aoNear_ = 1.0f, aoFar_ = 4000.0f;  // in-game camera near/far (matches GameScene perspective)
+    bgfx::FrameBufferHandle pondFb_ = BGFX_INVALID_HANDLE;  // the fountain's mirror, as reflectFb_ / reflectCopy_
+    bgfx::TextureHandle pondCopy_ = BGFX_INVALID_HANDLE;
+    int pondW_ = 0, pondH_ = 0, pondFrames_ = 0;
+    bool pondWant_ = false, pondOn_ = false;
     int waterReflect_ = 0;      // 0 off / 1 light / 2 ssr (half-res) / 3 planar (full-res)
     int reflectW_ = 0, reflectH_ = 0;  // size reflectFb_ was created at (SSR = half native, Planar = native)
     int reflectFrames_ = 0;            // frames completed since reflectFb_ was (re)created

@@ -277,6 +277,7 @@ void RenderDevice::shutdown() {
         destroyFsrTargets();
         destroyGradeTarget();
         destroyGodrayTarget();
+        destroyPondTarget();
         destroyReflectTarget();
         destroyComposeTargets();
         auto kill = [](bgfx::ProgramHandle& p) { if (bgfx::isValid(p)) bgfx::destroy(p); p = BGFX_INVALID_HANDLE; };
@@ -634,6 +635,53 @@ void RenderDevice::destroyGodrayTarget() {
 namespace {
 constexpr float kReflectScale = 0.5f;  // the water mirror's size per side (SSR and Planar)
 }  // namespace
+
+void RenderDevice::destroyPondTarget() {
+    if (bgfx::isValid(pondFb_)) bgfx::destroy(pondFb_);
+    pondFb_ = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(pondCopy_)) bgfx::destroy(pondCopy_);
+    pondCopy_ = BGFX_INVALID_HANDLE;
+    pondW_ = pondH_ = pondFrames_ = 0;
+}
+
+void RenderDevice::bindPondTarget() {
+    const bool on = waterReflect_ >= 2 && worldScene_ && pondWant_;
+    if (!on) {
+        if (pondOn_) bgfx::setViewFrameBuffer(kPondView, BGFX_INVALID_HANDLE);
+        pondOn_ = false;
+        pondFrames_ = 0;  // asked for again: nothing of the last time is shown
+        if (waterReflect_ < 2 && bgfx::isValid(pondFb_)) destroyPondTarget();
+        return;
+    }
+    const int w = std::max(1, static_cast<int>(width_ * kReflectScale)), h = std::max(1, static_cast<int>(height_ * kReflectScale));
+    if (!bgfx::isValid(pondFb_) || pondW_ != w || pondH_ != h) {
+        destroyPondTarget();
+        const u16 tw = static_cast<u16>(w), th = static_cast<u16>(h);
+        const bgfx::TextureHandle a[2] = {
+            bgfx::createTexture2D(tw, th, false, 1, bgfx::TextureFormat::RGBA8,
+                                  BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP),
+            bgfx::createTexture2D(tw, th, false, 1, rtDepthFormat(), BGFX_TEXTURE_RT_WRITE_ONLY)};
+        pondFb_ = bgfx::createFrameBuffer(2, a, true);
+        if (bgfxc::hasTextureBlit(bgfx::getCaps()))
+            pondCopy_ = bgfx::createTexture2D(tw, th, false, 1, bgfx::TextureFormat::RGBA8,
+                                              BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+        pondW_ = w, pondH_ = h;
+        if (!bgfx::isValid(pondFb_)) log::error("render: fountain mirror framebuffer failed");
+    }
+    pondOn_ = bgfx::isValid(pondFb_);
+    if (!pondOn_) return;
+    bgfx::setViewFrameBuffer(kPondView, pondFb_);
+    bgfx::setViewRect(kPondView, 0, 0, static_cast<u16>(w), static_cast<u16>(h));
+    bgfx::setViewClear(kPondView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, clearColor_, 1.0f, 0);
+    bgfx::touch(kPondView);
+    if (bgfx::isValid(pondCopy_) && pondFrames_ >= 1) bgfxc::blitWhole(0, pondCopy_, bgfx::getTexture(pondFb_, 0));
+}
+
+bgfx::TextureHandle RenderDevice::pondTexture() const {
+    if (!bgfx::isValid(pondFb_)) return BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(pondCopy_)) return pondCopy_;
+    return bgfx::getTexture(pondFb_, 0);
+}
 
 void RenderDevice::createReflectTarget() {
     destroyReflectTarget();
@@ -1058,10 +1106,12 @@ void RenderDevice::beginFrame() {
     } else {
         bgfx::setViewFrameBuffer(kReflectView, BGFX_INVALID_HANDLE);
     }
+    bindPondTarget();
     bgfx::touch(0);  // ensure view 0 is cleared even with no draw calls
 }
 
 void RenderDevice::endFrame() {
+    if (pondOn_ && pondFrames_ < 1000) ++pondFrames_;
     if (bgfx::isValid(reflectFb_) && reflectFrames_ < 1000) ++reflectFrames_;
     auto blit = [&](bgfx::ViewId view, bgfx::FrameBufferHandle target, bgfx::TextureHandle src,
                     int w, int h, bgfx::ProgramHandle prog, bgfx::UniformHandle u, const float p[4]) {

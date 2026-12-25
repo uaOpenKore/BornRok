@@ -1530,6 +1530,12 @@ void MapRenderer::renderWater(double time, const ReflectionParams& refl) const {
     water_.render(time, refl, nullptr, waterEdgeBlock_);
 }
 
+void MapRenderer::renderPondMirror(const ModelRenderer::Pond& p, const ReflectionParams& refl, double time) const {
+    if (!ready_ || !p.valid) return;
+    // models only (the ground lies under a fountain's water), within 60 cells of it, the nearest 400 draws
+    models_.renderReflection(map_, refl.mirror, refl.proj, refl.view, time, p.center, 400, 30.0f);
+}
+
 float MapRenderer::waterLevelY() const {
     if (!water_.ready()) return std::numeric_limits<float>::quiet_NaN();
     return -map_.rsw.water().level * 0.1f;  // same -h*0.1 world convention as WaterRenderer/ground

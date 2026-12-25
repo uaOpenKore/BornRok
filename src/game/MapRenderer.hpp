@@ -120,6 +120,14 @@ public:
     // The animated water surface on its own: GameScene draws it AFTER the units so a unit standing in
     // water has its legs under the surface (the official look), instead of walking on top of it.
     void renderWater(double time, const ReflectionParams& refl) const;
+    // The fountain near `from` (ModelRenderer::Pond), its mirror pass and its surface; `refl` from GameScene.
+    ModelRenderer::Pond nearestPond(const Vec3& from, float maxDist, const Frustum& fr) const {
+        return ready_ ? models_.nearestPond(from, maxDist, fr) : ModelRenderer::Pond{};
+    }
+    void renderPondMirror(const ModelRenderer::Pond& p, const ReflectionParams& refl, double time) const;
+    void renderPond(const ModelRenderer::Pond& p, const ReflectionParams& refl, float opacity, double time) const {
+        if (ready_) models_.renderPond(p, refl, opacity, time);
+    }
     // Seamless warps (S. 2026-12-15, after uaRO Graphics' "neighbour maps beside"): this map drawn as a neighbour of
     // the current one -- its ground and models moved by `offset` (a translation into the current map's world). The
     // view transform is the current map's (render() set it this frame); camPos/playerPos in the current map's world.

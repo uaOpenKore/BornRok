@@ -9605,10 +9605,17 @@ void GameScene::pumpStream(Application& app) {
                 const u8* p = rx.data();
                 if (rx.size() >= 13) {
                     const u16 idx = static_cast<u16>(p[2] | (p[3] << 8));
+                    // Sent to everyone around (S. 26.12: the priests' potions played on him, and their counts went
+                    // into his bag): aid@6 is who used it.
+                    const u32 aid = net::pktU32(p, 6);
+                    const bool mine = aid == app.session().accountId;
+                    const auto user = mine ? actors_.end() : actors_.find(aid);
+                    if (!mine && user == actors_.end()) break;
+                    const Vec3 at = mine ? playerPos_ : user->second.pos;
                     const u16 remain = static_cast<u16>(p[10] | (p[11] << 8));
                     if (p[12] != 0) {  // 0xa8 only fires on FAILURE now, so without this the stack
                         u8 itype = 255;
-                        if (auto it = inventory_.find(idx); it != inventory_.end()) {  // never shrank (S.)
+                        if (auto it = inventory_.find(idx); mine && it != inventory_.end()) {  // never shrank (S.)
                             itype = it->second.type;  // capture BEFORE a possible erase (0=heal item)
                             if (remain == 0) inventory_.erase(it);
                             else it->second.amount = remain;
@@ -9619,7 +9626,8 @@ void GameScene::pumpStream(Application& app) {
                         // (red/orange/yellow/white/blue/green potion .str). Map the item nameid to its EF
                         // and play that .str at the player, plus the heal sound. (S.)
                         const u16 rblEf = rblItemEffect(nameid);
-                        if (itype == 0 || nameid == 645 || nameid == 656 || nameid == 657 || rblEf != 0) {
+                        const bool heal = itype == 0 || (!mine && nameid >= 501 && nameid <= 547);  // his bag is not known
+                        if (heal || nameid == 645 || nameid == 656 || nameid == 657 || rblEf != 0) {
                             u16 ef = 0;
                             switch (nameid) {  // colour-matched potion/herb/food effect (S.)
                                 case 645: ef = 206; break;  // Concentration Potion -> yellow (S.)
@@ -9648,20 +9656,20 @@ void GameScene::pumpStream(Application& app) {
                                 default:                       ef = rblEf != 0 ? rblEf : 204; break;
                             }
                             // coded effects (sprites, firecrackers ...) first, then the effect's .str following me
-                            if (!playClientEffect(app, ef, app.session().accountId, playerPos_))
+                            if (!playClientEffect(app, ef, aid, at))
                                 if (const char* s = effectFxStr(ef))
-                                    if (skillEffect(app, s) || skillEffectPending(app, s)) skillFx_.push_back({playerPos_, time_, s, app.session().accountId});  // follow me
+                                    if (skillEffect(app, s) || skillEffectPending(app, s)) skillFx_.push_back({at, time_, s, aid});  // follows them
                             // Fruits ALSO get the yellow "fruit.str" ring above the head (EFFECTID 210),
                             // played simultaneously with their colour effect -- the original exe does this
                             // on fruit consumption. (S.: "жёлтый кружок над головой при съедании фруктов".)
                             switch (nameid) {
                                 case 512: case 513: case 514: case 515: case 516: case 522:  // apple/banana/grape/carrot/sweet potato/mastela
                                     if (const char* fs = effectFxStr(210))
-                                        if (skillEffect(app, fs) || skillEffectPending(app, fs)) skillFx_.push_back({playerPos_, time_, fs, app.session().accountId});  // follow me
+                                        if (skillEffect(app, fs) || skillEffectPending(app, fs)) skillFx_.push_back({at, time_, fs, aid});  // follows them
                                     break;
                                 default: break;
                             }
-                            playWorldSfx(app, "_heal_effect.wav", playerPos_);
+                            playWorldSfx(app, "_heal_effect.wav", at);
                         }
                     }
                 }

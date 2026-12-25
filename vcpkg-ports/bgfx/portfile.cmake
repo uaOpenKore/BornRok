@@ -17,6 +17,7 @@ vcpkg_extract_source_archive(
     android-addchdir-api34.patch  # bx process.cpp: posix_spawn_file_actions_addchdir_np is bionic API 34+ (we target 28)
     android-mediacodec-api31.patch  # bgfx video_mediacodec.cpp: AHardwareBuffer_getId is API 31+, loaded by hand (we target 28)
     vk-shading-rate-query.patch  # bgfx master 480b3045 (#4236): no FSR properties in the chain without the extension (Android emulator / strict drivers abort)
+    vk-memory-slab-ahead.patch  # ours: the next 64 MiB of video memory is allocated ahead on a thread (45-110 ms on the render thread, S. 25.12)
 )
 # The PC builds time bgfx's own steps (texture creation, vkAllocateMemory, vkQueuePresent...): the hitch line of the
 # log names what held the render thread (render/BgfxSteps.hpp). A few hundred clock reads a frame.

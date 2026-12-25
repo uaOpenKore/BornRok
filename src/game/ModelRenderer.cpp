@@ -1134,7 +1134,8 @@ void ModelRenderer::upscaled(const std::string& name, texcache::Entry&& e) {
 void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDim,
                                  std::shared_ptr<std::atomic<bool>> stop, int prio) {
     if (!ready_ || !stop) return;
-    upWaiting_.clear();  // re-queued: what was waiting comes again
+    upscale::freeLater(std::exchange(upWaiting_, {}));  // re-queued: what was waiting comes again
+    prof::done("x2 queue: waiting ones let go");
     std::vector<std::string> names;
     for (const auto& [n, h] : texByName_)
         if (bgfx::isValid(h) && !texUp_.count(n)) names.push_back(n);  // its x2 not in yet
@@ -1229,9 +1230,9 @@ void ModelRenderer::destroy() {
     half_ = false;
     texByName_.clear();
     texUp_.clear();
-    upWaiting_.clear();
+    upscale::freeLater(std::exchange(upWaiting_, {}));
     texNowUp_.reset();
-    pendingTex_.clear();  // their placeholders are in textures_, freed below
+    upscale::freeLater(std::exchange(pendingTex_, {}));  // their placeholders are in textures_, freed below
     asyncTex_.clear();    // waits for the workers (they own copies of their bytes); placeholders as above
     freeNormals();
     placed_.clear();

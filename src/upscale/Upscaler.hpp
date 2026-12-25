@@ -13,9 +13,12 @@
 #include <atomic>
 #include <functional>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "core/Types.hpp"
+#include "core/thread/ThreadRole.hpp"
 #include "resource/TexDiskCache.hpp"
 
 namespace uaro::upscale {
@@ -130,6 +133,17 @@ struct Stats {
     u64 maxTileMs = 0;  // the longest one (what a frame can wait for it)
     u64 expired = 0;    // older results deleted: their asset or the factor changed (S. 20.12)
 };
+
+// Results / sources nobody wants any more, freed on a thread of their own: a map's x4 textures are 5-22 MB each, and
+// giving hundreds of MB back to the system takes the game thread a visible part of a second.
+template <class T>
+void freeLater(std::vector<T>&& v) {
+    if (v.empty()) return;
+    std::thread([old = std::move(v)]() mutable {
+        configureCurrentThread(ThreadRole::Background, "upscale free");
+        old.clear();
+    }).detach();
+}
 
 // Built with ncnn (the PC builds).
 bool available();

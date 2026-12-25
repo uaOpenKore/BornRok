@@ -814,7 +814,10 @@ bool MapRenderer::busy() const {
 void MapRenderer::stopUpscale() {
     if (upStop_) upStop_->store(true);
     upStop_.reset();
-    if (upOwner_) upscale::Service::get().dropTags(upscale::kMap, map_.name + "#");
+    if (upOwner_) {
+        upscale::Service::get().dropTags(upscale::kMap, map_.name + "#");
+        prof::done("x2 queue: dropped");
+    }
     upOwner_ = false;
 }
 

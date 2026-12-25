@@ -926,9 +926,10 @@ void Service::takeDone(u32 group, std::vector<Done>& out, usize max, const std::
 void Service::dropTags(u32 group, const std::string& prefix) {
     if (!impl_ || group >= kGroups || prefix.empty()) return;
     Impl* m = impl_;
-    std::lock_guard lk(m->mu);
-    auto mine = [&](const std::string& tag) { return tag.compare(0, prefix.size(), prefix) == 0; };
+    std::vector<Done> gone;   // freed after the lock, on another thread
     std::vector<Job> moved;  // to the session history
+    std::unique_lock lk(m->mu);
+    auto mine = [&](const std::string& tag) { return tag.compare(0, prefix.size(), prefix) == 0; };
     {
         const usize before = m->probe.size();
         std::erase_if(m->probe, [&](auto& pj) {
@@ -956,15 +957,21 @@ void Service::dropTags(u32 group, const std::string& prefix) {
         for (Job& j : moved) m->toHistory(j);
     m->probeCv.notify_one();
     auto& d = m->done[group];
+    for (Done& x : d)
+        if (mine(x.tag)) gone.push_back(std::move(x)), x.tag = prefix;  // (its tag moved with it)
     d.erase(std::remove_if(d.begin(), d.end(), [&](const Done& x) { return mine(x.tag); }), d.end());
+    lk.unlock();
+    freeLater(std::move(gone));
+    freeLater(std::move(moved));  // what the history did not take
 }
 
 u32 Service::dropGroup(u32 group) {
     if (group >= kGroups) return 0;
     Impl* m = impl();
-    std::lock_guard lk(m->mu);
-    const u32 ep = ++m->epochs[group];
+    std::vector<Done> gone;
     std::vector<Job> moved;  // to the session history
+    std::unique_lock lk(m->mu);
+    const u32 ep = ++m->epochs[group];
     {
         const usize before = m->probe.size();
         std::erase_if(m->probe, [&](auto& pj) {
@@ -988,10 +995,13 @@ u32 Service::dropGroup(u32 group) {
         it = q.empty() ? m->jobs.erase(it) : std::next(it);
     }
     m->tags[group].clear();
-    m->done[group].clear();
+    gone.swap(m->done[group]);
     if (enabled_ && !broken_)
         for (Job& j : moved) m->toHistory(j);
     m->probeCv.notify_one();
+    lk.unlock();
+    freeLater(std::move(gone));
+    freeLater(std::move(moved));
     return ep;
 }
 

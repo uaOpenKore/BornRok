@@ -17221,9 +17221,9 @@ void GameScene::drawHotbar(Application& app) {
             const HotSlot& hs = hotbar_[hr][hc];
             std::string label;
             if (hs.kind == 2) label = app.itemDb().name(hs.id);  // item by nameid
-            else if (hs.kind == 1)                               // skill: internal name from the list
+            else if (hs.kind == 1)                               // skill: as the skill window names it (S. 25.12)
                 for (const auto& s : skills_)
-                    if (s.id == hs.id) { label = s.name; break; }
+                    if (s.id == hs.id) { label = net::skillName(s.name); break; }
             if (!label.empty()) {
                 const float H = static_cast<float>(app.render().height());
                 const float tw = font.width(label, 1.0f) + 10.0f, th = 16.0f;

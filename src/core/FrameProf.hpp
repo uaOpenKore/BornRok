@@ -23,11 +23,12 @@ enum Cat : int {
     VfsMiss,   // the part of Vfs that found nothing (every loose dir + archive probed in vain)
     Loose,     // loose-folder probes/reads (disk, not archives) inside Vfs
     IoWait,    // waiting for an archive's I/O lock (another thread -- a background map prepare -- was reading)
+    Upload,    // texture data handed to bgfx this frame (its render thread copies it: the present waits for that)
     kCount
 };
 
 inline const char* name(Cat c) {
-    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map", "miss", "loose", "iowait"};
+    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map", "miss", "loose", "iowait", "up"};
     return n[c];
 }
 
@@ -44,6 +45,11 @@ inline Slot g_slots[kCount];
 inline thread_local bool g_background = false;
 inline void addBytes(Cat c, uint64_t b) {
     if (!g_background) g_slots[c].bytes.fetch_add(b, std::memory_order_relaxed);
+}
+
+inline void countUpload(uint64_t b) {
+    g_slots[Upload].n.fetch_add(1, std::memory_order_relaxed);
+    g_slots[Upload].bytes.fetch_add(b, std::memory_order_relaxed);
 }
 
 // RAII: counts one event of `c` and its wall time.

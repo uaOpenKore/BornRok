@@ -694,7 +694,10 @@ int Application::run(const AppConfig& cfg) {
                     add("x%.0f ", upscaleScale());
                     if (!up.ready()) t += "starting";
                     else if (left == 0) t += "idle";
-                    else t += (tiles != ovTiles ? "working, " : "waiting, ") + std::to_string(left) + " left";
+                    else t += (tiles != ovTiles ? "working, "
+                               : upscale::load().vramShare.load() >= upscale::kVramMax ? "waiting for video memory, "
+                                                                                       : "waiting, ") +
+                              std::to_string(left) + " left";
                     ovTiles = tiles;
                 }
             }

@@ -11,6 +11,7 @@
 
 #include "core/math/Math.hpp"
 #include "formats/Rsm.hpp"
+#include "render/TexStream.hpp"
 #include "resource/TexDiskCache.hpp"  // texcache::Entry (the lazy x2 results)   // RsmRotKey — animated node rotation keyframes (spinning airship propellers etc.)
 #include "world/MapData.hpp"
 #include "world/NeighborGround.hpp"
@@ -97,6 +98,8 @@ private:
         bool translucent = false;  // see-through (glass): its batches blend (markTranslucent)
     };
     std::vector<PendingTex> pendingTex_;
+    PendingTex texNow_;       // the one going up in pieces (its data is in texNowUp_)
+    TexStream texNowUp_;
     // Textures load() found neither prepared nor shared (unlisted, or another map's copy freed since the prepare
     // skipped it): decoded + mipped + compressed on a worker (S. 17.12: not on the game thread), a clear 1x1 meanwhile.
     struct AsyncTex {
@@ -178,6 +181,8 @@ private:
     };
     std::future<std::vector<NrmReady>> nrmFuture_;
     std::vector<NrmReady> pendingNrm_;
+    NrmReady nrmNow_;  // as texNow_
+    TexStream nrmNowUp_;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
     // Instanced draws (vs_model_inst): the opaque placements of one model in one draw per texture (S. 17.12)
     bgfx::ProgramHandle programInst_ = BGFX_INVALID_HANDLE;

@@ -11,6 +11,7 @@
 #include "core/math/Math.hpp"
 #include "game/GrassRenderer.hpp"
 #include "game/ModelRenderer.hpp"
+#include "render/TexStream.hpp"
 #include "game/WaterRenderer.hpp"
 #include "world/MapData.hpp"
 #include "world/NeighborGround.hpp"
@@ -105,7 +106,7 @@ public:
     void syncGrass(Application& app);  // grass built/freed with its setting (#grass)
     // Upload the ground and model textures load() left as placeholders, ~budget bytes per frame (S. 2026-11-30:
     // all of a map's textures in its first frame froze the screen for up to 1.5 s). Call once per frame.
-    bool pumpUploads(u64 budgetBytes = 24ull << 20);  // true when it uploaded something
+    bool pumpUploads(u64 budgetBytes = 8ull << 20);  // true when it uploaded something
 
     // Sets the view 0 transform and submits every ground batch, the models, and the
     // animated water surface (which uses `time` to pick its frame). camPos/playerPos
@@ -196,6 +197,11 @@ private:
         char kind = 0;      // 'U': the lazy neural x2 of the tile (shared under 'U'); 0: 'g' / 'G' by half
     };
     std::vector<PendingGround> pendingGround_;
+    struct UploadNow {  // the one going up in pieces (TexStream)
+        PendingGround p;
+        TexStream tex;
+    };
+    UploadNow groundNow_, reliefNow_;
     std::vector<PendingGround> pendingRelief_;  // the ground's relief maps from the prepare, uploaded a few a frame
     // tiles finish() found neither prepared nor shared any more: keyed / mipped / compressed on a worker (S. 17.12:
     // not on the game thread), into pendingGround_ / pendingRelief_ when done

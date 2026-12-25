@@ -1617,6 +1617,7 @@ private:
     int worldSheet_ = 0;               // 0 Midgard (the minimap sheet), 1.. ref::atlasSheets()
     ui::UiImage worldAtlasImg_[8];     // the game's sheet images, loaded on first view
     bool worldAtlasTried_[8] = {};
+    std::future<std::optional<Image>> worldAtlasFut_[8];
     bool worldDunList_ = false;        // the dungeon list beside the map
     float worldDunScroll_ = 0.0f;
     int worldDunOpen_ = -1;            // the expanded dungeon

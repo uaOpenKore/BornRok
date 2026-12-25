@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/BcEncode.hpp"
+#include "core/FrameProf.hpp"
 #include "core/PrepStats.hpp"
 #include "render/SamplerFilter.hpp"
 
@@ -31,6 +32,7 @@ inline void compressMipChain(std::vector<u8>& chain, u32 w, u32 h, u8& fmt) {
 // The bytes handed to bgfx without a copy (S. 17.12 log: one 4096^2 relief map's bgfx::copy -- 89 MB -- froze the game
 // thread 200-260 ms): bgfx frees them when the upload is done (on its render thread).
 inline const bgfx::Memory* takeMemory(std::vector<u8>&& v) {
+    prof::countUpload(v.size());
     auto* owned = new std::vector<u8>(std::move(v));
     return bgfx::makeRef(
         owned->data(), static_cast<u32>(owned->size()),

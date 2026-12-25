@@ -308,6 +308,23 @@ std::vector<std::string> vendTitleLines(const std::string& s) {
 
 // RO UI bitmaps key transparency on pure magenta (255,0,255) -> alpha 0; the item
 // icons under data/texture/<유저인터페이스>/item/ follow the same convention.
+void halveImage(Image& img) {  // 2x2 box
+    const u32 nw = std::max<u32>(1, img.width / 2), nh = std::max<u32>(1, img.height / 2);
+    std::vector<u8> half(static_cast<usize>(nw) * nh * 4);
+    const auto px = [&img](u32 x, u32 y, u32 c) {
+        x = std::min<u32>(x, img.width - 1), y = std::min<u32>(y, img.height - 1);
+        return static_cast<u32>(img.rgba[(static_cast<usize>(y) * img.width + x) * 4 + c]);
+    };
+    for (u32 y = 0; y < nh; ++y)
+        for (u32 x = 0; x < nw; ++x)
+            for (u32 c = 0; c < 4; ++c)
+                half[(static_cast<usize>(y) * nw + x) * 4 + c] = static_cast<u8>(
+                    (px(x * 2, y * 2, c) + px(x * 2 + 1, y * 2, c) + px(x * 2, y * 2 + 1, c) + px(x * 2 + 1, y * 2 + 1, c) + 2) / 4);
+    img.rgba.swap(half);
+    img.width = nw;
+    img.height = nh;
+}
+
 void applyMagentaKey(Image& img) {
     // Key + PROPAGATED despill (shared with textures/skins): item/skill .bmp icons store anti-aliased
     // near-magenta edges; the strict key alone left a pink halo around icons in windows / hotbar / item
@@ -12596,8 +12613,12 @@ void GameScene::checkMemLimits(Application& app) {
         constexpr u64 kFreeCapNoLimit = 256ull << 20;
         const bool overCap = vramLimit <= 0.0 && ts.freeBytes > kFreeCapNoLimit;
         if (overCap) texEvicting_ = true;
-        if (texEvicting_ && vramLimit > 0.0 && (ts.freeTextures > 0 || idleSpr > 0)) {
-            const double need = std::max(vramUsed - 0.93 * vramLimit, driverNeed);
+        // The x2 waits from 90 % of the limit on, and the freeing above starts at 97 % and stops at 93 %: in between
+        // it stood still for 7 minutes beside 4-6 GB of textures nothing held (S. 25.12 log). With work queued the free
+        // ones make room for it.
+        const bool forUpscale = top >= upscale::kVramMax && upscale::Service::get().pending() > 0;
+        if ((texEvicting_ || forUpscale) && vramLimit > 0.0 && (ts.freeTextures > 0 || idleSpr > 0)) {
+            const double need = std::max(vramUsed - (forUpscale ? 0.86 : 0.93) * vramLimit, driverNeed);
             std::vector<std::pair<double, u64>> ages;  // idle seconds, bytes
             shared_tex::freeAges(ages);
             const usize nMap = ages.size();
@@ -20602,10 +20623,10 @@ void GameScene::render(Application& app) {
             refl.alpha = 0.5f;
             refl.ripple = refl.mode == 2 ? 0.0015f : 0.00075f;  // ~5% of the initial 0.03/0.015
         }
-        {   // the map textures load() deferred, a budget per frame: 24 MB while the GPU has room, 4 MB while the game's own
+        {   // the map textures load() deferred, a budget per frame: 8 MB while the GPU has room, 4 MB while the game's own
             // GPU work fills most of a 60 Hz frame (S. 21.12 «да»: on a 780M prt_in's 175 relief maps went up beside 60-90 ms GPU frames)
             const float gpuMs = upscale::load().gameGpuMs.load(std::memory_order_relaxed);
-            renderer_.pumpUploads(gpuMs > 12.0f ? (4ull << 20) : (24ull << 20));  // 12 ms: ~3/4 of a 60 Hz frame
+            renderer_.pumpUploads(gpuMs > 12.0f ? (4ull << 20) : (8ull << 20));  // 12 ms: ~3/4 of a 60 Hz frame
         }
         // Water is drawn after the units (below), not with the map: depth-tested against the sprites,
         // the surface covers the legs of anyone standing in it (S.: "мобы и чары ходят по воде, а не по
@@ -29263,16 +29284,33 @@ void GameScene::render(Application& app) {
                     // ---- another sheet: the game's image, every map's box (motr-online's layout), the dungeons' doors
                     const ref::AtlasSheet& sh = kSheets[worldSheet_];
                     ui::UiImage& img = worldAtlasImg_[std::min(worldSheet_, 7)];
+                    auto& imgFut = worldAtlasFut_[std::min(worldSheet_, 7)];
                     if (!worldAtlasTried_[std::min(worldSheet_, 7)]) {
                         worldAtlasTried_[std::min(worldSheet_, 7)] = true;
-                        static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
-                        if (auto bytes = app.vfs().readPreferPng(kUi + sh.image))
-                            if (auto dec = decodeImage(*bytes); dec && dec->valid() && dec->width <= 4096 && dec->height <= 4096) {
-                                img.w = static_cast<int>(dec->width);
-                                img.h = static_cast<int>(dec->height);
+                        // on a worker: 360-380 ms of a frame here (S. 25.12 log)
+                        imgFut = std::async(std::launch::async, [vfs = &app.vfs(), file = std::string(sh.image)]() -> std::optional<Image> {
+                            prof::g_background = true;  // not a frame's work
+                            static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
+                            auto bytes = vfs->readPreferPng(kUi + file);
+                            if (!bytes) return std::nullopt;
+                            auto dec = decodeImage(*bytes);
+                            if (!dec || !dec->valid()) return std::nullopt;
+                            // the HD pack's sheets are 4x the game's 1280x1024: over 4096 they were refused, and three
+                            // sheets stayed empty (S. 25.12)
+                            while (dec->width > 4096 || dec->height > 4096) halveImage(*dec);
+                            return dec;
+                        });
+                    }
+                    if (imgFut.valid() && imgFut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                        if (const std::optional<Image> dec = imgFut.get()) {
+                            img.w = static_cast<int>(dec->width);
+                            img.h = static_cast<int>(dec->height);
+                            if (dec->width >= 2048)  // more than the window shows already: no neural x2
+                                img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
+                            else
                                 img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true,
                                                  upscale::sourceId(std::string("ui:") + sh.image));
-                            }
+                        }
                         if (!img.valid()) log::warn("reference: the world map sheet {} not found in the content", sh.image);
                     }
                     const float baseW = 1280.0f, baseH = 1024.0f;  // motr's boxes are in the game's 1280x1024 sheet px
@@ -29282,7 +29320,7 @@ void GameScene::render(Application& app) {
                     if (img.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, img.tex);
                     else {
                         ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
-                        font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, kOnDark, T("no_worldmap"));
+                        if (!imgFut.valid()) font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, kOnDark, T("no_worldmap"));
                     }
                     const ref::AtlasBox* hovB = nullptr;
                     for (int b = 0; b < sh.nBoxes; ++b) {
@@ -29348,20 +29386,7 @@ void GameScene::render(Application& app) {
                         if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
                             // the HD pack's copy is 5120x4096: halve (2x2 box) until it fits a 2048 texture
                             while (dec->width > 2048 || dec->height > 2048) {
-                                const u32 nw = dec->width / 2, nh = dec->height / 2;
-                                std::vector<u8> half(static_cast<std::size_t>(nw) * nh * 4);
-                                for (u32 yy = 0; yy < nh; ++yy)
-                                    for (u32 xx = 0; xx < nw; ++xx)
-                                        for (int c = 0; c < 4; ++c) {
-                                            const auto px = [&](u32 sx, u32 sy) {
-                                                return static_cast<u32>(dec->rgba[(static_cast<std::size_t>(sy) * dec->width + sx) * 4 + c]);
-                                            };
-                                            half[(static_cast<std::size_t>(yy) * nw + xx) * 4 + c] = static_cast<u8>(
-                                                (px(xx * 2, yy * 2) + px(xx * 2 + 1, yy * 2) + px(xx * 2, yy * 2 + 1) + px(xx * 2 + 1, yy * 2 + 1) + 2) / 4);
-                                        }
-                                dec->rgba.swap(half);
-                                dec->width = nw;
-                                dec->height = nh;
+                                halveImage(*dec);
                             }
                             worldMapImg_.w = static_cast<int>(dec->width);
                             worldMapImg_.h = static_cast<int>(dec->height);

@@ -723,6 +723,7 @@ void MapRenderer::releaseNormalTextures() {
 void MapRenderer::freeNormalMaps() {
     releaseNormalTextures();
     pendingRelief_.clear();
+    reliefNow_.tex.reset();
     asyncRelief_.clear();
     normalsBuilt_ = false;
 }
@@ -974,16 +975,20 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     }
     lap("collect");
     constexpr u64 kTexFlags = kGroundTexFlags;
-    while (!pendingRelief_.empty() && budgetBytes > 0) {  // the ground's relief maps finish() left for later
-        PendingGround p = std::move(pendingRelief_.back());
-        pendingRelief_.pop_back();
-        const usize pBytes = p.chain.size();
-        budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
-        if (p.ti >= normalTextures_.size() || !normalsBuilt_) continue;
-        const bgfx::TextureHandle h = shared_tex::publish(
-            reliefKey(p.ti),
-            bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags, takeMemory(std::move(p.chain))),
-            pBytes);
+    // the ground's relief maps finish() left for later
+    while ((reliefNow_.tex.active() || !pendingRelief_.empty()) && budgetBytes > 0) {
+        PendingGround& p = reliefNow_.p;
+        if (!reliefNow_.tex.active()) {
+            p = std::move(pendingRelief_.back());
+            pendingRelief_.pop_back();
+            if (p.ti >= normalTextures_.size() || !normalsBuilt_) continue;
+            reliefNow_.tex.begin(p.w, p.h, true, p.fmt, kTexFlags, std::move(p.chain));
+        }
+        const usize pBytes = reliefNow_.tex.bytes();
+        if (!reliefNow_.tex.step(budgetBytes)) break;
+        const bgfx::TextureHandle own = reliefNow_.tex.take();
+        if (!bgfx::isValid(own) || p.ti >= normalTextures_.size()) continue;
+        const bgfx::TextureHandle h = shared_tex::publish(reliefKey(p.ti), own, pBytes);
         if (!bgfx::isValid(h)) continue;
         normalTextures_[p.ti] = h;
         if (p.ti < nrmShared_.size()) nrmShared_[p.ti] = 1;
@@ -991,16 +996,26 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     lap("relief");
     water_.pumpFrames(budgetBytes);
     lap("water");
-    while (!pendingGround_.empty() && budgetBytes > 0) {
-        PendingGround p = std::move(pendingGround_.back());
-        pendingGround_.pop_back();
-        if (p.half && !half_) continue;  // a late half-size one after the upgrade began: the full one comes instead
-        if (p.kind != 'U' && p.ti < texUp_.size() && texUp_[p.ti]) continue;  // its x2 is in already
-        const usize pBytes = p.chain.size();
-        const bgfx::TextureHandle real =
-            bgfx::createTexture2D(p.w, p.h, true, 1, texFormatOf(p.fmt), kTexFlags, takeMemory(std::move(p.chain)));
-        budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
-        if (!bgfx::isValid(real) || p.ti >= textures_.size()) continue;
+    const auto stale = [this](const PendingGround& p) {
+        return p.ti >= textures_.size() ||
+               (p.half && !half_) ||  // a late half-size one after the upgrade began: the full one comes instead
+               (p.kind != 'U' && p.ti < texUp_.size() && texUp_[p.ti]);  // its x2 is in already
+    };
+    while ((groundNow_.tex.active() || !pendingGround_.empty()) && budgetBytes > 0) {
+        PendingGround& p = groundNow_.p;
+        if (!groundNow_.tex.active()) {
+            p = std::move(pendingGround_.back());
+            pendingGround_.pop_back();
+            if (stale(p)) continue;
+            groundNow_.tex.begin(p.w, p.h, true, p.fmt, kTexFlags, std::move(p.chain));
+        } else if (stale(p)) {
+            groundNow_.tex.reset();
+            continue;
+        }
+        const usize pBytes = groundNow_.tex.bytes();
+        if (!groundNow_.tex.step(budgetBytes)) break;
+        const bgfx::TextureHandle real = groundNow_.tex.take();
+        if (!bgfx::isValid(real)) continue;
         releaseTile(p.ti);  // the 1x1 placeholder, or the half-size copy it replaces
         // shared with the other maps from now on (or theirs, uploaded meanwhile)
         textures_[p.ti] = shared_tex::publish(
@@ -1090,8 +1105,10 @@ void MapRenderer::destroy() {
     sandW_ = sandH_ = 0;
     stopUpscale();
     texUp_.clear();
+    groundNow_.tex.reset();
     pendingGround_.clear();  // their placeholders are in textures_, freed below
     pendingRelief_.clear();
+    reliefNow_.tex.reset();
     asyncGround_.clear();  // waits for the workers (they own copies of their images)
     asyncRelief_.clear();
     if (groundUpgrade_.valid()) groundUpgrade_.wait();
@@ -1528,6 +1545,7 @@ u64 MapRenderer::cpuBytes(std::string* parts) const {
         for (const RsmNode& n : r.nodes())
             rsm += vb(n.vertices) + vb(n.tvertices) + vb(n.faces) + vb(n.posKeys) + vb(n.rotKeys);
     u64 pend = 0;
+    pend += groundNow_.tex.bytes() + reliefNow_.tex.bytes();
     for (const auto& p : pendingGround_) pend += p.chain.capacity();
     for (const auto& p : pendingRelief_) pend += p.chain.capacity();
     const u64 mesh = vb(m.ground.vertices) + vb(m.ground.indices) + vb(m.ground.batches);

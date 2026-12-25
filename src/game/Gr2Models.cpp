@@ -1,5 +1,6 @@
 #include "game/Gr2Models.hpp"
 
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -146,19 +147,81 @@ void Gr2Models::destroy() {
     if (bgfx::isValid(program_)) { release_program(program_); program_ = BGFX_INVALID_HANDLE; }
 }
 
+struct Gr2Models::Model::Loaded {
+    struct Tex {
+        Image img;
+        std::string id;  // its source for the lazy x2
+    };
+    struct Part {
+        Mesh mesh;  // everything but the handles
+        std::vector<GpuVertex> verts;
+        std::vector<u16> indices;
+        int tex = -1;  // into textures; -1 = white
+    };
+    std::vector<Tex> textures;
+    std::vector<Part> parts;
+    std::vector<Gr2Bone> bones;
+};
+
 const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsPath) {
-    auto it = cache_.find(vfsPath);
-    if (it != cache_.end()) return it->second;
-    Model& mdl = cache_[vfsPath];
-    mdl.tried = true;
+    const auto [it, isNew] = cache_.try_emplace(vfsPath);
+    Model& mdl = it->second;
+    if (isNew) {  // on a worker: a castle guardian took 170-225 ms of a frame here (S. 25.12 log)
+        mdl.loading = std::async(std::launch::async, [vfs = &app.vfs(), vfsPath] {
+            prof::g_background = true;  // not a frame's work
+            return load(*vfs, vfsPath);
+        });
+    } else if (mdl.loading.valid() && mdl.loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        if (const std::shared_ptr<Model::Loaded> in = mdl.loading.get()) {
+            finish(mdl, *in);
+            log::info("gr2: loaded model {} ({} mesh, {} bones)", vfsPath, mdl.meshes.size(), mdl.bones.size());
+        }
+    }
+    return mdl;
+}
 
-    auto bytes = app.vfs().readQuiet(vfsPath);
-    if (!bytes) { log::warn("gr2: model not found in VFS: {}", vfsPath); return mdl; }
+void Gr2Models::finish(Model& mdl, Model::Loaded& in) {
+    std::vector<bgfx::TextureHandle> tex;
+    for (Model::Loaded::Tex& t : in.textures) {
+        const Image& img = t.img;
+        const bgfx::TextureHandle h = bgfx::createTexture2D(
+            static_cast<u16>(img.width), static_cast<u16>(img.height), false, 1, bgfx::TextureFormat::RGBA8,
+            BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC,
+            bgfx::copy(img.rgba.data(), static_cast<u32>(img.rgba.size())));
+        if (bgfx::isValid(h)) {
+            texup::adopt(h, img.rgba.data(), static_cast<u16>(img.width), static_cast<u16>(img.height),
+                         texup::kWrapAniso, upscale::kPrioMap, upscale::sourceId(t.id));  // the lazy x2 (S. 20.12)
+            ownedTex_.push_back(h);
+        }
+        tex.push_back(bgfx::isValid(h) ? h : white_);
+    }
+    for (Model::Loaded::Part& p : in.parts) {
+        Mesh mesh = std::move(p.mesh);
+        mesh.vbh = bgfx::createVertexBuffer(
+            bgfx::copy(p.verts.data(), static_cast<u32>(p.verts.size() * sizeof(GpuVertex))), layout_);
+        mesh.ibh = bgfx::createIndexBuffer(
+            bgfx::copy(p.indices.data(), static_cast<u32>(p.indices.size() * sizeof(u16))));
+        mesh.idxCount = static_cast<u32>(p.indices.size());
+        mesh.tex = p.tex >= 0 ? tex[static_cast<usize>(p.tex)] : white_;
+        mdl.meshes.push_back(std::move(mesh));
+    }
+    mdl.bones = std::move(in.bones);  // skeleton for #71 skeletal animation (empty on a static prop)
+}
+
+// Runs on a worker: no member and no bgfx call here.
+std::shared_ptr<Gr2Models::Model::Loaded> Gr2Models::load(Vfs& vfs, const std::string& vfsPath) {
+    auto bytes = vfs.readQuiet(vfsPath);
+    if (!bytes) { log::warn("gr2: model not found in VFS: {}", vfsPath); return nullptr; }
     auto parsed = gr2Load(*bytes);
-    if (!parsed) { log::warn("gr2: could not parse model {}", vfsPath); return mdl; }
+    if (!parsed) { log::warn("gr2: could not parse model {}", vfsPath); return nullptr; }
+    auto out = std::make_shared<Model::Loaded>();
+    const auto keep = [&](Image&& img, std::string id) {  // -> its index in out->textures
+        out->textures.push_back({std::move(img), std::move(id)});
+        return static_cast<int>(out->textures.size()) - 1;
+    };
 
-    auto texFor = [&](const std::string& name) -> bgfx::TextureHandle {
-        if (name.empty()) return white_;
+    auto texFor = [&](const std::string& name) -> int {  // -1 = white
+        if (name.empty()) return -1;
         // gr2 texture names are the artist's basenames; the content maker's renamed HD files live under
         // data/texture/기타마을/ (etc-town, UTF-8) with the SAME " copy" suffix. Map the ones that exist
         // (scan of the content, 2026-07-15) so those models get their texture instead of white. Missing
@@ -202,7 +265,7 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
         std::string resolved, usedExt;
         for (const std::string& cand : candidates) {
             for (const char* ext : {".webp", ".png", ".tga", ".bmp", ""}) {
-                tb = app.vfs().readQuietAnySource("data/texture/" + cand + ext);
+                tb = vfs.readQuietAnySource("data/texture/" + cand + ext);
                 if (tb) { resolved = cand; usedExt = ext; break; }
             }
             if (tb) break;
@@ -212,25 +275,15 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
         // "текстур нету"). Shows the gr2 name, the resolved path and whether a file loaded.
         log::info("gr2 tex(any-source) '{}' -> 'data/texture/{}'{} : {}", name, resolved, usedExt,
                   tb ? "LOADED" : "NOT FOUND");
-        if (!tb) return white_;
+        if (!tb) return -1;
         auto img = decodeImage(*tb);
-        if (!img || !img->valid()) return white_;
+        if (!img || !img->valid()) return -1;
         // RO model textures use magenta (0xff00ff) as the transparent colour key (no alpha channel in
         // the source .bmp). The flag cloth/pole textures carry a magenta surround that must be punched
         // out or it renders as a pink border (S.: розовая рамка вокруг флага). Same shared key+despill
         // the ground/UI/RSM paths use; fs_model then discards a<0.5, so no blend/Z pollution.
         keyAndDespillMagenta(*img);
-        const u64 flags = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
-        bgfx::TextureHandle h = bgfx::createTexture2D(
-            static_cast<u16>(img->width), static_cast<u16>(img->height), false, 1,
-            bgfx::TextureFormat::RGBA8, flags,
-            bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
-        if (bgfx::isValid(h)) {
-            texup::adopt(h, img->rgba.data(), static_cast<u16>(img->width), static_cast<u16>(img->height),
-                         texup::kWrapAniso, upscale::kPrioMap, upscale::sourceId("gr2:data/texture/" + resolved));  // the lazy x2 (S. 20.12)
-            ownedTex_.push_back(h);
-        }
-        return bgfx::isValid(h) ? h : white_;
+        return keep(std::move(*img), "gr2:data/texture/" + resolved);
     };
 
     // Model base path without the .gr2 extension, for TGA sidecar lookup below.
@@ -243,51 +296,31 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
     // Bink-encoded embedded textures (256x256 flag cloth) can't be decoded in-client; the offline
     // gr2texbake tool decodes them via granny2.dll into a TGA next to the model: <model>.<texname>.tga.
     // Load that if present (any content source; magenta-keyed like the rest).
-    auto loadSidecar = [&](const std::string& tname) -> bgfx::TextureHandle {
-        if (tname.empty()) return BGFX_INVALID_HANDLE;
+    auto loadSidecar = [&](const std::string& tname) -> int {  // -1 = none
+        if (tname.empty()) return -1;
         for (const char* ext : {".tga", ".png", ".webp"}) {
-            auto tb = app.vfs().readQuietAnySource(modelBase + "." + tname + ext);
+            auto tb = vfs.readQuietAnySource(modelBase + "." + tname + ext);
             if (!tb) continue;
             auto img = decodeImage(*tb);
             if (!img || !img->valid()) continue;
             keyAndDespillMagenta(*img);
             keyFlatBackground(*img);  // drop the flat parchment matte the webp-x4 upscale flattened opaque
-            const u64 flags = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
-            bgfx::TextureHandle h = bgfx::createTexture2D(
-                static_cast<u16>(img->width), static_cast<u16>(img->height), false, 1,
-                bgfx::TextureFormat::RGBA8, flags,
-                bgfx::copy(img->rgba.data(), static_cast<u32>(img->rgba.size())));
-            if (bgfx::isValid(h)) {
-                texup::adopt(h, img->rgba.data(), static_cast<u16>(img->width), static_cast<u16>(img->height),
-                             texup::kWrapAniso, upscale::kPrioMap, upscale::sourceId("gr2:" + modelBase + "." + tname + ext));
-                ownedTex_.push_back(h);
-                return h;
-            }
+            return keep(std::move(*img), "gr2:" + modelBase + "." + tname + ext);
         }
-        return BGFX_INVALID_HANDLE;
+        return -1;
     };
 
-    // Upload a texture whose pixels are EMBEDDED in the .gr2 (RO flag/guardian skins; FromFileName has
+    // A texture whose pixels are EMBEDDED in the .gr2 (RO flag/guardian skins; FromFileName has
     // no GRF match, S.). Already RGBA8 from gr2Load; run the shared magenta key (harmless if the texture
     // carries real alpha) so any 0xff00ff surround drops out like the name-loaded path.
-    auto uploadEmbedded = [&](const Gr2Texture& gt) -> bgfx::TextureHandle {
+    auto keepEmbedded = [&](const Gr2Texture& gt) -> int {
         Image img;
         img.width = gt.width;
         img.height = gt.height;
         img.rgba = gt.rgba;
-        if (!img.valid()) return white_;
+        if (!img.valid()) return -1;
         keyAndDespillMagenta(img);
-        const u64 flags = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
-        bgfx::TextureHandle h = bgfx::createTexture2D(
-            static_cast<u16>(img.width), static_cast<u16>(img.height), false, 1,
-            bgfx::TextureFormat::RGBA8, flags,
-            bgfx::copy(img.rgba.data(), static_cast<u32>(img.rgba.size())));
-        if (bgfx::isValid(h)) {
-            texup::adopt(h, img.rgba.data(), static_cast<u16>(img.width), static_cast<u16>(img.height),
-                         texup::kWrapAniso, upscale::kPrioMap, upscale::sourceId("gr2:" + vfsPath + "#" + gt.name));  // the lazy x2 (S. 20.12)
-            ownedTex_.push_back(h);
-        }
-        return bgfx::isValid(h) ? h : white_;
+        return keep(std::move(img), "gr2:" + vfsPath + "#" + gt.name);
     };
 
     // Centre of the banner cloth (flag01 mesh) in swapped space (x = horizontal, y = height), so the
@@ -343,12 +376,9 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
                 v.z = cz + (v.z - cz) * 0.5f;
             }
         }
-        Mesh mesh;
-        mesh.vbh = bgfx::createVertexBuffer(
-            bgfx::copy(verts.data(), static_cast<u32>(verts.size() * sizeof(GpuVertex))), layout_);
-        mesh.ibh = bgfx::createIndexBuffer(
-            bgfx::copy(gm.indices.data(), static_cast<u32>(gm.indices.size() * sizeof(u16))));
-        mesh.idxCount = static_cast<u32>(gm.indices.size());
+        Model::Loaded::Part part;
+        Mesh& mesh = part.mesh;
+        part.indices.assign(gm.indices.begin(), gm.indices.end());
         // Retain CPU-side skinning source so drawAnimated() can re-pose the mesh (#71). Positions/normals
         // are kept in NATIVE (Z-up) space (the bones live there); the axis swap to Y-up is re-applied per
         // frame after skinning. `baseVerts` is the exact bind-pose vertex byte template (uv/colour/tangent
@@ -366,19 +396,20 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
         }
         // Texture precedence: EMBEDDED pixels decoded in-client (emblem + raw skins) -> baked TGA sidecar
         // (Bink cloth the client can't decode, produced by gr2texbake) -> GRF name lookup (external skins).
-        bgfx::TextureHandle chosen = BGFX_INVALID_HANDLE;
-        if (gm.texIndex >= 0 && static_cast<usize>(gm.texIndex) < parsed->textures.size() &&
-            !parsed->textures[gm.texIndex].rgba.empty())
-            chosen = uploadEmbedded(parsed->textures[gm.texIndex]);
-        if (!bgfx::isValid(chosen)) chosen = loadSidecar(gm.texture);
-        if (!bgfx::isValid(chosen)) chosen = texFor(gm.texture);
-        mesh.tex = chosen;
+        const bool embedded = gm.texIndex >= 0 && static_cast<usize>(gm.texIndex) < parsed->textures.size() &&
+                              !parsed->textures[gm.texIndex].rgba.empty();
+        if (embedded) {
+            part.tex = keepEmbedded(parsed->textures[gm.texIndex]);
+        } else {
+            part.tex = loadSidecar(gm.texture);
+            if (part.tex < 0) part.tex = texFor(gm.texture);
+        }
         mesh.emblem = (gm.texture == "emblem");  // guild-flag cloth -> overridable by the guild emblem (#5)
-        mdl.meshes.push_back(mesh);
+        part.verts = std::move(verts);
+        out->parts.push_back(std::move(part));
     }
-    mdl.bones = parsed->bones;  // skeleton for #71 skeletal animation (empty on a static prop)
-    log::info("gr2: loaded model {} ({} mesh, {} bones)", vfsPath, mdl.meshes.size(), mdl.bones.size());
-    return mdl;
+    out->bones = std::move(parsed->bones);
+    return out;
 }
 
 // Resolve + cache the animation clip for (model, action). The clip files sit at
@@ -406,16 +437,22 @@ const Gr2Animation* Gr2Models::clipFor(Application& app, const std::string& mode
     else if (action == Gr2Action::Hurt) tries.push_back("data/model/3dmob_bone/2_damage.gr2");
     else if (action == Gr2Action::Dead) tries.push_back("data/model/3dmob_bone/2_dead.gr2");
     for (const std::string& path : tries) {
-        auto it = clips_.find(path);
-        if (it == clips_.end()) {
-            auto bytes = app.vfs().readQuiet(path);
-            std::optional<Gr2Animation> anim;
-            if (bytes) anim = gr2LoadAnimation(*bytes);
-            if (bytes && anim) log::info("gr2: loaded clip {} ({} tracks, {:.2f}s)", path,
-                                         anim->tracks.size(), anim->duration);
-            it = clips_.emplace(path, std::move(anim)).first;
+        const auto [it, isNew] = clips_.try_emplace(path);
+        Clip& c = it->second;
+        if (isNew)
+            c.loading = std::async(std::launch::async, [vfs = &app.vfs(), path]() -> std::optional<Gr2Animation> {
+                prof::g_background = true;  // not a frame's work
+                auto bytes = vfs->readQuiet(path);
+                if (!bytes) return std::nullopt;
+                auto anim = gr2LoadAnimation(*bytes);
+                if (anim) log::info("gr2: loaded clip {} ({} tracks, {:.2f}s)", path, anim->tracks.size(), anim->duration);
+                return anim;
+            });
+        if (c.loading.valid()) {
+            if (c.loading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return nullptr;
+            c.anim = c.loading.get();
         }
-        if (it->second) return &*it->second;
+        if (c.anim) return &*c.anim;
     }
     return nullptr;
 }

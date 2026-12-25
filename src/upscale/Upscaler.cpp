@@ -58,7 +58,6 @@ double msSince(Clock::time_point t) {
 // 90 % of its limit (mine: 8k textures would push the neighbour maps out).
 constexpr double kCpuMax = 0.80;  // S. 20.12: was 60 %, raised to 80 % the same day
 constexpr float kGpuMax = 0.80f;  // S. 20.12: was 50 %, raised to 80 % the same day
-constexpr float kVramMax = 0.90f;
 
 // The system CPU share, sampled at most every 0.5 s (a shorter interval is all noise).
 class CpuMeter {
@@ -905,16 +904,18 @@ bool Service::queued(u32 group, const std::string& tag) const {
     return impl_->tags[group].count(tag) != 0;
 }
 
-void Service::takeDone(u32 group, std::vector<Done>& out, usize max, const std::string& prefix) {
+void Service::takeDone(u32 group, std::vector<Done>& out, usize max, const std::string& prefix,
+                       usize maxBytes) {
     if (!impl_ || group >= kGroups) return;
     std::lock_guard lk(impl_->mu);
     auto& d = impl_->done[group];
-    usize taken = 0;
-    for (auto it = d.begin(); it != d.end() && taken < max;) {
+    usize taken = 0, bytes = 0;
+    for (auto it = d.begin(); it != d.end() && taken < max && bytes < maxBytes;) {
         if (!prefix.empty() && it->tag.compare(0, prefix.size(), prefix) != 0) {
             ++it;
             continue;
         }
+        bytes += it->e.chain.size() + it->e.rgba.size();
         out.push_back(std::move(*it));
         it = d.erase(it);
         ++taken;

@@ -6,6 +6,8 @@
 // animation is a later step). Models are cached by their VFS path and freed on destroy().
 #include <bgfx/bgfx.h>
 
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -17,6 +19,7 @@
 namespace uaro {
 
 class Application;
+class Vfs;
 
 // RO monster "actions" mapped to skeletal animation clips (3dmob_bone/<group>_<motion>.gr2).
 enum class Gr2Action { Idle = 0, Walk = 1, Attack = 2, Hurt = 3, Dead = 4 };
@@ -64,14 +67,21 @@ private:
     struct Model {
         std::vector<Mesh> meshes;
         std::vector<Gr2Bone> bones;  // skeleton (empty on a static prop like the guild flag)
-        bool tried = false;
+        struct Loaded;                                // read + parsed + decoded on a worker
+        std::future<std::shared_ptr<Loaded>> loading;  // valid until the model is in: nothing is drawn meanwhile
     };
+    static std::shared_ptr<Model::Loaded> load(Vfs& vfs, const std::string& vfsPath);
+    void finish(Model& mdl, Model::Loaded& in);  // the uploads
     const Model& get(Application& app, const std::string& vfsPath);
     // Load+cache the animation clip for (modelPath, action); nullptr if none exists.
     const Gr2Animation* clipFor(Application& app, const std::string& modelPath, Gr2Action action);
 
     std::unordered_map<std::string, Model> cache_;
-    std::unordered_map<std::string, std::optional<Gr2Animation>> clips_;  // clip vfs path -> parsed
+    struct Clip {
+        std::optional<Gr2Animation> anim;
+        std::future<std::optional<Gr2Animation>> loading;  // valid until it is in: the bind pose meanwhile
+    };
+    std::unordered_map<std::string, Clip> clips_;  // clip vfs path -> parsed
     std::vector<bgfx::TextureHandle> ownedTex_;
     bgfx::VertexLayout layout_;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;

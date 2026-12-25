@@ -14,6 +14,7 @@
 namespace uaro::upscaletex {
 namespace {
 constexpr usize kUploadsPerFrame = 6;
+constexpr usize kUploadBytesPerFrame = 8u << 20;
 
 // Every mip level, tightly packed (2x2 box, alpha-weighted colour so a clear texel's colour does not bleed in).
 std::vector<u8> mipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
@@ -90,7 +91,7 @@ void pump() {
     if (!texup::g_queue) return;
     static std::vector<upscale::Done> done;
     done.clear();
-    upscale::Service::get().takeDone(upscale::kUi, done, kUploadsPerFrame);
+    upscale::Service::get().takeDone(upscale::kUi, done, kUploadsPerFrame, {}, kUploadBytesPerFrame);
     for (upscale::Done& d : done) {
         unsigned idx = 0, gen = 0, mode = 0;
         if (std::sscanf(d.tag.c_str(), "%u:%u:%u", &idx, &gen, &mode) != 3 || idx > 0xffff) continue;

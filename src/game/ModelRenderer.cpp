@@ -894,17 +894,19 @@ void ModelRenderer::pumpNormals(u64& budgetBytes) {
         pendingNrm_ = nrmFuture_.get();
         log::info("ModelRenderer: relief maps ready ({} textures), uploading", pendingNrm_.size());
     }
-    while (!pendingNrm_.empty() && budgetBytes > 0) {
-        NrmReady r = std::move(pendingNrm_.back());
-        pendingNrm_.pop_back();
-        if (r.data.empty()) continue;
-        const u64 flags = r.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
-                                    BGFX_SAMPLER_MAG_ANISOTROPIC)
-                                 : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
-        const usize bytes = r.data.size();
-        const bgfx::TextureHandle h =
-            bgfx::createTexture2D(r.w, r.h, r.mips, 1, texFormatOf(r.fmt), flags, takeMemory(std::move(r.data)));
-        budgetBytes = budgetBytes > bytes ? budgetBytes - bytes : 0;
+    while ((nrmNowUp_.active() || !pendingNrm_.empty()) && budgetBytes > 0) {
+        NrmReady& r = nrmNow_;
+        if (!nrmNowUp_.active()) {
+            r = std::move(pendingNrm_.back());
+            pendingNrm_.pop_back();
+            if (r.data.empty()) continue;
+            const u64 flags = r.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
+                                        BGFX_SAMPLER_MAG_ANISOTROPIC)
+                                     : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
+            nrmNowUp_.begin(r.w, r.h, r.mips, r.fmt, flags, std::move(r.data));
+        }
+        if (!nrmNowUp_.step(budgetBytes)) break;
+        const bgfx::TextureHandle h = nrmNowUp_.take();
         if (!bgfx::isValid(h)) continue;
         normals_.push_back(h);
         auto fill = [&](std::vector<Batch>& batches) {
@@ -921,6 +923,7 @@ void ModelRenderer::pumpNormals(u64& budgetBytes) {
 void ModelRenderer::freeNormals() {
     if (nrmFuture_.valid()) nrmFuture_.get();  // let a running build finish, drop its result
     pendingNrm_.clear();
+    nrmNowUp_.reset();
     for (auto t : normals_)
         if (bgfx::isValid(t)) bgfx::destroy(t);
     normals_.clear();
@@ -997,6 +1000,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
                               std::any_of(pendingTex_.begin(), pendingTex_.end(), [&](const PendingTex& p) {
                                   return p.name == u.name || p.placeholder.idx == cur.idx;
                               }) ||
+                              (texNowUp_.active() && (texNow_.name == u.name || texNow_.placeholder.idx == cur.idx)) ||
                               std::any_of(asyncTex_.begin(), asyncTex_.end(),
                                           [&](const AsyncTex& a) { return a.placeholder.idx == cur.idx; });
             if (busy) {
@@ -1020,23 +1024,34 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         upWaiting_ = std::move(keep);
     }
     const auto tp1 = PClk::now();
-    while (!pendingTex_.empty() && budgetBytes > 0) {
+    while ((texNowUp_.active() || !pendingTex_.empty()) && budgetBytes > 0) {
         // where one upload's time goes (S. 17.12 log, 0.0.619: one Prontera model texture a frame, 30-140 ms each)
         using Clk = std::chrono::steady_clock;
         const auto t0 = Clk::now();
-        PendingTex p = std::move(pendingTex_.back());
-        pendingTex_.pop_back();
-        const u64 flags = p.mips && !p.cut ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
-                                              BGFX_SAMPLER_MAG_ANISOTROPIC)
-                                           : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
-        const usize pBytes = p.data.size();
-        const bool cut = !p.mips && p.fmt == 0 && p.data.size() == static_cast<usize>(p.w) * p.h * 4;
-        const bgfx::Memory* mem = cut ? nullptr : takeMemory(std::move(p.data));
+        bgfx::TextureHandle real = BGFX_INVALID_HANDLE;
+        PendingTex& p = texNow_;
+        usize pBytes = 0;
+        if (!texNowUp_.active()) {
+            p = std::move(pendingTex_.back());
+            pendingTex_.pop_back();
+            const u64 flags = p.mips && !p.cut ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
+                                                  BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC)
+                                               : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
+            if (!p.mips && p.fmt == 0 && p.data.size() == static_cast<usize>(p.w) * p.h * 4) {
+                pBytes = p.data.size();
+                real = createCutout(p.w, p.h, p.data.data());
+                budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
+            } else {
+                texNowUp_.begin(p.w, p.h, p.mips, p.fmt, flags, std::move(p.data));
+            }
+        }
         const auto t1 = Clk::now();
-        const bgfx::TextureHandle real = cut ? createCutout(p.w, p.h, p.data.data())
-                                             : bgfx::createTexture2D(p.w, p.h, p.mips, 1, texFormatOf(p.fmt), flags, mem);
+        if (texNowUp_.active()) {
+            pBytes = texNowUp_.bytes();
+            if (!texNowUp_.step(budgetBytes)) break;
+            real = texNowUp_.take();
+        }
         const auto t2 = Clk::now();
-        budgetBytes = budgetBytes > pBytes ? budgetBytes - pBytes : 0;
         if (!bgfx::isValid(real)) continue;  // refused: the placeholder stays
         // shared with the other maps from now on (another map may have uploaded it meanwhile: that one is used)
         const bgfx::TextureHandle shared =
@@ -1200,6 +1215,7 @@ void ModelRenderer::startUpgrade(Vfs& vfs, const MapData& map) {
     for (const auto& [n, h] : halfTex_) names.push_back(n);
     // the half-size uploads still waiting: dropped, their placeholders stay until the full ones come
     std::erase_if(pendingTex_, [](const PendingTex& p) { return p.half; });
+    if (texNowUp_.active() && texNow_.half) texNowUp_.reset();
     upgradeFut_ = std::async(std::launch::async, [vfsp = &vfs, names = std::move(names)]() {
         prof::g_background = true;
         return prepareNamed(*vfsp, names, 2, false);
@@ -1214,6 +1230,7 @@ void ModelRenderer::destroy() {
     texByName_.clear();
     texUp_.clear();
     upWaiting_.clear();
+    texNowUp_.reset();
     pendingTex_.clear();  // their placeholders are in textures_, freed below
     asyncTex_.clear();    // waits for the workers (they own copies of their bytes); placeholders as above
     freeNormals();
@@ -1628,6 +1645,7 @@ std::vector<SeamModel> ModelRenderer::seamModels(const MapData& map, const Mat4&
 }
 u64 ModelRenderer::cpuBytes() const {
     u64 b = 0;
+    b += texNowUp_.bytes() + nrmNowUp_.bytes();
     for (const PendingTex& p : pendingTex_) b += p.data.capacity();
     for (const NrmReady& n : pendingNrm_) b += n.data.capacity();
     return b;

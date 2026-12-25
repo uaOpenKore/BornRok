@@ -9,6 +9,7 @@
 //
 // PC only (Windows / Linux / macOS / ChromeOS). Built without ncnn (CLIENT_WITH_UPSCALE unset: Android, consoles,
 // Windows ARM) every call is a no-op and available() is false.
+#include <cstdint>
 #include <atomic>
 #include <functional>
 #include <string>
@@ -69,6 +70,9 @@ enum Prio : int { kPrioOwn = 0, kPrioEmblem = 1, kPrioPc = 2, kPrioMob = 3, kPri
                   kPrioHistory = 100 };  // the session history: after everything (internal)
 // The priority a sprite frame drawn now is queued with: set by GameScene around each actor it draws (game thread).
 inline int g_spritePrio = kPrioFx;
+
+// The lazy x2 waits from this share of the Max VRAM limit on (its results are textures too).
+inline constexpr float kVramMax = 0.90f;
 
 // Gate inputs, written by the game thread every frame (Application::run).
 struct Load {
@@ -152,7 +156,8 @@ public:
     void push(Job j);
     bool queued(u32 group, const std::string& tag) const;
     // Results ready for `group`, at most `max` (only those whose tag starts with `prefix`, when given: one map's).
-    void takeDone(u32 group, std::vector<Done>& out, usize max, const std::string& prefix = {});
+    void takeDone(u32 group, std::vector<Done>& out, usize max, const std::string& prefix = {},
+                  usize maxBytes = SIZE_MAX);  // stops once this many bytes are out (at least one result)
     // Forget the jobs and results of `group` whose tag starts with `prefix` (a map freed or re-queued).
     void dropTags(u32 group, const std::string& prefix);
     // Forget `group`'s queue and its results not taken yet (a map change); returns the new epoch.

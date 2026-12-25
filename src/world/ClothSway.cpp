@@ -2,11 +2,31 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <numeric>
 #include <tuple>
 
+#include "core/math/Math.hpp"
+
 namespace uaro {
+
+namespace {
+// The file's name alone, small letters, no folder, no ending.
+std::string bareName(const std::string& file) {
+    const usize cut = file.find_last_of("/\\");
+    std::string n = cut == std::string::npos ? file : file.substr(cut + 1);
+    if (const usize dot = n.rfind('.'); dot != std::string::npos) n.resize(dot);
+    for (char& c : n)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return n;
+}
+u32 byteOf(f32 v) { return static_cast<u32>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); }
+f32 smooth(f32 a, f32 b, f32 x) {
+    const f32 t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+}  // namespace
 
 bool isFlagModel(const std::string& file) {
     std::string n = file;
@@ -21,6 +41,87 @@ bool isFlagModel(const std::string& file) {
     };
     for (const char* w : kWords)
         if (n.find(w) != std::string::npos) return true;
+    return false;
+}
+
+// A plant that stands on the ground, by its file's name (the folder does not count: 나무잡초꽃 holds rocks too).
+bool isPlantModel(const std::string& file) {
+    const std::string n = bareName(file);
+    static const char* const kNot[] = {
+        "\xb1\xd7\xb8\xa9", "\xea\xb7\xb8\xeb\xa6\x87",  // 그릇, a bowl
+        "\xc0\xfc\xb8\xc1\xb4\xeb", "\xec\xa0\x84\xeb\xa7\x9d\xeb\x8c\x80",  // 전망대, a lookout
+        "\xc1\xd6\xb7\xc5", "\xec\xa3\xbc\xeb\xa0\xb4",  // 주렴, a bead curtain
+        "\xc5\xd7\xc0\xcc\xba\xed", "\xed\x85\x8c\xec\x9d\xb4\xeb\xb8\x94",  // 테이블, a table
+        "\xbd\xc4\xc5\xb9", "\xec\x8b\x9d\xed\x83\x81",  // 식탁, a table
+        "\xc3\xa5\xb2\xc9\xc0\xcc", "\xec\xb1\x85\xea\xbd\x83\xec\x9d\xb4",  // 책꽃이, a bookcase
+        "\xc5\xeb\xb3\xaa\xb9\xab", "\xed\x86\xb5\xeb\x82\x98\xeb\xac\xb4",  // 통나무, a log
+        "\xc3\xd0\xba\xd2", "\xec\xb4\x9b\xeb\xb6\x88",  // 촛불, a candle
+        "\xb0\xf8\xc1\xdf", "\xea\xb3\xb5\xec\xa4\x91",  // 공중, Yggdrasil, walked upon
+        "\xc5\xab\xb3\xaa\xb9\xab", "\xed\x81\xb0\xeb\x82\x98\xeb\xac\xb4",  // 큰나무, the great tree, the same
+        "\xbb\xf9", "\xec\x83\x98",  // 샘, a spring
+        "\xbf\xa9\xb0\xfc", "\xec\x97\xac\xea\xb4\x80",  // 여관, an inn's
+        "\xb9\xd9\xb4\xda", "\xeb\xb0\x94\xeb\x8b\xa5",  // 바닥, on the floor
+        "\xba\xae", "\xeb\xb2\xbd",  // 벽, on a wall
+        "\xb1\xe2\xb5\xd5", "\xea\xb8\xb0\xeb\x91\xa5",  // 기둥, a pillar
+        "\xb9\xde\xc4\xa7", "\xeb\xb0\x9b\xec\xb9\xa8",  // 받침, a stand
+        "\xbb\xf3\xc0\xda", "\xec\x83\x81\xec\x9e\x90",  // 상자, a box
+        "\xc1\xb6\xb0\xa2", "\xec\xa1\xb0\xea\xb0\x81",  // 조각, a piece
+        "\xc0\xc7\xc0\xda", "\xec\x9d\x98\xec\x9e\x90",  // 의자, a chair
+        "\xb9\xd8\xb5\xd5", "\xeb\xb0\x91\xeb\x91\xa5",  // 밑둥, a stump
+        "\xb5\xee\xb0\xc9", "\xeb\x93\xb1\xea\xb1\xb8",  // 등걸, a stump
+        "\xbb\xd1\xb8\xae", "\xeb\xbf\x8c\xeb\xa6\xac",  // 뿌리, roots
+        "\xc1\xd9\xb1\xe2", "\xec\xa4\x84\xea\xb8\xb0",  // 줄기, a trunk
+        "\xbf\xef\xc5\xb8\xb8\xae", "\xec\x9a\xb8\xed\x83\x80\xeb\xa6\xac",  // 울타리, a fence
+        "\xb4\xd9\xb8\xae", "\xeb\x8b\xa4\xeb\xa6\xac",  // 다리, a bridge
+        "\xc8\xad\xba\xd0", "\xed\x99\x94\xeb\xb6\x84",  // 화분, a pot
+        "\xc0\xe5\xbd\xc4", "\xec\x9e\xa5\xec\x8b\x9d",  // 장식, an ornament
+        "\xb4\xf5\xb9\xcc", "\xeb\x8d\x94\xeb\xaf\xb8",  // 더미, a heap
+        "\xb0\xa1\xb7\xce\xb5\xee", "\xea\xb0\x80\xeb\xa1\x9c\xeb\x93\xb1",  // 가로등, a street lamp
+        "\xbf\xac\xb2\xc9", "\xec\x97\xb0\xea\xbd\x83",  // 연꽃, a lotus, on water
+        "\xb0\xa3\xc6\xc7", "\xea\xb0\x84\xed\x8c\x90",  // 간판, a sign
+        "street", "pot", "box", "prop", "cut", "bot", "fence", "lotus",
+    };
+    for (const char* w : kNot)
+        if (n.find(w) != std::string::npos) return false;
+    static const char* const kPlants[] = {
+        "\xb4\xfd\xba\xd2", "\xeb\x8d\xa4\xeb\xb6\x88",  // 덤불, a bush
+        "\xc7\xae", "\xed\x92\x80",  // 풀, grass
+        "\xb0\xa5\xb4\xeb", "\xea\xb0\x88\xeb\x8c\x80",  // 갈대, reeds
+        "\xb3\xaa\xb9\xb5\xc0\xd9", "\xeb\x82\x98\xeb\xad\x87\xec\x9e\x8e",  // 나뭇잎, leaves
+        "\xb3\xaa\xb9\xab\xc0\xd9", "\xeb\x82\x98\xeb\xac\xb4\xec\x9e\x8e",  // 나무잎, leaves
+        "\xbe\xdf\xc0\xda\xbc\xf6", "\xec\x95\xbc\xec\x9e\x90\xec\x88\x98",  // 야자수, a palm
+        "\xba\xa2\xb2\xc9", "\xeb\xb2\x9a\xea\xbd\x83",  // 벚꽃, cherry blossom
+        "\xb9\xfe\xb2\xc9", "\xeb\xb2\x97\xea\xbd\x83",  // 벗꽃, the same, misspelt
+        "\xb9\xfe\xb3\xaa\xb9\xab", "\xeb\xb2\x97\xeb\x82\x98\xeb\xac\xb4",  // 벗나무, a cherry tree
+        "\xbc\xd2\xb3\xaa\xb9\xab", "\xec\x86\x8c\xeb\x82\x98\xeb\xac\xb4",  // 소나무, a pine
+        "\xc4\xa7\xbf\xb1\xbc\xf6", "\xec\xb9\xa8\xec\x97\xbd\xec\x88\x98",  // 침엽수, a conifer
+        "\xb9\xf6\xb5\xe5\xb3\xaa\xb9\xab", "\xeb\xb2\x84\xeb\x93\x9c\xeb\x82\x98\xeb\xac\xb4",  // 버드나무, a willow
+        "\xb4\xeb\xb3\xaa\xb9\xab", "\xeb\x8c\x80\xeb\x82\x98\xeb\xac\xb4",  // 대나무, bamboo
+        "\xc7\xd8\xc3\xca", "\xed\x95\xb4\xec\xb4\x88",  // 해초, seaweed
+        "\xb2\xc9", "\xea\xbd\x83",  // 꽃, flowers
+        "\xb4\xdc\xc7\xb3", "\xeb\x8b\xa8\xed\x92\x8d",  // 단풍, a maple
+        "tree", "bush", "plant", "grass", "flower",
+    };
+    for (const char* w : kPlants)
+        if (n.find(w) != std::string::npos) return true;
+    // 나무 is a tree and also "wooden": a tree's name ends there, but for a number
+    for (const char* w : {"\xb3\xaa\xb9\xab", "\xeb\x82\x98\xeb\xac\xb4"}) {
+        const usize at = n.rfind(w);
+        if (at == std::string::npos) continue;
+        usize i = at + std::char_traits<char>::length(w);
+        while (i < n.size() && (n[i] == ' ' || n[i] == '_' || n[i] == '-')) ++i;
+        if (i + 1 < n.size() && n[i] >= 'a' && n[i] <= 'z' && n[i + 1] >= '0' && n[i + 1] <= '9') ++i;  // a01
+        while (i < n.size() && ((n[i] >= '0' && n[i] <= '9') || n[i] == '_')) ++i;
+        if (i == n.size()) return true;
+    }
+    return false;
+}
+
+// A thing that hangs by its top and swings as a whole: Comodo's lanterns (해변가_등1; 등기둥 is the pole).
+bool isHangingModel(const std::string& file) {
+    const std::string n = bareName(file);
+    for (const char* w : {"\xc7\xd8\xba\xaf\xb0\xa1_\xb5\xee" "1", "\xed\x95\xb4\xeb\xb3\x80\xea\xb0\x80_\xeb\x93\xb1" "1"})
+        if (n == w) return true;
     return false;
 }
 
@@ -98,17 +199,11 @@ std::vector<ClothSheet> findCloth(const std::vector<ClothVertex>& verts, const s
     return out;
 }
 
-void swayCloth(std::vector<ClothVertex>& verts, std::vector<u32>& idx, const ClothSheet& sheet, f32 down) {
-    if (sheet.height <= 0.0f) return;
-    int cuts = 0;  // each halves the edges
-    for (f32 e = sheet.longest; cuts < 4 && e > sheet.height / 7.0f; e *= 0.5f) ++cuts;
-    while (cuts > 0 && (sheet.tris.size() << (2 * cuts)) > 2048) --cuts;
-    const usize n = usize{1} << cuts;
-    const auto pack = [](f32 v) { return static_cast<u32>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-    const u32 way = pack(sheet.dirX * 0.5f + 0.5f) | (0x80u << 8) | (pack(sheet.dirZ * 0.5f + 0.5f) << 16);
-    const f32 reach = std::min(0.2f * sheet.height, kSwayReach) / kSwayReach;
+namespace {
+// Each of the triangles into n * n, the new points at the end of `verts`; their places in `idx` filled, the rest appended.
+void cutCloth(std::vector<ClothVertex>& verts, std::vector<u32>& idx, const std::vector<usize>& tris, usize n) {
     std::vector<u32> grid;
-    for (const usize t : sheet.tris) {
+    for (const usize t : tris) {
         const ClothVertex c[3] = {verts[idx[t * 3]], verts[idx[t * 3 + 1]], verts[idx[t * 3 + 2]]};
         grid.clear();
         for (usize i = 0; i <= n; ++i)  // rows from corner 0 to the edge 1-2
@@ -121,8 +216,6 @@ void swayCloth(std::vector<ClothVertex>& verts, std::vector<u32>& idx, const Clo
                                             &ClothVertex::v, &ClothVertex::nx, &ClothVertex::ny, &ClothVertex::nz,
                                             &ClothVertex::tx, &ClothVertex::ty, &ClothVertex::tz})
                     mix(m);
-                const f32 deep = std::clamp((v.y - sheet.top) * down / sheet.height, 0.0f, 1.0f);
-                v.abgr = way | (pack(reach * deep * std::sqrt(deep)) << 24);
                 grid.push_back(static_cast<u32>(verts.size()));
                 verts.push_back(v);
             }
@@ -137,6 +230,23 @@ void swayCloth(std::vector<ClothVertex>& verts, std::vector<u32>& idx, const Clo
                 tri(g(i, j), g(i + 1, j), g(i + 1, j + 1));
                 if (j < i) tri(g(i, j), g(i + 1, j + 1), g(i, j + 1));
             }
+    }
+}
+}  // namespace
+
+void swayCloth(std::vector<ClothVertex>& verts, std::vector<u32>& idx, const ClothSheet& sheet, f32 down) {
+    if (sheet.height <= 0.0f) return;
+    int cuts = 0;  // each halves the edges
+    for (f32 e = sheet.longest; cuts < 4 && e > sheet.height / 7.0f; e *= 0.5f) ++cuts;
+    while (cuts > 0 && (sheet.tris.size() << (2 * cuts)) > 2048) --cuts;
+    const usize n = usize{1} << cuts;
+    const u32 way = byteOf(sheet.dirX * 0.5f + 0.5f) | (0x80u << 8) | (byteOf(sheet.dirZ * 0.5f + 0.5f) << 16);
+    const f32 reach = std::min(0.2f * sheet.height, kSwayReach) / kSwayReach;
+    const usize from = verts.size();
+    cutCloth(verts, idx, sheet.tris, n);
+    for (usize i = from; i < verts.size(); ++i) {
+        const f32 deep = std::clamp((verts[i].y - sheet.top) * down / sheet.height, 0.0f, 1.0f);
+        verts[i].abgr = way | (byteOf(reach * deep * std::sqrt(deep)) << 24);
     }
 }
 
@@ -159,6 +269,184 @@ int swayModel(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vecto
     }
     idx = std::move(out);
     return static_cast<int>(sheets.size());
+}
+
+void swayPlant(std::vector<ClothVertex>& verts, f32 down) {
+    if (verts.empty()) return;
+    f32 lo = 1e30f, hi = -1e30f;
+    for (const ClothVertex& v : verts) lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
+    const f32 tall = hi - lo;
+    if (tall < 0.5f) return;
+    // the stem: the middle of what stands on the ground; the crown's middle
+    f32 ax = 0.0f, az = 0.0f, an = 0.0f, c[3] = {0, 0, 0}, cn = 0.0f, reach = 0.0f;
+    for (const ClothVertex& v : verts) {
+        const f32 h = (-v.y * down - lo) / tall;
+        if (h < 0.1f) ax += v.x, az += v.z, an += 1.0f;
+        if (h > 0.35f) c[0] += v.x, c[1] += v.y, c[2] += v.z, cn += 1.0f;
+    }
+    ax /= std::max(an, 1.0f), az /= std::max(an, 1.0f);
+    for (f32& q : c) q /= std::max(cn, 1.0f);
+    for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x - ax, v.z - az));
+    // a tree's top goes 1.5 % of its height aside, a tuft of grass 6 %
+    const f32 soft = 0.06f - 0.045f * std::clamp((tall - 15.0f) / 45.0f, 0.0f, 1.0f);
+    for (ClothVertex& v : verts) {
+        const f32 h = (-v.y * down - lo) / tall;
+        const f32 out = smooth(0.15f, 0.6f, std::hypot(v.x - ax, v.z - az) / std::max(reach, 0.01f));
+        const f32 bend = std::min(soft * tall, 6.0f) * h * std::sqrt(h);
+        const f32 shake = std::min(0.4f * soft * tall, 1.0f) * out * smooth(0.1f, 0.4f, h);
+        const u32 a = byteOf(bend / kSwayReach), r = byteOf(shake / kSwayReach);
+        v.abgr = r | (std::max(a, r ? 1u : 0u) << 24);
+        // The crown is lit as one round body, not as the flat sheets it is made of (S. 25.12 «деревьям тоже не хватает
+        // объёма»): light on the sun's side and above, dark beneath.
+        if (tall < 20.0f || cn < 1.0f) continue;
+        const f32 d[3] = {v.x - c[0], v.y - c[1], v.z - c[2]}, len = std::hypot(d[0], d[1], d[2]);
+        if (len < 0.01f) continue;
+        const f32 k = 0.75f * out * smooth(0.2f, 0.45f, h);
+        const f32 n[3] = {v.nx * (1.0f - k) + d[0] / len * k, v.ny * (1.0f - k) + d[1] / len * k,
+                          v.nz * (1.0f - k) + d[2] / len * k};
+        const f32 l = std::hypot(n[0], n[1], n[2]);
+        if (l > 0.05f) v.nx = n[0] / l, v.ny = n[1] / l, v.nz = n[2] / l;
+    }
+}
+
+void swayHanging(std::vector<ClothVertex>& verts, f32 down) {
+    f32 top = -1e30f;
+    for (const ClothVertex& v : verts) top = std::max(top, -v.y * down);
+    for (ClothVertex& v : verts)
+        v.abgr = 0x0000ff00u | (byteOf((top + v.y * down) / (4.0f * kSwayReach)) << 24);
+}
+
+namespace {
+// The sails among the ships' textures: each holds planks and ropes as well, so by the place on it.
+struct SailRule {
+    const char* tex;            // the file's name
+    f32 u0, u1, v0, v1;         // the triangles that lie in here
+    f32 su = 0.0f, sv = -1.0f;  // and below the line v > su * u + sv
+    bool loose = false;         // a pennant: held at u0 alone
+};
+constexpr SailRule kSails[] = {
+    {"al-ship5", -0.01f, 1.01f, 0.44f, 1.01f},                       // Alberta's ship: the canvas (the furled ones rest)
+    {"al-ship4", 0.53f, 0.93f, 0.55f, 0.80f},                        // its jibs
+    {"al-ship4", 0.53f, 0.93f, 0.88f, 1.01f},
+    {"sail", -0.01f, 1.01f, 0.40f, 1.01f, -0.6f, 0.93f},             // Izlude's
+    {"beach_sail01", 0.15f, 1.01f, -0.01f, 1.01f},                   // Comodo's boats
+    {"russia_ship05", -0.01f, 1.01f, -0.01f, 1.01f},                 // Moscovia's, with the sun
+    {"russia_ship04", -0.01f, 1.01f, 0.765f, 1.01f, 0.0f, -1.0f, true},  // its pennant
+};
+}  // namespace
+
+bool isSailTexture(const std::string& tex) {
+    const std::string n = bareName(tex);
+    return std::any_of(std::begin(kSails), std::end(kSails), [&](const SailRule& r) { return n == r.tex; });
+}
+
+int swaySails(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
+              const std::vector<std::string>& tex) {
+    int sails = 0;
+    std::vector<std::vector<u32>> parts;
+    for (const auto& [start, count] : batches) parts.emplace_back(idx.begin() + start, idx.begin() + start + count);
+    using Place = std::tuple<i64, i64, i64>;
+    const auto placeOf = [&](u32 i) {
+        const ClothVertex& v = verts[i];
+        return Place(std::llround(static_cast<f64>(v.x) * 50.0), std::llround(static_cast<f64>(v.y) * 50.0),
+                     std::llround(static_cast<f64>(v.z) * 50.0));
+    };
+    for (const SailRule& rule : kSails)
+        for (usize b = 0; b < parts.size() && b < tex.size(); ++b) {
+            if (bareName(tex[b]) != rule.tex) continue;
+            std::vector<u32>& part = parts[b];
+            std::vector<usize> tris;
+            for (usize t = 0; t * 3 + 2 < part.size(); ++t) {
+                bool in = true;
+                for (usize k = 0; k < 3; ++k) {
+                    const ClothVertex& v = verts[part[t * 3 + k]];
+                    in = in && v.u >= rule.u0 && v.u <= rule.u1 && v.v >= rule.v0 && v.v <= rule.v1 &&
+                         v.v > rule.su * v.u + rule.sv;
+                }
+                if (in) tris.push_back(t);
+            }
+            // the pieces, each a sail of its own
+            std::vector<usize> parent(tris.size());
+            std::iota(parent.begin(), parent.end(), usize{0});
+            const auto find = [&](usize i) {
+                while (parent[i] != i) i = parent[i] = parent[parent[i]];
+                return i;
+            };
+            std::map<Place, usize> at;
+            for (usize i = 0; i < tris.size(); ++i)
+                for (usize k = 0; k < 3; ++k)
+                    if (const auto [it, fresh] = at.emplace(placeOf(part[tris[i] * 3 + k]), i); !fresh)
+                        parent[find(i)] = find(it->second);
+            std::map<usize, std::vector<usize>> pieces;
+            for (usize i = 0; i < tris.size(); ++i) pieces[find(i)].push_back(tris[i]);
+            for (const auto& [root, piece] : pieces) {
+                // its rim: the edges of one triangle alone (a cloth drawn from both sides counts once)
+                std::map<std::pair<Place, Place>, std::pair<int, std::pair<u32, u32>>> edges;
+                std::map<std::tuple<Place, Place, Place>, int> seen;
+                f32 n[3] = {0, 0, 0}, longest = 0.0f;
+                for (const usize t : piece) {
+                    Place p[3] = {placeOf(part[t * 3]), placeOf(part[t * 3 + 1]), placeOf(part[t * 3 + 2])};
+                    for (usize k = 0; k < 3; ++k) {
+                        const ClothVertex &q = verts[part[t * 3 + k]], &w = verts[part[t * 3 + (k + 1) % 3]];
+                        longest = std::max(longest, std::hypot(q.x - w.x, q.y - w.y, q.z - w.z));
+                    }
+                    Place o[3] = {p[0], p[1], p[2]};
+                    std::sort(o, o + 3);
+                    if (seen[std::make_tuple(o[0], o[1], o[2])]++) continue;
+                    const ClothVertex& q = verts[part[t * 3]];
+                    const f32 s = q.nx * n[0] + q.ny * n[1] + q.nz * n[2] < 0.0f ? -1.0f : 1.0f;
+                    n[0] += q.nx * s, n[1] += q.ny * s, n[2] += q.nz * s;
+                    for (usize k = 0; k < 3; ++k) {
+                        auto& e = edges[std::minmax(p[k], p[(k + 1) % 3])];
+                        ++e.first;
+                        e.second = {part[t * 3 + k], part[t * 3 + (k + 1) % 3]};
+                    }
+                }
+                const f32 level = std::hypot(n[0], n[2]);
+                if (level < 1e-3f || longest <= 0.0f) continue;  // lies flat: an awning
+                std::vector<std::pair<Vec3, Vec3>> rim;
+                for (const auto& [key, e] : edges)
+                    if (e.first == 1) {
+                        const ClothVertex &q = verts[e.second.first], &w = verts[e.second.second];
+                        rim.push_back({Vec3{q.x, q.y, q.z}, Vec3{w.x, w.y, w.z}});
+                    }
+                const auto off = [&rim](const ClothVertex& v) {  // how far from the rim
+                    f32 best = 1e30f;
+                    for (const auto& [q, w] : rim) {
+                        const f32 d[3] = {w.x - q.x, w.y - q.y, w.z - q.z};
+                        const f32 dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                        const f32 k = dd > 0.0f ? std::clamp(((v.x - q.x) * d[0] + (v.y - q.y) * d[1] + (v.z - q.z) * d[2]) / dd,
+                                                             0.0f, 1.0f) : 0.0f;
+                        best = std::min(best, std::hypot(v.x - q.x - d[0] * k, v.y - q.y - d[1] * k, v.z - q.z - d[2] * k));
+                    }
+                    return best;
+                };
+                int cuts = 0;
+                while (cuts < 4 && (piece.size() << (2 * (cuts + 1))) <= 4096) ++cuts;
+                ClothSheet sheet;
+                sheet.tris = piece;
+                const usize firstNew = verts.size();
+                cutCloth(verts, part, sheet.tris, usize{1} << cuts);
+                f32 deep = 0.0f;
+                std::vector<f32> far(verts.size() - firstNew);
+                for (usize i = 0; i < far.size(); ++i) deep = std::max(deep, far[i] = off(verts[firstNew + i]));
+                const u32 way = byteOf(n[0] / level * 0.5f + 0.5f) | (0xa0u << 8) | (byteOf(n[2] / level * 0.5f + 0.5f) << 16);
+                for (usize i = 0; i < far.size(); ++i) {
+                    ClothVertex& v = verts[firstNew + i];
+                    const f32 w = rule.loose ? std::clamp((v.u - rule.u0) / (rule.u1 - rule.u0), 0.0f, 1.0f)
+                                             : std::sin(1.5708f * std::clamp(far[i] / std::max(deep, 0.01f), 0.0f, 1.0f));
+                    v.abgr = way | (byteOf(0.3f * deep * w / (4.0f * kSwayReach)) << 24);
+                }
+                ++sails;
+            }
+        }
+    if (!sails) return 0;
+    idx.clear();
+    for (usize b = 0; b < parts.size(); ++b) {
+        batches[b] = {static_cast<u32>(idx.size()), static_cast<u32>(parts[b].size())};
+        idx.insert(idx.end(), parts[b].begin(), parts[b].end());
+    }
+    return sails;
 }
 
 f32 swayTime(double seconds) {

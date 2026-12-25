@@ -1,20 +1,40 @@
-// A flag in the wind (world/ClothSway.hpp): moves the point and turns its normal with the wave. _color: rgb = the way the
+// A flag, a sail, a plant or a lantern in the wind (world/ClothSway.hpp): moves the point and turns its normal with the wave. _color: rgb = the way the
 // cloth swings (0.5 = none), a = how far; _time 0 = still. The wave depends on the place alone, so both sides of a cloth
 // and all its triangles move as one; it runs down the cloth and never swings behind its place (a wall may be there).
 // Every rate is a multiple of 0.1: the time repeats after 20 pi.
 void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec3 _normal)
 {
     if (_time > 0.0 && _color.a > 0.0) {
-        vec3 d = mul(_model, vec4(_color.r * 2.0 - 1.0, 0.0, _color.b * 2.0 - 1.0, 0.0)).xyz * (_color.a * 8.0);
-        vec3 k = vec3(0.8, 2.0, 0.6);
-        float p = dot(_pos, k), q = p * 1.7 + 1.0;
-        float gust = 0.7 + 0.3 * sin(_time * 0.4 + (_pos.x + _pos.z) * 0.05);
-        float wave = 0.5 + 0.32 * sin(_time * 1.8 + p) + 0.18 * sin(_time * 3.1 + q);
-        float slope = 0.32 * cos(_time * 1.8 + p) + 0.306 * cos(_time * 3.1 + q);
-        _pos += d * (wave * gust);
-        vec3 n = normalize(_normal);
-        vec3 along = k - n * dot(k, n);  // the wave's rise along the cloth
-        _normal = n - along * (dot(d, n) * slope * gust);
+        if (_color.g < 0.25 || _color.g > 0.75) {
+            // a plant or a lantern: each to its own time, by the place it stands at
+            vec3 o = mul(_model, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            float size = length(mul(_model, vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+            if (_color.g < 0.25) {
+                float w = o.x * 0.35 + o.z * 0.27;  // the gusts go over the land
+                float bend = 0.45 + 0.35 * sin(_time * 0.9 - w) + 0.2 * sin(_time * 1.7 - w * 1.3);
+                float gust = 0.65 + 0.35 * sin(_time * 0.3 - w * 0.2);
+                _pos.xz += vec2(0.8, 0.6) * (_color.a * 8.0 * size * bend * gust);
+                vec3 s = vec3(sin(_time * 2.3 + dot(_pos, vec3(2.1, 1.3, 1.7))), 0.6 * sin(_time * 2.9 + dot(_pos, vec3(1.4, 2.3, 1.1))),
+                              sin(_time * 2.6 + dot(_pos, vec3(1.8, 1.5, 2.2))));
+                _pos += s * (_color.r * 8.0 * size * gust);
+            } else {
+                float w = o.x * 1.9 + o.z * 2.3;
+                vec2 way = vec2(0.10 * sin(_time * 1.3 + w) + 0.04 * sin(_time * 2.1 + w * 1.7), 0.08 * sin(_time * 1.6 + w * 0.8));
+                _pos.xz += way * (_color.a * 32.0 * size);
+            }
+        } else {
+            bool sail = _color.g > 0.56;
+            vec3 d = mul(_model, vec4(_color.r * 2.0 - 1.0, 0.0, _color.b * 2.0 - 1.0, 0.0)).xyz * (_color.a * (sail ? 32.0 : 8.0));
+            vec3 k = vec3(0.8, 2.0, 0.6) * (sail ? 0.2 : 1.0);
+            float p = dot(_pos, k), q = p * 1.7 + 1.0;
+            float gust = 0.7 + 0.3 * sin(_time * 0.4 + (_pos.x + _pos.z) * 0.05);
+            float wave = 0.5 + 0.32 * sin(_time * 1.8 + p) + 0.18 * sin(_time * 3.1 + q);
+            float slope = 0.32 * cos(_time * 1.8 + p) + 0.306 * cos(_time * 3.1 + q);
+            _pos += d * (wave * gust);
+            vec3 n = normalize(_normal);
+            vec3 along = k - n * dot(k, n);  // the wave's rise along the cloth
+            _normal = n - along * (dot(d, n) * slope * gust);
+        }
     }
 }
 

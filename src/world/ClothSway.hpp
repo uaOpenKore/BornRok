@@ -10,7 +10,9 @@ namespace uaro {
 // Flags in the wind (S. 25.12 «а можно флагам добавить качание на ветру?»). A flag of the maps' models is a flat sheet of
 // two triangles: it is found by its shape, cut into a fine mesh and told how far and which way each point may move; the
 // wave itself is the vertex shader's (sway.sh). The amount rides in the vertex colour, which the model shaders do not use:
-// rgb = the way (model space, 0.5 = none), a = how far (kSwayReach at 1). 0 = still.
+// rgb = the way (model space, 0.5 = none), a = how far (kSwayReach at 1). 0 = still. The green says what it is, for the
+// way is level: 0x80 a flag, 0xa0 a sail (4 times the reach, a broad slow belly), 0 a plant (a = how far the wind bends
+// it, red = how far its leaves shake), 0xff a thing that hangs (a = how deep below its hook, 4 times the reach).
 struct ClothVertex {  // the model renderers' vertex
     f32 x, y, z;
     f32 u, v;
@@ -33,6 +35,11 @@ struct ClothSheet {
 // A model that holds a flag, by its file's name (cp949 or UTF-8, any folder).
 bool isFlagModel(const std::string& file);
 
+bool isPlantModel(const std::string& file);
+bool isHangingModel(const std::string& file);
+// A ship's canvas is on it (S. 25.12 «паруса не колышатся»).
+bool isSailTexture(const std::string& tex);
+
 // Every vertex still: before the sheets are marked, for a model without any too.
 void stillCloth(std::vector<ClothVertex>& verts);
 
@@ -45,6 +52,18 @@ void swayCloth(std::vector<ClothVertex>& verts, std::vector<u32>& idx, const Clo
 // Marks every sheet of a model; `batches` = the runs of `idx` (start, count), kept in their order and lengthened. Returns
 // how many sheets there were.
 int swayModel(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches, f32 down);
+
+// A whole tree, bush or tuft: its foot stands, the top bends, the leaves at the outside shake (S. 25.12 «листву на
+// деревьях можно колыхать?»); a tree's crown gets the normals of a round body.
+void swayPlant(std::vector<ClothVertex>& verts, f32 down);
+
+// Swings about its highest point, all of it together (S. 25.12: Comodo's lanterns).
+void swayHanging(std::vector<ClothVertex>& verts, f32 down);
+
+// The sails among a ship's triangles (`tex` = the texture of each batch): cut finer, they belly out, the rim held by the
+// yards and ropes. The indices are laid out anew. Returns how many.
+int swaySails(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
+              const std::vector<std::string>& tex);
 
 // The seconds the shaders get: repeats without a jump (every wave in sway.sh is a multiple of 0.1), never 0 (= still).
 f32 swayTime(double seconds);

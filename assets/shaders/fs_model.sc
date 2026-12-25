@@ -33,10 +33,11 @@ void main()
     vec3 px = dFdx(v_wpos), py = dFdy(v_wpos);
     vec3 V = normalize(mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - v_wpos);
     float depth = u_nrmParams.z;
+    vec3 plane = reliefPlane(px, py, v_wnormal);  // a tree's normals are its crown's, not its sheets'
     if (dot(abs(u_fade.zw), vec2_splat(1.0)) > 0.0)
         depth *= 1.0 - smoothstep(21.0, 25.0, length(v_wpos.xz - u_fade.zw));  // a cell is half a unit
     if (u_nrmParams.x > 0.5 && depth > 0.001) {
-        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, normalize(v_wnormal), V, depth);
+        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, plane, V, depth);
         vec4 m = texture2DGrad(s_tex, moved, uvx, uvy);
         if (m.a > 0.5) {  // not over the edge of a cut-out
             uv = moved;
@@ -65,7 +66,7 @@ void main()
         if (u_nrmParams.w > 0.0 || u_nrmParams.z > 0.0)
             lit *= reliefFill(nt.x * T + nt.y * B, nt.z, N, V, relief.a);
         if (depth > 0.001) {
-            vec3 facing = dot(N, V) < 0.0 ? -N : N;
+            vec3 facing = dot(plane, V) < 0.0 ? -plane : plane;
             // the sun where it reaches the wall, else the light from above and aside
             vec3 from = dot(facing, normalize(u_lightDir.xyz)) > 0.1 ? normalize(u_lightDir.xyz) : vec3(0.4, 0.9, 0.2);
             lit *= reliefShade(uv, uvx, uvy, px, py, facing, from, depth);

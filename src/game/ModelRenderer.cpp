@@ -561,7 +561,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     std::vector<std::string> modelFile(map.rsmCache.size());
     for (const auto& [obj, mi] : map.placements)
         if (mi >= 0 && static_cast<usize>(mi) < modelFile.size() && modelFile[mi].empty()) modelFile[mi] = obj.filename;
-    int fountains = 0, flags = 0;
+    int fountains = 0, flags = 0, plants = 0;
     for (usize mi = 0; mi < map.rsmCache.size(); ++mi) {
         const Rsm& rsm = map.rsmCache[mi];
         ModelMesh mesh = ModelMesh::build(rsm);
@@ -698,11 +698,24 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         // The flags (S. 25.12 «качание на ветру»): their cloth cut finer and marked, all the rest still.
         stillCloth(verts);
         for (PendingAnim& pa : pending) stillCloth(pa.v);
-        if (mi < modelFile.size() && isFlagModel(modelFile[mi])) {
+        const std::string file = mi < modelFile.size() ? modelFile[mi] : std::string();
+        const f32 yDown = rsm.version() >= 0x202 ? -1.0f : 1.0f;  // RSM2: y up
+        const bool sails = std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isSailTexture(b.tex); });
+        bool sways = false;  // its vertex colours are the wind's
+        if (isFlagModel(file) || sails) {
             std::vector<std::pair<u32, u32>> runs;
-            for (const RawBatch& b : raw) runs.emplace_back(b.start, b.count);
-            if (swayModel(verts, indices, runs, rsm.version() >= 0x202 ? -1.0f : 1.0f)) ++flags;  // RSM2: y up
+            std::vector<std::string> tex;
+            for (const RawBatch& b : raw) runs.emplace_back(b.start, b.count), tex.push_back(b.tex);
+            sways = (sails ? swaySails(verts, indices, runs, tex) : swayModel(verts, indices, runs, yDown)) != 0;
+            if (sways) ++flags;
             for (usize b = 0; b < raw.size(); ++b) raw[b].start = runs[b].first, raw[b].count = runs[b].second;
+        } else if (isPlantModel(file)) {
+            swayPlant(verts, yDown);
+            sways = true;
+            ++plants;
+        } else if (isHangingModel(file)) {
+            swayHanging(verts, yDown);
+            sways = true;
         }
 
         Model& M = models_[mi];
@@ -780,8 +793,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             M.animNodes.push_back(std::move(an));
         }
         M.ok = true;
-        // Kept for the relief cut near the player: not a flag (its colours are the wind's), not a huge one
-        if (!M.batches.empty() && !(mi < modelFile.size() && isFlagModel(modelFile[mi])) && indices.size() <= 18000) {
+        // Kept for the relief cut near the player: nothing that sways (its colours are the wind's), not a huge one
+        if (!M.batches.empty() && !sways && indices.size() <= 18000) {
             auto src = std::make_shared<CutSource>();
             for (const Batch& b : M.batches) {
                 src->mesh.runs.emplace_back(b.indexStart, b.indexCount);
@@ -839,7 +852,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     texByName_ = std::move(texCache);
     texUp_.clear();
     upWaiting_.clear();
-    if (flags) log::info("ModelRenderer: {} flag model(s) in the wind", flags);
+    if (flags || plants) log::info("ModelRenderer: {} flag or sail and {} plant model(s) in the wind", flags, plants);
     if (fountains) {
         pondProgram_ = acquire_program(app.assetDir(), "vs_water", "fs_water");
         pondRefl_ = bgfx::createUniform("s_refl", bgfx::UniformType::Sampler);
@@ -924,12 +937,14 @@ void ModelRenderer::buildNormals(Application& app) {
                     // and compressed like the ground's (S. 17.12: these uploaded RGBA8, up to 89 MB a texture)
                     const bool cache = texcache::global().isOpen() && in[i].bytes.size() >= 4096;
                     const u64 ckey = cache ? texcache::keyOf('M', in[i].bytes.data(), in[i].bytes.size(),
-                                                             static_cast<u64>(texMax) | (u64(g_texCompress.load()) << 33))
+                                                             static_cast<u64>(texMax) | (u64(g_texCompress.load()) << 33) |
+                                                                 (u64(1) << 40))  // 40: the key colour left out
                                            : 0;
                     if (auto e = cache ? texcache::global().get(ckey) : std::nullopt; e && !e->chain.empty()) {
                         r.w = e->w, r.h = e->h, r.mips = true, r.fmt = e->fmt;
                         r.data = std::move(e->chain);
                     } else if (auto img = decodeImage(in[i].bytes); img && img->valid()) {
+                        keyAndDespillMagenta(*img);  // or the pink round the leaves is the deepest relief of all
                         downscaleToMaxDim(*img, static_cast<u32>(texMax));  // same cap as the diffuse
                         const Image gen = reliefMap(*img, kReliefDim, true);  // scaled live by g_normalsFactor
                         if (gen.valid() && gen.width <= 0xffff && gen.height <= 0xffff) {

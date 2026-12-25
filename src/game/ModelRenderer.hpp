@@ -258,7 +258,7 @@ private:
     bgfx::UniformHandle lightColor_ = BGFX_INVALID_HANDLE;   // u_lightColor.rgb
     bgfx::UniformHandle ambient_ = BGFX_INVALID_HANDLE;      // u_ambient.rgb
     bgfx::TextureHandle flatNrm_ = BGFX_INVALID_HANDLE;      // 1x1 (128,128,255) = flat normal
-    f32 lightDirV_[4] = {0.0f, 1.0f, 0.0f, 0.0f};            // computed from RSW lat/long
+    mutable f32 lightDirV_[4] = {0.0f, 1.0f, 0.0f, 0.0f};            // computed from RSW lat/long; w = the flags' wind
     f32 lightColorV_[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     f32 ambientV_[4] = {0.4f, 0.4f, 0.4f, 1.0f};
     bool ready_ = false;

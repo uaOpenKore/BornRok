@@ -1,4 +1,5 @@
 #include "game/ModelRenderer.hpp"
+#include "world/ClothSway.hpp"
 #include "game/ReliefUp.hpp"
 #include "game/OrigTextures.hpp"
 #include "core/PrepStats.hpp"
@@ -37,13 +38,7 @@
 namespace uaro {
 
 namespace {
-struct GpuVertex {
-    f32 x, y, z;
-    f32 u, v;
-    u32 abgr;
-    f32 nx, ny, nz;  // model-space normal (#107 normal mapping)
-    f32 tx, ty, tz;  // model-space tangent
-};
+using GpuVertex = ClothVertex;  // its colour = how a flag sways
 
 // 3x3 RSM node matrix (column-major) -> 4x4.
 Mat4 mat3to4(const f32* m3) {
@@ -558,7 +553,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     std::vector<std::string> modelFile(map.rsmCache.size());
     for (const auto& [obj, mi] : map.placements)
         if (mi >= 0 && static_cast<usize>(mi) < modelFile.size() && modelFile[mi].empty()) modelFile[mi] = obj.filename;
-    int fountains = 0;
+    int fountains = 0, flags = 0;
     for (usize mi = 0; mi < map.rsmCache.size(); ++mi) {
         const Rsm& rsm = map.rsmCache[mi];
         ModelMesh mesh = ModelMesh::build(rsm);
@@ -692,6 +687,15 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             hx = (mx.x - mn.x) * 0.5f; hy = (mx.y - mn.y) * 0.5f; hz = (mx.z - mn.z) * 0.5f;
             for (auto& v : verts) { v.x -= cx; v.y -= by; v.z -= cz; }
         }
+        // The flags (S. 25.12 «качание на ветру»): their cloth cut finer and marked, all the rest still.
+        stillCloth(verts);
+        for (PendingAnim& pa : pending) stillCloth(pa.v);
+        if (mi < modelFile.size() && isFlagModel(modelFile[mi])) {
+            std::vector<std::pair<u32, u32>> runs;
+            for (const RawBatch& b : raw) runs.emplace_back(b.start, b.count);
+            if (swayModel(verts, indices, runs, rsm.version() >= 0x202 ? -1.0f : 1.0f)) ++flags;  // RSM2: y up
+            for (usize b = 0; b < raw.size(); ++b) raw[b].start = runs[b].first, raw[b].count = runs[b].second;
+        }
 
         Model& M = models_[mi];
         // Horizontal bounding-circle radius about the (now centred) origin, for the camera-occlude fade.
@@ -815,6 +819,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     texByName_ = std::move(texCache);
     texUp_.clear();
     upWaiting_.clear();
+    if (flags) log::info("ModelRenderer: {} flag model(s) in the wind", flags);
     if (fountains) {
         pondProgram_ = acquire_program(app.assetDir(), "vs_water", "fs_water");
         pondRefl_ = bgfx::createUniform("s_refl", bgfx::UniformType::Sampler);
@@ -1371,6 +1376,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                            const std::vector<u8>* hidden) const {
     (void)map;  // placements were composed at load (placed_)
     if (!ready_ || !bgfx::isValid(program_)) return;
+    lightDirV_[3] = swayTime(time);
     const bool xray = forceFade < 0.999f;  // Camera Lock: fade every model, not just line occluders
     // Skip placements whose bounding sphere is entirely outside the camera frustum: at the default zoom
     // the camera sees a small part of a town, and every placement used to be submitted every frame
@@ -1687,6 +1693,7 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
                                     f32 maxDist) const {
     (void)map;  // placements were composed at load (placed_)
     if (!ready_ || !bgfx::isValid(program_)) return 0;
+    lightDirV_[3] = swayTime(time);
     bgfx::setViewTransform(view, mirrorView.m, proj.m);
     int draws = 0;
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |

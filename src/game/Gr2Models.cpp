@@ -1,6 +1,7 @@
 #include "game/Gr2Models.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "render/SamplerFilter.hpp"
 #include "render/Shader.hpp"  // load_program
 #include "render/TexCompress.hpp"
+#include "world/ClothSway.hpp"
 #include "render/Texture.hpp"  // texup: the lazy x2 of the model textures
 #include "upscale/Upscaler.hpp"
 
@@ -20,13 +22,56 @@ namespace uaro {
 
 namespace {
 // Vertex fed to vs_model (same attribute set as ModelRenderer): pos, uv, colour, normal, tangent.
-struct GpuVertex {
-    f32 x, y, z;
-    f32 u, v;
-    u32 abgr;
-    f32 nx, ny, nz;
-    f32 tx, ty, tz;
-};
+using GpuVertex = ClothVertex;  // its colour = how a flag sways
+
+// The seconds of the flags' wind (sway.sh): the clock's, the same for every flag.
+f32 windTime() {
+    return swayTime(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// The guild flag's cloth in the wind (S. 25.12), the guild's emblem on it moving as one with it. On the worker too.
+template <class Part>
+void swayBanner(std::vector<Part>& parts) {
+    const auto mark = [](Part& p, const ClothSheet& s) {
+        std::vector<u32> idx(p.indices.begin(), p.indices.end());
+        std::vector<ClothVertex> verts = p.verts;
+        swayCloth(verts, idx, s, -1.0f);
+        if (verts.size() > 0xffff) return;  // 16-bit indices
+        p.verts = std::move(verts);
+        p.indices.clear();
+        for (const u32 i : idx) p.indices.push_back(static_cast<u16>(i));
+        p.mesh.baseVerts.clear();  // drawn as it stands: the skinned copy has the old points
+    };
+    for (Part& cloth : parts) {
+        if (cloth.mesh.emblem) continue;
+        const std::vector<u32> idx(cloth.indices.begin(), cloth.indices.end());
+        const std::vector<ClothSheet> sheets = findCloth(cloth.verts, idx, -1.0f);
+        if (sheets.empty()) continue;
+        // how far a sheet, or the emblem, stands out in front (there is one on each side of the pole)
+        const auto depth = [](const Part& p, const std::vector<usize>* tris) {
+            f32 z = 0.0f;
+            const usize n = tris ? tris->size() : p.indices.size() / 3;
+            for (usize t = 0; t < n; ++t)
+                for (usize k = 0; k < 3; ++k) z += p.verts[p.indices[(tris ? (*tris)[t] : t) * 3 + k]].z;
+            return n ? z / static_cast<f32>(n * 3) : 0.0f;
+        };
+        std::vector<f32> at;
+        for (const ClothSheet& s : sheets) at.push_back(depth(cloth, &s.tris));
+        for (const ClothSheet& s : sheets) mark(cloth, s);
+        for (Part& p : parts) {
+            if (!p.mesh.emblem) continue;
+            const f32 z = depth(p, nullptr);
+            usize best = 0;
+            for (usize i = 1; i < at.size(); ++i)
+                if (std::fabs(at[i] - z) < std::fabs(at[best] - z)) best = i;
+            ClothSheet s = sheets[best];
+            s.tris.resize(p.indices.size() / 3);
+            for (usize t = 0; t < s.tris.size(); ++t) s.tris[t] = t;
+            mark(p, s);
+        }
+        return;
+    }
+}
 
 // Key out the flat BACKGROUND matte of a gr2 flag/prop texture. The artist leaves a large uniform matte
 // (the transparent area) whose RGB equals the parchment gold; S.'s webp-x4 upscale drops the alpha, so
@@ -366,7 +411,7 @@ std::shared_ptr<Gr2Models::Model::Loaded> Gr2Models::load(Vfs& vfs, const std::s
             v.z = -gm.positions[i * 3 + 1];
             if (gm.uvs.size() >= (i + 1) * 2) { v.u = gm.uvs[i * 2 + 0]; v.v = gm.uvs[i * 2 + 1]; }
             else { v.u = v.v = 0.0f; }
-            v.abgr = 0xffffffffu;
+            v.abgr = 0x00808080u;  // still (ClothSway)
             if (gm.normals.size() >= (i + 1) * 3) {
                 v.nx = gm.normals[i * 3 + 0]; v.ny = gm.normals[i * 3 + 2]; v.nz = -gm.normals[i * 3 + 1];
             } else { v.nx = 0.0f; v.ny = 1.0f; v.nz = 0.0f; }
@@ -422,6 +467,7 @@ std::shared_ptr<Gr2Models::Model::Loaded> Gr2Models::load(Vfs& vfs, const std::s
         out->parts.push_back(std::move(part));
     }
     out->bones = std::move(parsed->bones);
+    if (isFlagModel(vfsPath)) swayBanner(out->parts);
     return out;
 }
 
@@ -485,7 +531,7 @@ void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfs
 
     // Lit fullbright-ish for now (ambient 1, no directional) so the model reads clearly; the RSW sun
     // lighting can be wired in once S. confirms the scale/orientation on his rebuild.
-    const f32 ld[4] = {0.0f, 1.0f, 0.0f, 0.0f};
+    const f32 ld[4] = {0.0f, 1.0f, 0.0f, windTime()};  // w: the flags' wind
     const f32 lc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const f32 amb[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     const f32 fade[4] = {1.0f, 0.0f, 0.0f, 0.0f};
@@ -529,7 +575,7 @@ void Gr2Models::drawAnimated(Application& app, bgfx::ViewId view, const std::str
     std::vector<f32> skin;
     if (!gr2SamplePose(mdl.bones, *clip, timeSec, skin)) { draw(app, view, vfsPath, world, emblemTex); return; }
 
-    const f32 ld[4] = {0, 1, 0, 0}, lc[4] = {0, 0, 0, 0};
+    const f32 ld[4] = {0, 1, 0, windTime()}, lc[4] = {0, 0, 0, 0};
     const f32 amb[4] = {1, 1, 1, 1}, fade[4] = {1, 0, 0, 0};
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
                       BGFX_STATE_DEPTH_TEST_LESS | BGFX_STATE_MSAA;

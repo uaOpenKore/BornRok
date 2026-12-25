@@ -210,6 +210,7 @@ add_library(client_world STATIC
   world/ModelMesh.cpp
   world/ModelFoot.cpp
   world/ClothSway.cpp
+  world/ReliefCut.cpp
   world/SpriteComposer.cpp
   world/Pathfind.cpp
   world/WarpLinks.cpp

@@ -33,12 +33,23 @@
 #include "render/BgfxCompat.hpp"
 #include "render/TexCompress.hpp"
 #include "world/FountainWater.hpp"
+#include "world/ReliefCut.hpp"
 #include "world/ModelMesh.hpp"
 
 namespace uaro {
 
 namespace {
 using GpuVertex = ClothVertex;  // its colour = how a flag sways
+
+void modelLayout(bgfx::VertexLayout& layout) {
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Tangent, 3, bgfx::AttribType::Float)
+        .end();
+}
 
 // 3x3 RSM node matrix (column-major) -> 4x4.
 Mat4 mat3to4(const f32* m3) {
@@ -453,13 +464,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     }
 
     bgfx::VertexLayout layout;
-    layout.begin()
-        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-        .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Tangent, 3, bgfx::AttribType::Float)
-        .end();
+    modelLayout(layout);
 
     // Every texture the map's models name: read here (the VFS stays on this thread), decoded and prepared
     // on all cores, uploaded on first use below.
@@ -550,6 +555,9 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         return h;
     };
     models_.resize(map.rsmCache.size());
+    cuts_.resize(models_.size());
+    cutVfs_ = &app.vfs();
+    cutHeights_ = std::make_shared<CutHeights>();
     std::vector<std::string> modelFile(map.rsmCache.size());
     for (const auto& [obj, mi] : map.placements)
         if (mi >= 0 && static_cast<usize>(mi) < modelFile.size() && modelFile[mi].empty()) modelFile[mi] = obj.filename;
@@ -772,6 +780,18 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             M.animNodes.push_back(std::move(an));
         }
         M.ok = true;
+        // Kept for the relief cut near the player: not a flag (its colours are the wind's), not a huge one
+        if (!M.batches.empty() && !(mi < modelFile.size() && isFlagModel(modelFile[mi])) && indices.size() <= 18000) {
+            auto src = std::make_shared<CutSource>();
+            for (const Batch& b : M.batches) {
+                src->mesh.runs.emplace_back(b.indexStart, b.indexCount);
+                src->tex.push_back(b.blend ? std::string() : b.texName);
+            }
+            src->mesh.verts = std::move(verts);
+            src->mesh.indices = std::move(indices);
+            src->down = rsm.version() >= 0x202 ? -1.0f : 1.0f;
+            cuts_[mi].source = std::move(src);
+        }
     }
 
     // Placements never move: compose each world matrix once here, plus a world-space bounding sphere for
@@ -1308,6 +1328,11 @@ void ModelRenderer::startUpgrade(Vfs& vfs, const MapData& map) {
 }
 
 void ModelRenderer::destroy() {
+    freeCuts();
+    cuts_.clear();
+    cutHeights_.reset();
+    instCut_.clear();
+    instCutUsed_.clear();
     if (upgradeFut_.valid()) upgradeFut_.wait();  // it reads this map's model list
     upgradeFut_ = {};
     halfTex_.clear();
@@ -1371,12 +1396,141 @@ constexpr f32 kNeighborFarW = 4.0f;       // world units = 8 map cells across
 constexpr f32 kNoReliefFar = 100.0f;      // world units = 200 map cells: no normal map past it
 }  // namespace
 
+// On a worker: the height of each texture (as the relief maps', from the picture itself), then the cut.
+void ModelRenderer::cutWork(const Vfs& vfs, const CutSource& src, CutHeights& heights, CutJob& job) {
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<const CutHeight*> maps(src.tex.size(), nullptr);
+    for (usize b = 0; b < src.tex.size(); ++b) {
+        if (job.stop) return;
+        const std::string& name = src.tex[b];
+        if (name.empty()) continue;
+        auto it = heights.find(name);
+        if (it == heights.end()) {
+            CutHeight h;
+            if (auto bytes = vfs.readPreferPng("data/texture/" + name))
+                if (auto img = decodeImage(*bytes); img && img->valid()) {
+                    const usize keyed = keyAndDespillMagenta(*img);
+                    if (keyed * 50 < static_cast<usize>(img->width) * img->height) {  // not a fence, not leaves
+                        downscaleToMaxDim(*img, kReliefDim);
+                        const Image relief = reliefMap(*img, kReliefDim, true);
+                        h.w = relief.width, h.h = relief.height;
+                        h.up.resize(relief.rgba.size() / 4);
+                        for (usize i = 0; i < h.up.size(); ++i) h.up[i] = relief.rgba[i * 4 + 3];
+                    }
+                }
+            it = heights.emplace(name, std::move(h)).first;
+        }
+        if (!it->second.up.empty()) maps[b] = &it->second;
+    }
+    const auto height = [&](usize b, f32 u, f32 v) -> f32 {
+        const CutHeight* m = maps[b];
+        if (!m) return -1.0f;
+        const auto texel = [](f32 t, u32 n) {
+            return std::min(static_cast<u32>((t - std::floor(t)) * static_cast<f32>(n)), n - 1);
+        };
+        return static_cast<f32>(m->up[static_cast<usize>(texel(v, m->h)) * m->w + texel(u, m->w)]) / 255.0f;
+    };
+    job.out = src.mesh;
+    ReliefCut how;
+    how.down = src.down;
+    job.out.ok = cutRelief(job.out.verts, job.out.indices, job.out.runs, how, height);
+    job.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+void ModelRenderer::pumpCuts(double time, const Vec3& player) const {
+    const bool on = g_carvedWalls && g_normalsFactor > 0.001f && cutVfs_ && cutHeights_;
+    if (cuts_.size() != models_.size()) return;
+    for (Cut& c : cuts_) c.near2 = 1e30f, c.around = 0, c.amount = 0.0f;
+    if (on)
+        for (const Placed& P : placed_) {
+            Cut& c = cuts_[P.mi];
+            if (!c.source || c.state == Cut::State::Never) continue;
+            const f32 dx = P.center.x - player.x, dz = P.center.z - player.z;
+            const f32 d = std::max(0.0f, std::sqrt(dx * dx + dz * dz) - P.radius);
+            if (d > kCutFar) continue;
+            c.near2 = std::min(c.near2, d * d);
+            c.wanted = time;
+            ++c.around;
+        }
+    if (cutJob_ && cutJob_->done.load(std::memory_order_acquire)) {
+        const std::shared_ptr<CutJob> job = std::exchange(cutJob_, nullptr);
+        Cut& c = cuts_[job->model];
+        c.state = job->out.ok ? Cut::State::Ready : Cut::State::Never;
+        if (job->out.ok) {
+            c.triangles = static_cast<u32>(job->out.indices.size() / 3);
+            c.runs = std::move(job->out.runs);
+            c.born = -1.0;
+            const auto hold = [](auto&& v) {  // handed over, not copied: the game thread does no work for it
+                using V = std::decay_t<decltype(v)>;
+                V* own = new V(std::move(v));
+                return bgfx::makeRef(own->data(), static_cast<u32>(own->size() * sizeof((*own)[0])),
+                                     [](void*, void* p) { delete static_cast<V*>(p); }, own);
+            };
+            bgfx::VertexLayout layout;
+            modelLayout(layout);
+            c.vbh = bgfx::createVertexBuffer(hold(std::move(job->out.verts)), layout);
+            c.ibh = bgfx::createIndexBuffer(hold(std::move(job->out.indices)), BGFX_BUFFER_INDEX32);
+            if (cutLogged_ < 12) {
+                ++cutLogged_;
+                log::info("carved walls: a model of {} triangles cut to {} in {:.0f} ms on a worker",
+                          c.source->mesh.indices.size() / 3, c.triangles, job->ms);
+            }
+        } else {
+            c.source.reset();
+        }
+    }
+    u64 around = 0;
+    usize next = models_.size();
+    for (usize i = 0; i < cuts_.size(); ++i) {
+        Cut& c = cuts_[i];
+        if (c.state == Cut::State::Ready) {
+            if (!on || time - c.wanted > 60.0 || time < c.wanted) {  // long left behind, or switched off
+                bgfx::destroy(c.vbh);
+                bgfx::destroy(c.ibh);
+                c.vbh = BGFX_INVALID_HANDLE;
+                c.ibh = BGFX_INVALID_HANDLE;
+                c.state = Cut::State::None;
+                continue;
+            }
+            around += static_cast<u64>(c.triangles) * c.around;
+            if (!c.around) continue;
+            if (c.born < 0.0 || time < c.born) c.born = time;
+            c.amount = std::clamp(static_cast<f32>((time - c.born) * 2.0), 0.01f, 1.0f);
+        } else if (c.state == Cut::State::None && c.around && (next == models_.size() || c.near2 < cuts_[next].near2)) {
+            next = i;
+        }
+    }
+    if (!on || cutJob_ || next == models_.size() || around > 600000) return;  // enough triangles about for any card
+    cutJob_ = std::make_shared<CutJob>();
+    cutJob_->model = next;
+    cuts_[next].state = Cut::State::Working;
+    std::thread([job = cutJob_, src = cuts_[next].source, heights = cutHeights_, vfs = cutVfs_] {
+        configureCurrentThread(ThreadRole::Background, "carved walls");
+        prof::g_background = true;
+        cutWork(*vfs, *src, *heights, *job);
+        job->done.store(true, std::memory_order_release);
+    }).detach();
+}
+
+void ModelRenderer::freeCuts() {
+    if (cutJob_) cutJob_->stop = true;  // it holds what it works on: nobody waits for it
+    cutJob_.reset();
+    for (Cut& c : cuts_) {
+        if (bgfx::isValid(c.vbh)) bgfx::destroy(c.vbh);
+        if (bgfx::isValid(c.ibh)) bgfx::destroy(c.ibh);
+        c.vbh = BGFX_INVALID_HANDLE;
+        c.ibh = BGFX_INVALID_HANDLE;
+        c.state = Cut::State::None;
+    }
+}
+
 void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
                            const Vec3& playerPos, double time, float forceFade, const Mat4* offset,
                            const std::vector<u8>* hidden) const {
     (void)map;  // placements were composed at load (placed_)
     if (!ready_ || !bgfx::isValid(program_)) return;
     lightDirV_[3] = swayTime(time);
+    pumpCuts(time, playerPos);
     const bool xray = forceFade < 0.999f;  // Camera Lock: fade every model, not just line occluders
     // Skip placements whose bounding sphere is entirely outside the camera frustum: at the default zoom
     // the camera sees a small part of a town, and every placement used to be submitted every frame
@@ -1443,6 +1597,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     glassCam_ = camPos;
     if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
     if (instOn && instFar_.size() != models_.size()) instFar_.assign(models_.size(), {});
+    if (instOn && instCut_.size() != models_.size()) instCut_.assign(models_.size(), {});
     for (usize pi = 0; pi < placed_.size(); ++pi) {
         const Placed& P = placed_[pi];
         if (hidden && pi < hidden->size() && (*hidden)[pi]) continue;  // a seam copy of the current map's model
@@ -1505,10 +1660,16 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         // Past 200 cells of the player no relief (S. 17.12: «нормали дальше 200 клеток не нужны»)
         const f32 rx = place0.m[12] - playerPos.x, rz = place0.m[14] - playerPos.z;
         const bool noRelief = rx * rx + rz * rz > kNoReliefFar * kNoReliefFar;
+        const Cut* cut = nullptr;
+        if (static_cast<usize>(P.mi) < cuts_.size() && cuts_[P.mi].amount > 0.0f) {
+            const f32 cdx = P.center.x - playerPos.x, cdz = P.center.z - playerPos.z, reach = kCutFar + P.radius;
+            if (cdx * cdx + cdz * cdz < reach * reach) cut = &cuts_[P.mi];
+        }
+        const f32 lightCut[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], cut ? -cut->amount : lightDirV_[3]};
         // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn below)
         if (instOn && !xray && !occludes) {
-            auto& sc = noRelief ? instFar_ : instScratch_;
-            auto& used = noRelief ? instFarUsed_ : instUsed_;
+            auto& sc = cut ? instCut_ : noRelief ? instFar_ : instScratch_;
+            auto& used = cut ? instCutUsed_ : noRelief ? instFarUsed_ : instUsed_;
             if (sc[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
             sc[P.mi].push_back(place);
         } else
@@ -1519,8 +1680,10 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 continue;
             }
             bgfx::setTransform(place.m);
-            bgfx::setVertexBuffer(0, M.vbh);
-            bgfx::setIndexBuffer(M.ibh, b.indexStart, b.indexCount);
+            const std::pair<u32, u32> run = cut ? cut->runs[static_cast<usize>(&b - M.batches.data())]
+                                                : std::pair<u32, u32>{b.indexStart, b.indexCount};
+            bgfx::setVertexBuffer(0, cut ? cut->vbh : M.vbh);
+            bgfx::setIndexBuffer(cut ? cut->ibh : M.ibh, run.first, run.second);
             bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
             // Normal mapping (#107): bind the map + enable lighting only when the batch has one;
             // otherwise a flat normal + hasMap=0 -> the classic unlit look is preserved exactly.
@@ -1528,7 +1691,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
             const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss()};
             bgfx::setUniform(nrmParams_, np);
-            bgfx::setUniform(lightDir_, lightDirV_);
+            bgfx::setUniform(lightDir_, lightCut);
             bgfx::setUniform(lightColor_, lightColorV_);
             bgfx::setUniform(ambient_, ambientV_);
             bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
@@ -1561,6 +1724,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     if (instOn) {
         glassDefer_ = true;
         flushInstanced(0, opaqueState, true, instScratch_, instUsed_);
+        flushInstanced(0, opaqueState, true, instCut_, instCutUsed_, true);
         flushInstanced(0, opaqueState, false, instFar_, instFarUsed_);
         glassDefer_ = false;
     }
@@ -1591,11 +1755,13 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
 // The placements collected in instScratch_, one draw per model and texture (vs_model_inst); a model met once draws
 // with its own transform. `relief` false: the flat normal (the water mirror keeps it cheap).
 void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
-                                   std::vector<std::vector<Mat4>>& scratch, std::vector<u32>& used) const {
+                                   std::vector<std::vector<Mat4>>& scratch, std::vector<u32>& used, bool cut) const {
     const f32 opaque[4] = {1.0f, 0.0f, reliefX_, reliefZ_};
     for (u32 mi : used) {
         std::vector<Mat4>& mats = scratch[mi];
         const Model& M = models_[mi];
+        const Cut* c = cut ? &cuts_[mi] : nullptr;
+        const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], c ? -c->amount : lightDirV_[3]};
         const u32 n = static_cast<u32>(mats.size());
         bgfx::InstanceDataBuffer idb{};
         const bool inst = n >= 2 && bgfx::getAvailInstanceDataBuffer(n, sizeof(Mat4)) == n;
@@ -1616,12 +1782,14 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
             for (u32 k = 0; k < (inst ? 1u : n); ++k) {
                 if (inst) bgfx::setInstanceDataBuffer(&idb);
                 else bgfx::setTransform(mats[k].m);
-                bgfx::setVertexBuffer(0, M.vbh);
-                bgfx::setIndexBuffer(M.ibh, b.indexStart, b.indexCount);
+                const std::pair<u32, u32> run = c ? c->runs[static_cast<usize>(&b - M.batches.data())]
+                                                  : std::pair<u32, u32>{b.indexStart, b.indexCount};
+                bgfx::setVertexBuffer(0, c ? c->vbh : M.vbh);
+                bgfx::setIndexBuffer(c ? c->ibh : M.ibh, run.first, run.second);
                 bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
                 bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
                 bgfx::setUniform(nrmParams_, np);
-                bgfx::setUniform(lightDir_, lightDirV_);
+                bgfx::setUniform(lightDir_, light);
                 bgfx::setUniform(lightColor_, lightColorV_);
                 bgfx::setUniform(ambient_, ambientV_);
                 bgfx::setUniform(fade_, opaque);

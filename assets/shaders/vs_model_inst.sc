@@ -4,7 +4,8 @@ $output v_texcoord0, v_color0, v_wnormal, v_wtangent, v_wpos
 #include <bgfx_shader.sh>
 #include "sway.sh"
 
-uniform vec4 u_lightDir;  // w = the seconds of the flags' wind, 0 = still
+uniform vec4 u_lightDir;  // w = the seconds of the flags' wind, 0 = still, < 0 = a cut relief (sway.sh)
+uniform vec4 u_fade;      // zw = the player's x and z
 
 // vs_model drawn instanced (S. 17.12: ~10 000 draws with the neighbours beside, GPU 20-30 ms): one draw per model and
 // texture with every placement of that model; i_data0..3 = the placement's world matrix (columns, as setTransform).
@@ -14,6 +15,7 @@ void main()
     vec4 worldPos = mul(model, vec4(a_position, 1.0));
     vec3 n = mul(model, vec4(a_normal, 0.0)).xyz;
     swayCloth(a_color0, u_lightDir.w, model, worldPos.xyz, n);
+    cutIn(a_color0, u_lightDir.w, u_fade.zw, model, worldPos.xyz);
     gl_Position = mul(u_viewProj, worldPos);
     v_texcoord0 = a_texcoord0;
     v_color0 = vec4_splat(1.0);

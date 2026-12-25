@@ -14,6 +14,7 @@
 #include "formats/Rsm.hpp"
 #include "game/WaterRenderer.hpp"  // ReflectionParams
 #include "render/TexStream.hpp"
+#include "world/ClothSway.hpp"
 #include "resource/TexDiskCache.hpp"  // texcache::Entry (the lazy x2 results)   // RsmRotKey — animated node rotation keyframes (spinning airship propellers etc.)
 #include "world/MapData.hpp"
 #include "world/NeighborGround.hpp"
@@ -186,6 +187,54 @@ private:
         bool cull = false;
     };
 
+    // The near walls and roofs really cut (Carved Walls, world/ReliefCut, S. 25.12: «обязательно в фоновых потоках»): what
+    // load() baked is kept, a worker cuts one model at a time as the player comes near, render() draws the result
+    // instead of the plain mesh within 30 cells; the shader brings it in and out without a jump.
+    struct CutMesh {
+        std::vector<ClothVertex> verts;
+        std::vector<u32> indices;
+        std::vector<std::pair<u32, u32>> runs;  // parallel to Model::batches
+        bool ok = false;
+    };
+    struct CutSource {
+        CutMesh mesh;
+        std::vector<std::string> tex;  // one a run; empty = left alone (glass)
+        f32 down = 1.0f;
+    };
+    struct Cut {
+        enum class State : u8 { None, Working, Ready, Never } state = State::None;
+        std::shared_ptr<const CutSource> source;
+        bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;
+        bgfx::IndexBufferHandle ibh = BGFX_INVALID_HANDLE;
+        std::vector<std::pair<u32, u32>> runs;
+        u32 triangles = 0;
+        double born = -1.0;    // when it was drawn first: it comes in over half a second
+        double wanted = -1e9;  // when the player was last near one
+        f32 near2 = 1e30f;     // the nearest one's distance squared, this frame
+        u32 around = 0;        // how many stand near, this frame
+        f32 amount = 0.0f;     // 0..1, this frame
+    };
+    struct CutJob {
+        std::atomic<bool> done{false}, stop{false};
+        usize model = 0;
+        CutMesh out;
+        double ms = 0.0;
+    };
+    struct CutHeight {
+        u32 w = 0, h = 0;
+        std::vector<u8> up;  // empty = leave this texture's faces alone
+    };
+    using CutHeights = std::unordered_map<std::string, CutHeight>;  // the worker's height maps, by texture
+    const Vfs* cutVfs_ = nullptr;
+    mutable std::vector<Cut> cuts_;  // parallel to models_
+    mutable std::shared_ptr<CutJob> cutJob_;
+    std::shared_ptr<CutHeights> cutHeights_;  // only the one running job touches it
+    mutable std::vector<std::vector<Mat4>> instCut_;
+    mutable std::vector<u32> instCutUsed_;
+    mutable u32 cutLogged_ = 0;
+    void pumpCuts(double time, const Vec3& player) const;  // once a frame: takes a finished one, starts the next, frees old ones
+    void freeCuts();
+    static void cutWork(const Vfs& vfs, const CutSource& src, CutHeights& heights, CutJob& job);
     std::vector<Model> models_;                  // parallel to map.rsmCache
     std::vector<Placed> placed_;                 // drawable placements in RSW order
     std::vector<bgfx::TextureHandle> textures_;  // owned; deduplicated per name (placeholders, the odd unshared one)
@@ -244,7 +293,7 @@ private:
     mutable bool glassDefer_ = false;  // flushInstanced leaves the glass to render() (not in the water mirror)
     void markTranslucent(const std::string& name);
     void flushInstanced(bgfx::ViewId view, u64 state, bool relief, std::vector<std::vector<Mat4>>& scratch,
-                        std::vector<u32>& used) const;
+                        std::vector<u32>& used, bool cut = false) const;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     // the fountains' mirror: the water's program and its uniforms (only on a map that has one)
     bgfx::ProgramHandle pondProgram_ = BGFX_INVALID_HANDLE;

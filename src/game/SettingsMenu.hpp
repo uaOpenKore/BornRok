@@ -680,7 +680,12 @@ public:
             if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, rcy - 4.0f, 90.0f, 26.0f,
                                            g_rockyCliffs ? tr("set.on") : tr("set.off"), 1.2f))
                 app.setRockyCliffs(!g_rockyCliffs);
-            const float ay = rcy + 34.0f;
+            const float cwy = rcy + 34.0f;  // Carved Walls (S. 25.12): real relief within 30 cells
+            rowLabel(font, sb, cx, cwy, 1.1f, ui::color::kWinText, tr("set.carved_walls"));
+            if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, cwy - 4.0f, 90.0f, 26.0f,
+                                           g_carvedWalls ? tr("set.on") : tr("set.off"), 1.2f))
+                app.setCarvedWalls(!g_carvedWalls);
+            const float ay = cwy + 34.0f;
             rowLabel(font, sb, cx, ay, 1.1f, ui::color::kWinText, tr("set.interp_anim"));
             if (selOpen_ < 0 &&
                 ui::button(sb, font, uin, cx + cw - 90.0f, ay - 4.0f, 90.0f, 26.0f,
@@ -1297,7 +1302,7 @@ private:
         for (const char* k : {"set.world_filter", "set.objects_filter", "set.brightness", "set.contrast"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "HDR"});
         for (const char* k : {"set.render_scale", "set.volum_light", "set.bloom", "set.ambient_occlusion", "set.normals",
-                              "set.surface_depth", "set.surface_gloss", "set.rocky_cliffs",
+                              "set.surface_depth", "set.surface_gloss", "set.rocky_cliffs", "set.carved_walls",
                               "set.interp_anim", "set.interp_fx", "set.water_reflect", "set.grass", "set.grass_wind",
                               "set.grass_flowers"})
             e.push_back({2, tr(k), enText(k)});

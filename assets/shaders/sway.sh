@@ -17,3 +17,13 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
         _normal = n - along * (dot(d, n) * slope * gust);
     }
 }
+
+// The real relief of a wall or a roof (world/ReliefCut.hpp): the point goes into the model by what its colour says (rgb, 0.5
+// = 0, 3 units at the full), `_time` < 0 = how much of it, 0 .. -1, and less towards 30 cells (15 units) off the player.
+void cutIn(vec4 _color, float _time, vec2 _player, mat4 _model, inout vec3 _pos)
+{
+    if (_time < 0.0 && _color.a > 0.0) {
+        float k = -_time * (1.0 - smoothstep(11.0, 15.0, length(_pos.xz - _player)));
+        _pos += mul(_model, vec4((_color.rgb * 2.0 - 1.0) * 3.0, 0.0)).xyz * k;
+    }
+}

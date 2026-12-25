@@ -23,6 +23,8 @@ inline float g_normalsFactor = 0.75f;
 // read out of the colour texture in the shader (relief.sh); they need Normals on. u_nrmParams.z = the relief from its
 // lowest to its highest point in world units (a cell is 1), .w = the highlight's strength.
 inline bool g_surfaceDepth = false;
+// The walls and roofs near the player really cut (world/ReliefCut, S. 25.12); needs Normals too. Off by default.
+inline bool g_carvedWalls = false;
 inline bool g_surfaceGloss = false;
 inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.07f : 0.08f; }
 inline float surfaceGloss() { return g_surfaceGloss ? 1.0f : 0.0f; }

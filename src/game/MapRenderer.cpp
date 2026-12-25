@@ -7,6 +7,7 @@
 #include "render/SharedTextures.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
+#include "upscale/Feeds.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -828,7 +829,7 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
         if (!texUp_[ti]) todo.push_back({ti, map_.gnd.textures()[ti]});  // its x2 not in yet
     log::info("MapRenderer: '{}' {}: {} ground tiles queued for the lazy x2", map_.name,
               prio == upscale::kPrioMap ? "current" : "neighbour", todo.size());
-    std::thread([vfsp = &vfs, stop = upStop_, name = map_.name, todo = std::move(todo), maxDim, prio, xbr = g_xbrUpscale,
+    std::thread([feed = upscale::Feed(), vfsp = &vfs, stop = upStop_, name = map_.name, todo = std::move(todo), maxDim, prio, xbr = g_xbrUpscale,
                  bc = g_texCompress.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
         for (const auto& [ti, file] : todo) {

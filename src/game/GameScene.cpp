@@ -9391,7 +9391,7 @@ void GameScene::pumpStream(Application& app) {
             }
             case net::PKT_ZC_PETEGG_LIST: {  // 0x1a6: hatchable eggs -> chooser window
                 petEggs_.clear();
-                for (usize at = 4; at + 2 <= rx.size(); at += 2) {
+                for (usize at = 4; at + 2 <= fi.length; at += 2) {
                     u16 idx;
                     std::memcpy(&idx, rx.data() + at, 2);
                     petEggs_.push_back(idx);

@@ -1,6 +1,7 @@
 #include "app/Application.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
+#include "upscale/Feeds.hpp"
 #include "upscale/CacheGrow.hpp"
 #include "game/UpscaleTex.hpp"
 #if defined(__APPLE__)
@@ -771,6 +772,7 @@ int Application::run(const AppConfig& cfg) {
 #endif
     // Deterministic teardown: scenes (textures) -> sprites/font -> device -> platform.
     scenes_.clear(*this);
+    upscale::waitFeeds();  // the freed maps' texture readers: none outlives the archives
     upscale::Service::get().shutdown();  // the lazy x2's thread and its Vulkan device, while ncnn is alive
     if (vfs_.warmCache()) warm_.stop();  // the last write of cache/warm/
     shared_tex::evictAllFree();          // unused map textures kept by the warm cache, while bgfx is alive
@@ -904,6 +906,7 @@ void Application::reloadExternalData() {
     // already-mounted VFS still indexes the old archives. Drop every mount and rebuild from disk,
     // then reload the cached tables that were read at startup so the login screen and in-game UI
     // see the new content without a restart (S.: "перезагрузка всех внешних файлов").
+    upscale::waitFeeds();  // none reads the archives closed now
     vfs_.clear();
     // the patcher may have replaced texture.orig / the dye guide under the same name: open them again
     origTexturesApplied_.clear();

@@ -21,6 +21,7 @@
 #include "render/SharedTextures.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
+#include "upscale/Feeds.hpp"
 #include "core/simd/Kernels.hpp"
 #include "core/Log.hpp"
 #include "core/math/Frustum.hpp"
@@ -1123,7 +1124,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
     for (const auto& [n, h] : texByName_)
         if (bgfx::isValid(h) && !texUp_.count(n)) names.push_back(n);  // its x2 not in yet
     log::info("ModelRenderer: '{}': {} model textures queued for the lazy x2", mapName, names.size());
-    std::thread([vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim, prio,
+    std::thread([feed = upscale::Feed(), vfsp = &vfs, stop = std::move(stop), mapName, names = std::move(names), maxDim, prio,
                  bc = g_texCompress.load(), bc7 = g_texBc7.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
         for (const std::string& name : names) {

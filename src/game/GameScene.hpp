@@ -1518,6 +1518,8 @@ private:
     // back to its last confirmed cell and briefly suppress prediction so the char can't run away.
     bool awaitingMoveConfirm_ = false;       // sent a walk, still waiting for its 0x0087
     double moveReqAt_ = 0.0;                 // when that walk was sent
+    double unackedSince_ = 0.0;              // when the first of the walks not answered yet was sent
+    bool srvLeads_ = false;                  // walks went unanswered: no prediction until the server confirms one
     double predSuppressUntil_ = 0.0;         // don't predict until this time (post-recovery cooldown)
     u16 srvConfirmX_ = 0, srvConfirmY_ = 0;  // last cell the server confirmed (0x0087 dst / 0x88 fixpos)
     bool haveSrvConfirm_ = false;

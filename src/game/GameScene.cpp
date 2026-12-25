@@ -4814,6 +4814,7 @@ void GameScene::sendNextWalkSegment() {
         ry = path[i].second;
     }
     conn_.send(net::buildWalkRequest(rx, ry));
+    if (!awaitingMoveConfirm_) unackedSince_ = time_;  // not moveReqAt_: a long run asks again every 0.5 s
     awaitingMoveConfirm_ = true;  // expect a 0x0087; if none comes the recovery above kicks in
     moveReqAt_ = time_;
     // Client-side prediction (S. approved): start the glide to this hop NOW instead of waiting a full
@@ -4831,7 +4832,11 @@ void GameScene::sendNextWalkSegment() {
     // movement, so it's unaffected. The request is still sent above, so a Tunnel-Drive rogue the server
     // permits still moves via the 0x0087 confirm. (S.: "в хайде чар не должен перемещаться, только в клоакинге".)
     const bool selfHidden = (playerOption_ & 0x02u) != 0;  // OPTION_HIDE
-    if (kPredictMovement && haveCell && !sameHop && time_ >= predSuppressUntil_ && !selfHidden &&
+    // Held (stone, freeze, stun, sleep, Close Confine, Play Dead) or refused without a word: the server leads until it
+    // confirms a walk again.
+    const bool held = (playerOpt1_ >= 1 && playerOpt1_ <= 4) || activeStatus_.count(200) != 0 ||
+                      activeStatus_.count(201) != 0 || activeStatus_.count(29) != 0;
+    if (kPredictMovement && haveCell && !sameHop && time_ >= predSuppressUntil_ && !selfHidden && !held && !srvLeads_ &&
         (px != rx || py != ry)) {
         startMove(playerMove_, playerPos_, px, py, rx, ry, /*route=*/true, static_cast<u16>(playerSpeed_));
         predDstX_ = rx;
@@ -5518,6 +5523,7 @@ void GameScene::pumpStream(Application& app) {
                     // and clear the desync guard (it only fires when confirms STOP coming).
                     awaitingMoveConfirm_ = false;
                     resyncPending_ = false;
+                    srvLeads_ = false;
                     srvConfirmX_ = mv.toX;
                     srvConfirmY_ = mv.toY;
                     haveSrvConfirm_ = true;
@@ -5591,6 +5597,7 @@ void GameScene::pumpStream(Application& app) {
                         auth_.y = sy;
                         noteServerCell(sx, sy);
                         resyncPending_ = false;
+                        srvLeads_ = false;
                         // The fixpos cell is authoritative -> use it for the prediction desync guard.
                         srvConfirmX_ = sx;
                         srvConfirmY_ = sy;
@@ -5651,6 +5658,7 @@ void GameScene::pumpStream(Application& app) {
                         awaitingMoveConfirm_ = false;
                         predActive_ = false;
                         resyncPending_ = false;
+                        srvLeads_ = false;
                     } else if (auto it = actors_.find(id); it != actors_.end()) {
                         it->second.pos = cellToWorld(sx, sy);
                         it->second.move.active = false;
@@ -8199,6 +8207,7 @@ void GameScene::pumpStream(Application& app) {
                             awaitingMoveConfirm_ = false;
                             predActive_ = false;
                             resyncPending_ = false;
+                            srvLeads_ = false;
                         } else if (auto it = actors_.find(gs.src); it != actors_.end()) {
                             MapActor& sa = it->second;
                             u16 fx0 = sa.info.x, fy0 = sa.info.y;
@@ -11102,6 +11111,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     awaitingMoveConfirm_ = false;
     haveSrvConfirm_ = false;
     resyncPending_ = false;
+    srvLeads_ = false;
     predSuppressUntil_ = 0.0;
     navWalking_ = false;
     faceLocked_ = false;
@@ -19904,7 +19914,10 @@ void GameScene::update(Application& app, double dt) {
     // for over a second, it is rejecting our walks -- the client-side prediction carried the char
     // somewhere the server will not go (auto-attack chased onto a server-impassable hill; S.). Snap
     // back to the server's last confirmed cell and suppress prediction briefly so we stop running away.
-    if (awaitingMoveConfirm_ && haveSrvConfirm_ && time_ - moveReqAt_ > 1.0) {
+    // Counted from the first unanswered request: a run asks again every 0.5 s, and counted from the last one this never
+    // fired (S.'s log 25.12: held by Close Confine, the char ran on for 8 s and was thrown back 66 cells).
+    const double ackWait = std::clamp(net::g_netPingMs * 0.003, 1.0, 3.0);
+    if (awaitingMoveConfirm_ && haveSrvConfirm_ && time_ - unackedSince_ > ackWait) {
         // Position desync (no confirm for 1s). Rather than yank the char back to the server cell
         // (a visible snap), STOP and send our CURRENT cell so the SERVER brings the char to where the
         // client is; the queued route (walkTarget) then continues from here (S.: "стоп + ресинк на
@@ -19912,6 +19925,7 @@ void GameScene::update(Application& app, double dt) {
         playerMove_.active = false;
         predActive_ = false;
         awaitingMoveConfirm_ = false;
+        srvLeads_ = true;
         u16 rvx = 0, rvy = 0;
         if (resyncUnanswered() || !worldToCell(playerPos_, rvx, rvy)) {
             snapToServerCell("walks not confirmed");
@@ -20293,6 +20307,7 @@ void GameScene::snapToServerCell(const char* why) {
     awaitingMoveConfirm_ = false;
     haveWalkTarget_ = false;
     resyncPending_ = false;
+    srvLeads_ = true;  // no run ahead of him again until he confirms a walk
     auth_.x = srvConfirmX_, auth_.y = srvConfirmY_;
 }
 

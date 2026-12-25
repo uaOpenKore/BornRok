@@ -76,11 +76,14 @@ public:
     struct Pond {
         bool valid = false;
         usize placed = 0;    // index into placed_
+        int surface = 0;     // 0 = its water, 1.. = the bowls above it
         f32 y = 0.0f;        // its surface, world
         Vec3 center{};
         f32 dist = 0.0f;     // from `from`, cells
     };
     Pond nearestPond(const Vec3& from, f32 maxDist, const Frustum& fr) const;
+    // Another water level of the same fountain (not valid: it has none).
+    Pond levelOf(const Pond& p, int level) const;
     // Its mirrored scene over its surface, `opacity` strong; the model's own texture shows through. `refl`: its mirror.
     void renderPond(const Pond& p, const ReflectionParams& refl, f32 opacity, double time) const;
     // maxDist: nothing farther from playerPos (world units), 0 = as far as the water's mirror goes.
@@ -159,11 +162,14 @@ private:
         f32 boundRadius = 0.0f;
         bool cullable = false;  // false when spinning parts reach outside the sphere
         bool ok = false;
-        // a fountain's water: its triangles (indices into vbh), the texture's batch, height and extent (model space)
-        bgfx::IndexBufferHandle waterIbh = BGFX_INVALID_HANDLE;
-        u32 waterCount = 0;
-        usize waterBatch = 0;
-        f32 waterY = 0.0f, waterR = 0.0f;
+        // a fountain's water and its upper bowls': the triangles, the texture's batch, height and extent (model space)
+        struct Water {
+            bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;
+            u32 count = 0;
+            usize batch = 0;
+            f32 y = 0.0f, r = 0.0f;
+        };
+        Water water[3];  // kFountainLevels
     };
     // One RSW placement, composed once at load: world matrix + world-space bounding sphere.
     struct Placed {

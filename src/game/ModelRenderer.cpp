@@ -721,19 +721,34 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 BGFX_BUFFER_INDEX32);
             buildBatches(raw, M.batches);
             if (const FountainRule* fr = mi < modelFile.size() ? fountainRule(modelFile[mi]) : nullptr) {
-                std::vector<u32> cand;
-                for (usize b = 0; b < raw.size(); ++b)
-                    if (fountainTexture(*fr, raw[b].tex)) {
-                        if (cand.empty()) M.waterBatch = b;
-                        cand.insert(cand.end(), indices.begin() + raw[b].start, indices.begin() + raw[b].start + raw[b].count);
+                for (int lv = 0; lv < kFountainLevels; ++lv) {
+                    Model::Water& W = M.water[lv];
+                    if (lv && !M.water[lv - 1].count) break;
+                    const FountainRule::Upper up = lv ? fr->up[lv - 1] : FountainRule::Upper{};
+                    std::vector<u32> cand;
+                    for (usize b = 0; b < raw.size(); ++b)
+                        if (fountainTexture(*fr, raw[b].tex, lv)) {
+                            if (cand.empty()) W.batch = b;
+                            cand.insert(cand.end(), indices.begin() + raw[b].start,
+                                        indices.begin() + raw[b].start + raw[b].count);
+                        }
+                    const std::vector<u32> wi =
+                        lv ? fountainSurface(verts, cand, up.band, W.y, M.water[lv - 1].y - 1.0f)
+                           : fountainSurface(verts, cand, fr->band, W.y, 1e30f, fr->up[0].tex ? 1.0f : 1e30f);
+                    if (wi.empty()) continue;
+                    std::vector<GpuVertex> wv;
+                    f32 mx = 0.0f, mz = 0.0f;
+                    for (const u32 i : wi) wv.push_back(verts[i]), mx += verts[i].x, mz += verts[i].z;
+                    mx /= static_cast<f32>(wv.size());
+                    mz /= static_cast<f32>(wv.size());
+                    for (GpuVertex& v : wv) {
+                        if (lv) v.x = mx + (v.x - mx) * up.inner, v.z = mz + (v.z - mz) * up.inner;
+                        W.r = std::max(W.r, std::hypot(v.x, v.z));
                     }
-                const std::vector<u32> wi = fountainSurface(verts, cand, fr->band, M.waterY);
-                if (!wi.empty()) {
-                    for (const u32 i : wi) M.waterR = std::max(M.waterR, std::hypot(verts[i].x, verts[i].z));
-                    M.waterIbh = bgfx::createIndexBuffer(
-                        bgfx::copy(wi.data(), static_cast<u32>(wi.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
-                    M.waterCount = static_cast<u32>(wi.size());
-                    ++fountains;
+                    W.vbh = bgfx::createVertexBuffer(
+                        bgfx::copy(wv.data(), static_cast<u32>(wv.size() * sizeof(GpuVertex))), layout);
+                    W.count = static_cast<u32>(wv.size());
+                    if (!lv) ++fountains;
                 }
             }
         }
@@ -1273,7 +1288,8 @@ void ModelRenderer::destroy() {
     for (auto& m : models_) {
         if (bgfx::isValid(m.vbh)) bgfx::destroy(m.vbh);
         if (bgfx::isValid(m.ibh)) bgfx::destroy(m.ibh);
-        if (bgfx::isValid(m.waterIbh)) bgfx::destroy(m.waterIbh);
+        for (const Model::Water& w : m.water)
+            if (bgfx::isValid(w.vbh)) bgfx::destroy(w.vbh);
         for (auto& an : m.animNodes) {
             if (bgfx::isValid(an.vbh)) bgfx::destroy(an.vbh);
             if (bgfx::isValid(an.ibh)) bgfx::destroy(an.ibh);
@@ -1582,12 +1598,12 @@ ModelRenderer::Pond ModelRenderer::nearestPond(const Vec3& from, f32 maxDist, co
     for (usize i = 0; i < placed_.size(); ++i) {
         const Placed& P = placed_[i];
         const Model& M = models_[P.mi];
-        if (!M.waterCount || std::fabs(P.place.at(1, 1)) < 0.99f * std::hypot(P.place.at(1, 0), P.place.at(1, 1), P.place.at(1, 2)))
+        if (!M.water[0].count || std::fabs(P.place.at(1, 1)) < 0.99f * std::hypot(P.place.at(1, 0), P.place.at(1, 1), P.place.at(1, 2)))
             continue;  // none, or placed tilted: no level surface
-        const Vec4 c = P.place * Vec4{0.0f, M.waterY, 0.0f, 1.0f};
+        const Vec4 c = P.place * Vec4{0.0f, M.water[0].y, 0.0f, 1.0f};
         const f32 d = std::hypot(c.x - from.x, c.z - from.z);
         if (d > maxDist || (best.valid && d >= best.dist)) continue;
-        if (!fr.sphereVisible({c.x, c.y, c.z}, M.waterR * 0.1f * P.sxz)) continue;
+        if (!fr.sphereVisible({c.x, c.y, c.z}, M.water[0].r * 0.1f * P.sxz)) continue;
         best.valid = true;
         best.placed = i;
         best.y = c.y;
@@ -1597,16 +1613,27 @@ ModelRenderer::Pond ModelRenderer::nearestPond(const Vec3& from, f32 maxDist, co
     return best;
 }
 
+ModelRenderer::Pond ModelRenderer::levelOf(const Pond& p, int level) const {
+    if (!p.valid || p.placed >= placed_.size()) return {};
+    const Placed& P = placed_[p.placed];
+    const Model::Water& W = models_[P.mi].water[level];
+    if (!W.count) return {};
+    Pond t = p;
+    t.surface = level;
+    t.y = t.center.y = (P.place * Vec4{0.0f, W.y, 0.0f, 1.0f}).y;
+    return t;
+}
+
 void ModelRenderer::renderPond(const Pond& p, const ReflectionParams& refl, f32 opacity, double time) const {
     if (!ready_ || !p.valid || p.placed >= placed_.size() || !refl.reflectReady || !bgfx::isValid(refl.reflectTex)) return;
     const Placed& P = placed_[p.placed];
     const Model& M = models_[P.mi];
-    if (!bgfx::isValid(M.waterIbh) || M.waterBatch >= M.batches.size()) return;
+    const Model::Water& W = M.water[p.surface];
+    if (!bgfx::isValid(W.vbh) || W.batch >= M.batches.size()) return;
     const Mat4 at = Mat4::translation({0.0f, 0.03f, 0.0f}) * P.place;  // just over the model's own surface
-    const bgfx::TextureHandle tex = M.batches[M.waterBatch].tex;       // only its ripple is read (reflectivity 1)
+    const bgfx::TextureHandle tex = M.batches[W.batch].tex;       // only its ripple is read (reflectivity 1)
     bgfx::setTransform(at.m);
-    bgfx::setVertexBuffer(0, M.vbh);
-    bgfx::setIndexBuffer(M.waterIbh, 0, M.waterCount);
+    bgfx::setVertexBuffer(0, W.vbh, 0, W.count);
     bgfx::setTexture(0, sampler_, bgfx::isValid(tex) ? tex : white_);
     bgfx::setTexture(1, pondRefl_, refl.reflectTex);
     const f32 one[4] = {1.0f, 0.0f, 0.0f, 0.0f};

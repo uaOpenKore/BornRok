@@ -124,6 +124,7 @@ public:
     ModelRenderer::Pond nearestPond(const Vec3& from, float maxDist, const Frustum& fr) const {
         return ready_ ? models_.nearestPond(from, maxDist, fr) : ModelRenderer::Pond{};
     }
+    ModelRenderer::Pond pondLevel(const ModelRenderer::Pond& p, int lv) const { return models_.levelOf(p, lv); }
     void renderPondMirror(const ModelRenderer::Pond& p, const ReflectionParams& refl, double time) const;
     void renderPond(const ModelRenderer::Pond& p, const ReflectionParams& refl, float opacity, double time) const {
         if (ready_) models_.renderPond(p, refl, opacity, time);

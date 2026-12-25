@@ -20637,27 +20637,33 @@ void GameScene::render(Application& app) {
         }
         // A fountain's water near the player (S. 25.12): a mirror of its own at its own height. What is below the water is
         // clipped by the near plane laid on it -- else the water's own triangles, seen from below, would hide everything.
-        pond_ = wr >= 2 ? renderer_.nearestPond(playerPos_, 30.0f, Frustum::fromViewProj(proj * view)) : ModelRenderer::Pond{};
-        app.render().wantPondMirror(pond_.valid);
-        pondRefl_ = refl;
-        pondRefl_.reflectReady = pond_.valid && app.render().pondActive() && app.render().pondSampleable();
-        if (pond_.valid && app.render().pondActive()) {
+        pond_[0] = wr >= 2 ? renderer_.nearestPond(playerPos_, 30.0f, Frustum::fromViewProj(proj * view)) : ModelRenderer::Pond{};
+        for (int i = 1; i < RenderDevice::kPonds; ++i) pond_[i] = renderer_.pondLevel(pond_[0], i);  // a mirror per height
+        for (int i = 0; i < RenderDevice::kPonds; ++i) {
+            RenderDevice& rd = app.render();
+            rd.wantPondMirror(i, pond_[i].valid);
+            ReflectionParams& pr = pondRefl_[i];
+            pr = refl;
+            pr.reflectReady = pond_[i].valid && rd.pondActive(i) && rd.pondSampleable(i);
+            if (!pond_[i].valid || !rd.pondActive(i)) continue;
             Mat4 M = Mat4::identity();
             M.m[5] = -1.0f;
-            M.m[13] = 2.0f * pond_.y;
-            pondRefl_.mirror = view * M;
-            const Mat4 inv = pondRefl_.mirror.inverse();
-            const float h = pond_.y + 0.05f;
+            M.m[13] = 2.0f * pond_[i].y;
+            pr.mirror = view * M;
+            const Mat4 inv = pr.mirror.inverse();
+            const float h = pond_[i].y + 0.05f;
             const auto pl = [&](int c) { return inv.at(c, 1) - h * inv.at(c, 3); };  // the plane y >= h, in view space
-            pondRefl_.proj = proj.withNearPlane(Vec4{pl(0), pl(1), pl(2), pl(3)}, homog);
-            pondRefl_.view = RenderDevice::kPondView;
-            pondRefl_.reflectTex = app.render().pondTexture();
-            pondRefl_.flipY = app.render().reflectFlipY() ? 1 : 0;
-            renderer_.renderPondMirror(pond_, pondRefl_, time_);
+            pr.proj = proj.withNearPlane(Vec4{pl(0), pl(1), pl(2), pl(3)}, homog);
+            pr.view = static_cast<bgfx::ViewId>(RenderDevice::kPondView + i);
+            pr.reflectTex = rd.pondTexture(i);
+            pr.flipY = rd.reflectFlipY() ? 1 : 0;
+            renderer_.renderPondMirror(pond_[i], pr, time_);
         }
         const auto drawPond = [&] {  // fades in over the last 16 cells
-            if (pondRefl_.reflectReady)
-                renderer_.renderPond(pond_, pondRefl_, 0.4f * std::clamp((30.0f - pond_.dist) / 8.0f, 0.0f, 1.0f), time_);
+            for (int i = 0; i < RenderDevice::kPonds; ++i)
+                if (pondRefl_[i].reflectReady)
+                    renderer_.renderPond(pond_[i], pondRefl_[i],
+                                         0.4f * std::clamp((30.0f - pond_[i].dist) / 8.0f, 0.0f, 1.0f), time_);
         };
         {   // the map textures load() deferred, a budget per frame: 8 MB while the GPU has room, 4 MB while the game's own
             // GPU work fills most of a 60 Hz frame (S. 21.12 «да»: on a 780M prt_in's 175 relief maps went up beside 60-90 ms GPU frames)

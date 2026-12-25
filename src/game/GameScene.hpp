@@ -1527,8 +1527,8 @@ private:
     // S. log 15.12); superseded decodes wait in minimapOld_ until done so no future's destructor blocks a frame.
     std::future<std::optional<Image>> minimapPending_;
     std::vector<std::future<std::optional<Image>>> minimapOld_;
-    ModelRenderer::Pond pond_;      // this frame's fountain near the player and its mirror (render)
-    ReflectionParams pondRefl_;
+    ModelRenderer::Pond pond_[RenderDevice::kPonds];  // this frame's fountain near the player by water level, and the mirrors (render)
+    ReflectionParams pondRefl_[RenderDevice::kPonds];
     ui::UiImage minimapArrow_;     // map_arrow.bmp — player position/facing marker
     bool minimapArrowTried_ = false;
     std::future<std::optional<Image>> minimapArrowFut_;  // its read and decode, on a worker

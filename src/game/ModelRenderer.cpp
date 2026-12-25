@@ -1174,6 +1174,8 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
                  bc = g_texCompress.load(), bc7 = g_texBc7.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
         for (const std::string& name : names) {
+            while (!stop->load() && !upscale::Service::get().feedOn(mapName + "#"))  // its earlier ones first
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
             if (stop->load()) return;
             auto bytes = vfsp->readPreferPng("data/texture/" + name);
             if (!bytes) continue;

@@ -614,6 +614,12 @@ int Application::run(const AppConfig& cfg) {
                             gpu += gpu.empty() ? "no x2 tile" : ", no x2 tile";
                         }
                     }
+                    // a long present (S. 25.12 log: 40-90 ms while the first maps come in): whose time, and the memory
+                    if (ms(tPresent, tDone) >= 10.0) {
+                        char b[64];
+                        std::snprintf(b, sizeof(b), ", RAM %.0f MB", static_cast<double>(readProcessPrivateBytes()) / 1048576.0);
+                        gpu += " | " + render_.presentLine() + b;
+                    }
                     // the longest parts between the marks (the sections of the update and the render), when either was long
                     if (std::max(ms(tUpd, tRender), ms(tRender, tPresent)) >= 10.0) {
                         int idx[prof::kSecMax];

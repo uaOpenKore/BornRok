@@ -180,6 +180,12 @@ public:
     u32 dropGroup(u32 group);
     u32 epoch(u32 group) const;
     usize pending() const;
+    // A map's results come from the disk far faster than it uploads them (S. 25.12 log: 10 GB waiting in RAM, freezes
+    // all the while): one with kOwnerHold bytes of them not taken yet gets no more until it takes some, the others go
+    // on. Its feeder asks feedOn before each file: false while enough of its images wait to be looked up.
+    static constexpr usize kOwnerHold = 128u << 20;
+    bool feedOn(const std::string& prefix) const;
+    usize heldBytes() const;  // results of all maps not taken yet
 
     texcache::Store& store() { return store_; }
     Stats stats() const;

@@ -910,6 +910,18 @@ void RenderDevice::gpuStats(double& gpuMs, double& vramMb) const {
     if (tex + rt > 0.0) vramMb = (tex + rt) / 1048576.0;
 }
 
+std::string RenderDevice::presentLine() const {
+    if (!inited_) return {};
+    const bgfx::Stats* st = bgfx::getStats();
+    if (!st || st->cpuTimerFreq <= 0) return {};
+    const auto toMs = [st](i64 t) { return static_cast<double>(t) * 1000.0 / static_cast<double>(st->cpuTimerFreq); };
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "render thread %.1f ms, wait render %.1f, wait submit %.1f, gpu mem %.0f MB, textures %d",
+                  toMs(st->cpuTimeEnd - st->cpuTimeBegin), toMs(st->waitRender), toMs(st->waitSubmit),
+                  static_cast<double>(st->gpuMemoryUsed) / 1048576.0, static_cast<int>(st->numTextures));
+    return buf;
+}
+
 std::string RenderDevice::gpuFrameLine() const {
     if (!inited_) return {};
     const bgfx::Stats* st = bgfx::getStats();

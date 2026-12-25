@@ -653,6 +653,32 @@ struct Service::Impl {
     std::map<int, std::deque<std::pair<u32, Job>>> jobs;  // prio -> (epoch, job)
     std::set<std::string> tags[kGroups];
     std::vector<Done> done[kGroups];
+    std::unordered_map<std::string, usize> held;  // a map ("name#") -> bytes of its results in done[kMap]
+    static std::string ownerOf(const std::string& tag) { return tag.substr(0, tag.find('#') + 1); }
+    static usize sizeOf(const Done& d) { return d.e.chain.size() + d.e.rgba.size(); }
+    void addDone(Done&& d) {
+        if (d.group == kMap) held[ownerOf(d.tag)] += sizeOf(d);
+        done[d.group].push_back(std::move(d));
+    }
+    void goneDone(const Done& d) {  // before it is moved out
+        if (d.group != kMap) return;
+        const auto it = held.find(ownerOf(d.tag));
+        if (it == held.end()) return;
+        it->second -= std::min(it->second, sizeOf(d));
+        if (it->second == 0) held.erase(it);
+    }
+    // the first job to look up whose map takes results (probe.size() = none)
+    usize nextProbe() const {
+        const bool anyFull = std::any_of(held.begin(), held.end(), [](const auto& h) { return h.second >= kOwnerHold; });
+        if (!anyFull) return 0;
+        for (usize i = 0; i < probe.size(); ++i) {
+            const Job& j = probe[i].second;
+            if (j.group != kMap) return i;
+            const auto it = held.find(ownerOf(j.tag));
+            if (it == held.end() || it->second < kOwnerHold) return i;
+        }
+        return probe.size();
+    }
     u32 epochs[kGroups] = {1, 1, 1, 1};
     // the session history (kHistory): its jobs' keys (an owner asking for one again takes it back) and source bytes
     std::unordered_map<u64, int> historyKeys;
@@ -840,7 +866,7 @@ void Service::keepRun() {
             ++m->st.history;
             continue;
         }
-        m->done[k.d.group].push_back(std::move(k.d));
+        m->addDone(std::move(k.d));
     }
 }
 
@@ -853,11 +879,12 @@ void Service::probeRun() {
         Job j;
         {
             std::unique_lock lk(m->mu);
-            m->probeCv.wait(lk, [&] { return m->stop || !m->probe.empty(); });
+            usize at = 0;
+            m->probeCv.wait(lk, [&] { return m->stop || (at = m->nextProbe()) < m->probe.size(); });
             if (m->stop) break;
-            ep = m->probe.front().first;
-            j = std::move(m->probe.front().second);
-            m->probe.pop_front();
+            ep = m->probe[at].first;
+            j = std::move(m->probe[at].second);
+            m->probe.erase(m->probe.begin() + static_cast<std::ptrdiff_t>(at));
         }
         if (j.key == 0 && j.keyKind) j.key = texcache::keyOf(j.keyKind, j.rgba.data(), j.rgba.size(), j.keyVariant);
         // the asset changed or the factor did: its older result goes (S. 20.12)
@@ -882,7 +909,7 @@ void Service::probeRun() {
                 }
                 if (m->stop || m->epochs[j.group] != ep) continue;
                 ++m->st.done;
-                m->done[j.group].push_back(Done{j.group, ep, j.tag, std::move(*e), true});
+                m->addDone(Done{j.group, ep, j.tag, std::move(*e), true});
                 continue;
             }
         {
@@ -916,11 +943,30 @@ void Service::takeDone(u32 group, std::vector<Done>& out, usize max, const std::
             ++it;
             continue;
         }
-        bytes += it->e.chain.size() + it->e.rgba.size();
+        bytes += Impl::sizeOf(*it);
+        impl_->goneDone(*it);
         out.push_back(std::move(*it));
         it = d.erase(it);
         ++taken;
     }
+    if (taken > 0 && group == kMap) impl_->probeCv.notify_one();  // room for its next ones
+}
+
+bool Service::feedOn(const std::string& prefix) const {
+    if (!impl_) return true;
+    std::lock_guard lk(impl_->mu);
+    usize bytes = 0;
+    for (const auto& [ep, j] : impl_->probe)
+        if (j.group == kMap && j.tag.compare(0, prefix.size(), prefix) == 0) bytes += j.rgba.size();
+    return bytes < kOwnerHold / 2;
+}
+
+usize Service::heldBytes() const {
+    if (!impl_) return 0;
+    std::lock_guard lk(impl_->mu);
+    usize n = 0;
+    for (const auto& [o, b] : impl_->held) n += b;
+    return n;
 }
 
 void Service::dropTags(u32 group, const std::string& prefix) {
@@ -958,7 +1004,7 @@ void Service::dropTags(u32 group, const std::string& prefix) {
     m->probeCv.notify_one();
     auto& d = m->done[group];
     for (Done& x : d)
-        if (mine(x.tag)) gone.push_back(std::move(x)), x.tag = prefix;  // (its tag moved with it)
+        if (mine(x.tag)) m->goneDone(x), gone.push_back(std::move(x)), x.tag = prefix;  // (its tag moved with it)
     d.erase(std::remove_if(d.begin(), d.end(), [&](const Done& x) { return mine(x.tag); }), d.end());
     lk.unlock();
     freeLater(std::move(gone));
@@ -996,6 +1042,7 @@ u32 Service::dropGroup(u32 group) {
     }
     m->tags[group].clear();
     gone.swap(m->done[group]);
+    if (group == kMap) m->held.clear();
     if (enabled_ && !broken_)
         for (Job& j : moved) m->toHistory(j);
     m->probeCv.notify_one();
@@ -1043,11 +1090,11 @@ std::string Service::statusLine() const {
     std::snprintf(buf, sizeof buf,
                   "upscale: %s, %zu queued, %llu done (%llu from cache, %llu failed, %llu expired), %.1f Mpx, work %.1f s, "
                   "%s"
-                  "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d, frames skipped now %d, tiles a frame %d, gpu free %.1f ms a frame, tile ~%.0f ms), %.2f GB kept of %.0f GB",
+                  "waited %.1f s for room, %llu tiles (longest %llu ms, side now %d, frames skipped now %d, tiles a frame %d, gpu free %.1f ms a frame, tile ~%.0f ms), %.0f MB waiting in RAM, %.2f GB kept of %.0f GB",
                   state.c_str(), pending(), static_cast<unsigned long long>(s.done), static_cast<unsigned long long>(s.cached),
                   static_cast<unsigned long long>(s.failed), static_cast<unsigned long long>(s.expired), s.pixels / 1e6, s.workMs / 1000.0, hist.c_str(), s.waitMs / 1000.0,
                   static_cast<unsigned long long>(s.tiles), static_cast<unsigned long long>(s.maxTileMs), tileNow(), impl_ ? impl_->skip : 0, impl_ ? impl_->perFrame : 1,
-                  static_cast<double>(load().gpuFreeMs.load()), impl_ ? impl_->tileEstMs : 0.0,
+                  static_cast<double>(load().gpuFreeMs.load()), impl_ ? impl_->tileEstMs : 0.0, static_cast<double>(heldBytes()) / 1048576.0,
                   store_.bytes() / 1073741824.0, store_.limit() / 1073741824.0);
     return buf;
 }

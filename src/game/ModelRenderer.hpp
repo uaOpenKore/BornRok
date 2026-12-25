@@ -97,6 +97,12 @@ public:
     // Call once per frame: a map's ~200 textures uploaded in its first frame froze the screen for up to 1.5 s
     // (S. 2026-11-30 hitch log, 'present'); now they arrive over the first frames instead.
     void pumpUploads(u64& budgetBytes);
+    usize waitingBytes() const {  // texture data in RAM waiting to be uploaded
+        usize n = 0;
+        for (const PendingTex& p : pendingTex_) n += p.data.size();
+        for (const UpTex& u : upWaiting_) n += u.e.chain.size() + u.e.rgba.size();
+        return n;
+    }
     void pumpNormals(u64& budgetBytes);  // the background relief maps (buildNormals), when they are done
 
 private:

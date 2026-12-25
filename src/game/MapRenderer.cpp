@@ -841,6 +841,8 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
                  bc = g_texCompress.load()]() {
         configureCurrentThread(ThreadRole::Background, "upscale feed");
         for (const auto& [ti, file] : todo) {
+            while (!stop->load() && !upscale::Service::get().feedOn(name + "#"))  // its earlier ones first
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
             if (stop->load()) return;
             auto bytes = vfsp->readPreferPng("data/texture/" + file);
             if (!bytes) continue;
@@ -946,7 +948,11 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
     if (upOwner_) {
         std::vector<upscale::Done> done;
         const std::string prefix = map_.name + "#";
-        upscale::Service::get().takeDone(upscale::kMap, done, 4, prefix);
+        // no more than it can upload soon: what it holds itself counts too (Service::kOwnerHold)
+        usize mine = models_.waitingBytes();
+        for (const PendingGround& p : pendingGround_) mine += p.chain.size();
+        if (mine < upscale::Service::kOwnerHold)
+            upscale::Service::get().takeDone(upscale::kMap, done, 4, prefix, upscale::Service::kOwnerHold / 2);
         for (upscale::Done& d : done) {
             if (d.tag.rfind(prefix, 0) != 0) continue;
             if (d.tag.compare(prefix.size(), 2, "m:") == 0) {  // a model texture

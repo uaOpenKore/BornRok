@@ -579,18 +579,41 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     return true;
 }
 
-void MapRenderer::ensureCpuTextures(Application& app) {
-    if (!cpuTexReleased_) return;
-    const auto& names = map_.gnd.textures();
-    map_.textures.assign(names.size(), std::nullopt);
-    for (usize i = 0; i < names.size(); ++i)
-        if (auto bytes = app.vfs().readPreferPng("data/texture/" + names[i])) {  // as MapLoader read them
-            map_.textures[i] = decodeImage(*bytes);
-            if (map_.textures[i] && map_.textures[i]->valid() && g_texMaxDim > 0)
-                downscaleToMaxDim(*map_.textures[i], static_cast<u32>(g_texMaxDim));
-        }
+// The ground's pixels, read and decoded again on a worker when they were freed; false = not there yet, ask next frame.
+bool MapRenderer::cpuTexturesBack(Application& app) {
+    if (!cpuTexReleased_) return true;
+    if (!cpuBack_.valid()) {
+        std::promise<std::vector<std::optional<Image>>> out;
+        cpuBack_ = out.get_future();
+        cpuBackStop_ = std::make_shared<std::atomic<bool>>(false);
+        std::thread([feed = upscale::Feed(), vfs = &app.vfs(), stop = cpuBackStop_, names = map_.gnd.textures(),
+                     texMax = g_texMaxDim, out = std::move(out)]() mutable {
+            configureCurrentThread(ThreadRole::Background, "ground again");
+            prof::g_background = true;  // not a frame's work
+            std::vector<std::optional<Image>> imgs(names.size());
+            for (usize i = 0; i < names.size() && !stop->load(); ++i)
+                if (const auto bytes = vfs->readPreferPng("data/texture/" + names[i])) {  // as MapLoader read them
+                    imgs[i] = decodeImage(*bytes);
+                    if (imgs[i] && imgs[i]->valid() && texMax > 0) downscaleToMaxDim(*imgs[i], static_cast<u32>(texMax));
+                }
+            out.set_value(std::move(imgs));
+        }).detach();
+        return false;
+    }
+    if (cpuBack_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    map_.textures = cpuBack_.get();
     cpuTexReleased_ = false;
     log::info("MapRenderer: ground textures decoded again for a rebuild");
+    return true;
+}
+
+void MapRenderer::dropCpuBack() {
+    if (cpuBackStop_) cpuBackStop_->store(true);
+    cpuBackStop_.reset();
+    if (!cpuBack_.valid()) return;
+    std::vector<std::future<std::vector<std::optional<Image>>>> gone;
+    gone.push_back(std::move(cpuBack_));
+    upscale::freeLater(std::move(gone));
 }
 
 void MapRenderer::releaseCpuTextures() {
@@ -604,14 +627,59 @@ void MapRenderer::releaseCpuTextures() {
     log::info("MapRenderer: ground textures freed from RAM ({} MB; they stay in video memory)", bytes >> 20);
 }
 
+// Normals switched on in the middle of a map: flat for now, the reliefs made on workers and uploaded by pumpUploads
+// (S. 26.12 log: the ground's textures decoded again HERE held the game thread 490 ms).
 void MapRenderer::buildNormalMaps(Application& app) {
     freeNormalMaps();
-    const bool hadCpu = !cpuTexReleased_;
-    ensureCpuTextures(app);
     reliefHalf_ = false;  // made from the full tiles read again
-    uploadRelief(buildReliefTiles(app.vfs(), map_, std::clamp(std::thread::hardware_concurrency(), 1u, 8u)));
     normalsBuilt_ = true;
-    if (!hadCpu) releaseCpuTextures();  // a rebuild later in the map: free them again
+    const auto& names = map_.gnd.textures();
+    normalTextures_.assign(names.size(), flatNrm_);
+    nrmShared_.assign(names.size(), 0);
+    struct Todo {
+        usize ti;
+        std::string file;
+        std::promise<PendingGround> out;
+    };
+    auto todo = std::make_shared<std::vector<Todo>>();
+    for (usize ti = 0; ti < names.size(); ++ti) {
+        if (const bgfx::TextureHandle h = shared_tex::acquire(reliefKey(ti)); bgfx::isValid(h)) {  // another map's copy
+            normalTextures_[ti] = h;
+            nrmShared_[ti] = 1;
+            continue;
+        }
+        todo->push_back({ti, "data/texture/" + names[ti], {}});
+        asyncRelief_.push_back(todo->back().out.get_future());
+    }
+    if (todo->empty()) return;
+    reliefStop_ = std::make_shared<std::atomic<bool>>(false);
+    auto next = std::make_shared<std::atomic<usize>>(0);
+    const usize workers = std::min<usize>(todo->size(), std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u));
+    for (usize w = 0; w < workers; ++w)
+        std::thread([feed = upscale::Feed(), vfs = &app.vfs(), stop = reliefStop_, todo, next, texMax = g_texMaxDim]() {
+            configureCurrentThread(ThreadRole::Background, "ground relief");
+            prof::g_background = true;  // not a frame's work
+            for (usize i; (i = next->fetch_add(1)) < todo->size();) {
+                Todo& t = (*todo)[i];
+                PendingGround g;
+                g.ti = t.ti;
+                if (!stop->load()) {  // every promise is kept, or its future would throw
+                    const std::string np = normalMapPath(t.file);  // ..._n.png, or .webp
+                    std::optional<std::vector<u8>> authored;
+                    if (np.size() > 4) authored = vfs->readQuiet(np.substr(0, np.size() - 4) + ".webp");
+                    if (!authored) authored = vfs->readQuiet(np);
+                    std::optional<Image> img;
+                    if (!authored) {
+                        if (const auto bytes = vfs->readPreferPng(t.file)) img = decodeImage(*bytes);
+                        if (img && img->valid() && texMax > 0) downscaleToMaxDim(*img, static_cast<u32>(texMax));
+                    }
+                    MapPrep::Tile r = reliefTile(authored ? &*authored : nullptr, img ? &*img : nullptr);
+                    g.w = r.w, g.h = r.h, g.fmt = r.fmt;
+                    g.chain = std::move(r.chain);
+                }
+                t.out.set_value(std::move(g));
+            }
+        }).detach();
 }
 
 std::string MapRenderer::reliefKey(usize ti) const {
@@ -633,7 +701,7 @@ std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData
     }
     std::vector<MapPrep::Tile> out(n);
     parallelFor(n, std::max(1u, threads), [&](usize ti) {
-        // resident for another map already: finish / uploadRelief take that copy
+        // resident for another map already: finish takes that copy
         if (shared_tex::has(shared_tex::key(half ? 'N' : 'n', map.gnd.textures()[ti]))) {
             out[ti].shared = true;
             nbytes[ti].reset();
@@ -689,36 +757,6 @@ MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Ima
     return t;
 }
 
-void MapRenderer::uploadRelief(const std::vector<MapPrep::Tile>& tiles) {
-    normalTextures_.reserve(tiles.size());
-    for (usize i = 0; i < tiles.size(); ++i) {
-        const MapPrep::Tile* t = &tiles[i];
-        MapPrep::Tile rebuilt;
-        bgfx::TextureHandle h = flatNrm_;
-        u8 shared = 0;
-        if (t->shared) {
-            h = shared_tex::acquire(reliefKey(i));
-            if (bgfx::isValid(h)) {
-                shared = 1;
-            } else {  // freed since the build skipped it
-                h = flatNrm_;
-                rebuilt = reliefTile(nullptr, i < map_.textures.size() ? (map_.textures[i] ? &*map_.textures[i] : nullptr) : nullptr);
-                t = &rebuilt;
-            }
-        }
-        if (!shared && !t->chain.empty()) {
-            h = shared_tex::publish(reliefKey(i),
-                                    bgfx::createTexture2D(t->w, t->h, true, 1, texFormatOf(t->fmt), kGroundTexFlags,
-                                                          bgfx::copy(t->chain.data(), static_cast<u32>(t->chain.size()))),
-                                    t->chain.size());
-            shared = bgfx::isValid(h) ? 1 : 0;
-            if (!shared) h = flatNrm_;
-        }
-        normalTextures_.push_back(h);
-        nrmShared_.push_back(shared);
-    }
-}
-
 void MapRenderer::releaseNormalTextures() {
     for (usize i = 0; i < normalTextures_.size(); ++i) {
         const bgfx::TextureHandle t = normalTextures_[i];
@@ -734,6 +772,8 @@ void MapRenderer::freeNormalMaps() {
     releaseNormalTextures();
     pendingRelief_.clear();
     reliefNow_.tex.reset();
+    if (reliefStop_) reliefStop_->store(true);
+    reliefStop_.reset();
     asyncRelief_.clear();
     normalsBuilt_ = false;
 }
@@ -786,7 +826,7 @@ void MapRenderer::loadExtras(Application& app) {
     }
     deferredGrass_.reset();
     const double groundMs = msSince();
-    syncGrass(app);
+    if (!cpuTexReleased_) syncGrass(app);  // else once this map is the current one
     log::info("MapRenderer: '{}' grass in ({:.0f} ms: load {:.0f}, on the seams' ground {:.0f}, the rest {:.0f})",
               map_.name, msSince(), loadMs, groundMs - loadMs, msSince() - groundMs);
 }
@@ -795,10 +835,11 @@ void MapRenderer::syncGrass(Application& app) {
     if (!ready_ || extrasPending_) return;
     if (g_grassEnabled == grassLoaded_) {
         releaseCpuTextures();  // first frame of the map with the grass off: nothing else needs them (no-op after)
+        dropCpuBack();         // turned off again before they were back
         return;
     }
     if (g_grassEnabled) {
-        ensureCpuTextures(app);
+        if (!cpuTexturesBack(app)) return;
         grass_.load(app, map_, water_.ready());  // a map without grassy cells stays empty; not retried
         releaseCpuTextures();
     } else {
@@ -1173,6 +1214,9 @@ void MapRenderer::destroy() {
     upscale::freeLater(std::exchange(pendingGround_, {}));  // their placeholders are in textures_, freed below
     upscale::freeLater(std::exchange(pendingRelief_, {}));
     reliefNow_.tex.reset();
+    if (reliefStop_) reliefStop_->store(true);
+    reliefStop_.reset();
+    dropCpuBack();
     for (auto* v : {&asyncGround_, &asyncRelief_}) {
         for (auto& f : *v)
             if (f.valid()) f.wait();  // the workers (they own copies of their images)

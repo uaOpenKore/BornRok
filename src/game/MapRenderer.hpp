@@ -188,7 +188,8 @@ private:
     // The decoded ground textures (map_.textures) are needed only to build things from them -- the upload, the
     // grass, the relief maps -- and are freed after (S. 2026-11-24: "зачем хранить текстуры в ОЗУ, если они есть
     // в видеопамяти"; 13 tiles of 4k are ~0.8 GB). A later rebuild (grass / Normals turned on) decodes them again.
-    void ensureCpuTextures(Application& app);
+    bool cpuTexturesBack(Application& app);
+    void dropCpuBack();
     void releaseCpuTextures();
     bool cpuTexReleased_ = false;
     std::vector<u8> sandCells_;  // per GND cell, 1 = sand (see sandAt)
@@ -196,7 +197,6 @@ private:
     static void buildSandMask(const MapData& map, bool snowMap, std::vector<u8>& cells, u32& w, u32& h);
     static std::vector<MapPrep::Tile> buildReliefTiles(Vfs& vfs, const MapData& map, unsigned threads,
                                                        bool half = false);
-    void uploadRelief(const std::vector<MapPrep::Tile>& tiles);
     static MapPrep::Tile reliefTile(const std::vector<u8>* authored, const Image* diffuse);
     std::string reliefKey(usize ti) const;  // shared_tex key of ground tile ti's relief map
     void releaseNormalTextures();
@@ -221,6 +221,8 @@ private:
     // tiles finish() found neither prepared nor shared any more: keyed / mipped / compressed on a worker (S. 17.12:
     // not on the game thread), into pendingGround_ / pendingRelief_ when done
     std::vector<std::future<PendingGround>> asyncGround_, asyncRelief_;
+    std::shared_ptr<std::atomic<bool>> reliefStop_, cpuBackStop_;  // tell buildNormalMaps' / cpuTexturesBack's threads
+    std::future<std::vector<std::optional<Image>>> cpuBack_;       // cpuTexturesBack, under way
     MapData map_;
     bool normalsBuilt_ = false;  // normalTextures_ holds real relief maps (Normals was on at build time)
     bool deferExtras_ = false, extrasPending_ = false;

@@ -276,6 +276,7 @@ private:
         bool up = false;       // made of the lazy x2: takes the plain one's place, never the other way round
     };
     std::future<std::vector<NrmReady>> nrmFuture_;
+    std::shared_ptr<std::atomic<bool>> nrmStop_;  // tells its threads to stop
     std::vector<NrmReady> pendingNrm_;
     std::unordered_set<std::string> nrmUp_;  // textures whose relief is the one of their x2
     NrmReady nrmNow_;  // as texNow_

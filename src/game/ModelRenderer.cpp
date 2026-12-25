@@ -979,10 +979,11 @@ void ModelRenderer::buildNormals(Application& app) {
     };
     const Vfs* vfs = &app.vfs();
     const int texMax = std::max(0, g_texMaxDim);
-    nrmFuture_ = std::async(std::launch::async, [names = std::move(names), vfs, texMax]() mutable {
+    nrmStop_ = std::make_shared<std::atomic<bool>>(false);
+    nrmFuture_ = std::async(std::launch::async, [names = std::move(names), vfs, texMax, stop = nrmStop_]() mutable {
     prof::g_background = true;  // not a frame's work: out of the hitch log
     std::vector<In> in(names.size());
-    for (usize i = 0; i < names.size(); ++i) {
+    for (usize i = 0; i < names.size() && !stop->load(); ++i) {
         in[i].name = names[i];
         // Optional companion normal map: try _n.webp then _n.png, QUIETLY. Its absence is normal (most
         // tiles ship none, and all content is .webp), so it must NOT spam the missing-resource log for a
@@ -1001,7 +1002,7 @@ void ModelRenderer::buildNormals(Application& app) {
         std::vector<NrmReady> out(in.size());
         std::atomic<usize> next{0};
         auto work = [&] {
-            for (usize i; (i = next.fetch_add(1)) < in.size();) {
+            for (usize i; (i = next.fetch_add(1)) < in.size() && !stop->load();) {
                 NrmReady& r = out[i];
                 r.name = in[i].name;
                 if (in[i].bytes.empty()) continue;
@@ -1097,7 +1098,9 @@ void ModelRenderer::pumpNormals(u64& budgetBytes) {
 }
 
 void ModelRenderer::freeNormals() {
-    if (nrmFuture_.valid()) nrmFuture_.get();  // let a running build finish, drop its result
+    if (nrmStop_) nrmStop_->store(true);
+    nrmStop_.reset();
+    if (nrmFuture_.valid()) nrmFuture_.get();  // a running build stops at the texture it is at; its result dropped
     upscale::freeLater(std::exchange(pendingNrm_, {}));
     nrmNowUp_.reset();
     for (auto t : normals_)

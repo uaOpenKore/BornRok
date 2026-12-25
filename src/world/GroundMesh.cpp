@@ -89,9 +89,226 @@ void smoothNormals(std::vector<Quad>& quads, u32 W, u32 H) {
         }
     }
 }
+
+f32 rockRnd(i32 x, i32 y, i32 z) {
+    u32 h = static_cast<u32>(x) * 374761393u + static_cast<u32>(y) * 668265263u + static_cast<u32>(z) * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<f32>((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
+}
+
+f32 rockNoise(f32 x, f32 y, f32 z) {  // smooth, 0..1
+    const f32 fx = std::floor(x), fy = std::floor(y), fz = std::floor(z);
+    const i32 ix = static_cast<i32>(fx), iy = static_cast<i32>(fy), iz = static_cast<i32>(fz);
+    const auto ease = [](f32 t) { return t * t * (3.0f - 2.0f * t); };
+    const f32 a = ease(x - fx), b = ease(y - fy), c = ease(z - fz);
+    const auto row = [&](i32 j, i32 k) { return rockRnd(ix, j, k) * (1.0f - a) + rockRnd(ix + 1, j, k) * a; };
+    const f32 lo = row(iy, iz) * (1.0f - b) + row(iy + 1, iz) * b;
+    const f32 hi = row(iy, iz + 1) * (1.0f - b) + row(iy + 1, iz + 1) * b;
+    return lo * (1.0f - c) + hi * c;
+}
+
+// How far the rock stands out at a point of the map, in cells: crags with sharp ridges, smaller ones on them, over broad
+// bulges. Mostly inward: a cliff that grew over the path would hide who stands at its foot.
+f32 rockPush(f32 x, f32 y, f32 z) {
+    x *= 0.5f, y *= 0.5f, z *= 0.5f;
+    const auto ridge = [](f32 v) { return 1.0f - std::fabs(v * 2.0f - 1.0f) * 2.0f; };
+    const f32 crag = ridge(rockNoise(x, y * 1.3f, z));
+    const f32 small = ridge(rockNoise(x * 2.3f + 9.0f, y * 2.7f, z * 2.3f));
+    const f32 bulge = rockNoise(x * 0.45f, y * 0.45f + 3.0f, z * 0.45f) * 2.0f - 1.0f;
+    return std::clamp(1.4f * (crag * 0.55f + small * 0.28f + bulge * 0.45f) - 0.35f, -1.6f, 0.3f);
+}
+
+constexpr u32 kRockCut = 3;  // a cliff's quad becomes 3 x 3
+constexpr u32 kRockSide = kRockCut + 1, kRockVerts = kRockSide * kRockSide;
+
+// What a quad is drawn with instead of its own two triangles.
+struct Patch {
+    u32 vertex = 0, vertices = 0;
+    u32 index = 0, indices = 0;  // none = the quad stays as it is; counted from the patch's first vertex
+};
+struct Patches {
+    std::vector<Patch> of;  // per quad
+    std::vector<GroundVertex> vertices;
+    std::vector<u32> indices;
+};
+
+GroundVertex mixCorners(const Quad& q, const f32 (&k)[4]) {
+    GroundVertex o{};
+    f32 col[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    for (usize c = 0; c < 4; ++c) {
+        const GroundVertex& s = q.v[c];
+        o.x += s.x * k[c], o.y += s.y * k[c], o.z += s.z * k[c];
+        o.nx += s.nx * k[c], o.ny += s.ny * k[c], o.nz += s.nz * k[c];
+        o.u += s.u * k[c], o.v += s.v * k[c];
+        for (u32 m = 0; m < 4; ++m) col[m] += static_cast<f32>((s.color >> (8 * m)) & 255u) * k[c];
+    }
+    for (u32 m = 0; m < 4; ++m) o.color |= static_cast<u32>(col[m] + 0.5f) << (8 * m);
+    return o;
+}
+
+// The cliffs' quads cut finer. The push depends on the place, the shared corner normals and the shared corner weights
+// alone, so neighbours stay closed; where a quad beside is not cut, both corners have no weight and the edge does not
+// move -- that quad gets the edge's new points too, or the background shows through in single pixels.
+Patches roughenCliffs(const std::vector<Quad>& quads, u32 W, u32 H, const std::vector<u8>& free,
+                      const std::vector<u8>& keepTex) {
+    struct Corner {
+        f32 sum = 0.0f;
+        u8 count = 0;
+        bool fixed = false;
+    };
+    std::vector<Corner> corners(static_cast<usize>(W + 1) * (H + 1));
+    const auto indexOf = [&](const GroundVertex& gv) {
+        const i32 ix = std::clamp(static_cast<i32>(std::lround(gv.x)), 0, static_cast<i32>(W));
+        const i32 iz = std::clamp(static_cast<i32>(std::lround(gv.z)), 0, static_cast<i32>(H));
+        return static_cast<usize>(iz) * (W + 1) + static_cast<usize>(ix);
+    };
+    // the flat normal of a quad (the vertices carry the smoothed ones by now)
+    const auto upOf = [](const Quad& q) {
+        Quad flat = q;
+        setNormal(flat);
+        return std::fabs(flat.v[0].ny);
+    };
+    std::vector<u8> top(quads.size(), 0);
+    for (usize i = 0; i < quads.size(); ++i) {
+        const Quad& q = quads[i];
+        const f32 up = upOf(q);
+        const bool wall = up < 0.05f;
+        const bool keep = wall || (q.tex >= 0 && static_cast<usize>(q.tex) < keepTex.size() && keepTex[static_cast<usize>(q.tex)]);
+        top[i] = keep ? 0 : 1;
+        for (const GroundVertex& gv : q.v) {
+            Corner& c = corners[indexOf(gv)];
+            c.sum += std::clamp((0.88f - up) / 0.18f, 0.0f, 1.0f);
+            if (c.count < 255) ++c.count;
+            c.fixed = c.fixed || keep || up > 0.94f;
+        }
+    }
+    const auto weightOf = [&](const GroundVertex& gv) {
+        const usize i = indexOf(gv);
+        // X is mirrored in the mesh, the corners are the GND's
+        const usize row = i / (W + 1), col = W - i % (W + 1);
+        const Corner& c = corners[i];
+        return c.fixed || c.count < 4 || !free[row * (W + 1) + col] ? 0.0f : c.sum / static_cast<f32>(c.count);
+    };
+
+    Patches out;
+    out.of.resize(quads.size());
+    // the grid's edges cut in kRockCut, by their lower corner: bit 1 along X, bit 2 along Z
+    std::vector<u8> cutEdge(corners.size(), 0);
+    const auto edgeOf = [&](const GroundVertex& p, const GroundVertex& r) -> std::pair<usize, u8> {
+        const usize a = std::min(indexOf(p), indexOf(r)), b = std::max(indexOf(p), indexOf(r));
+        return {a, b == a + 1 ? u8{1} : b == a + W + 1 ? u8{2} : u8{0}};
+    };
+    constexpr usize kEdges[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};  // around the quad, wound as its triangles
+    for (usize qi = 0; qi < quads.size(); ++qi) {
+        const Quad& q = quads[qi];
+        if (!top[qi]) continue;
+        const f32 w[4] = {weightOf(q.v[0]), weightOf(q.v[1]), weightOf(q.v[2]), weightOf(q.v[3])};
+        if (w[0] + w[1] + w[2] + w[3] <= 0.0f) continue;
+        Patch& patch = out.of[qi];
+        patch = {static_cast<u32>(out.vertices.size()), kRockVerts, static_cast<u32>(out.indices.size()),
+                 kRockCut * kRockCut * 6};
+        for (const auto& e : kEdges) {
+            const auto [at, bit] = edgeOf(q.v[e[0]], q.v[e[1]]);
+            cutEdge[at] |= bit;
+        }
+        for (u32 j = 0; j < kRockCut; ++j)
+            for (u32 i = 0; i < kRockCut; ++i) {
+                const u32 o = j * kRockSide + i;
+                for (u32 k : {o, o + 1, o + kRockSide, o + kRockSide, o + 1, o + kRockSide + 1}) out.indices.push_back(k);
+            }
+        for (u32 j = 0; j <= kRockCut; ++j)
+            for (u32 i = 0; i <= kRockCut; ++i) {
+                const f32 a = static_cast<f32>(i) / static_cast<f32>(kRockCut), b = static_cast<f32>(j) / static_cast<f32>(kRockCut);
+                const f32 k[4] = {(1.0f - a) * (1.0f - b), a * (1.0f - b), (1.0f - a) * b, a * b};
+                GroundVertex o = mixCorners(q, k);
+                const f32 weight = w[0] * k[0] + w[1] * k[1] + w[2] * k[2] + w[3] * k[3];
+                const auto unit = [](GroundVertex& v) {
+                    const f32 len = std::max(1e-6f, std::sqrt(v.nx * v.nx + v.ny * v.ny + v.nz * v.nz));
+                    v.nx /= len, v.ny /= len, v.nz /= len;
+                };
+                unit(o);
+                if (weight > 0.0f) {
+                    constexpr f32 e = 0.12f;
+                    const f32 h = rockPush(o.x, o.y, o.z);
+                    const f32 gx = (rockPush(o.x + e, o.y, o.z) - h) / e, gy = (rockPush(o.x, o.y + e, o.z) - h) / e,
+                              gz = (rockPush(o.x, o.y, o.z + e) - h) / e;
+                    const f32 along = gx * o.nx + gy * o.ny + gz * o.nz;
+                    const Vec3 n{o.nx, o.ny, o.nz};
+                    o.x += n.x * h * weight, o.y += n.y * h * weight, o.z += n.z * h * weight;
+                    const f32 bend = 0.8f * weight;  // a little softer than the shape: the ridges' light sides glared
+                    o.nx = n.x - (gx - along * n.x) * bend;
+                    o.ny = n.y - (gy - along * n.y) * bend;
+                    o.nz = n.z - (gz - along * n.z) * bend;
+                    unit(o);
+                }
+                out.vertices.push_back(o);
+            }
+    }
+    // the quads left whole beside a cut one: a fan from the middle of their diagonal, so the surface stays the same
+    for (usize qi = 0; qi < quads.size(); ++qi) {
+        const Quad& q = quads[qi];
+        Patch& patch = out.of[qi];
+        if (patch.indices) continue;
+        bool beside = false;
+        for (const auto& e : kEdges) {
+            const auto [at, bit] = edgeOf(q.v[e[0]], q.v[e[1]]);
+            beside = beside || (cutEdge[at] & bit) != 0;
+        }
+        if (!beside) continue;
+        patch.vertex = static_cast<u32>(out.vertices.size());
+        patch.index = static_cast<u32>(out.indices.size());
+        out.vertices.push_back(mixCorners(q, {0.0f, 0.5f, 0.5f, 0.0f}));
+        for (const auto& e : kEdges) {
+            out.vertices.push_back(q.v[e[0]]);
+            const auto [at, bit] = edgeOf(q.v[e[0]], q.v[e[1]]);
+            if ((cutEdge[at] & bit) == 0) continue;
+            // from the same end as the cut quads take it (X falling, Z rising): the very same points
+            const GroundVertex &p = q.v[e[0]], &r = q.v[e[1]];
+            const bool same = bit == 1 ? p.x > r.x : p.z < r.z;
+            for (u32 i = 1; i < kRockCut; ++i) {
+                const f32 a = static_cast<f32>(same ? i : kRockCut - i) / static_cast<f32>(kRockCut);
+                f32 k[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+                k[e[same ? 0 : 1]] = 1.0f - a, k[e[same ? 1 : 0]] = a;
+                out.vertices.push_back(mixCorners(q, k));
+            }
+        }
+        patch.vertices = static_cast<u32>(out.vertices.size()) - patch.vertex;
+        const u32 ring = patch.vertices - 1;
+        for (u32 i = 0; i < ring; ++i)
+            for (u32 k : {1 + i, 1 + (i + 1) % ring, 0u}) out.indices.push_back(k);
+        patch.indices = ring * 3;
+    }
+    return out;
+}
 } // namespace
 
-GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded) {
+std::vector<u8> GroundMesh::rockyCorners(const Gnd& gnd, const Gat* gat, f32 waterLevel,
+                                         const std::vector<RswModel>& models) {
+    const usize w = gnd.width(), h = gnd.height();
+    if (!gat || w == 0 || h == 0 || gat->width() != w * 2 || gat->height() != h * 2 || gnd.cubes().size() < w * h) return {};
+    std::vector<u8> out((w + 1) * (h + 1), 1);
+    for (usize y = 0; y <= h; ++y)
+        for (usize x = 0; x <= w; ++x)
+            if (x == 0 || y == 0 || x == w || y == h) out[y * (w + 1) + x] = 0;
+    for (usize y = 0; y < h; ++y)
+        for (usize x = 0; x < w; ++x) {
+            bool keep = false;
+            for (u32 k = 0; k < 4 && !keep; ++k)
+                keep = gat->at(static_cast<u32>(x) * 2 + (k & 1), static_cast<u32>(y) * 2 + (k >> 1)).walkable();
+            const GndCube& c = gnd.cubes()[y * w + x];
+            for (usize k = 0; k < 4; ++k)  // up is -h: by the water line or under it
+                if (keep || c.height[k] > waterLevel - 10.0f) out[(y + (k >> 1)) * (w + 1) + x + (k & 1)] = 0;
+        }
+    for (const RswModel& m : models) {  // positions are in units, 10 a cell, from the middle of the map
+        const f32 fx = m.pos[0] * 0.1f + static_cast<f32>(w) * 0.5f, fy = m.pos[2] * 0.1f + static_cast<f32>(h) * 0.5f;
+        if (!(fx >= 0.0f && fy >= 0.0f && fx < static_cast<f32>(w) && fy < static_cast<f32>(h))) continue;
+        const usize x = static_cast<usize>(fx), y = static_cast<usize>(fy);
+        for (usize k = 0; k < 4; ++k) out[(y + (k >> 1)) * (w + 1) + x + (k & 1)] = 0;
+    }
+    return out;
+}
+
+GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded, const std::vector<u8>* rocky) {
     const u32 W = gnd.width(), H = gnd.height();
     const auto& cubes = gnd.cubes();
     const auto& surfs = gnd.surfaces();
@@ -292,6 +509,15 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded)
     }
 
     smoothNormals(quads, W, H);
+    Patches patches;
+    if (rocky && rocky->size() == static_cast<usize>(W + 1) * (H + 1)) {
+        std::vector<u8> keepTex;  // a cave's black mouth keeps its shape
+        for (std::string name : gnd.textures()) {
+            for (char& ch : name) ch = ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch + 32) : ch;
+            keepTex.push_back(name.find("backside") != std::string::npos || name.find("black") != std::string::npos ? 1 : 0);
+        }
+        patches = roughenCliffs(quads, W, H, *rocky, keepTex);
+    }
 
     // Group quads by block of cells, then by texture: each (block, texture) is one contiguous index batch with its
     // own bounding sphere, so the renderer can skip the blocks outside the camera.
@@ -311,8 +537,8 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded)
     });
 
     GroundMesh mesh;
-    mesh.vertices.reserve(quads.size() * 4);
-    mesh.indices.reserve(quads.size() * 6);
+    mesh.vertices.reserve(quads.size() * 4 + patches.vertices.size());
+    mesh.indices.reserve(quads.size() * 6 + patches.indices.size());
 
     if (!quads.empty()) {
         const Quad& first = quads[order.front().second];
@@ -336,12 +562,20 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded)
                 curChunk = chunk;
             }
             const u32 base = static_cast<u32>(mesh.vertices.size());
-            for (const auto& gv : q.v) {
+            const auto add = [&](const GroundVertex& gv) {
                 mesh.vertices.push_back(gv);
                 lo[0] = std::min(lo[0], gv.x); hi[0] = std::max(hi[0], gv.x);
                 lo[1] = std::min(lo[1], gv.y); hi[1] = std::max(hi[1], gv.y);
                 lo[2] = std::min(lo[2], gv.z); hi[2] = std::max(hi[2], gv.z);
+            };
+            if (!patches.of.empty() && patches.of[qi].indices) {
+                const Patch& p = patches.of[qi];
+                for (u32 i = 0; i < p.vertices; ++i) add(patches.vertices[p.vertex + i]);
+                for (u32 i = 0; i < p.indices; ++i) mesh.indices.push_back(base + patches.indices[p.index + i]);
+                batch.indexCount += p.indices;
+                continue;
             }
+            for (const auto& gv : q.v) add(gv);
             const u32 idx[6] = {base, base + 1, base + 2, base + 2, base + 1, base + 3};
             for (u32 i : idx) mesh.indices.push_back(i);
             batch.indexCount += 6;

@@ -285,16 +285,23 @@ Image reliefMap(const Image& diffuse) {
     for (float& v : lum)
         if (v < 0.0f) v = mean;
 
-    const i32 side = std::max(w, h), fine = std::max(1, side / 512), seamR = std::max(2, side / 64);
+    // the pack's textures are drawn all over with fine grain (S. 25.12: ra_fild01's cliffs looked like hammered metal):
+    // what is smaller than ~1/100 of the texture is no relief
+    const i32 side = std::max(w, h), fine = std::max(1, side * 3 / 512), seamR = std::max(2, side * 12 / 512);
     const std::vector<float> soft = boxBlur(boxBlur(lum, w, h, fine), w, h, fine);         // no speckle
     const std::vector<float> filled = widen(widen(soft, w, h, seamR, 1.0f), w, h, seamR, -1.0f);  // dark lines closed
     const std::vector<float> around = boxBlur(soft, w, h, std::max(2, side / 32));
+    // the bulk of the rock: broad light and dark, against the texture's own shading over a quarter of it
+    const i32 broadR = std::max(1, side / 40);
+    const std::vector<float> broad = boxBlur(boxBlur(lum, w, h, broadR), w, h, broadR);
+    const std::vector<float> wide = boxBlur(broad, w, h, std::max(2, side / 8));
     std::vector<float> height(n);
     for (usize i = 0; i < n; ++i) {
-        float seam = std::clamp(((filled[i] - soft[i]) / (filled[i] + 0.12f) - 0.06f) / 0.34f, 0.0f, 1.0f);
+        float seam = std::clamp(((filled[i] - soft[i]) / (filled[i] + 0.12f) - 0.08f) / 0.40f, 0.0f, 1.0f);
         seam = seam * seam * (3.0f - 2.0f * seam);
         const float body = std::clamp((soft[i] - around[i]) / (around[i] + 0.12f), -0.5f, 0.5f);
-        height[i] = std::clamp(0.72f - 0.62f * seam + 0.35f * body, 0.0f, 1.0f);
+        const float bulk = std::clamp((broad[i] - wide[i]) / (wide[i] + 0.12f), -0.5f, 0.5f);
+        height[i] = std::clamp(0.72f - 0.62f * seam + 0.35f * body + 0.8f * bulk, 0.0f, 1.0f);
     }
     height = boxBlur(height, w, h, fine);
 
@@ -302,7 +309,7 @@ Image reliefMap(const Image& diffuse) {
     out.height = uh;
     out.rgba.resize(n * 4);
     // a small texture's texel covers more of the surface: the same step in height is a gentler slope there
-    const float slope = 2.4f * std::clamp(static_cast<float>(side) / static_cast<float>(kReliefDim), 0.5f, 1.0f);
+    const float slope = 2.6f * std::clamp(static_cast<float>(side) / static_cast<float>(kReliefDim), 0.5f, 1.0f);
     const auto at = [&](i32 x, i32 y) {
         return height[static_cast<usize>(std::clamp(y, 0, h - 1)) * uw + static_cast<usize>(std::clamp(x, 0, w - 1))];
     };

@@ -12015,6 +12015,7 @@ void GameScene::startSeams() {
     struct Job {
         std::string name;
         std::shared_ptr<const Gnd> base;  // the ground as loaded: copied into gnd on the worker
+        std::shared_ptr<const std::vector<u8>> rocky;  // MapData::rocky
         Gnd gnd;
         std::vector<u8> rim;
         int sx = 0, sy = 0;
@@ -12049,7 +12050,7 @@ void GameScene::startSeams() {
     // both cut to the walkable edges, 2 cells left for the joint (S. 15.12, 0.0.260: the current map's uncut rim was a
     // grass band between Prontera's wall and the field)
     if (!od.gndLoaded) return;
-    jobs.push_back({mapBase_, od.gndLoaded, {}, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
+    jobs.push_back({mapBase_, od.gndLoaded, od.rocky, {}, rim_on_sides(od.rim, sidesOf(rects[0])), 0, 0, 0.0f, true});
     jobs.back().src = &renderer_;
     bool any = renderer_.groundBlended();
     for (const StandbyMap& sm : standby_) {
@@ -12057,7 +12058,7 @@ void GameScene::startSeams() {
         if (nd.rim.empty() || !nd.gndLoaded) continue;
         const bool seamed = sm.beside && !sm.rot;  // a turned one (a dungeon floor) is drawn whole, no seam
         if (!seamed && !sm.r->groundBlended()) continue;
-        Job j{sm.name, nd.gndLoaded, {},
+        Job j{sm.name, nd.gndLoaded, nd.rocky, {},
               seamed ? rim_on_sides(nd.rim, sidesOf(rectOf(nd, sm.offset))) : std::vector<u8>(nd.rim.size(), 0)};
         j.src = sm.r.get();
         if (seamed) {
@@ -12165,7 +12166,7 @@ void GameScene::startSeams() {
                     g.skip = true;
                     continue;
                 }
-                g.mesh = GroundMesh::build(jobs[i].gnd, &jobs[i].base->cubes());
+                g.mesh = GroundMesh::build(jobs[i].gnd, &jobs[i].base->cubes(), jobs[i].rocky.get());
                 g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
                 if (jobs[i].grass) {
                     GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);

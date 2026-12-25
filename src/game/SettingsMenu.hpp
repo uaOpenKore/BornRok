@@ -18,6 +18,7 @@
 #include "ui/Widgets.hpp"
 #include "upscale/Upscaler.hpp"  // the lazy x2 upscale rows (S. 20.12)
 #include "render/SamplerFilter.hpp"
+#include "world/GroundMesh.hpp"
 
 namespace uaro {
 // the lazy upscale's rows in Video: on/off, size, cache (+ the engine on Windows, S. 21.12)
@@ -176,9 +177,9 @@ public:
         // Scale and God Rays toggles below its dropdowns).
         const float bodyH = panel_ == 0   ? static_cast<float>(search_.value.empty() ? rootCount : static_cast<int>(found.size()) + 1) * 40.0f + 34.0f
                             : panel_ == 1 ? 3 * 46.0f + 44.0f
-                            : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 31 * 34.0f + 84.0f +
+                            : panel_ == 2 ? 5 * rowH + 2 * 46.0f + 32 * 34.0f + 84.0f +
                                                 (app.upscaleEligible() ? kUpscaleRows * 34.0f : 0.0f)  // + Lazy Upscale + Upscale Size + Upscale Cache (PC, S. 20.12)
-                                                // + Refresh rate + Frame latency (S. 21.12) + Bloom + AO + Normals + Surface Depth + Surface Gloss + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
+                                                // + Refresh rate + Frame latency (S. 21.12) + Bloom + AO + Normals + Surface Depth + Surface Gloss + Rocky Cliffs + 2 interp + Water Reflect + Grass + Grass Wind + Grass Flowers + LOD + 4 ambient FX + Butterflies + Dust Motes + Water Ripples + Water Trails + xBR + MSAA + Texture Size + Character Dye. Back-button clearance padded (84 not 44) so the last rows always clear the pinned Back on short screens (S.: "не хватает скролла")
                             : panel_ == 4 ? (helpTopic_ < 0
                                                  ? smhelp::kTopicCount * 42.0f + 44.0f  // Help topic menu
                                                  // Per-topic page: size to the ACTUAL line count (+header
@@ -674,7 +675,12 @@ public:
             if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, sgy - 4.0f, 90.0f, 26.0f,
                                            g_surfaceGloss ? tr("set.on") : tr("set.off"), 1.2f))
                 app.setSurface(g_surfaceDepth, !g_surfaceGloss);
-            const float ay = sgy + 34.0f;
+            const float rcy = sgy + 34.0f;
+            rowLabel(font, sb, cx, rcy, 1.1f, ui::color::kWinText, tr("set.rocky_cliffs"));
+            if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, rcy - 4.0f, 90.0f, 26.0f,
+                                           g_rockyCliffs ? tr("set.on") : tr("set.off"), 1.2f))
+                app.setRockyCliffs(!g_rockyCliffs);
+            const float ay = rcy + 34.0f;
             rowLabel(font, sb, cx, ay, 1.1f, ui::color::kWinText, tr("set.interp_anim"));
             if (selOpen_ < 0 &&
                 ui::button(sb, font, uin, cx + cw - 90.0f, ay - 4.0f, 90.0f, 26.0f,
@@ -1291,7 +1297,7 @@ private:
         for (const char* k : {"set.world_filter", "set.objects_filter", "set.brightness", "set.contrast"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "HDR"});
         for (const char* k : {"set.render_scale", "set.volum_light", "set.bloom", "set.ambient_occlusion", "set.normals",
-                              "set.surface_depth", "set.surface_gloss",
+                              "set.surface_depth", "set.surface_gloss", "set.rocky_cliffs",
                               "set.interp_anim", "set.interp_fx", "set.water_reflect", "set.grass", "set.grass_wind",
                               "set.grass_flowers"})
             e.push_back({2, tr(k), enText(k)});

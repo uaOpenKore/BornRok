@@ -50,6 +50,7 @@
 #if !defined(CLIENT_CONSOLE)
 #include "platform/sdl/SysInfo.hpp"  // the display the window is on: the upscale's default factor
 #endif
+#include "world/GroundMesh.hpp"
 
 namespace uaro {
 
@@ -296,6 +297,7 @@ int Application::run(const AppConfig& cfg) {
     const bool surfAuto = kPcMacDefaults && !render_.isSoftwareRenderer();
     g_surfaceDepth = surfDepth_ < 0 ? surfAuto : surfDepth_ != 0;
     g_surfaceGloss = surfGloss_ < 0 ? surfAuto : surfGloss_ != 0;
+    g_rockyCliffs = rockyCliffs_ < 0 ? surfAuto : rockyCliffs_ != 0;  // on by default (S. 25.12)
     // Water reflections (#water): resolve the auto default once — Planar on a real desktop GPU, Off on a
     // software rasterizer (WARP). Android/console are forced Off above. A saved value always wins. Then
     // apply it to the render device (clamped to what it supports).
@@ -1061,8 +1063,10 @@ void Application::applyLowSpecPrefetchDefault() {
     if (weak) {  // the auto surface depth / gloss: off there
         if (surfDepth_ < 0) g_surfaceDepth = false;
         if (surfGloss_ < 0) g_surfaceGloss = false;
+        if (rockyCliffs_ < 0) g_rockyCliffs = false;
     }
-    log::info("settings: surface depth {}, gloss {}", g_surfaceDepth ? "on" : "off", g_surfaceGloss ? "on" : "off");
+    log::info("settings: surface depth {}, gloss {}, rocky cliffs {}", g_surfaceDepth ? "on" : "off",
+              g_surfaceGloss ? "on" : "off", g_rockyCliffs ? "on" : "off");
     if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
     // only ever turned off here: a player who switched it off before Settings marked his choice keeps it off
     const bool was = warpPrefetch_;
@@ -1179,6 +1183,7 @@ void Application::loadConfig() {
             else if (key == "fsr") { fsr_ = std::clamp(v, 0.5f, 2.0f); fsrInCfg = true; }  // <1 upscale, >1 SSAA (#111)
             else if (key == "bloom") bloom_ = (v != 0.0f) ? 1 : 0;  // soft glow (#bloom)
             else if (key == "ao") ao_ = (v != 0.0f) ? 1 : 0;        // ambient occlusion (#ao)
+            else if (key == "rockycliffs") rockyCliffs_ = (v != 0.0f) ? 1 : 0;
             else if (key == "surfdepth") surfDepth_ = (v != 0.0f) ? 1 : 0;
             else if (key == "surfgloss") surfGloss_ = (v != 0.0f) ? 1 : 0;
             else if (key == "normals")  // Normals toggle: 0 off, 1/1.5/2 relief scale (#107+)
@@ -1489,6 +1494,7 @@ void Application::saveConfig() const {
         << "fsr " << fsr_ << "\n"
         << "language " << language_ << "\n";
     if (normalsMode_ >= 0.0f) out << "normals " << normalsMode_ << "\n";  // -1 = auto (unsaved)
+    if (rockyCliffs_ >= 0) out << "rockycliffs " << rockyCliffs_ << "\n";
     if (surfDepth_ >= 0) out << "surfdepth " << surfDepth_ << "\n";
     if (surfGloss_ >= 0) out << "surfgloss " << surfGloss_ << "\n";
     if (waterReflect_ >= 0) out << "waterreflect " << waterReflect_ << "\n";  // -1 = auto (unsaved) (#water)
@@ -1900,6 +1906,12 @@ void Application::setSurface(bool depth, bool gloss) {
     if (gloss != g_surfaceGloss) surfGloss_ = gloss ? 1 : 0;
     g_surfaceDepth = depth;
     g_surfaceGloss = gloss;
+    saveConfig();
+}
+
+void Application::setRockyCliffs(bool on) {
+    rockyCliffs_ = on ? 1 : 0;
+    g_rockyCliffs = on;  // read when a map loads: takes effect from the next one
     saveConfig();
 }
 

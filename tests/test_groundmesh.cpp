@@ -1,7 +1,10 @@
 #include "world/GroundMesh.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -129,6 +132,96 @@ TEST_CASE(groundmesh_normals_smoothed_over_cells) {
     CHECK_EQ(shared, 4);
     CHECK_EQ(own, 4);
     CHECK(upright > 0);
+}
+
+namespace {
+// 7 x 7 cells: a plain at height 0 (rows 0-1), a 45 degree cliff up (rows 2-4), a plateau (rows 5-6)
+Gnd makeCliff() {
+    std::vector<u8> b = makeGnd();
+    const usize cube = b.size() - 4 * 4 - 3 * 4;
+    b.resize(cube);
+    b[6] = 7, b[10] = 7;
+    for (int y = 0; y < 7; ++y)
+        for (int x = 0; x < 7; ++x) {
+            const auto h = [](int row) { return -10.0f * static_cast<float>(std::min(std::max(row - 2, 0), 3)); };
+            pf32(b, h(y)), pf32(b, h(y)), pf32(b, h(y + 1)), pf32(b, h(y + 1));
+            pi32(b, 0), pi32(b, -1), pi32(b, -1);
+        }
+    return *Gnd::parse(b);
+}
+}  // namespace
+
+TEST_CASE(groundmesh_rocky_cliffs_closed_and_only_where_free) {
+    const Gnd gnd = makeCliff();
+    CHECK_EQ(gnd.width(), 7u);
+    const GroundMesh flat = GroundMesh::build(gnd);
+    // nowhere free: the same mesh
+    const std::vector<u8> none(64, 0), all(64, 1);
+    const GroundMesh same = GroundMesh::build(gnd, nullptr, &none);
+    CHECK_EQ(same.vertices.size(), flat.vertices.size());
+    const GroundMesh rock = GroundMesh::build(gnd, nullptr, &all);
+    CHECK(rock.vertices.size() > flat.vertices.size());
+    // closed: every edge inside is shared by two triangles at the very same points, only the outline has one
+    using P = std::array<f32, 3>;
+    std::map<std::pair<P, P>, int> edges;
+    f32 moved = 0.0f;
+    for (usize i = 0; i + 2 < rock.indices.size(); i += 3) {
+        const auto rimWall = [&](int axis) {  // the skirt closing the map's outline
+            f32 lo = 1e9f, hi = -1e9f;
+            for (usize k = 0; k < 3; ++k) {
+                const GroundVertex& v = rock.vertices[rock.indices[i + k]];
+                lo = std::min(lo, axis == 0 ? v.x : v.z), hi = std::max(hi, axis == 0 ? v.x : v.z);
+            }
+            return hi - lo < 1e-4f;
+        };
+        if (rimWall(0) || rimWall(2)) continue;
+        for (usize k = 0; k < 3; ++k) {
+            const GroundVertex &p = rock.vertices[rock.indices[i + k]], &q = rock.vertices[rock.indices[i + (k + 1) % 3]];
+            P a{p.x, p.y, p.z}, c{q.x, q.y, q.z};
+            if (c < a) std::swap(a, c);
+            ++edges[{a, c}];
+            const f32 row = p.z;  // the plains stay where they are
+            if (row < 1.0f) CHECK_NEAR(p.y, 0.0, 1e-5);
+            if (row > 6.0f) CHECK_NEAR(p.y, 3.0, 1e-5);
+            moved = std::max(moved, std::fabs(p.y - std::clamp(row - 2.0f, 0.0f, 3.0f)));
+        }
+    }
+    int open = 0;
+    for (const auto& [e, n] : edges) {
+        const auto onRim = [&](int axis) {
+            const f32 a = e.first[static_cast<usize>(axis)], c = e.second[static_cast<usize>(axis)];
+            return std::fabs(a - c) < 1e-3f && (a < 1e-3f || a > 6.999f);
+        };
+        if (n != 2 && !(n == 1 && (onRim(0) || onRim(2)))) ++open;
+    }
+    CHECK_EQ(open, 0);
+    CHECK(moved > 0.1f);
+}
+
+TEST_CASE(groundmesh_rocky_corners_spare_paths_water_models_and_edge) {
+    const Gnd gnd = makeCliff();
+    std::vector<u8> g{'G', 'R', 'A', 'T', 1, 2};
+    pu32(g, 14), pu32(g, 14);
+    for (int y = 0; y < 14; ++y)
+        for (int x = 0; x < 14; ++x) {
+            for (int k = 0; k < 4; ++k) pf32(g, 0.0f);
+            pu32(g, y >= 10 ? 0 : 1);  // the plateau can be walked on
+        }
+    const auto gat = Gat::parse(g);
+    CHECK(gat.has_value());
+    if (!gat) return;
+    CHECK(GroundMesh::rockyCorners(gnd, nullptr, 100.0f, {}).empty());
+    RswModel tree;  // in the cell (3, 3): the map's middle
+    const auto at = [](const std::vector<u8>& v, usize x, usize y) { return static_cast<int>(v[y * 8 + x]); };
+    const auto free = GroundMesh::rockyCorners(gnd, &*gat, 100.0f, {});
+    CHECK_EQ(at(free, 3, 3), 1);
+    CHECK_EQ(at(free, 3, 0), 0);  // the edge
+    CHECK_EQ(at(free, 0, 3), 0);
+    CHECK_EQ(at(free, 3, 5), 0);  // the plateau's rim
+    CHECK_EQ(at(GroundMesh::rockyCorners(gnd, &*gat, 100.0f, {tree}), 3, 3), 0);
+    CHECK_EQ(at(GroundMesh::rockyCorners(gnd, &*gat, 100.0f, {tree}), 2, 3), 1);
+    CHECK_EQ(at(GroundMesh::rockyCorners(gnd, &*gat, 0.0f, {}), 3, 2), 0);  // by the water
+    CHECK_EQ(at(GroundMesh::rockyCorners(gnd, &*gat, 0.0f, {}), 3, 3), 1);
 }
 
 TEST_CASE(watershore_depth_slope_and_walls) {

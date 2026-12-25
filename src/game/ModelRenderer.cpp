@@ -897,7 +897,7 @@ void ModelRenderer::buildNormals(Application& app) {
                     // derived from the diffuse's luminance: read back from the disk cache when made before, else made
                     // and compressed like the ground's (S. 17.12: these uploaded RGBA8, up to 89 MB a texture)
                     const bool cache = texcache::global().isOpen() && in[i].bytes.size() >= 4096;
-                    const u64 ckey = cache ? texcache::keyOf('H', in[i].bytes.data(), in[i].bytes.size(),
+                    const u64 ckey = cache ? texcache::keyOf('I', in[i].bytes.data(), in[i].bytes.size(),
                                                              static_cast<u64>(texMax) | (u64(g_texCompress.load()) << 33))
                                            : 0;
                     if (auto e = cache ? texcache::global().get(ckey) : std::nullopt; e && !e->chain.empty()) {

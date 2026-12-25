@@ -660,7 +660,7 @@ MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Ima
         } else if (!authored && diffuse && diffuse->valid() &&
                    static_cast<usize>(diffuse->width) * diffuse->height >= kCacheMinTexels) {
             cache = true;
-            ckey = texcache::keyOf('h', diffuse->rgba.data(), diffuse->rgba.size(),
+            ckey = texcache::keyOf('i', diffuse->rgba.data(), diffuse->rgba.size(),
                                    diffuse->width | (u64(diffuse->height) << 16) | (u64(g_texCompress.load()) << 33));
         }
         if (cache)

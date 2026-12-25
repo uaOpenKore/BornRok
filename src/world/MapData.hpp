@@ -27,6 +27,7 @@ struct MapData {
     // (healed) -- each new set of neighbours blends the rim from these (blend_seam). Empty when the feature is off.
     std::vector<u8> rim;
     std::vector<GndCube> cubesLoaded;
+    std::shared_ptr<const std::vector<u8>> rocky;  // GroundMesh::rockyCorners, null = Rocky Cliffs off
     usize surfacesLoaded = 0;  // the GND's own surfaces; the seams append unlit copies past them
     // The ground as loaded (healed), shared with the seam worker: it copies it there instead of the game thread copying
     // every map's ground on each placing (S. 17.12 log: «seams start» 64-114 ms a frame). Never changed after the load.

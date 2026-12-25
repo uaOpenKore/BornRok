@@ -214,6 +214,7 @@ public:
     // (x1.5 on real GPUs, Off on a software rasterizer); resolved once at startup.
     float normalsMode() const { return normalsMode_; }
     void setSurface(bool depth, bool gloss);  // surface depth (parallax) and gloss of the ground and the models
+    void setRockyCliffs(bool on);
     void setNormalsMode(float m);
     // UI scale (S.): 1.0 / 1.25 / 1.5 / 2.0 — enlarges all in-game UI (windows, panels,
     // buttons, fonts, minimap) by drawing the UI in a logical resolution = physical/scale.
@@ -517,6 +518,7 @@ private:
     float fsr_ = kPcMacDefaults ? 2.0f : 1.0f;                           // FSR1 upscale factor, 1 = off (#111)
     float normalsMode_ = -1.0f;                  // Normals toggle; -1 = auto default
     int surfDepth_ = -1, surfGloss_ = -1;        // surface depth / gloss: 0 / 1, -1 = auto (on for a PC with a real GPU)
+    int rockyCliffs_ = -1;                       // Rocky Cliffs: 0 / 1, -1 = auto (as surface depth)
     int waterReflect_ = -1;                      // water reflections: 0 off/1 light/2 ssr/3 planar; -1 = auto (#water)
     int grassEnabled_ = -1;                      // ground grass: 0 off / 1 on; -1 = auto (#grass)
     int grassWind_ = 1;                          // grass wind sway: 0 off / 1 on; default on (#grasswind)

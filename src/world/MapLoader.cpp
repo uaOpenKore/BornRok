@@ -94,7 +94,10 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
                   static_cast<usize>(std::count_if(m.rim.begin(), m.rim.end(), [](u8 r) { return r != 0; })));
     }
     msRim = lap();
-    m.ground = GroundMesh::build(m.gnd);
+    if (g_rockyCliffs)
+        m.rocky = std::make_shared<const std::vector<u8>>(
+            GroundMesh::rockyCorners(m.gnd, m.gat ? &*m.gat : nullptr, m.rsw.water().level, m.rsw.models()));
+    m.ground = GroundMesh::build(m.gnd, nullptr, m.rocky.get());
     msMesh = lap();
 
     // Ground textures live under data/texture/. Read + decoded on the prepare's own thread budget (S. 21.12 «да»:

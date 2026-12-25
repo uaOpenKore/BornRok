@@ -2,9 +2,14 @@
 #include <vector>
 
 #include "core/Types.hpp"
+#include "formats/Gat.hpp"
 #include "formats/Gnd.hpp"
+#include "formats/Rsw.hpp"
 
 namespace uaro {
+
+// Settings -> Video -> Rocky Cliffs (S. 25.12): the steep ground cut finer and pushed in and out. Read at map load.
+inline bool g_rockyCliffs = false;
 
 // One ground vertex, ready to upload to a bgfx vertex buffer.
 struct GroundVertex {
@@ -36,7 +41,15 @@ struct GroundMesh {
     // loaded: the cubes before the seams' cut (seamless warps). Given, every cell whose neighbour the cut dropped gets
     // a wall of its own ground texture down to the map's lowest ground (S. 16.12: «текстурами земли нужно также как и
     // водой закрывать края, а то горы пустые получаются»).
-    static GroundMesh build(const Gnd& gnd, const std::vector<GndCube>* loaded = nullptr);
+    // rocky: the corners a cliff may be pushed at (rockyCorners); none = the ground as the makers left it.
+    static GroundMesh build(const Gnd& gnd, const std::vector<GndCube>* loaded = nullptr,
+                            const std::vector<u8>* rocky = nullptr);
+
+    // Which corners of the grid, (width + 1) x (height + 1), may leave their place: not those of a cell one can walk on,
+    // nor by the water line (the shore is worked out from the GND), nor the map's edge (another map may join there), nor
+    // under a model (a tree on a slope would hang in the air). No GAT that fits = empty, the ground stays as it is.
+    static std::vector<u8> rockyCorners(const Gnd& gnd, const Gat* gat, f32 waterLevel,
+                                        const std::vector<RswModel>& models);
 
     // Build the per-pixel lightmap image for a map: a (width*lmW) x (height*lmH) RGBA
     // texture, each ground cell's lmW*lmH (usually 8x8) lightmap tile placed at its map

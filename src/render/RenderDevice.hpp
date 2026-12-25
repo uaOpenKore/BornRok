@@ -75,6 +75,7 @@ public:
     // One line of bgfx frame statistics (draw calls, triangles, texture count/memory, CPU/GPU times) for
     // the periodic perf log; empty before init.
     std::string statsLine() const;
+    bool deviceLost() const;  // the driver gave the video card up: nothing can be drawn any more
     void beginFrame();  // set view rect + clear, ensure the view is touched
     void endFrame();    // advance bgfx (present)
 

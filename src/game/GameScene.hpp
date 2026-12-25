@@ -16,6 +16,7 @@
 #include "core/RetryBackoff.hpp"
 #include "core/math/Math.hpp"
 #include "game/CharacterActor.hpp"
+#include "game/DriverMem.hpp"
 #include "game/MapRenderer.hpp"
 #include "game/AsyncUiImages.hpp"
 #include "game/StrEffect.hpp"
@@ -510,7 +511,7 @@ private:
     double memCostVram0_ = 0.0;       // held video memory before that free
     u64 memEvents_ = 0;               // maps prepared / added / swapped (a footprint measured across one is noise)
     u64 memCostEvents0_ = 0;
-    double driverEvictAt_ = 0.0;  // the driver's video memory figure at the last round freed by it (bytes)
+    DriverMem driverMem_;  // freeing by the driver's video memory figure
     double memRamLimit_ = 0.0, memVramLimit_ = 0.0;  // the limits, bytes (last check)
     i64 memPriv_ = 0;                 // private bytes (last check)
     double memVramHeld_ = 0.0;        // held video memory, without the free map textures (last check)

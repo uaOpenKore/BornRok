@@ -539,6 +539,7 @@ private:
     int upscaleScale_ = 0;     // the lazy upscale's factor: 2 / 4 / 8 as chosen, 0 = the default (upscaleAuto_)
     int upscaleAuto_ = 4;  // the default factor for the display (applyUpscale)
     int upscaleCacheGb_ = 180;
+    [[noreturn]] void videoLost();
     void growUpscaleCache();       // once a minute: 95 % full -> the next step if the disk has room (S. 20.12)
     bool upscaleGrowLogged_ = false;  // "no room to grow" said once  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
     void applyUpscale();

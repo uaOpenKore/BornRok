@@ -533,6 +533,7 @@ int Application::run(const AppConfig& cfg) {
         const auto tPresent = std::chrono::steady_clock::now();
         prof::where("present");
         render_.endFrame();
+        if (render_.deviceLost()) videoLost();
         {   // the lazy x2 paces itself by the fps (60 when uncapped), averaged over ~10 frames: it may cost up to
             // 10 % of the cap (S. 20.12 «увеличить скорость апскейла … что бы фпс мог падать до 10%»)
             static auto prevEnd = std::chrono::steady_clock::now();
@@ -1858,6 +1859,22 @@ void Application::setUpscaleScale(int s) {
     applyUpscale();
     saveConfig();
 }
+// The driver gave the video card up (VK_ERROR_DEVICE_LOST). bgfx cannot start again in the same process, and the next
+// frame wrote into memory the driver had taken back (S. 26.12: access violation). Say so and leave; no shutdown, which
+// would talk to the lost device.
+void Application::videoLost() {
+    const MemInfo mem = readMemInfo();
+    log::error("the video device is lost: {} | private {} MB, RAM free {} MB, last x2 tile {} frame(s) ago -- closing",
+               render_.statsLine(), readProcessPrivateBytes() / 1048576, mem.availKb / 1024,
+               upscale::load().frames.load() - std::min(upscale::load().frames.load(), upscale::load().tileFrame.load()));
+    saveConfig();
+    log::flush();
+    platform_.window().askChoice("BornRok",
+                                 "The video driver stopped responding, so the game has to close.\nPlease start it again.",
+                                 {"OK"}, 0);
+    std::_Exit(1);
+}
+
 void Application::growUpscaleCache() {
     auto& svc = upscale::Service::get();
     if (!upscale::available() || !svc.enabled() || upscaleCacheGb_ >= upscale::kCacheGbTop) return;

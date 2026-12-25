@@ -7,6 +7,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -55,7 +56,9 @@ struct BgfxLogCallback : public bgfx::CallbackI {
     void fatal(const char* path, uint16_t line, bgfx::Fatal::Enum code, const char* str) override {
         log::error("bgfx FATAL (code {}) {}:{}: {}", static_cast<int>(code), path ? path : "?", line,
                    str ? str : "");
+        if (code == bgfx::Fatal::DeviceLost) lost_ = true;
     }
+    std::atomic<bool> lost_{false};  // set on bgfx's render thread
     void traceVargs(const char* /*path*/, uint16_t /*line*/, const char* fmt, va_list ap) override {
         char buf[2048];
         std::vsnprintf(buf, sizeof(buf), fmt, ap);
@@ -272,6 +275,8 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
     if (bgfx::getRendererType() == bgfx::RendererType::Vulkan) vkprobe::logDrivers();  // driver version (S. 19.12)
     return true;
 }
+
+bool RenderDevice::deviceLost() const { return g_bgfxCallback.lost_; }
 
 void RenderDevice::shutdown() {
     if (inited_) {

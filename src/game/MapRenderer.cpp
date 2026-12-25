@@ -1355,7 +1355,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
             nrm = normalTextures_[b.textureId];
         if (far) nrm = flatNrm_;
         const float nrmParams[4] = {(nrm.idx != flatNrm_.idx && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
-                                    g_normalsFactor, 0.0f, 0.0f};
+                                    g_normalsFactor, surfaceDepth(false), surfaceGloss()};
         bgfx::setTexture(2, nrmSampler_, nrm, wFlags);
         bgfx::setUniform(mapDim_, mapDim);
         bgfx::setUniform(ambient_, amb);
@@ -1443,7 +1443,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
             hasNrm = true;
         }
         const float nrmParams[4] = {(hasNrm && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
-                                    g_normalsFactor, 0.0f, 0.0f};  // y = live bump strength (Normals toggle)
+                                    g_normalsFactor, surfaceDepth(false), surfaceGloss()};  // y = live bump strength (Normals toggle)
 
         bgfx::setTexture(0, sampler_, tex, wFlags);
         bgfx::setTexture(1, lightmapSampler_, lightmap_);

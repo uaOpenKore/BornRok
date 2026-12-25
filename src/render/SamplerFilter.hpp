@@ -19,6 +19,14 @@ inline int g_objectFilterMode = 1;
 // 0.5 = x1, 0.75 = x1.5 (default on real GPUs), 1.0 = x2.
 inline float g_normalsFactor = 0.75f;
 
+// Surface depth (parallax occlusion mapping) and gloss of the ground and the models (S. 25.12, Settings -> Video), both
+// read out of the colour texture in the shader (relief.sh); they need Normals on. u_nrmParams.z = the relief from its
+// lowest to its highest point in world units (a cell is 1), .w = the highlight's strength.
+inline bool g_surfaceDepth = false;
+inline bool g_surfaceGloss = false;
+inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.05f : 0.08f; }
+inline float surfaceGloss() { return g_surfaceGloss ? 1.0f : 0.0f; }
+
 // Grass (#grass, Settings -> Video). g_grassEnabled toggles the ground-grass billboards; the Normals
 // level drives their HEIGHT as a fraction of character height (S.: x1 = 20%, x1.5 = 30%, x2 = 40%).
 // Read by GrassRenderer each frame; a height change triggers a cheap mesh rebuild.

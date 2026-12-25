@@ -291,6 +291,10 @@ int Application::run(const AppConfig& cfg) {
     // software rasterizer (WARP) where the extra shading would crawl. A saved value wins.
     if (normalsMode_ < 0.0f) normalsMode_ = render_.isSoftwareRenderer() ? 0.0f : kPcMacDefaults ? 2.0f : 1.5f;
     g_normalsFactor = normalsMode_ * 0.5f;
+    // Surface depth and gloss (S. 25.12): on for a PC with a real GPU, off elsewhere; a weak one turns them off below
+    const bool surfAuto = kPcMacDefaults && !render_.isSoftwareRenderer();
+    g_surfaceDepth = surfDepth_ < 0 ? surfAuto : surfDepth_ != 0;
+    g_surfaceGloss = surfGloss_ < 0 ? surfAuto : surfGloss_ != 0;
     // Water reflections (#water): resolve the auto default once — Planar on a real desktop GPU, Off on a
     // software rasterizer (WARP). Android/console are forced Off above. A saved value always wins. Then
     // apply it to the render device (clamped to what it supports).
@@ -1048,12 +1052,17 @@ void Application::applyLowSpecPrefetchDefault() {
     applyLowSpecQualityDefault();  // the video memory is known by now (S. 21.12)
     if (lowSpecChecked_) return;
     lowSpecChecked_ = true;
-    if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
     const MemInfo mi = readMemInfo();
     const bgfx::Stats* st = bgfx::getStats();
     const double ramMb = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) / 1024.0 : 0.0;
     const double vramMb = st && st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1048576.0 : 0.0;
     const bool weak = (ramMb > 0.0 && ramMb < 4096.0) || (vramMb > 0.0 && vramMb < 1536.0);
+    if (weak) {  // the auto surface depth / gloss: off there
+        if (surfDepth_ < 0) g_surfaceDepth = false;
+        if (surfGloss_ < 0) g_surfaceGloss = false;
+    }
+    log::info("settings: surface depth {}, gloss {}", g_surfaceDepth ? "on" : "off", g_surfaceGloss ? "on" : "off");
+    if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
     // only ever turned off here: a player who switched it off before Settings marked his choice keeps it off
     const bool was = warpPrefetch_;
     if (weak) warpPrefetch_ = false;
@@ -1169,6 +1178,8 @@ void Application::loadConfig() {
             else if (key == "fsr") { fsr_ = std::clamp(v, 0.5f, 2.0f); fsrInCfg = true; }  // <1 upscale, >1 SSAA (#111)
             else if (key == "bloom") bloom_ = (v != 0.0f) ? 1 : 0;  // soft glow (#bloom)
             else if (key == "ao") ao_ = (v != 0.0f) ? 1 : 0;        // ambient occlusion (#ao)
+            else if (key == "surfdepth") surfDepth_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "surfgloss") surfGloss_ = (v != 0.0f) ? 1 : 0;
             else if (key == "normals")  // Normals toggle: 0 off, 1/1.5/2 relief scale (#107+)
                 normalsMode_ = v < 0.5f ? 0.0f : (v < 1.25f ? 1.0f : (v < 1.75f ? 1.5f : 2.0f));
             else if (key == "waterreflect")  // water reflections: 0 off / 1 light / 2 ssr / 3 planar (#water)
@@ -1472,6 +1483,8 @@ void Application::saveConfig() const {
         << "fsr " << fsr_ << "\n"
         << "language " << language_ << "\n";
     if (normalsMode_ >= 0.0f) out << "normals " << normalsMode_ << "\n";  // -1 = auto (unsaved)
+    if (surfDepth_ >= 0) out << "surfdepth " << surfDepth_ << "\n";
+    if (surfGloss_ >= 0) out << "surfgloss " << surfGloss_ << "\n";
     if (waterReflect_ >= 0) out << "waterreflect " << waterReflect_ << "\n";  // -1 = auto (unsaved) (#water)
     if (charDye_ >= 0) out << "chardye " << charDye_ << "\n";                // character dyes (-1 = unsaved)
     if (grassEnabled_ >= 0) out << "grass " << grassEnabled_ << "\n";          // -1 = auto (unsaved) (#grass)
@@ -1873,6 +1886,14 @@ void Application::setMsaa(int samples) {
 void Application::setTexMaxDim(int px) {
     texMaxDim_ = px <= 0 ? 0 : px <= 256 ? 256 : px <= 512 ? 512 : px <= 1024 ? 1024 : px <= 2048 ? 2048 : 4096;
     g_texMaxDim = texMaxDim_;  // read at load: takes effect from the next map
+    saveConfig();
+}
+
+void Application::setSurface(bool depth, bool gloss) {
+    if (depth != g_surfaceDepth) surfDepth_ = depth ? 1 : 0;  // only what the player touched is saved
+    if (gloss != g_surfaceGloss) surfGloss_ = gloss ? 1 : 0;
+    g_surfaceDepth = depth;
+    g_surfaceGloss = gloss;
     saveConfig();
 }
 

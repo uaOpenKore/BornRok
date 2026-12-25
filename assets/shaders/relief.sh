@@ -77,6 +77,20 @@ vec2 reliefShift(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, ve
     return full * (0.5 - t);
 }
 
+// How much light the relief takes from or gives to a wall, a roof or a flag whatever way it looks (S. 25.12 «флаги выглядят
+// плоско - стены тоже»): half of the houses' sides have their back to the map's sun, and there the bumps did not show at
+// all. A soft light from above and a little from the side, measured against the flat surface (1 = no change), and the
+// deep places, where less of the sky reaches. _bump: the normal map's part across the surface, _z along it, _h height.
+float reliefFill(vec3 _bump, float _z, vec3 _n, vec3 _v, float _h)
+{
+    if (dot(_n, _v) < 0.0)
+        _n = -_n;  // seen from behind, or stored inside out
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 l = normalize(_n * 0.5 + up * 0.7 + cross(up, _n) * 0.35);
+    float d = dot(normalize(_bump + _z * _n), l) - dot(_n, l);
+    return clamp(1.0 + 1.1 * d, 0.45, 1.5) * mix(0.72, 1.0, smoothstep(0.1, 0.6, _h));
+}
+
 // 0 = a mirror, 1 = chalk. Grey and bright (metal, polished or wet stone) is smooth, coloured or dark is dull; the
 // middle of a stone is smoother than its seam.
 float reliefRoughness(vec3 _soft)

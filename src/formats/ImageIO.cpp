@@ -297,6 +297,25 @@ Image spriteRelief(const Image& frame) {
         const f32 rise = 0.55f * static_cast<f32>(r);
         for (usize i = 0; i < n; ++i) height[i] += rise * std::sqrt(std::clamp(2.0f * b[i] - 1.0f, 0.0f, 1.0f));
     }
+    // The parts within it, parted by the lines drawn between them -- the boards of a merchant's cart, a sleeve before a
+    // coat (S. 25.12 «тележки у торгашей»): each swells a little on its own.
+    {
+        const i32 lineR = std::max(1, static_cast<i32>(size / 40.0f + 0.5f));
+        std::vector<float> filled = lum;
+        for (usize i = 0; i < n; ++i)
+            if (mask[i] == 0.0f) filled[i] = 0.0f;
+        filled = widen(widen(filled, w, h, lineR, 1.0f), w, h, lineR, -1.0f);
+        std::vector<float> part(n, 0.0f);
+        for (usize i = 0; i < n; ++i)
+            if (mask[i] > 0.0f)
+                part[i] = 1.0f - std::clamp(((filled[i] - lum[i]) / (filled[i] + 0.1f) - 0.2f) / 0.35f, 0.0f, 1.0f);
+        for (const f32 k : {0.035f, 0.08f}) {
+            const i32 r = std::max(1, static_cast<i32>(size * k + 0.5f));
+            const std::vector<float> b = boxBlur(boxBlur(part, w, h, std::max(1, r / 2)), w, h, r);
+            for (usize i = 0; i < n; ++i)
+                if (mask[i] > 0.0f) height[i] += 0.45f * static_cast<f32>(r) * std::sqrt(std::clamp(2.0f * b[i] - 1.0f, 0.0f, 1.0f));
+        }
+    }
     // The folds and seams on it: the brightness against what is round it, only inside the figure (the blur of the
     // brightness over the blur of the mask, or the empty side would pass for a dark one).
     const auto mean = [&](i32 r) {
@@ -327,7 +346,7 @@ Image spriteRelief(const Image& frame) {
     return out;
 }
 
-Image reliefMap(const Image& diffuse, u32 maxDim) {
+Image reliefMap(const Image& diffuse, u32 maxDim, bool model) {
     prepstat::Timer pt(prepstat::Relief);
     Image out;
     if (!diffuse.valid()) return out;
@@ -360,7 +379,10 @@ Image reliefMap(const Image& diffuse, u32 maxDim) {
 
     // the pack's textures are drawn all over with fine grain (S. 25.12: ra_fild01's cliffs looked like hammered metal):
     // what is smaller than ~1/100 of the texture is no relief, in an enlarged one too
-    const i32 side = std::max(w, h), fine = std::max(1, side * 3 / 512), seamR = std::max(2, side * 12 / 512);
+    // A model's texture is a sheet of small things (a roof's row of tiles is 1/45 of it, S. 25.12 «на крышах черепица
+    // выглядит плоской»): there a third of that.
+    const i32 side = std::max(w, h), fine = std::max(1, side * (model ? 1 : 3) / 512);
+    const i32 seamR = std::max(2, side * (model ? 7 : 12) / 512);
     const std::vector<float> soft = boxBlur(boxBlur(lum, w, h, fine), w, h, fine);         // no speckle
     const std::vector<float> filled = widen(widen(soft, w, h, seamR, 1.0f), w, h, seamR, -1.0f);  // dark lines closed
     const std::vector<float> around = boxBlur(soft, w, h, std::max(2, side / 32));
@@ -374,7 +396,7 @@ Image reliefMap(const Image& diffuse, u32 maxDim) {
         seam = seam * seam * (3.0f - 2.0f * seam);
         const float body = std::clamp((soft[i] - around[i]) / (around[i] + 0.12f), -0.5f, 0.5f);
         const float bulk = std::clamp((broad[i] - wide[i]) / (wide[i] + 0.12f), -0.5f, 0.5f);
-        height[i] = std::clamp(0.72f - 0.62f * seam + 0.35f * body + 0.8f * bulk, 0.0f, 1.0f);
+        height[i] = std::clamp(0.72f - 0.62f * seam + 0.35f * body + (model ? 1.6f : 0.8f) * bulk, 0.0f, 1.0f);
     }
     height = boxBlur(height, w, h, fine);
 

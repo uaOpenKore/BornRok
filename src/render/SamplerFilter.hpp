@@ -24,7 +24,7 @@ inline float g_normalsFactor = 0.75f;
 // lowest to its highest point in world units (a cell is 1), .w = the highlight's strength.
 inline bool g_surfaceDepth = false;
 inline bool g_surfaceGloss = false;
-inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.05f : 0.08f; }
+inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.07f : 0.08f; }
 inline float surfaceGloss() { return g_surfaceGloss ? 1.0f : 0.0f; }
 
 // Grass (#grass, Settings -> Video). g_grassEnabled toggles the ground-grass billboards; the Normals

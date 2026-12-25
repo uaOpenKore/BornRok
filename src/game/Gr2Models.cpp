@@ -9,7 +9,10 @@
 #include "core/Log.hpp"
 #include "formats/Gr2.hpp"
 #include "formats/ImageIO.hpp"
+#include "game/ReliefUp.hpp"
+#include "render/SamplerFilter.hpp"
 #include "render/Shader.hpp"  // load_program
+#include "render/TexCompress.hpp"
 #include "render/Texture.hpp"  // texup: the lazy x2 of the model textures
 #include "upscale/Upscaler.hpp"
 
@@ -151,6 +154,7 @@ struct Gr2Models::Model::Loaded {
     struct Tex {
         Image img;
         std::string id;  // its source for the lazy x2
+        texcache::Entry relief;
     };
     struct Part {
         Mesh mesh;  // everything but the handles
@@ -181,7 +185,7 @@ const Gr2Models::Model& Gr2Models::get(Application& app, const std::string& vfsP
 }
 
 void Gr2Models::finish(Model& mdl, Model::Loaded& in) {
-    std::vector<bgfx::TextureHandle> tex;
+    std::vector<bgfx::TextureHandle> tex, nrm;
     for (Model::Loaded::Tex& t : in.textures) {
         const Image& img = t.img;
         const bgfx::TextureHandle h = bgfx::createTexture2D(
@@ -194,6 +198,13 @@ void Gr2Models::finish(Model& mdl, Model::Loaded& in) {
             ownedTex_.push_back(h);
         }
         tex.push_back(bgfx::isValid(h) ? h : white_);
+        bgfx::TextureHandle r = BGFX_INVALID_HANDLE;
+        if (const texcache::Entry& e = t.relief; e.w != 0 && !e.chain.empty())
+            r = bgfx::createTexture2D(e.w, e.h, true, 1, texFormatOf(e.fmt),
+                                      BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC,
+                                      bgfx::copy(e.chain.data(), static_cast<u32>(e.chain.size())));
+        if (bgfx::isValid(r)) ownedTex_.push_back(r);
+        nrm.push_back(r);
     }
     for (Model::Loaded::Part& p : in.parts) {
         Mesh mesh = std::move(p.mesh);
@@ -203,6 +214,7 @@ void Gr2Models::finish(Model& mdl, Model::Loaded& in) {
             bgfx::copy(p.indices.data(), static_cast<u32>(p.indices.size() * sizeof(u16))));
         mesh.idxCount = static_cast<u32>(p.indices.size());
         mesh.tex = p.tex >= 0 ? tex[static_cast<usize>(p.tex)] : white_;
+        if (p.tex >= 0 && !mesh.emblem) mesh.nrm = nrm[static_cast<usize>(p.tex)];
         mdl.meshes.push_back(std::move(mesh));
     }
     mdl.bones = std::move(in.bones);  // skeleton for #71 skeletal animation (empty on a static prop)
@@ -216,7 +228,8 @@ std::shared_ptr<Gr2Models::Model::Loaded> Gr2Models::load(Vfs& vfs, const std::s
     if (!parsed) { log::warn("gr2: could not parse model {}", vfsPath); return nullptr; }
     auto out = std::make_shared<Model::Loaded>();
     const auto keep = [&](Image&& img, std::string id) {  // -> its index in out->textures
-        out->textures.push_back({std::move(img), std::move(id)});
+        texcache::Entry relief = modelRelief(img, kReliefDim);
+        out->textures.push_back({std::move(img), std::move(id), std::move(relief)});
         return static_cast<int>(out->textures.size()) - 1;
     };
 
@@ -457,6 +470,13 @@ const Gr2Animation* Gr2Models::clipFor(Application& app, const std::string& mode
     return nullptr;
 }
 
+void Gr2Models::bindRelief(const Mesh& m) const {
+    const bool on = bgfx::isValid(m.nrm) && g_normalsFactor > 0.001f;
+    const f32 np[4] = {on ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss()};
+    bgfx::setTexture(1, nrmSampler_, on ? m.nrm : flatNrm_);
+    bgfx::setUniform(nrmParams_, np);
+}
+
 void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfsPath, const float world[16],
                      bgfx::TextureHandle emblemTex) {
     if (!bgfx::isValid(program_)) return;
@@ -465,7 +485,6 @@ void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfs
 
     // Lit fullbright-ish for now (ambient 1, no directional) so the model reads clearly; the RSW sun
     // lighting can be wired in once S. confirms the scale/orientation on his rebuild.
-    const f32 np[4] = {0.0f, 0.0f, 0.0f, 0.0f};   // hasNrm=0
     const f32 ld[4] = {0.0f, 1.0f, 0.0f, 0.0f};
     const f32 lc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const f32 amb[4] = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -486,8 +505,7 @@ void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfs
                                              ? emblemTex
                                              : (bgfx::isValid(m.tex) ? texup::resolve(m.tex) : white_);
         bgfx::setTexture(0, sampler_, diff);
-        bgfx::setTexture(1, nrmSampler_, flatNrm_);
-        bgfx::setUniform(nrmParams_, np);
+        bindRelief(m);
         bgfx::setUniform(lightDir_, ld);
         bgfx::setUniform(lightColor_, lc);
         bgfx::setUniform(ambient_, amb);
@@ -511,7 +529,7 @@ void Gr2Models::drawAnimated(Application& app, bgfx::ViewId view, const std::str
     std::vector<f32> skin;
     if (!gr2SamplePose(mdl.bones, *clip, timeSec, skin)) { draw(app, view, vfsPath, world, emblemTex); return; }
 
-    const f32 np[4] = {0, 0, 0, 0}, ld[4] = {0, 1, 0, 0}, lc[4] = {0, 0, 0, 0};
+    const f32 ld[4] = {0, 1, 0, 0}, lc[4] = {0, 0, 0, 0};
     const f32 amb[4] = {1, 1, 1, 1}, fade[4] = {1, 0, 0, 0};
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
                       BGFX_STATE_DEPTH_TEST_LESS | BGFX_STATE_MSAA;
@@ -581,8 +599,7 @@ void Gr2Models::drawAnimated(Application& app, bgfx::ViewId view, const std::str
                                              ? emblemTex
                                              : (bgfx::isValid(m.tex) ? texup::resolve(m.tex) : white_);
         bgfx::setTexture(0, sampler_, diff);
-        bgfx::setTexture(1, nrmSampler_, flatNrm_);
-        bgfx::setUniform(nrmParams_, np);
+        bindRelief(m);
         bgfx::setUniform(lightDir_, ld);
         bgfx::setUniform(lightColor_, lc);
         bgfx::setUniform(ambient_, amb);

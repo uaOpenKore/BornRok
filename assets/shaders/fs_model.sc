@@ -51,11 +51,16 @@ void main()
 #if HAS_RELIEF
         reliefAxes(N, px, py, uvx, uvy, T, B);
 #endif
-        vec3 nt = texture2D(s_nrm, uv).xyz * 2.0 - 1.0;
+        vec4 relief = texture2D(s_nrm, uv);
+        vec3 nt = relief.xyz * 2.0 - 1.0;
         nt.xy *= u_nrmParams.y;  // bump strength
         vec3 Nw = normalize(nt.x * T + nt.y * B + nt.z * N);
         float ndl = max(dot(Nw, normalize(u_lightDir.xyz)), 0.0);
         vec3 lit = u_ambient.rgb + u_lightColor.rgb * ndl;
+#if HAS_RELIEF
+        if (u_nrmParams.w > 0.0 || u_nrmParams.z > 0.0)
+            lit *= reliefFill(nt.x * T + nt.y * B, nt.z, N, V, relief.a);
+#endif
         rgb *= lit;
 #if HAS_RELIEF
         if (u_nrmParams.w > 0.0) {

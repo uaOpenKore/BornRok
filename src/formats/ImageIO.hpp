@@ -58,7 +58,8 @@ constexpr u32 kReliefDim = 512;
 // Of an enlarged texture (the lazy upscale: its grain is gone, its lines are sharp): twice as many texels, the same
 // forms with sharper edges.
 constexpr u32 kReliefDimUp = 1024;
-Image reliefMap(const Image& diffuse, u32 maxDim = kReliefDim);
+// model: a model's texture, whose details are finer than the ground's.
+Image reliefMap(const Image& diffuse, u32 maxDim = kReliefDim, bool model = false);
 
 // Texture size cap (Settings -> Video -> Texture Size; 512 on the Switch/L4T profile): halve the image
 // with a 2x2 box filter until neither side exceeds maxDim, like dropping the top mip levels. Colour is

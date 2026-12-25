@@ -16,6 +16,9 @@ Image upscaledPixels(const texcache::Entry& e, u32 maxDim);
 
 // A ground / model texture's: normal + height (reliefMap at kReliefDimUp), mips, compressed.
 texcache::Entry mapReliefOf(const texcache::Entry& up);
+texcache::Entry modelReliefOf(const texcache::Entry& up);
+// The same of a plain model picture (the guild flags' and guardians').
+texcache::Entry modelRelief(const Image& img, u32 maxDim);
 // A sprite frame's (spriteRelief): one level, in the block format given (bc::Format, 0 = RGBA8).
 texcache::Entry spriteReliefOf(const texcache::Entry& up, u8 blockFormat);
 

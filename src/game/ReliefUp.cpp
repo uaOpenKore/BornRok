@@ -70,9 +70,9 @@ Image upscaledPixels(const texcache::Entry& e, u32 maxDim) {
     return out;
 }
 
-texcache::Entry mapReliefOf(const texcache::Entry& up) {
+static texcache::Entry reliefOf(const Image& img, u32 maxDim, bool model) {
     texcache::Entry n;
-    const Image r = reliefMap(upscaledPixels(up, kReliefDimUp), kReliefDimUp);
+    const Image r = reliefMap(img, maxDim, model);
     if (!r.valid() || r.width > 0xffff || r.height > 0xffff) return n;
     n.w = static_cast<u16>(r.width);
     n.h = static_cast<u16>(r.height);
@@ -80,6 +80,10 @@ texcache::Entry mapReliefOf(const texcache::Entry& up) {
     compressMipChain(n.chain, n.w, n.h, n.fmt);
     return n;
 }
+
+texcache::Entry mapReliefOf(const texcache::Entry& up) { return reliefOf(upscaledPixels(up, kReliefDimUp), kReliefDimUp, false); }
+texcache::Entry modelReliefOf(const texcache::Entry& up) { return reliefOf(upscaledPixels(up, kReliefDimUp), kReliefDimUp, true); }
+texcache::Entry modelRelief(const Image& img, u32 maxDim) { return reliefOf(img, maxDim, true); }
 
 texcache::Entry spriteReliefOf(const texcache::Entry& up, u8 blockFormat) {
     texcache::Entry n;

@@ -1,5 +1,6 @@
 #include "formats/ImageIO.hpp"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -219,4 +220,28 @@ TEST_CASE(imageio_relief_map_of_an_enlarged_texture) {
     img.rgba.assign(static_cast<usize>(2048) * 2048 * 4, 200);
     CHECK_EQ(reliefMap(img).width, kReliefDim);
     CHECK_EQ(reliefMap(img, kReliefDimUp).width, kReliefDimUp);
+}
+
+TEST_CASE(imageio_model_relief_keeps_rows_of_tiles) {
+    // rows of tiles 11 texels high with a dark line between them, as a roof's sheet: the ground's filter takes most of
+    // them for grain, the model's keeps them
+    Image img;
+    img.width = img.height = 512;
+    img.rgba.assign(static_cast<usize>(512) * 512 * 4, 255);
+    for (usize y = 0; y < 512; ++y)
+        for (usize x = 0; x < 512; ++x) {
+            u8* p = &img.rgba[(y * 512 + x) * 4];
+            p[0] = p[1] = p[2] = y % 11 < 2 ? 40 : 150;
+        }
+    const auto depth = [](const Image& r) {  // of the middle column's heights
+        int lo = 255, hi = 0;
+        for (usize y = 200; y < 300; ++y) {
+            const int v = r.rgba[(y * r.width + 256) * 4 + 3];
+            lo = std::min(lo, v), hi = std::max(hi, v);
+        }
+        return hi - lo;
+    };
+    const int ground = depth(reliefMap(img)), model = depth(reliefMap(img, kReliefDim, true));
+    CHECK(model > 80);
+    CHECK(model > ground);
 }

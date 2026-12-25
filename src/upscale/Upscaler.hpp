@@ -123,7 +123,7 @@ struct Job {
     bool reliefOnly = false;  // the owner has the picture already: only its relief, and only when the picture is kept
 };
 // Bump when the relief is made another way: the kept ones are made again from the kept pictures.
-inline constexpr u64 kReliefVersion = 1;
+inline constexpr u64 kReliefVersion = 2;  // 2: models' finer
 inline u64 reliefKey(u64 key) {
     return texcache::keyOf('Y', reinterpret_cast<const u8*>(&key), sizeof key, kReliefVersion);
 }

@@ -47,11 +47,14 @@ public:
                       bgfx::TextureHandle emblemTex = BGFX_INVALID_HANDLE);
 
 private:
+    struct Mesh;
+    void bindRelief(const Mesh& m) const;  // s_nrm + u_nrmParams: the cloth's folds, by the Normals setting
     struct Mesh {
         bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;
         bgfx::IndexBufferHandle ibh = BGFX_INVALID_HANDLE;
         u32 idxCount = 0;
         bgfx::TextureHandle tex = BGFX_INVALID_HANDLE;  // owned via ownedTex_
+        bgfx::TextureHandle nrm = BGFX_INVALID_HANDLE;  // its relief (reliefMap), owned the same way
         bool emblem = false;  // this mesh is the guild-flag cloth (gr2 texture name "emblem")
         // --- skeletal animation (#71): CPU-side skinning source, kept so the mesh can be re-posed ---
         bool skinned = false;                 // has per-vertex bone weights (else rigid/static)

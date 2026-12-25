@@ -242,7 +242,7 @@ private:
     // the fountains' mirror: the water's program and its uniforms (only on a map that has one)
     bgfx::ProgramHandle pondProgram_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle pondRefl_ = BGFX_INVALID_HANDLE, pondFade_ = BGFX_INVALID_HANDLE, pondParams_ = BGFX_INVALID_HANDLE,
-                        pondSky_ = BGFX_INVALID_HANDLE, pondRipple_ = BGFX_INVALID_HANDLE;
+                        pondSky_ = BGFX_INVALID_HANDLE, pondRipple_ = BGFX_INVALID_HANDLE, pondFoam_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;  // u_fade.x: per-draw alpha (camera-occlude fade)
     bgfx::TextureHandle white_ = BGFX_INVALID_HANDLE;
     // Normal mapping (#107): a second sampler + the RSW-sun lighting uniforms.

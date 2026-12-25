@@ -7,6 +7,7 @@
 
 #include "formats/Gnd.hpp"
 #include "microtest.hpp"
+#include "world/WaterShore.hpp"
 
 using namespace uaro;
 
@@ -32,8 +33,8 @@ void pname(std::vector<u8>& v, const std::string& s, int len) {
 }
 
 // 1x1 GND v1.7 with one texture, one full-quad surface, one cube with a top tile.
-// `rising`: a second cell beside it that climbs one unit.
-std::vector<u8> makeGnd(bool rising = false) {
+// `rising`: a second cell beside it that climbs one unit (`step`: stands one unit higher, level).
+std::vector<u8> makeGnd(bool rising = false, bool step = false) {
     std::vector<u8> b{'G', 'R', 'G', 'N'};
     pu8(b, 1); pu8(b, 7);          // version 1.7
     pu32(b, rising ? 2 : 1); pu32(b, 1);  // width, height
@@ -54,7 +55,7 @@ std::vector<u8> makeGnd(bool rising = false) {
     pf32(b, 0); pf32(b, 0); pf32(b, 0); pf32(b, 0);
     pi32(b, 0); pi32(b, -1); pi32(b, -1);
     if (rising) {
-        pf32(b, 0); pf32(b, -10); pf32(b, 0); pf32(b, -10);  // heights grow downward
+        pf32(b, step ? -10.0f : 0.0f); pf32(b, -10); pf32(b, step ? -10.0f : 0.0f); pf32(b, -10);  // heights grow downward
         pi32(b, 0); pi32(b, -1); pi32(b, -1);
     }
     return b;
@@ -128,4 +129,31 @@ TEST_CASE(groundmesh_normals_smoothed_over_cells) {
     CHECK_EQ(shared, 4);
     CHECK_EQ(own, 4);
     CHECK(upright > 0);
+}
+
+TEST_CASE(watershore_depth_slope_and_walls) {
+    // two cells: the first level at height 0, the second climbing 10 units (1 cell) from its left to its right side
+    auto gnd = Gnd::parse(makeGnd(true));
+    CHECK(gnd.has_value());
+    if (!gnd) return;
+    // the water stands half a cell up the slope (up is -h)
+    const auto s = waterShore(*gnd, -5.0f);
+    CHECK_EQ(s.size(), 2u);
+    CHECK_NEAR(s[0].depth[0], 0.5, 1e-5);
+    CHECK_NEAR(s[1].depth[0], 0.5, 1e-5);
+    CHECK_NEAR(s[1].depth[1], -0.5, 1e-5);
+    CHECK_NEAR(s[0].slope[0], 0.0, 1e-5);  // away from the slope: a level floor, no shore near
+    CHECK_NEAR(s[0].slope[1], 1.0, 1e-5);  // the corner both share has the slope's
+    CHECK_NEAR(s[1].slope[0], 1.0, 1e-5);
+    CHECK(!s[0].wallRight && !s[0].wallLeft && !s[1].wallRight);  // it rises gently: no wall
+
+    // a step of one cell between two level cells is a canal's wall, seen from the water's side only
+    auto stepped = Gnd::parse(makeGnd(true, true));
+    CHECK(stepped.has_value());
+    if (!stepped) return;
+    const auto t = waterShore(*stepped, -5.0f);
+    CHECK(t[0].wallRight);
+    CHECK(!t[0].wallLeft && !t[0].wallNear && !t[0].wallFar);
+    CHECK(!t[1].wallLeft);
+    CHECK_NEAR(t[0].slope[1], 0.0, 1e-5);
 }

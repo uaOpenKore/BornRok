@@ -17,6 +17,7 @@
 #include "upscale/Upscaler.hpp"
 #include "render/Shader.hpp"
 #include "world/MapData.hpp"
+#include "world/WaterShore.hpp"
 
 #include "formats/ImageIO.hpp"
 
@@ -25,8 +26,21 @@ namespace uaro {
 namespace {
 struct WVertex {
     f32 x, y, z, u, v;
-    u32 abgr;
+    f32 depth, slope;  // of the ground under it (WaterShore.hpp)
+    u32 sides;         // distances to the cell's sides x, x + 1, y, y + 1 with a wall, 255 = none: a byte each
 };
+constexpr f32 kOpenDepth = 3.0f;  // the strips to the horizon and the walls between maps: open water, no shore
+constexpr u32 kNoSides = 0xffffffffu;
+
+bgfx::VertexLayout waterLayout() {
+    bgfx::VertexLayout layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord0, 4, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .end();
+    return layout;
+}
 constexpr float kWaterAlpha = 0.55f;  // surface translucency
 // 워터 (water texture folder), EUC-KR.
 const char* const kWaterDir = "data/texture/\xbf\xf6\xc5\xcd/";
@@ -105,6 +119,7 @@ std::shared_ptr<WaterRenderer::Mesh> WaterRenderer::buildMesh(const MapData& map
     const float threshold = level - map.rsw.water().waveHeight;  // corner above this => underwater
     auto urepeat = [](u32 a) { return static_cast<float>(a % 5) / 5.0f; };  // texture tiles every 5 cells
     auto out = std::make_shared<Mesh>();
+    const std::vector<WaterShoreCell> shore = waterShore(map.gnd, level);
     std::vector<WVertex> verts;
     std::vector<u32> idx;
     // Diagnostics (S.: canal water not appearing) -- the GND height range vs the water level tells us
@@ -137,10 +152,17 @@ std::shared_ptr<WaterRenderer::Mesh> WaterRenderer::buildMesh(const MapData& map
             float v1 = urepeat(y + 1);
             if (v1 == 0.0f) v1 = 1.0f;
             const u32 b = static_cast<u32>(verts.size());
-            verts.push_back({x0, waterY, z0, u0, v0, 0xffffffffu});
-            verts.push_back({x1, waterY, z0, u1, v0, 0xffffffffu});
-            verts.push_back({x1, waterY, z1, u1, v1, 0xffffffffu});
-            verts.push_back({x0, waterY, z1, u0, v1, 0xffffffffu});
+            const WaterShoreCell& sc = shore[x + y * W];
+            const auto vert = [&](float px, float pz, float pu, float pv, usize k) {  // k = the ground cell's corner
+                const bool right = (k & 1) != 0, far = (k & 2) != 0;
+                const u32 sides = (sc.wallLeft && !right ? 0u : 0xffu) | (sc.wallRight && right ? 0u : 0xff00u) |
+                                  (sc.wallNear && !far ? 0u : 0xff0000u) | (sc.wallFar && far ? 0u : 0xff000000u);
+                verts.push_back({px, waterY, pz, pu, pv, sc.depth[k], sc.slope[k], sides});
+            };
+            vert(x0, z0, u0, v0, 0);
+            vert(x1, z0, u1, v0, 1);
+            vert(x1, z1, u1, v1, 3);
+            vert(x0, z1, u0, v1, 2);
             idx.push_back(b + 0); idx.push_back(b + 1); idx.push_back(b + 2);
             idx.push_back(b + 0); idx.push_back(b + 2); idx.push_back(b + 3);
         }
@@ -174,10 +196,10 @@ std::shared_ptr<WaterRenderer::Mesh> WaterRenderer::buildMesh(const MapData& map
             out->stripDefs.push_back({cx0, cx1, cz0, cz1, cur});
             const float wx0 = static_cast<float>(W) - cx0, wx1 = static_cast<float>(W) - cx1;
             const u32 b = static_cast<u32>(verts.size());
-            verts.push_back({wx0, waterY, cz0, cx0 / 5.0f, cz0 / 5.0f, 0xffffffffu});
-            verts.push_back({wx1, waterY, cz0, cx1 / 5.0f, cz0 / 5.0f, 0xffffffffu});
-            verts.push_back({wx1, waterY, cz1, cx1 / 5.0f, cz1 / 5.0f, 0xffffffffu});
-            verts.push_back({wx0, waterY, cz1, cx0 / 5.0f, cz1 / 5.0f, 0xffffffffu});
+            verts.push_back({wx0, waterY, cz0, cx0 / 5.0f, cz0 / 5.0f, kOpenDepth, 0.0f, kNoSides});
+            verts.push_back({wx1, waterY, cz0, cx1 / 5.0f, cz0 / 5.0f, kOpenDepth, 0.0f, kNoSides});
+            verts.push_back({wx1, waterY, cz1, cx1 / 5.0f, cz1 / 5.0f, kOpenDepth, 0.0f, kNoSides});
+            verts.push_back({wx0, waterY, cz1, cx0 / 5.0f, cz1 / 5.0f, kOpenDepth, 0.0f, kNoSides});
             std::vector<u32>& gi = groupIdx(cur);
             gi.push_back(b + 0); gi.push_back(b + 1); gi.push_back(b + 2);
             gi.push_back(b + 0); gi.push_back(b + 2); gi.push_back(b + 3);
@@ -303,6 +325,13 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     std::vector<u32> idx = std::move(mesh->idx);
     const usize nVerts = mesh->vb.size() / sizeof(WVertex);
     lap("program+mesh");
+    // the sun and its light, for the glints and the foam (as MapRenderer's ground gets them)
+    const RswLight& light = map.rsw.light();
+    const float lon = radians(static_cast<float>(light.longitude)), lat = radians(static_cast<float>(light.latitude));
+    sun_ = {std::cos(lat) * std::sin(lon), std::cos(lon), std::sin(lat) * std::sin(lon),
+            std::clamp(std::max({light.diffuse[0], light.diffuse[1], light.diffuse[2]}), 0.0f, 1.0f)};
+    for (usize i = 0; i < 3; ++i)
+        foam_[i] = std::clamp(0.15f + std::min(light.ambient[i], 0.55f) + 0.55f * light.diffuse[i], 0.0f, 1.0f);
     animSpeed_ = map.rsw.water().animSpeed > 0 ? map.rsw.water().animSpeed : 3;
     const int type = std::clamp(map.rsw.water().type, 0, 7);
 
@@ -346,14 +375,11 @@ bool WaterRenderer::load(Application& app, const MapData& map, std::vector<Image
     reflParams_ = bgfx::createUniform("u_waterRefl", bgfx::UniformType::Vec4);  // mode, reflectivity, flipY, ripple
     sky_ = bgfx::createUniform("u_waterSky", bgfx::UniformType::Vec4);          // sky/ambient reflection colour
     rippleAnim_ = bgfx::createUniform("u_waterRipple", bgfx::UniformType::Vec4);  // surface ripple (#waterripples)
+    sunUniform_ = bgfx::createUniform("u_waterSun", bgfx::UniformType::Vec4);
+    foamUniform_ = bgfx::createUniform("u_waterFoam", bgfx::UniformType::Vec4);
 
     // Upload the per-cell water mesh built above (only the underwater cells).
-    bgfx::VertexLayout layout;
-    layout.begin()
-        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-        .end();
+    const bgfx::VertexLayout layout = waterLayout();
     vbh_ = bgfx::createVertexBuffer(
         takeMemory(std::move(mesh->vb)), layout);
     ibh_ = bgfx::createIndexBuffer(
@@ -443,6 +469,10 @@ void WaterRenderer::destroy() {
     if (bgfx::isValid(reflParams_)) bgfx::destroy(reflParams_);
     if (bgfx::isValid(sky_)) bgfx::destroy(sky_);
     if (bgfx::isValid(rippleAnim_)) bgfx::destroy(rippleAnim_);
+    if (bgfx::isValid(sunUniform_)) bgfx::destroy(sunUniform_);
+    if (bgfx::isValid(foamUniform_)) bgfx::destroy(foamUniform_);
+    sunUniform_ = BGFX_INVALID_HANDLE;
+    foamUniform_ = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(program_)) release_program(program_);
     vbh_ = BGFX_INVALID_HANDLE;
     ibh_ = BGFX_INVALID_HANDLE;
@@ -499,6 +529,11 @@ void WaterRenderer::render(double time, const ReflectionParams& refl, const floa
         // Animated surface ripple (#waterripples): tiny time-driven UV wobble; 0 when the toggle is off.
         const float rip[4] = {g_waterRipples ? 0.013f : 0.0f, static_cast<float>(time), 0.0f, 0.0f};
         bgfx::setUniform(rippleAnim_, rip);
+        // the shore, its foam and the glints (S. 25.12): with the reflections, none on lava (types 4 and 6)
+        const bool lively = refl.mode >= 1 && type_ != 4 && type_ != 6;
+        const float foam[4] = {foam_[0], foam_[1], foam_[2], lively ? 1.0f : 0.0f};
+        bgfx::setUniform(sunUniform_, sun_.data());
+        bgfx::setUniform(foamUniform_, foam);
     } else {
         const float bias[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // sprite3d fallback: flat plane -> no depth bias
         bgfx::setUniform(bias_, bias);
@@ -530,8 +565,8 @@ void WaterRenderer::setWall(u8 mask, float dy) {
     const float W = static_cast<float>(w_), y0 = waterY_, y1 = waterY_ + dy;
     const float v0 = 0.0f, v1 = dy / 5.0f;
     auto quad = [&](float ax, float az, float bx, float bz, float ua, float ub) {
-        const WVertex p0{ax, y0, az, ua, v0, 0xffffffffu}, p1{bx, y0, bz, ub, v0, 0xffffffffu};
-        const WVertex p2{bx, y1, bz, ub, v1, 0xffffffffu}, p3{ax, y1, az, ua, v1, 0xffffffffu};
+        const WVertex p0{ax, y0, az, ua, v0, kOpenDepth, 0.0f, kNoSides}, p1{bx, y0, bz, ub, v0, kOpenDepth, 0.0f, kNoSides};
+        const WVertex p2{bx, y1, bz, ub, v1, kOpenDepth, 0.0f, kNoSides}, p3{ax, y1, az, ua, v1, kOpenDepth, 0.0f, kNoSides};
         v.insert(v.end(), {p0, p1, p2, p0, p2, p3});
     };
     for (int side = 0; side < 4; ++side) {
@@ -564,12 +599,7 @@ void WaterRenderer::setWall(u8 mask, float dy) {
         }
     }
     if (v.empty()) return;
-    bgfx::VertexLayout layout;
-    layout.begin()
-        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-        .end();
+    const bgfx::VertexLayout layout = waterLayout();
     wallVbh_ = bgfx::createVertexBuffer(bgfx::copy(v.data(), static_cast<u32>(v.size() * sizeof(WVertex))), layout);
     wallVerts_ = static_cast<u32>(v.size());
 }
@@ -603,19 +633,14 @@ void WaterRenderer::setStripBlocks(const std::vector<std::array<float, 4>>& rect
         }
         if (drop || s.cx1 - s.cx0 < e || s.cz1 - s.cz0 < e) continue;
         const float wx0 = W - s.cx0, wx1 = W - s.cx1;
-        const WVertex p0{wx0, y, s.cz0, s.cx0 / 5.0f, s.cz0 / 5.0f, 0xffffffffu};
-        const WVertex p1{wx1, y, s.cz0, s.cx1 / 5.0f, s.cz0 / 5.0f, 0xffffffffu};
-        const WVertex p2{wx1, y, s.cz1, s.cx1 / 5.0f, s.cz1 / 5.0f, 0xffffffffu};
-        const WVertex p3{wx0, y, s.cz1, s.cx0 / 5.0f, s.cz1 / 5.0f, 0xffffffffu};
+        const WVertex p0{wx0, y, s.cz0, s.cx0 / 5.0f, s.cz0 / 5.0f, kOpenDepth, 0.0f, kNoSides};
+        const WVertex p1{wx1, y, s.cz0, s.cx1 / 5.0f, s.cz0 / 5.0f, kOpenDepth, 0.0f, kNoSides};
+        const WVertex p2{wx1, y, s.cz1, s.cx1 / 5.0f, s.cz1 / 5.0f, kOpenDepth, 0.0f, kNoSides};
+        const WVertex p3{wx0, y, s.cz1, s.cx0 / 5.0f, s.cz1 / 5.0f, kOpenDepth, 0.0f, kNoSides};
         v.insert(v.end(), {p0, p1, p2, p0, p2, p3});
     }
     if (v.empty()) return;
-    bgfx::VertexLayout layout;
-    layout.begin()
-        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-        .end();
+    const bgfx::VertexLayout layout = waterLayout();
     stripVbh_ = bgfx::createVertexBuffer(bgfx::copy(v.data(), static_cast<u32>(v.size() * sizeof(WVertex))), layout);
     stripVerts_ = static_cast<u32>(v.size());
 }

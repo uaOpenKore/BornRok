@@ -821,6 +821,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         pondParams_ = bgfx::createUniform("u_waterRefl", bgfx::UniformType::Vec4);
         pondSky_ = bgfx::createUniform("u_waterSky", bgfx::UniformType::Vec4);
         pondRipple_ = bgfx::createUniform("u_waterRipple", bgfx::UniformType::Vec4);
+        pondFoam_ = bgfx::createUniform("u_waterFoam", bgfx::UniformType::Vec4);
         log::info("ModelRenderer: {} fountain model(s) with water to mirror in", fountains);
     }
     ready_ = true;
@@ -1306,7 +1307,7 @@ void ModelRenderer::destroy() {
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(pondProgram_)) release_program(pondProgram_);
     pondProgram_ = BGFX_INVALID_HANDLE;
-    for (bgfx::UniformHandle* u : {&pondRefl_, &pondFade_, &pondParams_, &pondSky_, &pondRipple_}) {
+    for (bgfx::UniformHandle* u : {&pondRefl_, &pondFade_, &pondParams_, &pondSky_, &pondRipple_, &pondFoam_}) {
         if (bgfx::isValid(*u)) bgfx::destroy(*u);
         *u = BGFX_INVALID_HANDLE;
     }
@@ -1644,6 +1645,8 @@ void ModelRenderer::renderPond(const Pond& p, const ReflectionParams& refl, f32 
     bgfx::setUniform(pondParams_, rp);
     bgfx::setUniform(pondSky_, sky);
     bgfx::setUniform(pondRipple_, rip);
+    const float noShore[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // a fountain's basin: no shore, no foam (the map's water leaves its own)
+    bgfx::setUniform(pondFoam_, noShore);
     bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA);
     bgfx::submit(0, pondProgram_);
 }

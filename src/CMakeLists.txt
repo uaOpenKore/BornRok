@@ -206,6 +206,7 @@ add_library(uaro::formats ALIAS client_formats)
 # ---------------------------------------------------------------------------
 add_library(client_world STATIC
   world/GroundMesh.cpp
+  world/WaterShore.cpp
   world/ModelMesh.cpp
   world/SpriteComposer.cpp
   world/Pathfind.cpp

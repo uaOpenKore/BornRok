@@ -1695,9 +1695,12 @@ void ModelRenderer::freeCuts() {
 
 void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
                            const Vec3& playerPos, double time, float forceFade, const Mat4* offset,
-                           const std::vector<u8>* hidden) const {
+                           const std::vector<u8>* hidden, const std::function<void()>& ground) const {
     (void)map;  // placements were composed at load (placed_)
-    if (!ready_ || !bgfx::isValid(program_)) return;
+    if (!ready_ || !bgfx::isValid(program_)) {
+        if (ground) ground();
+        return;
+    }
     lightDirV_[3] = swayTime(time);
     pumpCuts(time, playerPos);
     const bool xray = forceFade < 0.999f;  // Camera Lock: fade every model, not just line occluders
@@ -1767,6 +1770,70 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
     if (instOn && instFar_.size() != models_.size()) instFar_.assign(models_.size(), {});
     if (instOn && instCut_.size() != models_.size()) instCut_.assign(models_.size(), {});
+    // One placement's own draws: its batches (`body`) and its spinning parts.
+    const auto drawOne = [&](const Placed& P, const Mat4& place, f32 fadeVal, bool faded, bool noRelief, const Cut* cut,
+                             bool body) {
+        const Model& M = models_[P.mi];
+        const f32 fade[4] = {fadeVal, 0.0f, reliefX_, reliefZ_};
+        const f32 fadeGlass[4] = {fadeVal, 1.0f, reliefX_, reliefZ_};  // y: the texture's alpha counts (glass)
+        const u64 state = faded ? fadeState : opaqueState;
+        for (const Batch& b : M.batches) {
+            if (!body) break;
+            if (b.blend && !faded) {  // glass: after everything opaque (below)
+                const f32 dx = place.m[12] - camPos.x, dy = place.m[13] - camPos.y, dz = place.m[14] - camPos.z;
+                glass_.push_back({place, &b, M.vbh, M.ibh, 1.0f, dx * dx + dy * dy + dz * dz, !noRelief});
+                continue;
+            }
+            bgfx::setTransform(place.m);
+            const Cut* const carved = b.leaf ? nullptr : cut;  // the leaves of a carved tree stay in the wind
+            const f32 lightCut[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], carved ? -carved->amount : lightDirV_[3]};
+            const std::pair<u32, u32> run = carved ? carved->runs[static_cast<usize>(&b - M.batches.data())]
+                                                   : std::pair<u32, u32>{b.indexStart, b.indexCount};
+            bgfx::setVertexBuffer(0, carved ? carved->vbh : M.vbh);
+            bgfx::setIndexBuffer(carved ? carved->ibh : M.ibh, run.first, run.second);
+            bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
+            // Normal mapping (#107): bind the map + enable lighting only when the batch has one;
+            // otherwise a flat normal + hasMap=0 -> the classic unlit look is preserved exactly.
+            const bool hasNrm = !noRelief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+            bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
+            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
+            bgfx::setUniform(nrmParams_, np);
+            bgfx::setUniform(lightDir_, lightCut);
+            bgfx::setUniform(lightColor_, lightColorV_);
+            bgfx::setUniform(ambient_, ambientV_);
+            bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
+            bgfx::setState(b.blend ? fadeState : state);
+            bgfx::submit(0, program_);
+        }
+
+        // Spinning sub-parts (e.g. airship propellers): each animated node draws with its own
+        // per-frame matrix = place * basePart * animRot(time), on top of the static body above.
+        for (const AnimNode& an : M.animNodes) {
+            const Mat4 nodeMat = place * an.basePart * animRotAt(an.rotKeys, an.animLength, time);
+            for (const Batch& b : an.batches) {
+                if (b.blend && !faded) {  // see-through: with the glass, after the ground
+                    const f32 dx = nodeMat.m[12] - camPos.x, dy = nodeMat.m[13] - camPos.y, dz = nodeMat.m[14] - camPos.z;
+                    glass_.push_back({nodeMat, &b, an.vbh, an.ibh, 1.0f, dx * dx + dy * dy + dz * dz, true});
+                    continue;
+                }
+                bgfx::setTransform(nodeMat.m);
+                bgfx::setVertexBuffer(0, an.vbh);
+                bgfx::setIndexBuffer(an.ibh, b.indexStart, b.indexCount);
+                bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
+                const bool hasNrm = bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+                bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
+                const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
+                bgfx::setUniform(nrmParams_, np);
+                bgfx::setUniform(lightDir_, lightDirV_);
+                bgfx::setUniform(lightColor_, lightColorV_);
+                bgfx::setUniform(ambient_, ambientV_);
+                bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
+                bgfx::setState(b.blend ? fadeState : state);
+                bgfx::submit(0, program_);
+            }
+        }
+    };
+    seeThrough_.clear();
     for (usize pi = 0; pi < placed_.size(); ++pi) {
         const Placed& P = placed_[pi];
         if (hidden && pi < hidden->size() && (*hidden)[pi]) continue;  // a seam copy of the current map's model
@@ -1823,9 +1890,6 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         // x-ray fades every model; otherwise only the line occluders fade.
         const f32 fadeVal = xray ? forceFade : (occludes ? kFadeAlpha : 1.0f);
         P.shown = fadeVal;
-        const f32 fade[4] = {fadeVal, 0.0f, reliefX_, reliefZ_};
-        const f32 fadeGlass[4] = {fadeVal, 1.0f, reliefX_, reliefZ_};  // y: the texture's alpha counts (glass)
-        const u64 state = (xray || occludes) ? fadeState : opaqueState;
 
         // Past 200 cells of the player no relief (S. 17.12: «нормали дальше 200 клеток не нужны»)
         const f32 rx = place0.m[12] - playerPos.x, rz = place0.m[14] - playerPos.z;
@@ -1835,62 +1899,19 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             const f32 cdx = P.center.x - playerPos.x, cdz = P.center.z - playerPos.z, reach = kCutFar + P.radius;
             if (cdx * cdx + cdz * cdz < reach * reach) cut = &cuts_[P.mi];
         }
-        // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn below)
-        if (instOn && !xray && !occludes) {
+        // What fades is blended: after everything opaque and the ground (below).
+        if (xray || occludes) {
+            seeThrough_.push_back({&P, place, fadeVal, noRelief, cut});
+            continue;
+        }
+        // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn here)
+        if (instOn) {
             auto& sc = cut ? instCut_ : noRelief ? instFar_ : instScratch_;
             auto& used = cut ? instCutUsed_ : noRelief ? instFarUsed_ : instUsed_;
             if (sc[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
             sc[P.mi].push_back(place);
-        } else
-        for (const Batch& b : M.batches) {
-            if (b.blend && !xray && !occludes) {  // glass: after everything opaque (below)
-                const f32 dx = place.m[12] - camPos.x, dy = place.m[13] - camPos.y, dz = place.m[14] - camPos.z;
-                glass_.push_back({place, &b, M.vbh, M.ibh, 1.0f, dx * dx + dy * dy + dz * dz, !noRelief});
-                continue;
-            }
-            bgfx::setTransform(place.m);
-            const Cut* const carved = b.leaf ? nullptr : cut;  // the leaves of a carved tree stay in the wind
-            const f32 lightCut[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], carved ? -carved->amount : lightDirV_[3]};
-            const std::pair<u32, u32> run = carved ? carved->runs[static_cast<usize>(&b - M.batches.data())]
-                                                   : std::pair<u32, u32>{b.indexStart, b.indexCount};
-            bgfx::setVertexBuffer(0, carved ? carved->vbh : M.vbh);
-            bgfx::setIndexBuffer(carved ? carved->ibh : M.ibh, run.first, run.second);
-            bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
-            // Normal mapping (#107): bind the map + enable lighting only when the batch has one;
-            // otherwise a flat normal + hasMap=0 -> the classic unlit look is preserved exactly.
-            const bool hasNrm = !noRelief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
-            bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
-            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss()};
-            bgfx::setUniform(nrmParams_, np);
-            bgfx::setUniform(lightDir_, lightCut);
-            bgfx::setUniform(lightColor_, lightColorV_);
-            bgfx::setUniform(ambient_, ambientV_);
-            bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
-            bgfx::setState(b.blend ? fadeState : state);
-            bgfx::submit(0, program_);
         }
-
-        // Spinning sub-parts (e.g. airship propellers): each animated node draws with its own
-        // per-frame matrix = place * basePart * animRot(time), on top of the static body above.
-        for (const AnimNode& an : M.animNodes) {
-            const Mat4 nodeMat = place * an.basePart * animRotAt(an.rotKeys, an.animLength, time);
-            for (const Batch& b : an.batches) {
-                bgfx::setTransform(nodeMat.m);
-                bgfx::setVertexBuffer(0, an.vbh);
-                bgfx::setIndexBuffer(an.ibh, b.indexStart, b.indexCount);
-                bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
-                const bool hasNrm = bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
-                bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
-                const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss()};
-                bgfx::setUniform(nrmParams_, np);
-                bgfx::setUniform(lightDir_, lightDirV_);
-                bgfx::setUniform(lightColor_, lightColorV_);
-                bgfx::setUniform(ambient_, ambientV_);
-                bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
-                bgfx::setState(b.blend ? fadeState : state);
-                bgfx::submit(0, program_);
-            }
-        }
+        drawOne(P, place, 1.0f, false, noRelief, cut, !instOn);
     }
     if (instOn) {
         glassDefer_ = true;
@@ -1899,13 +1920,18 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         flushInstanced(0, opaqueState, false, instFar_, instFarUsed_);
         glassDefer_ = false;
     }
+    // The ground after the houses that hide it (S. 26.12): its relief is the dearest pixel there is, and in a town or a
+    // wood up to half of it was painted over.
+    if (ground) ground();
+    for (const SeeThrough& f : seeThrough_) drawOne(*f.p, f.place, f.fade, true, f.noRelief, f.cut, true);
+    seeThrough_.clear();
     // The glass (S. 20.12, yuno_in03 museum cases): over everything opaque, farthest first, blended by the texture's
     // alpha, depth-tested but not written (what stands behind another pane still shows through it).
     std::sort(glass_.begin(), glass_.end(), [](const Glass& a, const Glass& b) { return a.d2 > b.d2; });
     for (const Glass& g : glass_) {
         const Batch& b = *g.b;
         const bool hasNrm = g.relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
-        const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss()};
+        const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
         const f32 fg[4] = {g.fade, 1.0f, reliefX_, reliefZ_};
         bgfx::setTransform(g.m.m);
         bgfx::setVertexBuffer(0, g.vbh);
@@ -1949,7 +1975,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
             const Cut* c = cut && !b.leaf ? &cuts_[mi] : nullptr;
             const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], c ? -c->amount : lightDirV_[3]};
             const bool hasNrm = relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
-            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, relief ? g_normalsFactor : 0.0f, surfaceDepth(true), surfaceGloss()};
+            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, relief ? g_normalsFactor : 0.0f, surfaceDepth(true), surfaceGloss(true)};
             for (u32 k = 0; k < (inst ? 1u : n); ++k) {
                 if (inst) bgfx::setInstanceDataBuffer(&idb);
                 else bgfx::setTransform(mats[k].m);

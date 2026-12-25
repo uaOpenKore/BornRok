@@ -27,7 +27,8 @@ inline bool g_surfaceDepth = false;
 inline bool g_carvedWalls = false;
 inline bool g_surfaceGloss = false;
 inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.07f : 0.12f; }
-inline float surfaceGloss() { return g_surfaceGloss ? 1.0f : 0.0f; }
+// The ground's weaker (S. 26.12: the glint on the paving «ярковат ... чуток послабить»).
+inline float surfaceGloss(bool model) { return !g_surfaceGloss ? 0.0f : model ? 1.0f : 0.65f; }
 
 // Grass (#grass, Settings -> Video). g_grassEnabled toggles the ground-grass billboards; the Normals
 // level drives their HEIGHT as a fraction of character height (S.: x1 = 20%, x1.5 = 30%, x2 = 40%).

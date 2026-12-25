@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <bgfx/bgfx.h>
 
 #include <atomic>
@@ -72,9 +73,10 @@ public:
     // forceFade < 1 fades EVERY model to that opacity (Camera Lock x-ray), instead of only the
     // placements crossing the camera->player line. (#104)
     // view/proj = the main camera (view 0): placements outside its frustum are skipped.
+    // ground: draws the map's ground; called once, after the opaque models and before the see-through ones.
     void render(const MapData& map, const Mat4& view, const Mat4& proj, const Vec3& camPos,
                 const Vec3& playerPos, double time, float forceFade = 1.0f, const Mat4* offset = nullptr,
-                const std::vector<u8>* hidden = nullptr) const;
+                const std::vector<u8>* hidden = nullptr, const std::function<void()>& ground = {}) const;
     // Seamless warps' seam test (world/NeighborGround): each drawable placement's file, middle, long way and size
     // in this map's world, moved by `offset` (parallel to the `hidden` mask render() takes).
     std::vector<SeamModel> seamModels(const MapData& map, const Mat4& offset) const;
@@ -310,6 +312,15 @@ private:
         bool relief = true;
     };
     mutable std::vector<Glass> glass_;
+    // This frame's fading placements: drawn after everything opaque and the ground.
+    struct SeeThrough {
+        const Placed* p = nullptr;
+        Mat4 place;
+        f32 fade = 1.0f;
+        bool noRelief = false;
+        const Cut* cut = nullptr;
+    };
+    mutable std::vector<SeeThrough> seeThrough_;
     mutable Vec3 glassCam_{};      // this frame's camera (the glass order)
     mutable f32 reliefX_ = 0.0f, reliefZ_ = 0.0f;  // the player, for the shader: relief 50 cells round
     mutable bool glassDefer_ = false;  // flushInstanced leaves the glass to render() (not in the water mirror)

@@ -12438,7 +12438,8 @@ float GameScene::standbyFreeScore(const std::string& srv, const StandbyMap& sm) 
 // The neighbours beside us, drawn whole unless the GPU is overloaded: then their models' threshold narrows, and then
 // their parts go one at a time -- models, then ground, then water, then grass -- each first on the ones furthest by the graph (a side touching only on the world
 // map), then the diagonals, then the portal ones, the farthest first among the same kind (S. 21.12). One more step
-// every 0.5 s while the game's own GPU time is over 30 ms (below ~33 fps on vsync), one back every 2 s under 22 ms.
+// every 0.5 s while the game's own GPU time is over 30 ms (below ~33 fps on vsync), one back every 2 s under 22 ms; the
+// models' threshold already over 16 ms, where a 60 Hz frame is missed, and back under 12 (S. 26.12).
 void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& proj, const Vec3& eye,
                                const Vec3& fadeTarget) {
     std::vector<const StandbyMap*> order;
@@ -12467,10 +12468,12 @@ void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& p
     const int maxShed = kFarSteps + 4 * n;
     nbShed_ = std::min(nbShed_, maxShed);
     if (gpuMs >= 0.0f && time_ >= nbShedT_ && !app.input().minimized) {
-        if (gpuMs > 30.0f && nbShed_ < maxShed) {
+        const bool more = gpuMs > (nbShed_ < kFarSteps ? 16.0f : 30.0f);
+        const bool less = gpuMs < (nbShed_ <= kFarSteps ? 12.0f : 22.0f);
+        if (more && nbShed_ < maxShed) {
             ++nbShed_;
             nbShedT_ = time_ + 0.5;
-        } else if (gpuMs < 22.0f && nbShed_ > 0) {
+        } else if (less && nbShed_ > 0) {
             --nbShed_;
             nbShedT_ = time_ + 2.0;
         }

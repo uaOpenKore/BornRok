@@ -7,10 +7,17 @@
 #else
 #	define HAS_RELIEF 1
 
-float reliefHeight(vec2 _uv, float _len)
+// The mip of the relief map for a pixel `_len` wide in the texture, the same whatever the angle.
+float reliefLod(float _len)
 {
-    // the same mip whatever the angle: `_len` = the size of a pixel in the texture
-    return texture2DGrad(s_nrm, _uv, vec2(_len, 0.0), vec2(0.0, _len)).a;
+    vec2 size = vec2(textureSize(s_nrm, 0));
+    return log2(max(_len * max(size.x, size.y), 1.0e-6));
+}
+
+// By the mip itself, not by gradients: the same texel, with less for the card to work out.
+float reliefHeight(vec2 _uv, float _lod)
+{
+    return texture2DLod(s_nrm, _uv, _lod).a;
 }
 
 // The normal map's axes: along the picture's u and v as it lies on the surface. A tangent and its cross product do not
@@ -56,16 +63,16 @@ vec2 reliefShift(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, ve
     float slide = length(full) / pix;  // top to bottom, in pixels of the screen
     if (slide < 1.0)
         return vec2(0.0, 0.0);  // too far away to be seen
-    float len = max(pix * 1.5, 0.004);  // finer than this is paint, not relief
-    float mean = reliefHeight(_uv, 0.25);  // a hand-made map without a height (a = 1 all over) stays flat
+    float lod = reliefLod(max(pix * 1.5, 0.004));  // finer than this is paint, not relief
+    float mean = reliefHeight(_uv, reliefLod(0.25));  // a hand-made map without a height (a = 1 all over) stays flat
     float stepH = 1.0 / clamp(ceil(slide), 3.0, 12.0);  // no step finer than a pixel (S.'s log 25.12: 12 always cost 3-4 ms)
     float ray = 1.0, t = 0.0;
-    float h = clamp(0.5 + reliefHeight(_uv - full * 0.5, len) - mean, 0.0, 1.0);
+    float h = clamp(0.5 + reliefHeight(_uv - full * 0.5, lod) - mean, 0.0, 1.0);
     for (int i = 0; i < 12; ++i)
     {
         float prevRay = ray, prevH = h;
         ray -= stepH;
-        h = clamp(0.5 + reliefHeight(_uv + full * (0.5 - ray), len) - mean, 0.0, 1.0);
+        h = clamp(0.5 + reliefHeight(_uv + full * (0.5 - ray), lod) - mean, 0.0, 1.0);
         if (h >= ray)
         {
             // between the last two steps, where the ray meets the line through both heights
@@ -109,13 +116,14 @@ float reliefShade(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, v
     if (seen <= 0.0)
         return 1.0;
     float len = max(pix, 0.002);
-    float h = reliefHeight(_uv, len), over = 0.0;
+    float lod = reliefLod(len);
+    float h = reliefHeight(_uv, lod), over = 0.0;
     for (int i = 1; i <= 4; ++i)
     {
         float t = float(i) * 0.25;
-        over = max(over, reliefHeight(_uv + way * t, len) - h - 0.5 * t);
+        over = max(over, reliefHeight(_uv + way * t, lod) - h - 0.5 * t);
     }
-    float rim = h - reliefHeight(_uv, max(len * 4.0, 0.03));
+    float rim = h - reliefHeight(_uv, reliefLod(max(len * 4.0, 0.03)));
     return mix(1.0, (1.0 - 0.6 * smoothstep(0.02, 0.25, over)) * clamp(1.0 + 1.4 * rim, 0.65, 1.2), seen);
 }
 

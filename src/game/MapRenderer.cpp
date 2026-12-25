@@ -1444,7 +1444,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
             nrm = normalTextures_[b.textureId];
         if (far) nrm = flatNrm_;
         const float nrmParams[4] = {(nrm.idx != flatNrm_.idx && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
-                                    g_normalsFactor, surfaceDepth(false), surfaceGloss()};
+                                    g_normalsFactor, surfaceDepth(false), surfaceGloss(false)};
         bgfx::setTexture(2, nrmSampler_, nrm, wFlags);
         bgfx::setUniform(mapDim_, mapDim);
         bgfx::setUniform(ambient_, amb);
@@ -1501,56 +1501,59 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
     // feet-occlusion test driving the x-ray stays stable (a non-Z fade flips visible<->occluded every
     // frame -> flicker). Opaque otherwise. (#104)
     const bool xray = worldFade < 0.999f;
+    // Drawn after the opaque models (below): LEQUAL, so where a model's floor lies in the ground's plane the ground still wins.
     const u64 state = xray ? (BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS |
                               BGFX_STATE_BLEND_ALPHA)
                            : (BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
-                              BGFX_STATE_DEPTH_TEST_LESS);  // no culling for now
+                              BGFX_STATE_DEPTH_TEST_LEQUAL);  // no culling for now
     const float fadeVec[4] = {xray ? worldFade : 1.0f, 0.0f, playerPos.x, playerPos.z};
     const Frustum fr = Frustum::fromViewProj(proj * view);  // blocks of ground outside the camera are skipped
-    for (const auto& b : map_.ground.batches) {
-        if (!fr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;
-        bgfx::TextureHandle tex = white_;
-        if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
-            bgfx::isValid(textures_[b.textureId]))
-            tex = textures_[b.textureId];
+    const auto drawGround = [&] {
+        for (const auto& b : map_.ground.batches) {
+            if (!fr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;
+            bgfx::TextureHandle tex = white_;
+            if (b.textureId >= 0 && static_cast<usize>(b.textureId) < textures_.size() &&
+                bgfx::isValid(textures_[b.textureId]))
+                tex = textures_[b.textureId];
 
-        bgfx::setVertexBuffer(0, vbh_);
-        bgfx::setIndexBuffer(ibh_, b.indexStart, b.indexCount);
-        // World texture filter from Setup Video (#104): 0=point (crisp), else linear. Keep the clamp.
-        const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
-                           (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
-        // Slot-2 normal map (#107): the tile's <name>_n.png if present, else flatNrm_ (no relief).
-        // s_nrm must always be bound (DX11 requires every declared sampler set) — hasNrm gates the
-        // shader's lighting branch so the flat fallback is a no-op.
-        bgfx::TextureHandle nrm = flatNrm_;
-        bool hasNrm = false;
-        if (b.textureId >= 0 && static_cast<usize>(b.textureId) < normalTextures_.size() &&
-            bgfx::isValid(normalTextures_[b.textureId]) &&
-            normalTextures_[b.textureId].idx != flatNrm_.idx &&
-            std::hypot(b.cx - playerPos.x, b.cz - playerPos.z) - b.radius <= kNoReliefFar) {  // none past 200 cells (S.)
-            nrm = normalTextures_[b.textureId];
-            hasNrm = true;
+            bgfx::setVertexBuffer(0, vbh_);
+            bgfx::setIndexBuffer(ibh_, b.indexStart, b.indexCount);
+            // World texture filter from Setup Video (#104): 0=point (crisp), else linear. Keep the clamp.
+            const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
+                               (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
+            // Slot-2 normal map (#107): the tile's <name>_n.png if present, else flatNrm_ (no relief).
+            // s_nrm must always be bound (DX11 requires every declared sampler set) — hasNrm gates the
+            // shader's lighting branch so the flat fallback is a no-op.
+            bgfx::TextureHandle nrm = flatNrm_;
+            bool hasNrm = false;
+            if (b.textureId >= 0 && static_cast<usize>(b.textureId) < normalTextures_.size() &&
+                bgfx::isValid(normalTextures_[b.textureId]) &&
+                normalTextures_[b.textureId].idx != flatNrm_.idx &&
+                std::hypot(b.cx - playerPos.x, b.cz - playerPos.z) - b.radius <= kNoReliefFar) {  // none past 200 cells (S.)
+                nrm = normalTextures_[b.textureId];
+                hasNrm = true;
+            }
+            const float nrmParams[4] = {(hasNrm && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
+                                        g_normalsFactor, surfaceDepth(false), surfaceGloss(false)};  // y = live bump strength (Normals toggle)
+
+            bgfx::setTexture(0, sampler_, tex, wFlags);
+            bgfx::setTexture(1, lightmapSampler_, lightmap_);
+            bgfx::setTexture(2, nrmSampler_, nrm, wFlags);
+            bgfx::setUniform(mapDim_, mapDim);
+            bgfx::setUniform(ambient_, amb);
+            bgfx::setUniform(diffuse_, dif);
+            bgfx::setUniform(fade_, fadeVec);
+            bgfx::setUniform(nrmParams_, nrmParams);
+            bgfx::setUniform(lightDir_, ldir);
+            const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // no below-water clip in the normal pass (#water)
+            bgfx::setUniform(clip_, clipOff);
+            bgfx::setState(state);
+            bgfx::submit(0, program_);
         }
-        const float nrmParams[4] = {(hasNrm && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
-                                    g_normalsFactor, surfaceDepth(false), surfaceGloss()};  // y = live bump strength (Normals toggle)
-
-        bgfx::setTexture(0, sampler_, tex, wFlags);
-        bgfx::setTexture(1, lightmapSampler_, lightmap_);
-        bgfx::setTexture(2, nrmSampler_, nrm, wFlags);
-        bgfx::setUniform(mapDim_, mapDim);
-        bgfx::setUniform(ambient_, amb);
-        bgfx::setUniform(diffuse_, dif);
-        bgfx::setUniform(fade_, fadeVec);
-        bgfx::setUniform(nrmParams_, nrmParams);
-        bgfx::setUniform(lightDir_, ldir);
-        const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // no below-water clip in the normal pass (#water)
-        bgfx::setUniform(clip_, clipOff);
-        bgfx::setState(state);
-        bgfx::submit(0, program_);
-    }
+    };
 
     models_.render(map_, view, proj, camPos, playerPos, time, worldFade, nullptr,
-                   ownHidden_.empty() ? nullptr : &ownHidden_);  // RSM objects (faded too in x-ray; time spins animated nodes)
+                   ownHidden_.empty() ? nullptr : &ownHidden_, drawGround);  // RSM objects (faded too in x-ray; time spins animated nodes)
     grass_.render(time, playerPos.x, playerPos.z, nullptr, &fr);  // ground-grass (#grass); LOD radius + camera culled
 
     // Planar water reflection pass (#water): re-render the terrain from the mirror camera into the

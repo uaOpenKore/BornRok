@@ -518,7 +518,7 @@ const Gr2Animation* Gr2Models::clipFor(Application& app, const std::string& mode
 
 void Gr2Models::bindRelief(const Mesh& m) const {
     const bool on = bgfx::isValid(m.nrm) && g_normalsFactor > 0.001f;
-    const f32 np[4] = {on ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss()};
+    const f32 np[4] = {on ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
     bgfx::setTexture(1, nrmSampler_, on ? m.nrm : flatNrm_);
     bgfx::setUniform(nrmParams_, np);
 }

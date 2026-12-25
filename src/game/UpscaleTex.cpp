@@ -44,7 +44,8 @@ std::vector<u8> mipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
     return out;
 }
 
-void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio, u64 src) {
+void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, std::vector<u8>* owned, u16 w, u16 hgt, u8 mode, int prio,
+           u64 src) {
     // too small to gain anything (1x1 placeholders, tiny glyph-like bits)
     if (w < 8 || hgt < 8 || static_cast<u32>(w) * hgt < 256) return;
     const bgfx::Caps* caps = bgfx::getCaps();
@@ -63,7 +64,8 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 
     const u8 bcf = (w % 2) == 0 && (hgt % 2) == 0 ? upscale::g_upFmt.load() : u8(0);  // x2 / x4: whole 4x4 blocks
     const bool bc7 = bcf != 0;
     const bool mips = (mode & texup::kModeMips) != 0;
-    j.key = texcache::keyOf('T', px, n, w | (u64(hgt) << 16) | (u64(mk) << 40) | (u64(bcf) << 56));
+    j.keyKind = 'T';  // the key itself: on the cache thread
+    j.keyVariant = w | (u64(hgt) << 16) | (u64(mk) << 40) | (u64(bcf) << 56);
     if (x4) j.scale = 4;
     if (bc7)
         j.finish = [mips, bcf](texcache::Entry& e) {  // on the upscale thread, before it is kept
@@ -73,7 +75,8 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 
             e.fmt = bcf;
             e.rgba.clear();
         };
-    j.rgba.assign(px, px + n);
+    if (owned && owned->size() == n) j.rgba = std::move(*owned);
+    else j.rgba.assign(px, px + n);
     j.w = w;
     j.h = hgt;
     j.src = src;

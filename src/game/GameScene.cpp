@@ -15628,9 +15628,9 @@ void GameScene::loadMinimap(Application& app) {
         minimap_.w = static_cast<int>(dec->width);
         minimap_.h = static_cast<int>(dec->height);
         if (std::max(dec->width, dec->height) >= 1024)  // more pixels than it is ever drawn with: no x2 of it
-            minimap_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
+            minimap_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), std::move(dec->rgba), true);
         else
-            minimap_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
+            minimap_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), std::move(dec->rgba),
                                   /*smooth=*/true, upscale::sourceId("minimap:" + minimapFor_));
     }
 }
@@ -15644,16 +15644,23 @@ void GameScene::drawMinimap(Application& app) {
         minimapArrowTried_ = true;
         static const std::string kMapDir =
             "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
-        if (auto bytes = app.vfs().readPreferPng(kMapDir + "map_arrow.bmp"))  // hi-res .png over .bmp (S.)
-            if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
-                applyMagentaKey(*dec);
-                minimapArrow_.w = static_cast<int>(dec->width);
-                minimapArrow_.h = static_cast<int>(dec->height);
-                minimapArrow_.tex.create(static_cast<u16>(dec->width),
-                                         static_cast<u16>(dec->height), dec->rgba.data(),
-                                         /*smooth=*/true);
-            }
+        minimapArrowFut_ = std::async(std::launch::async, [vfs = &app.vfs()]() -> std::optional<Image> {
+            prof::g_background = true;  // not a frame's work
+            auto bytes = vfs->readPreferPng(kMapDir + "map_arrow.bmp");  // hi-res .png over .bmp (S.)
+            if (!bytes) return std::nullopt;
+            auto dec = decodeImage(*bytes);
+            if (!dec || !dec->valid()) return std::nullopt;
+            applyMagentaKey(*dec);
+            return dec;
+        });
     }
+    if (minimapArrowFut_.valid() && minimapArrowFut_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        if (const std::optional<Image> dec = minimapArrowFut_.get()) {
+            minimapArrow_.w = static_cast<int>(dec->width);
+            minimapArrow_.h = static_cast<int>(dec->height);
+            minimapArrow_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
+                                     /*smooth=*/true);
+        }
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
     // Position in the UI-scale LOGICAL space (the minimap is drawn on the scaled UI batch, so
@@ -23953,10 +23960,10 @@ void GameScene::render(Application& app) {
             CutinDecoded r = cutinJob_.get();
             if (cutinJobName_ == cutinImage_) {
                 if (r.img) {
-                    const Image& dec = *r.img;
+                    Image& dec = *r.img;
                     cutinTex_.w = r.logW > 0 && r.logH > 0 ? r.logW : static_cast<int>(dec.width);
                     cutinTex_.h = r.logW > 0 && r.logH > 0 ? r.logH : static_cast<int>(dec.height);
-                    cutinTex_.tex.createUp(static_cast<u16>(dec.width), static_cast<u16>(dec.height), dec.rgba.data(),
+                    cutinTex_.tex.createUp(static_cast<u16>(dec.width), static_cast<u16>(dec.height), std::move(dec.rgba),
                                            /*smooth=*/true, upscale::sourceId("cutin:" + cutinImage_));
                 } else {
                     if (autoCutin_) cutinMissing_.insert(cutinImage_);  // ours: not asked for again
@@ -29197,18 +29204,23 @@ void GameScene::render(Application& app) {
                 struct MapMobs { int lo = 0, hi = 0, kinds = 0; };
                 static std::unordered_map<std::string, MapMobs> mapMobs;
                 const auto mobsOn = [&](const char* map) -> const MapMobs& {
-                    auto [it, fresh] = mapMobs.try_emplace(map);
-                    if (fresh)
-                        for (std::size_t m = 0; m < nMob; ++m)
-                            for (int k = 0; k < kM[m].spawnN; ++k)
-                                if (std::strcmp(ref::spawns()[kM[m].spawn0 + k].map, map) == 0) {
-                                    const int lv = static_cast<int>(kM[m].lv);
-                                    it->second.lo = it->second.lo ? std::min(it->second.lo, lv) : lv;
-                                    it->second.hi = std::max(it->second.hi, lv);
-                                    ++it->second.kinds;
-                                    break;
-                                }
-                    return it->second;
+                    // every map in one pass over the spawns: a pass for each map was ~80 ms of the tab's first frame
+                    if (mapMobs.empty())
+                        for (std::size_t m = 0; m < nMob; ++m) {
+                            const int lv = static_cast<int>(kM[m].lv);
+                            for (int k = 0; k < kM[m].spawnN; ++k) {
+                                const char* on = ref::spawns()[kM[m].spawn0 + k].map;
+                                bool counted = false;  // on this map by an earlier spawn of the same monster
+                                for (int p = 0; p < k && !counted; ++p)
+                                    counted = std::strcmp(ref::spawns()[kM[m].spawn0 + p].map, on) == 0;
+                                if (counted) continue;
+                                MapMobs& mm = mapMobs[on];
+                                mm.lo = mm.lo ? std::min(mm.lo, lv) : lv;
+                                mm.hi = std::max(mm.hi, lv);
+                                ++mm.kinds;
+                            }
+                        }
+                    return mapMobs[map];
                 };
                 const auto lvText = [&](int lo, int hi) {
                     return hi ? T("mobs_lv") + std::to_string(lo) + (hi != lo ? "-" + std::to_string(hi) : std::string()) : std::string();
@@ -29302,11 +29314,11 @@ void GameScene::render(Application& app) {
                         });
                     }
                     if (imgFut.valid() && imgFut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-                        if (const std::optional<Image> dec = imgFut.get()) {
+                        if (std::optional<Image> dec = imgFut.get()) {
                             img.w = static_cast<int>(dec->width);
                             img.h = static_cast<int>(dec->height);
                             if (dec->width >= 2048)  // more than the window shows already: no neural x2
-                                img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
+                                img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), std::move(dec->rgba), true);
                             else
                                 img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true,
                                                  upscale::sourceId(std::string("ui:") + sh.image));
@@ -29510,7 +29522,7 @@ void GameScene::render(Application& app) {
                     WorldSheetBuild built = worldSheetFuture_.get();
                     worldSheetImg_.w = built.w;
                     worldSheetImg_.h = built.h;
-                    worldSheetImg_.tex.create(static_cast<u16>(built.w), static_cast<u16>(built.h), built.px.data(), true);
+                    worldSheetImg_.tex.create(static_cast<u16>(built.w), static_cast<u16>(built.h), std::move(built.px), true);
                     log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps{}", nTile, built.got,
                               built.cached ? " (from the disk cache)" : "");
                 }
@@ -29565,15 +29577,12 @@ void GameScene::render(Application& app) {
                     std::unordered_set<std::string> onSheet;
                     for (std::size_t t = 0; t < nTile; ++t) onSheet.insert(tiles[t].map);
                     const auto levels = [&](const char* map, int& lo, int& hi) {
-                        lo = hi = 0;
-                        for (std::size_t m = 0; m < nMob; ++m)
-                            for (int k = 0; k < kM[m].spawnN; ++k)
-                                if (std::strcmp(ref::spawns()[kM[m].spawn0 + k].map, map) == 0) {
-                                    const int lv = static_cast<int>(kM[m].lv);
-                                    lo = lo ? std::min(lo, lv) : lv;
-                                    hi = std::max(hi, lv);
-                                }
+                        const MapMobs& mm = mobsOn(map);
+                        lo = mm.lo;
+                        hi = mm.hi;
                     };
+                    std::unordered_map<std::string_view, std::vector<std::size_t>> warpsOf;  // map -> its warps
+                    for (std::size_t i = 0; i < nWarp; ++i) warpsOf[kW[i].map].push_back(i);
                     const auto skip = [&](const char* to) {  // on the sheet already, or a job test room
                         return onSheet.count(to) || std::strncmp(to, "job_", 4) == 0;
                     };
@@ -29590,15 +29599,17 @@ void GameScene::render(Application& app) {
                             }
                             dunMarks.push_back(std::move(d));
                         };
-                        for (std::size_t i = 0; i < nWarp; ++i) {
-                            if (std::strcmp(kW[i].map, wt.map) != 0 || skip(kW[i].to)) continue;
+                        for (const std::size_t i : warpsOf[wt.map]) {
+                            if (skip(kW[i].to)) continue;
                             int lo, hi;
                             levels(kW[i].to, lo, hi);
                             if (hi) { add(kW[i], kW[i].to, lo, hi); continue; }
                             // no monsters there: an inside on the way down (gef_tower, in_orcs01, jupe_cave...) -> the
                             // monster maps one warp further, marked at this entrance
-                            for (std::size_t j = 0; j < nWarp; ++j) {
-                                if (std::strcmp(kW[j].map, kW[i].to) != 0 || skip(kW[j].to) || std::strcmp(kW[j].to, wt.map) == 0) continue;
+                            const auto inner = warpsOf.find(kW[i].to);
+                            if (inner == warpsOf.end()) continue;
+                            for (const std::size_t j : inner->second) {
+                                if (skip(kW[j].to) || std::strcmp(kW[j].to, wt.map) == 0) continue;
                                 levels(kW[j].to, lo, hi);
                                 if (hi) add(kW[i], kW[j].to, lo, hi);
                             }
@@ -31485,7 +31496,7 @@ void GameScene::render(Application& app) {
             {
                 upscale::g_spritePrio = upscale::kPrioEmote;  // emotions: after icons and effects (S. 20.12)
                 emote_.renderActionFrame(sb, sx, sy - 56.0f * k, e.type,
-                                         static_cast<int>((time_ - e.born) * 10.0), k);
+                                         static_cast<int>((time_ - e.born) * 10.0), k, /*async=*/true);
                 upscale::g_spritePrio = upscale::kPrioFx;
             }
         }

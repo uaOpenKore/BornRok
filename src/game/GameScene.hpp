@@ -1529,6 +1529,7 @@ private:
     std::vector<std::future<std::optional<Image>>> minimapOld_;
     ui::UiImage minimapArrow_;     // map_arrow.bmp — player position/facing marker
     bool minimapArrowTried_ = false;
+    std::future<std::optional<Image>> minimapArrowFut_;  // its read and decode, on a worker
     bool minimapOpen_ = true;
     // Last-drawn minimap rect, captured by drawMinimap so update() can do click-to-walk with the
     // full set of UI block rects in hand (a window over the minimap must swallow the click).

@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <utility>
 #include <vector>
 
 #include <bgfx/bgfx.h>
@@ -37,8 +38,9 @@ constexpr u8 kModeMips = 0x40;  // or'ed: the result gets mips + anisotropic fil
 // Opt-in sites (Texture::createUp, adopt) hand the pixels here; set by the game layer while the upscale is on.
 // prio: upscale::Prio, -1 = the rest (kPrioRest, after the neighbour maps). src: the asset's upscale::sourceId (0 = unnamed), so its
 // older x2 in the cache expires when the asset changes (S. 20.12).
-inline void (*g_queue)(bgfx::TextureHandle h, u32 gen, const void* rgba, u16 w, u16 hgt, u8 mode, int prio,
-                       u64 src) = nullptr;
+// owned: the same pixels in a vector it may take (null = it copies them).
+inline void (*g_queue)(bgfx::TextureHandle h, u32 gen, const void* rgba, std::vector<u8>* owned, u16 w, u16 hgt, u8 mode,
+                       int prio, u64 src) = nullptr;
 inline Slot* slot(u16 idx) {
     auto& s = slots();
     if (idx >= s.size()) s.resize(static_cast<usize>(idx) + 1);
@@ -60,7 +62,7 @@ inline void reset(bgfx::TextureHandle h) {  // the texture under this handle is 
 inline void adopt(bgfx::TextureHandle h, const void* rgba, u16 w, u16 hgt, u8 mode, int prio = -1, u64 src = 0) {
     if (!bgfx::isValid(h)) return;
     reset(h);  // a new texture under this handle
-    if (g_queue) g_queue(h, slot(h.idx)->gen, rgba, w, hgt, mode, prio, src);
+    if (g_queue) g_queue(h, slot(h.idx)->gen, rgba, nullptr, w, hgt, mode, prio, src);
 }
 inline bgfx::TextureHandle resolve(bgfx::TextureHandle h) {
     if (!g_any || !bgfx::isValid(h)) return h;
@@ -77,7 +79,13 @@ public:
     // the crisp point sampling — used for sprites so upscaled pixels don't look
     // blocky. The caller must edge-bleed transparent texels first, else bilinear
     // pulls their RGB into opaque edges (a dark/magenta fringe).
-    void create(u16 w, u16 h, const void* rgba8, bool smooth = false) {
+    void create(u16 w, u16 h, const void* rgba8, bool smooth = false) { createFrom(w, h, rgba8, nullptr, smooth); }
+    // The same for pixels the caller is done with: handed to bgfx, not copied.
+    void create(u16 w, u16 h, std::vector<u8>&& rgba8, bool smooth = false) {
+        if (rgba8.size() != static_cast<usize>(w) * h * 4) return destroy();
+        createFrom(w, h, rgba8.data(), &rgba8, smooth);
+    }
+    void createFrom(u16 w, u16 h, const void* rgba8, std::vector<u8>* owned, bool smooth) {
         destroy();
         // Defensive: never hand bgfx a zero-sized/null texture or one past the GPU's max size --
         // bgfx asserts/aborts on bad args, which on a weak GPU or a corrupt asset reads to the
@@ -95,7 +103,14 @@ public:
         }
         prof::Scope ps(prof::Texture);
         prof::addBytes(prof::Texture, static_cast<u64>(w) * h * 4);
-        const bgfx::Memory* mem = bgfx::copy(rgba8, static_cast<u32>(w) * h * 4);
+        const bgfx::Memory* mem = nullptr;
+        if (owned) {
+            auto* px = new std::vector<u8>(std::move(*owned));
+            mem = bgfx::makeRef(px->data(), static_cast<u32>(px->size()),
+                                [](void*, void* user) { delete static_cast<std::vector<u8>*>(user); }, px);
+        } else {
+            mem = bgfx::copy(rgba8, static_cast<u32>(w) * h * 4);
+        }
         u64 flags = BGFX_TEXTURE_NONE;
         if (smooth) flags |= BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;  // bilinear + clamp
         else flags |= BGFX_SAMPLER_POINT;
@@ -110,13 +125,19 @@ public:
     // `prio`: its queue place (upscale::Prio), -1 = the rest (kPrioRest).
     // `x4`: x4 whatever the Upscale Size setting; `mips`: the result is mipmapped and anisotropic (seen far and slanted).
     void createUp(u16 w, u16 h, const void* rgba8, bool smooth = false, u64 src = 0, int prio = -1, bool x4 = false,
-                  bool mips = false) {
+                  bool mips = false, std::vector<u8>* owned = nullptr) {
         create(w, h, rgba8, smooth);
         if (texup::g_queue && bgfx::isValid(handle_))
-            texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, w, h,
+            texup::g_queue(handle_, texup::slot(handle_.idx)->gen, rgba8, owned, w, h,
                            static_cast<u8>((smooth ? texup::kClamp : texup::kPoint) | (x4 ? texup::kModeX4 : 0) |
                                            (mips ? texup::kModeMips : 0)),
                            prio, src);
+    }
+
+    // The same for pixels the caller is done with: the x2's queue takes the vector instead of copying it.
+    void createUp(u16 w, u16 h, std::vector<u8>&& rgba8, bool smooth = false, u64 src = 0, int prio = -1) {
+        if (rgba8.size() < static_cast<usize>(w) * h * 4) return destroy();
+        createUp(w, h, rgba8.data(), smooth, src, prio, false, false, &rgba8);
     }
 
     // Create an EMPTY, updatable RGBA8 texture (no initial data). This matters on D3D11: a texture

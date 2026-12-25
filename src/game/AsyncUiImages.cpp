@@ -130,7 +130,7 @@ bool take(Ticket t, ui::UiImage& out) {
     if (img) {
         out.w = static_cast<int>(img->width);
         out.h = static_cast<int>(img->height);
-        out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), img->rgba.data(),
+        out.tex.createUp(static_cast<u16>(img->width), static_cast<u16>(img->height), std::move(img->rgba),
                          /*smooth=*/true, upscale::sourceId("ui:" + path),  // bilinear icons, not pixelated
                          upscale::kPrioIcon);  // after the NPCs, before the location's textures (S. 21.12)
     }

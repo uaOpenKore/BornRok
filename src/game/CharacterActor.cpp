@@ -2414,6 +2414,7 @@ bool CharacterActor::renderFit(SpriteBatch& sb, float x, float y, float w, float
         r = std::max(r, q.x + q.w); b = std::max(b, q.y + q.h);
     }
     if (r <= l || b <= t) return false;
+    if (frameClockRuns() && !framesReady(quads, false, false)) return false;  // the workers prepare them: a moment later
     const float scale = std::min({maxScale, w / (r - l), h / (b - t)});
     drawQuads(sb, quads, x + (w - (r - l) * scale) * 0.5f - l * scale, y + (h - (b - t) * scale) * 0.5f - t * scale, scale);
     return true;
@@ -2427,10 +2428,26 @@ bool CharacterActor::hasRenderableBody() const {
 float CharacterActor::worldPerPx() { return kWorldPerPx; }
 
 void CharacterActor::renderActionFrame(SpriteBatch& sb, float x, float y, int action, int frame,
-                                       float scale) {
+                                       float scale, bool async) {
     if (!ready() || act_[0]->actions().empty()) return;
     std::vector<ComposedQuad> quads;
     buildQuads(action, frame, quads);  // buildQuads wraps `frame` to the action's length
+    if (async && frameClockRuns() && !framesReady(quads, false, false)) {
+        // the workers prepare it: the action's other frames are asked for too, the nearest earlier one is shown
+        const int n = actionFrames(action);
+        bool found = false;
+        std::vector<ComposedQuad> other;
+        for (int i = 1; i < n; ++i) {
+            const int f = ((frame - i) % n + n) % n;
+            other.clear();
+            buildQuads(action, f, other);
+            if (framesReady(other, false, true) && !found && f < frame % n) {
+                quads = other;
+                found = true;
+            }
+        }
+        if (!found) return;
+    }
     drawQuads(sb, quads, x, y, scale);
 }
 

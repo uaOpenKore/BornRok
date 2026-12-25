@@ -859,6 +859,7 @@ void Service::probeRun() {
             j = std::move(m->probe.front().second);
             m->probe.pop_front();
         }
+        if (j.key == 0 && j.keyKind) j.key = texcache::keyOf(j.keyKind, j.rgba.data(), j.rgba.size(), j.keyVariant);
         // the asset changed or the factor did: its older result goes (S. 20.12)
         if (j.src && j.key)
             if (const u64 old = m->index.replace(j.src, j.key)) {

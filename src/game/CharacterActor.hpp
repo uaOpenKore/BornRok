@@ -217,7 +217,8 @@ public:
     // Draw a chosen (action, frame) of a single-sprite actor in 2D at (x,y), scaled, for
     // UI sprites like the mouse cursor where the caller drives the action and frame (the
     // frame is wrapped to that action's length). Only the body part (0) is composed.
-    void renderActionFrame(SpriteBatch& sb, float x, float y, int action, int frame, float scale);
+    // async: frames not prepared yet come from the workers (nothing, or an earlier frame, is drawn meanwhile).
+    void renderActionFrame(SpriteBatch& sb, float x, float y, int action, int frame, float scale, bool async = false);
     static float worldPerPx();  // world units per sprite pixel (the scale every world sprite is drawn at)
 
     // 3D path: draw the actor as a depth-tested billboard with its feet at

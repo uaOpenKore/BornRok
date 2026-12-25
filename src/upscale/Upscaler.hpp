@@ -101,6 +101,8 @@ struct Job {
     u32 group = kSprites;
     std::string tag;       // the owner's id of the image (one queued per tag)
     u64 key = 0;           // the result's key in the upscale cache
+    char keyKind = 0;      // set with key 0: the cache thread makes the key, texcache::keyOf(keyKind, rgba, keyVariant)
+    u64 keyVariant = 0;    // (reading 12 MB through two checksums on the game thread is a hitch)
     std::vector<u8> rgba;  // the source, RGBA8 straight alpha
     int w = 0, h = 0;
     int prio = 0;          // lower first

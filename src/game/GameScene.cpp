@@ -13345,12 +13345,14 @@ int GameScene::codedFxTexId(Application& app, const char* effName, bool flipV, b
 }
 
 void GameScene::pumpCodedFxTextures() {
-    for (auto it = codedFxLoads_.begin(); it != codedFxLoads_.end();) {
+    usize bytes = 0;  // S. 25.12 log: several at once took 57 ms; the rest wait for the next frame
+    for (auto it = codedFxLoads_.begin(); it != codedFxLoads_.end() && bytes < (4u << 20);) {
         if (it->img.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             ++it;
             continue;
         }
         const std::optional<Image> dec = it->img.get();
+        if (dec) bytes += dec->rgba.size();
         const usize i = static_cast<usize>(it->idx);
         fxTexState_[i] = FxTexState::Missing;
         // alpha_center = the soft-glow PRIMITIVE. A PROPER alpha_center.webp (real alpha gradient) is used directly. But

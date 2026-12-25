@@ -1,7 +1,7 @@
 {
   "name": "bgfx",
   "version": "1.178.9699-627",
-  "port-version": 5,
+  "port-version": 6,
   "maintainers": "Sandy Carter <bwrsandman@users.noreply.github.com>",
   "description": "Cross-platform, graphics API agnostic, Bring Your Own Engine/Framework style rendering library.",
   "homepage": "https://bkaradzic.github.io/bgfx/overview.html",

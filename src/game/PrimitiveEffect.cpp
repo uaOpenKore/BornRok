@@ -1157,11 +1157,16 @@ public:
         }
         cv_.notify_one();
     }
-    void take(std::vector<Done>& into) {
+    // The finished ones, up to `maxBytes` of pixels (at least one); the rest wait for the next frame
+    void take(std::vector<Done>& into, std::size_t maxBytes) {
         std::lock_guard<std::mutex> l(m_);
-        for (Done& d : done_)
-            if (d.gen == gen_) into.push_back(std::move(d));
-        done_.clear();
+        std::size_t bytes = 0, n = 0;
+        for (; n < done_.size() && bytes < maxBytes; ++n) {
+            if (done_[n].gen != gen_) continue;
+            bytes += done_[n].img.rgba.size();
+            into.push_back(std::move(done_[n]));
+        }
+        done_.erase(done_.begin(), done_.begin() + static_cast<std::ptrdiff_t>(n));
     }
     void drain() {
         std::unique_lock<std::mutex> l(m_);
@@ -1226,9 +1231,9 @@ bool loadEffectTexture(const Vfs& vfs, const char* nameTga, Texture& out, const 
 
 void pumpEffectTextures() {
     std::vector<EffectTexLoader::Done> done;
-    effectTexLoader().take(done);
+    effectTexLoader().take(done, 4u << 20);
     for (auto& d : done)
-        d.out->createUp(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), d.img.rgba.data(), /*smooth=*/true,
+        d.out->createUp(static_cast<u16>(d.img.width), static_cast<u16>(d.img.height), std::move(d.img.rgba), /*smooth=*/true,
                         upscale::sourceId("fx:" + d.path), upscale::kPrioFx);
 }
 

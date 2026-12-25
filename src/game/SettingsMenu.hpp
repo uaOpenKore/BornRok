@@ -788,7 +788,7 @@ public:
                                            app.xbrUpscale() ? tr("set.on") : tr("set.off"), 1.2f))
                 app.setXbrUpscale(!app.xbrUpscale());
             // Lazy neural x2 upscale (S. 20.12): PC builds only. While it works an image shows its xBR, then the
-            // x2 replaces it; the cache on disk never ages out, its size 30 / 60 / 100 / 200 GB (default 60).
+            // x2 replaces it; the cache on disk never ages out, its size 90 / 180 / 300 / 600 GB (default 180).
             float upEnd = xby;
             if (app.upscaleEligible()) {
                 const float luy = xby + 34.0f;
@@ -807,7 +807,7 @@ public:
                 rowLabel(font, sb, cx, ucy, 1.1f, ui::color::kWinText, tr("set.upscale_cache"));
                 const std::string gbLabel = std::to_string(gb) + " GB";
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, ucy - 4.0f, 90.0f, 26.0f, gbLabel.c_str(), 1.2f))
-                    app.setUpscaleCacheGb(gb >= 200 ? 30 : gb >= 100 ? 200 : gb >= 60 ? 100 : 60);
+                    app.setUpscaleCacheGb(gb >= 600 ? 90 : gb >= 300 ? 600 : gb >= 180 ? 300 : 180);
                 upEnd = ucy;
 #if defined(_WIN32)
                 // the engine (S. 21.12): Auto / ncnn Vulkan / DirectML; the running one changes after a restart

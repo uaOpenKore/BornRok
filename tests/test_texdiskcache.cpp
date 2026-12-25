@@ -67,6 +67,19 @@ TEST_CASE(texcache_damaged_file_is_a_miss) {
     CHECK(!std::filesystem::exists(path));
 }
 
+// With less than the reserve free on the disk nothing new is kept.
+TEST_CASE(texcache_leaves_the_reserve_free) {
+    texcache::Store st;
+    st.open(freshDir("uaro_texcache_reserve"), 1ull << 30, false);
+    st.setReserve(1ull << 60);  // more than any disk has
+    CHECK(!st.put(1, sample(1, 500)));
+    CHECK(!st.get(1).has_value());
+    st.setReserve(0);
+    CHECK(st.put(1, sample(1, 500)));
+    st.setReserve(1);
+    CHECK(st.put(2, sample(2, 500)));
+}
+
 // Over the limit the least recently used files go first; a reopened store knows the files already there.
 TEST_CASE(texcache_evicts_oldest_over_limit) {
     const std::string dir = freshDir("uaro_texcache_lru");

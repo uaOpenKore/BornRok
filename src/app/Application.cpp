@@ -215,18 +215,24 @@ int Application::run(const AppConfig& cfg) {
     warm_.setDir((std::filesystem::path(fs::data_dir()) / "cache" / "warm").string());
     vfs_.setWarmCache(&warm_);
     // converted map / model textures (S. 17.12 «предел бы я дал в 10 гигов»): read back instead of converted again
-    // (a phone / tablet: 4 GB of its storage); doubled from 10 / 2 GB (S. 17.12 «кеш на диске увеличим в 2 раза»)
+    // (a phone / tablet: 12 GB of its storage); 10 / 2 GB doubled (S. 17.12), then three times that (S. 26.12). Both
+    // caches stop writing while the disk has less than kDiskReserve free.
 #if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
-    constexpr u64 kTexCacheLimit = 4ull << 30;
+    constexpr u64 kTexCacheLimit = 12ull << 30;
+    constexpr u64 kDiskReserve = 4ull << 30;
 #else
-    constexpr u64 kTexCacheLimit = 20ull << 30;
+    constexpr u64 kTexCacheLimit = 60ull << 30;
+    constexpr u64 kDiskReserve = 10ull << 30;
 #endif
+    texcache::global().setReserve(kDiskReserve);
     texcache::global().open((std::filesystem::path(fs::data_dir()) / "cache" / "warm" / "tex").string(), kTexCacheLimit);
     // the lazy x2 upscale's own cache (S. 20.12): never ages out, its size in Settings
     upscale::g_runtimeDir = fs::data_dir();  // cache/ml/: the DirectML runtime the exe carries is written out there
-    if (upscale::available())
+    if (upscale::available()) {
+        upscale::Service::get().store().setReserve(kDiskReserve);
         upscale::Service::get().open((std::filesystem::path(fs::data_dir()) / "cache" / "upscale").string(),
                                      static_cast<u64>(upscaleCacheGb_) << 30);
+    }
 #endif
     mountGameData();
     startStep("content");
@@ -1214,8 +1220,7 @@ void Application::loadConfig() {
                 upscale::g_backend.store(upscaleEngine_);
             }
             else if (key == "upscalecachegb") {
-                const int gb = static_cast<int>(v);
-                upscaleCacheGb_ = gb >= 200 ? 200 : gb >= 100 ? 100 : gb >= 60 ? 60 : 30;
+                upscaleCacheGb_ = upscale::cacheGbFromConfig(static_cast<int>(v));
             }  // xBR 4x texture upscale (#xbr), default off
             else if (key == "lod") {  // object draw-radius LOD: 0 off / 25 / 40 / 60 / 80 (#lod)
                 const int lv = static_cast<int>(v + 0.5f);
@@ -1855,7 +1860,7 @@ void Application::setUpscaleScale(int s) {
 }
 void Application::growUpscaleCache() {
     auto& svc = upscale::Service::get();
-    if (!upscale::available() || !svc.enabled() || upscaleCacheGb_ >= 200) return;
+    if (!upscale::available() || !svc.enabled() || upscaleCacheGb_ >= upscale::kCacheGbTop) return;
     const u64 kept = svc.store().bytes();
     if (kept * 100 < (static_cast<u64>(upscaleCacheGb_) << 30) * 95) return;
     std::error_code ec;
@@ -1882,7 +1887,7 @@ void Application::setUpscaleEngine(int e) {
 }
 
 void Application::setUpscaleCacheGb(int gb) {
-    upscaleCacheGb_ = gb >= 200 ? 200 : gb >= 100 ? 100 : gb >= 60 ? 60 : 30;
+    upscaleCacheGb_ = upscale::cacheGbFromConfig(gb);
     applyUpscale();
     saveConfig();
 }

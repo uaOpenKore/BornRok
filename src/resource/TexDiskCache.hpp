@@ -57,6 +57,8 @@ public:
     void setKeepAll(bool on) { keepAll_ = on; }
     void setLimit(u64 limitBytes);
     u64 limit() const { return limit_; }
+    // Leave this much of the disk free: below it nothing new is kept (S. 26.12: the limits went up three times).
+    void setReserve(u64 bytes) { reserve_ = bytes; }
     bool full() const;
     const std::string& dir() const { return dir_; }
 
@@ -78,6 +80,10 @@ private:
 
     std::string dir_;
     std::atomic<u64> limit_{0};
+    bool roomOnDisk(u64 need);
+    std::atomic<u64> reserve_{0};
+    std::atomic<i64> freeLeft_{0};     // the free space last asked, less what was written since
+    std::atomic<u32> freeAsked_{0};    // puts since: asked again every 64
     bool keepAll_ = false;
     mutable std::mutex mu_;
     std::unordered_map<u64, Rec> recs_;

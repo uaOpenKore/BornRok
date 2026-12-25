@@ -180,7 +180,7 @@ public:
     // the upscale, 4 GB+ video memory and more than 8 GB RAM. Else the setting is hidden and the upscale stays off.
     bool upscaleEligible() const;
     void setLazyUpscale(bool on);
-    int upscaleCacheGb() const { return upscaleCacheGb_; }  // 30 / 60 / 100 / 200 (S. 20.12, default 60)
+    int upscaleCacheGb() const { return upscaleCacheGb_; }  // 90 / 180 / 300 / 600 (upscale/CacheGrow.hpp)
     void setUpscaleCacheGb(int gb);
     // x2 / x4 (S. 20.12: x4 for strong PCs). Until chosen in Settings: x4 on a 4K or larger display, else x2.
     // the default: x8 on a 4K or larger display (S. 23.12), x4 on the others (S. 22.12)
@@ -538,7 +538,7 @@ private:
     int upscaleEngine_ = 0;    // game.cfg `upscaleengine`
     int upscaleScale_ = 0;     // the lazy upscale's factor: 2 / 4 / 8 as chosen, 0 = the default (upscaleAuto_)
     int upscaleAuto_ = 4;  // the default factor for the display (applyUpscale)
-    int upscaleCacheGb_ = 60;
+    int upscaleCacheGb_ = 180;
     void growUpscaleCache();       // once a minute: 95 % full -> the next step if the disk has room (S. 20.12)
     bool upscaleGrowLogged_ = false;  // "no room to grow" said once  // the upscale cache on disk, GB (S. 20.12: 30/60/100/200, default 60)
     void applyUpscale();

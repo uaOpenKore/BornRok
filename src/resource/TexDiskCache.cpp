@@ -222,6 +222,20 @@ std::optional<Entry> Store::get(u64 key) {
     return e;
 }
 
+bool Store::roomOnDisk(u64 need) {
+    const u64 reserve = reserve_;
+    if (!reserve) return true;
+    if (freeAsked_++ % 64 == 0) {  // other programs write too
+        std::error_code ec;
+        const auto sp = fsys::space(dir_, ec);
+        freeLeft_ = ec ? static_cast<i64>(1) << 62
+                       : static_cast<i64>(std::min<std::uintmax_t>(sp.available, std::uintmax_t{1} << 62));
+    }
+    if (freeLeft_ < static_cast<i64>(reserve + need)) return false;
+    freeLeft_ -= static_cast<i64>(need);
+    return true;
+}
+
 bool Store::put(u64 key, const Entry& e) {
     if (dir_.empty()) return false;
     const usize hsz = kHeader + (e.upKey ? 8 : 0);
@@ -229,6 +243,7 @@ bool Store::put(u64 key, const Entry& e) {
         std::lock_guard lk(mu_);
         if (total_ + hsz + e.chain.size() + e.rgba.size() > limit_ && !recs_.count(key)) return false;
     }
+    if (!roomOnDisk(hsz + e.chain.size() + e.rgba.size())) return false;
     u8 hdr[kHeader + 8];
     u8* h = hdr;
     put32(h, kMagic);

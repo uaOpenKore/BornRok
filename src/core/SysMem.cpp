@@ -9,6 +9,7 @@
 #endif
 
 #if defined(__linux__) || defined(__APPLE__)
+#include <time.h>
 #include <unistd.h>
 #include <sys/resource.h>
 #endif
@@ -29,6 +30,9 @@
 #define PSAPI_VERSION 2  // K32GetProcessMemoryInfo from kernel32: no psapi.lib to link
 #endif
 #include <psapi.h>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <intrin.h>  // __rdtsc
+#endif
 #define UARO_WIN_DESKTOP 1
 #endif
 #endif
@@ -128,6 +132,33 @@ i64 parseStatusPrivateKb(const std::string& text) {
         else if (key == "VmSwap:") swap = v;
     }
     return anon < 0 ? -1 : anon + swap;
+}
+
+ThreadCost readThreadCost() {
+    ThreadCost c;
+#if defined(__linux__) || defined(__APPLE__)
+    const auto ns = [](clockid_t id) {
+        timespec t{};
+        clock_gettime(id, &t);
+        return static_cast<u64>(t.tv_sec) * 1000000000ull + static_cast<u64>(t.tv_nsec);
+    };
+    c.ran = ns(CLOCK_THREAD_CPUTIME_ID);
+    c.passed = ns(CLOCK_MONOTONIC);
+    rusage ru{};
+    if (getrusage(RUSAGE_SELF, &ru) == 0) c.faults = static_cast<u64>(ru.ru_minflt) + static_cast<u64>(ru.ru_majflt);
+#elif defined(UARO_WIN_DESKTOP)
+#if defined(_M_X64) || defined(__x86_64__)
+    ULONG64 cycles = 0;
+    if (QueryThreadCycleTime(GetCurrentThread(), &cycles)) {
+        c.ran = cycles;
+        c.passed = __rdtsc();
+    }
+#endif
+    PROCESS_MEMORY_COUNTERS pmc{};
+    pmc.cb = sizeof(pmc);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) c.faults = pmc.PageFaultCount;
+#endif
+    return c;
 }
 
 i64 readProcessPrivateBytes() {

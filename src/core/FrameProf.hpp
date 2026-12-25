@@ -24,11 +24,12 @@ enum Cat : int {
     Loose,     // loose-folder probes/reads (disk, not archives) inside Vfs
     IoWait,    // waiting for an archive's I/O lock (another thread -- a background map prepare -- was reading)
     Upload,    // texture data handed to bgfx this frame (its render thread copies it: the present waits for that)
+    Lock,      // the game waiting for the x2 queue's lock
     kCount
 };
 
 inline const char* name(Cat c) {
-    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map", "miss", "loose", "iowait", "up"};
+    static const char* n[kCount] = {"vfs", "spr", "frame", "xbr", "tex", "fx", "sfx", "map", "miss", "loose", "iowait", "up", "x2lock"};
     return n[c];
 }
 

@@ -20,6 +20,14 @@ i64 parseStatmRssPages(const std::string& statmText);  // 2nd field of /proc/sel
 
 MemInfo readMemInfo();       // /proc/meminfo
 i64 readProcessRssBytes();   // resident memory: /proc/self/statm (Linux), the working set (Windows), task_info (macOS)
+// What a stretch of the calling thread cost, by the difference of two of these: `ran` of `passed` = the share of it the
+// thread was running (the rest it waited: a lock, the disk, another thread's turn); `faults` = page faults of the whole
+// process. Same unit for ran and passed; 0 / 0 where unknown. About a microsecond.
+struct ThreadCost {
+    u64 ran = 0, passed = 0, faults = 0;
+};
+ThreadCost readThreadCost();
+
 // Memory the process has allocated for itself, resident or paged out (S. 16.12 log: the Windows working set fell
 // 6.35 -> 0.87 GB with nothing freed -- the OS trimmed it). Windows: PrivateUsage (commit); Linux: RssAnon + VmSwap
 // from /proc/self/status; -1 elsewhere.

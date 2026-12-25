@@ -17,7 +17,9 @@
 
 namespace uaro {
 
-std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, bool healFiller, unsigned threads) {
+std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, bool healFiller, unsigned threads,
+                                       const std::atomic<bool>* stop) {
+    const auto stopped = [stop] { return stop && stop->load(std::memory_order_relaxed); };
     MapData m;
     m.name = mapName;
     // where a map's load goes (S. 21.12 «делай»: «the rest» was 70-85% of a prepare, not broken down)
@@ -104,7 +106,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     {
         std::atomic<usize> next{0};
         const auto work = [&] {
-            for (usize i; (i = next.fetch_add(1)) < texNames.size();) {
+            for (usize i; !stopped() && (i = next.fetch_add(1)) < texNames.size();) {
                 // Prefer a hi-res .png sibling over the .bmp GND texture (S.); decodeImage sniffs the format.
                 const std::string tpath = "data/texture/" + texNames[i];
                 // Log WHERE each ground texture resolves (loose folder / which GRF / png override / MISSING) so a
@@ -129,6 +131,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     msTexRead = static_cast<double>(nsRead.load()) / 1e6;
     msTexDecode = static_cast<double>(nsDecode.load()) / 1e6;
     const double msTexWall = lap();
+    if (stopped()) return std::nullopt;
 
     // Models live under data/model/, deduplicated by filename.
     std::map<std::string, int> cache;

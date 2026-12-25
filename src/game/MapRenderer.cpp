@@ -180,7 +180,8 @@ std::vector<u8> MapRenderer::lightmapChain(const Gnd& gnd, int& w, int& h) {
 }
 
 std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
-                                              bool healFiller, bool half) {
+                                              bool healFiller, bool half, const std::atomic<bool>* stop) {
+    const auto stopped = [stop] { return stop && stop->load(std::memory_order_relaxed); };
     using LoadClock = std::chrono::steady_clock;
     const auto t0 = LoadClock::now();
     threads = std::max(1u, threads);
@@ -201,7 +202,8 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
         for (std::size_t i = 0; i < n && !onSheet; ++i) onSheet = key == tiles[i].map && tiles[i].w > 0 && tiles[i].h > 0;
         healFiller = onSheet;
     }
-    auto md = MapLoader::load(vfs, mapName, healFiller, threads);
+    auto md = MapLoader::load(vfs, mapName, healFiller, threads, stop);
+    if (stopped()) return nullptr;
     if (!md) {
         log::error("MapRenderer: failed to load map '{}'", mapName);
         return nullptr;
@@ -232,7 +234,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     p->ground.resize(map.textures.size());
     parallelFor(map.textures.size(), threads, [&](usize i) {
         const auto& img = map.textures[i];
-        if (!img || !img->valid()) return;
+        if (stopped() || !img || !img->valid()) return;
         // resident for another map already (S. 16.12: one copy of a tile the maps share)
         if (i < map.gnd.textures().size()) {
             if (shared_tex::has(shared_tex::key('g', map.gnd.textures()[i]))) {  // the full one: no more memory
@@ -261,6 +263,7 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
         return ms;
     };
     const double msTiles = sec();
+    if (stopped()) return nullptr;
     // The per-tile relief maps exist only while Normals is on (see syncNormals).
     if (g_normalsFactor > 0.001f) {
         p->relief = buildReliefTiles(vfs, map, threads, half);
@@ -269,8 +272,10 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
 
     // Lightmap (baked shadows + coloured light) with its mips (trilinear, S.: "трилинейные мипы на лайтмапу").
     const double msRelief = sec();
+    if (stopped()) return nullptr;
     p->lightmap = lightmapChain(map.gnd, p->lightmapW, p->lightmapH);
     const double msLightmap = sec();
+    if (stopped()) return nullptr;
 
     // Per-cell environment light for tinting actors (#118): RSW ambient + diffuse * baked shadow, so a
     // sprite standing in a building's shadow is dimmed (RO does this). Same world->cell mapping as
@@ -321,9 +326,11 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
     const double msSand = sec();
     p->models = ModelRenderer::prepareTextures(vfs, map, threads);
     const double msModels = sec();
+    if (stopped()) return nullptr;
     p->water = WaterRenderer::decodeFrames(vfs, p->map);
     p->waterMesh = WaterRenderer::buildMesh(p->map);
     const double msWater = sec();
+    if (stopped()) return nullptr;
     p->grass = GrassRenderer::prepare(p->map, !p->water.empty());  // the tufts + their mesh (CPU), off the game thread
     const double msGrass = sec();
     log::info("MapRenderer: '{}' prepare steps ms (wall): load {:.0f} (see 'load steps'), ground tiles {:.0f}, relief "

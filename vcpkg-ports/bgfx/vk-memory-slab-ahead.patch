@@ -13,7 +13,7 @@
  
  		using Allocator = bx::TwoLevelSegregatedFitAllocatorT<kMinBlockSize, false>;
  
-@@ -467,6 +469,23 @@
+@@ -467,6 +469,33 @@
  		VkResult addSlab(Allocator& _allocator, uint32_t _size, int32_t _memoryTypeIndex, MemoryKindVK::Enum _kind);
  		void removeSlab(uint16_t _slabIdx);
  
@@ -24,6 +24,11 @@
 +		void requestSpare(int32_t _memoryTypeIndex);
 +		void shutdownSpare();
 +
++		// Slabs are given back on the same thread, one at a time: a map left behind is dozens of them at once, and
++		// vkFreeMemory of 64 MiB takes milliseconds.
++		void freeLater(VkDeviceMemory _mem);
++		bool freeNow(); // The waiting ones, here. False if there were none.
++
 +		bx::Thread     m_spareThread;
 +		bx::Semaphore  m_spareNeed;
 +		bx::Semaphore  m_spareDone;
@@ -33,13 +38,31 @@
 +		uint32_t       m_sparePending;
 +		int32_t        m_spareType;
 +		bool           m_spareExit;
++		bx::Mutex      m_spareMutex; // The fields below, m_spareType and m_spareExit.
++		uint32_t       m_spareWanted;
++		VkDeviceMemory m_free[kMaxSlabs];
++		uint32_t       m_freeRead;
++		uint32_t       m_freeNum;
 +
  		Allocator* m_allocator[VK_MAX_MEMORY_TYPES][MemoryKindVK::Count];
  		uint8_t m_numSlabs[VK_MAX_MEMORY_TYPES][MemoryKindVK::Count];
  		bool m_persistentMap;
 --- a/bgfx/src/renderer_vk.cpp
 +++ b/bgfx/src/renderer_vk.cpp
-@@ -6966,7 +6966,7 @@
+@@ -6908,6 +6908,12 @@
+ 					memory->memoryType = _type;
+ 					memory->data = NULL;
+ 					result = vkAllocateMemory(m_device, &ma, m_allocatorCb, &memory->mem);
++
++					if (VK_SUCCESS != result
++					&&  m_memoryAllocator.freeNow() )
++					{
++						result = vkAllocateMemory(m_device, &ma, m_allocatorCb, &memory->mem);
++					}
+ 				}
+ 			}
+ 			while (result != VK_SUCCESS
+@@ -6966,7 +6972,7 @@
  		{
  			BGFX_PROFILER_SCOPE("RendererContextVK::allocateDeviceLocalMemory", kColorResource);
  
@@ -48,13 +71,16 @@
  			{
  				const int32_t memoryType = selectMemoryType(_requirements->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
  
-@@ -7590,10 +7590,140 @@
+@@ -7590,10 +7596,235 @@
  		bx::memSet(m_allocator, 0, sizeof(m_allocator) );
  		bx::memSet(m_numSlabs, 0, sizeof(m_numSlabs) );
  		m_persistentMap = true;
 +		m_spareRead     = 0;
 +		m_spareReady    = 0;
 +		m_sparePending  = 0;
++		m_spareWanted   = 0;
++		m_freeRead      = 0;
++		m_freeNum       = 0;
 +		m_spareType     = -1;
 +		m_spareExit     = false;
 +	}
@@ -63,26 +89,57 @@
 +	{
 +		MemoryAllocatorVK* self = (MemoryAllocatorVK*)_userData;
 +
-+		for (uint32_t slot = 0;; slot = (slot + 1) % kMaxSpares)
++		for (uint32_t slot = 0;;)
 +		{
 +			self->m_spareNeed.wait();
 +
-+			if (self->m_spareExit)
++			VkDeviceMemory unused = VK_NULL_HANDLE;
++			int32_t memoryType = -1;
++
 +			{
-+				break;
++				bx::MutexScope lock(self->m_spareMutex);
++
++				if (self->m_spareExit)
++				{
++					break;
++				}
++
++				if (0 != self->m_spareWanted) // Before the frees: the render thread may be waiting.
++				{
++					--self->m_spareWanted;
++					memoryType = self->m_spareType;
++				}
++				else if (0 != self->m_freeNum)
++				{
++					unused = self->m_free[self->m_freeRead];
++					self->m_freeRead = (self->m_freeRead + 1) % kMaxSlabs;
++					--self->m_freeNum;
++				}
++			}
++
++			if (VK_NULL_HANDLE != unused)
++			{
++				vkFreeMemory(s_renderVK->m_device, unused, s_renderVK->m_allocatorCb);
++				continue;
++			}
++
++			if (-1 == memoryType)
++			{
++				continue;
 +			}
 +
 +			VkMemoryAllocateInfo ma;
 +			ma.sType           = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
 +			ma.pNext           = NULL;
 +			ma.allocationSize  = kMaxSlabSize;
-+			ma.memoryTypeIndex = self->m_spareType;
++			ma.memoryTypeIndex = memoryType;
 +
 +			if (VK_SUCCESS != vkAllocateMemory(s_renderVK->m_device, &ma, s_renderVK->m_allocatorCb, &self->m_spareMem[slot]) )
 +			{
 +				self->m_spareMem[slot] = VK_NULL_HANDLE;
 +			}
 +
++			slot = (slot + 1) % kMaxSpares;
 +			self->m_spareDone.post();
 +		}
 +
@@ -132,7 +189,8 @@
 +				return;
 +			}
 +
-+			m_spareType = _memoryTypeIndex; // The thread is idle: it reads this only for a request.
++			bx::MutexScope lock(m_spareMutex);
++			m_spareType = _memoryTypeIndex;
 +		}
 +
 +		if (!m_spareThread.isRunning()
@@ -148,6 +206,12 @@
 +		while (m_sparePending + m_spareReady < numSpares)
 +		{
 +			++m_sparePending;
++
++			{
++				bx::MutexScope lock(m_spareMutex);
++				++m_spareWanted;
++			}
++
 +			m_spareNeed.post();
 +		}
 +	}
@@ -164,10 +228,20 @@
 +			m_spareDone.wait();
 +		}
 +
-+		m_spareExit = true;
++		{
++			bx::MutexScope lock(m_spareMutex);
++			m_spareExit = true;
++		}
++
 +		m_spareNeed.post();
 +		m_spareThread.shutdown();
 +		m_spareExit = false;
++
++		while (m_spareNeed.wait(0) )
++		{
++		}
++
++		freeNow();
 +
 +		for (; 0 != m_spareReady; --m_spareReady)
 +		{
@@ -180,6 +254,50 @@
 +		}
 +
 +		m_spareRead = 0; // The next thread starts at the first slot.
++	}
++
++	void MemoryAllocatorVK::freeLater(VkDeviceMemory _mem)
++	{
++		if (m_spareThread.isRunning() )
++		{
++			bx::MutexScope lock(m_spareMutex);
++
++			if (kMaxSlabs > m_freeNum)
++			{
++				m_free[(m_freeRead + m_freeNum) % kMaxSlabs] = _mem;
++				++m_freeNum;
++				m_spareNeed.post();
++				return;
++			}
++		}
++
++		vkFreeMemory(s_renderVK->m_device, _mem, s_renderVK->m_allocatorCb);
++	}
++
++	bool MemoryAllocatorVK::freeNow()
++	{
++		bool any = false;
++
++		for (;;)
++		{
++			VkDeviceMemory mem;
++
++			{
++				bx::MutexScope lock(m_spareMutex);
++
++				if (0 == m_freeNum)
++				{
++					return any;
++				}
++
++				mem = m_free[m_freeRead];
++				m_freeRead = (m_freeRead + 1) % kMaxSlabs;
++				--m_freeNum;
++			}
++
++			vkFreeMemory(s_renderVK->m_device, mem, s_renderVK->m_allocatorCb);
++			any = true;
++		}
  	}
  
  	void MemoryAllocatorVK::shutdown()
@@ -189,7 +307,7 @@
  		for (uint32_t ii = 0; ii < VK_MAX_MEMORY_TYPES; ++ii)
  		{
  			for (uint32_t jj = 0; jj < MemoryKindVK::Count; ++jj)
-@@ -7626,16 +7756,33 @@
+@@ -7626,16 +7857,39 @@
  
  		Slab& slab = m_slab[slabIdx];
  
@@ -205,7 +323,13 @@
 -			return result;
 +			BGFX_PROFILER_SCOPE("memory slab vkAllocateMemory", kColorResource);
 +
-+			const VkResult result = vkAllocateMemory(s_renderVK->m_device, &ma, s_renderVK->m_allocatorCb, &mem);
++			VkResult result = vkAllocateMemory(s_renderVK->m_device, &ma, s_renderVK->m_allocatorCb, &mem);
++
++			if (VK_SUCCESS != result
++			&&  freeNow() )
++			{
++				result = vkAllocateMemory(s_renderVK->m_device, &ma, s_renderVK->m_allocatorCb, &mem);
++			}
 +
 +			if (VK_SUCCESS != result)
 +			{
@@ -227,3 +351,13 @@
  		if (MemoryKindVK::Host == _kind
  		&&  VK_SUCCESS != vkMapMemory(s_renderVK->m_device, slab.mem, 0, _size, 0, (void**)&slab.data) )
  		{
+@@ -7677,7 +7931,8 @@
+ 		s_renderVK->m_heapAllocated[s_renderVK->m_memoryProperties.memoryTypes[slab.memoryTypeIndex].heapIndex] -= slab.size;
+ 		s_renderVK->memoryTrack(MemoryType::Internal, -int64_t(slab.size) );
+ 
+-		vkDestroy(slab.mem);
++		freeLater(slab.mem);
++		slab.mem = VK_NULL_HANDLE;
+ 		m_slabHandle.free(_slabIdx);
+ 	}
+ 

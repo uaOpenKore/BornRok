@@ -382,6 +382,7 @@ private:
     static Mat4 standbyXf(const StandbyMap& sm);
     // A point of ours in its own world (the turn undone)
     static Vec3 standbyLocal(const StandbyMap& sm, const Vec3& p);  // its cell -> our world (0x7b01)
+    std::shared_ptr<std::atomic<bool>> prefetchStop_ = std::make_shared<std::atomic<bool>>(false);  // the scene is going away
     std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)
     std::string prefetchName_, prefetchSrv_;  // render / server name of the map being prepared
     double prefetchStartT_ = 0.0, prefetchCheckT_ = 0.0;

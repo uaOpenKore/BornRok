@@ -11,6 +11,7 @@
 #include <set>
 #include <thread>
 
+#include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "core/SysMem.hpp"
 #include "core/thread/ThreadRole.hpp"
@@ -620,6 +621,18 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
 
 // ---- the service ---------------------------------------------------------------------------------------------------
 
+// The queue's lock. A Background thread holds it at normal priority (NormalPriorityScope); a wait of any other thread is
+// counted for the hitch line ("x2lock").
+struct Locked {
+    NormalPriorityScope prio;  // before lk: lowered again only after the unlock
+    std::unique_lock<std::mutex> lk;
+    explicit Locked(std::mutex& m) : lk(m, std::try_to_lock) {
+        if (lk.owns_lock()) return;
+        const prof::Scope wait(isBackgroundThread() ? prof::kCount : prof::Lock);
+        lk.lock();
+    }
+};
+
 struct Service::Impl {
     mutable std::mutex mu;
     std::condition_variable cv;
@@ -738,7 +751,7 @@ Service::Impl* Service::impl() {
 void Service::shutdown() {
     if (!impl_) return;
     {
-        std::lock_guard lk(impl_->mu);
+        Locked lk(impl_->mu);
         impl_->stop = true;
     }
     impl_->cv.notify_all();
@@ -757,7 +770,7 @@ Service::~Service() {
     // Not shut down before exit (Application does): ncnn's Vulkan instance -- a static of its own, made after this
     // one -- is already destroyed here, and freeing the net then crashed (found 20.12). Stop without freeing.
     {
-        std::lock_guard lk(impl_->mu);
+        Locked lk(impl_->mu);
         impl_->stop = true;
         impl_->atExit = true;
     }
@@ -786,7 +799,7 @@ void Service::setEnabled(bool on) {
     Impl* m = impl();
     if (!available()) on = false;
     {
-        std::lock_guard lk(m->mu);
+        Locked lk(m->mu);
         enabled_ = on && !broken_;
         if (!enabled_) {
             for (auto& [p, q] : m->jobs) m->st.dropped += q.size();
@@ -808,7 +821,7 @@ void Service::setEnabled(bool on) {
 
 std::string Service::device() const {
     if (!impl_) return {};
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     return impl_->device;
 }
 
@@ -821,7 +834,7 @@ void Service::push(Job j) {
         j.scale = j.scale == 4 ? 4 : scale();
         // past the GPU's texture size (16384 on the PCs here) a factor step less: an x8 of a 2048+ image
         while (j.scale > 2 && std::max(j.w, j.h) * j.scale > 16384) j.scale /= 2;
-        std::lock_guard lk(m->mu);
+        Locked lk(m->mu);
         if (!m->tags[j.group].insert(j.tag).second) return;
         if (m->historyKeys.count(j.key)) {  // in the session history: the owner's job replaces it
             auto same = [&](const std::pair<u32, Job>& pj) {
@@ -850,15 +863,15 @@ void Service::keepRun() {
     for (;;) {
         Impl::Keep k;
         {
-            std::unique_lock lk(m->mu);
-            m->keepCv.wait(lk, [&] { return m->stop || !m->keep.empty(); });
+            Locked lk(m->mu);
+            m->keepCv.wait(lk.lk, [&] { return m->stop || !m->keep.empty(); });
             if (m->stop) break;
             k = std::move(m->keep.front());
             m->keep.pop_front();
         }
         if (k.finish) k.finish(k.d.e);
         if (k.key != 0) store_.put(k.key, k.d.e);
-        std::lock_guard lk(m->mu);
+        Locked lk(m->mu);
         m->tags[k.d.group].erase(k.d.tag);
         if (m->stop || m->epochs[k.d.group] != k.d.epoch) continue;
         ++m->st.done;
@@ -878,9 +891,9 @@ void Service::probeRun() {
         u32 ep = 0;
         Job j;
         {
-            std::unique_lock lk(m->mu);
+            Locked lk(m->mu);
             usize at = 0;
-            m->probeCv.wait(lk, [&] { return m->stop || (at = m->nextProbe()) < m->probe.size(); });
+            m->probeCv.wait(lk.lk, [&] { return m->stop || (at = m->nextProbe()) < m->probe.size(); });
             if (m->stop) break;
             ep = m->probe[at].first;
             j = std::move(m->probe[at].second);
@@ -891,7 +904,7 @@ void Service::probeRun() {
         if (j.src && j.key)
             if (const u64 old = m->index.replace(j.src, j.key)) {
                 store_.remove(old);
-                std::lock_guard lk(m->mu);
+                Locked lk(m->mu);
                 ++m->st.expired;
             }
         if (m->index.dirty() && !m->indexPath.empty() && msSince(m->indexSaved) > 30000.0) {
@@ -900,7 +913,7 @@ void Service::probeRun() {
         }
         if (j.key != 0)
             if (auto e = store_.get(j.key); e && e->w > 0 && e->h > 0 && (!e->rgba.empty() || !e->chain.empty())) {
-                std::lock_guard lk(m->mu);
+                Locked lk(m->mu);
                 ++m->st.cached;
                 m->tags[j.group].erase(j.tag);
                 if (j.group == kHistory) {
@@ -913,7 +926,7 @@ void Service::probeRun() {
                 continue;
             }
         {
-            std::lock_guard lk(m->mu);
+            Locked lk(m->mu);
             if (m->stop) break;
             if (broken_ || !enabled_ || m->epochs[j.group] != ep) {  // dropped meanwhile (its tag went too)
                 if (j.group == kHistory) m->historyGone(j);
@@ -928,14 +941,14 @@ void Service::probeRun() {
 
 bool Service::queued(u32 group, const std::string& tag) const {
     if (!impl_ || group >= kGroups) return false;
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     return impl_->tags[group].count(tag) != 0;
 }
 
 void Service::takeDone(u32 group, std::vector<Done>& out, usize max, const std::string& prefix,
                        usize maxBytes) {
     if (!impl_ || group >= kGroups) return;
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     auto& d = impl_->done[group];
     usize taken = 0, bytes = 0;
     for (auto it = d.begin(); it != d.end() && taken < max && bytes < maxBytes;) {
@@ -954,7 +967,7 @@ void Service::takeDone(u32 group, std::vector<Done>& out, usize max, const std::
 
 bool Service::feedOn(const std::string& prefix) const {
     if (!impl_) return true;
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     usize bytes = 0;
     for (const auto& [ep, j] : impl_->probe)
         if (j.group == kMap && j.tag.compare(0, prefix.size(), prefix) == 0) bytes += j.rgba.size();
@@ -963,7 +976,7 @@ bool Service::feedOn(const std::string& prefix) const {
 
 usize Service::heldBytes() const {
     if (!impl_) return 0;
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     usize n = 0;
     for (const auto& [o, b] : impl_->held) n += b;
     return n;
@@ -974,7 +987,7 @@ void Service::dropTags(u32 group, const std::string& prefix) {
     Impl* m = impl_;
     std::vector<Done> gone;   // freed after the lock, on another thread
     std::vector<Job> moved;  // to the session history
-    std::unique_lock lk(m->mu);
+    Locked lk(m->mu);
     auto mine = [&](const std::string& tag) { return tag.compare(0, prefix.size(), prefix) == 0; };
     {
         const usize before = m->probe.size();
@@ -1006,7 +1019,7 @@ void Service::dropTags(u32 group, const std::string& prefix) {
     for (Done& x : d)
         if (mine(x.tag)) m->goneDone(x), gone.push_back(std::move(x)), x.tag = prefix;  // (its tag moved with it)
     d.erase(std::remove_if(d.begin(), d.end(), [&](const Done& x) { return mine(x.tag); }), d.end());
-    lk.unlock();
+    lk.lk.unlock();
     freeLater(std::move(gone));
     freeLater(std::move(moved));  // what the history did not take
 }
@@ -1016,7 +1029,7 @@ u32 Service::dropGroup(u32 group) {
     Impl* m = impl();
     std::vector<Done> gone;
     std::vector<Job> moved;  // to the session history
-    std::unique_lock lk(m->mu);
+    Locked lk(m->mu);
     const u32 ep = ++m->epochs[group];
     {
         const usize before = m->probe.size();
@@ -1046,7 +1059,7 @@ u32 Service::dropGroup(u32 group) {
     if (enabled_ && !broken_)
         for (Job& j : moved) m->toHistory(j);
     m->probeCv.notify_one();
-    lk.unlock();
+    lk.lk.unlock();
     freeLater(std::move(gone));
     freeLater(std::move(moved));
     return ep;
@@ -1054,13 +1067,13 @@ u32 Service::dropGroup(u32 group) {
 
 u32 Service::epoch(u32 group) const {
     if (!impl_ || group >= kGroups) return 0;
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     return impl_->epochs[group];
 }
 
 usize Service::pending() const {
     if (!impl_) return 0;
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     usize n = 0;
     for (const auto& [p, q] : impl_->jobs) n += q.size();
     return n + impl_->probe.size() - std::min(n + impl_->probe.size(), impl_->historyJobs);  // the history apart
@@ -1068,13 +1081,13 @@ usize Service::pending() const {
 
 usize Service::historyPending() const {
     if (!impl_) return 0;
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     return impl_->historyJobs;
 }
 
 Stats Service::stats() const {
     if (!impl_) return {};
-    std::lock_guard lk(impl_->mu);
+    Locked lk(impl_->mu);
     return impl_->st;
 }
 
@@ -1106,7 +1119,7 @@ void Service::run() {
     {
         std::string why, dev;
         const bool ok = initEngine(why, dev);
-        std::lock_guard lk(m->mu);
+        Locked lk(m->mu);
         m->device = dev;
         if (!ok) {
             m->why = why;
@@ -1131,8 +1144,8 @@ void Service::run() {
         u32 ep = 0;
         Job j;
         {
-            std::unique_lock lk(m->mu);
-            m->cv.wait(lk, [&] { return m->stop || (enabled_ && !m->jobs.empty()); });
+            Locked lk(m->mu);
+            m->cv.wait(lk.lk, [&] { return m->stop || (enabled_ && !m->jobs.empty()); });
             if (m->stop) break;
             auto it = m->jobs.begin();
             ep = it->second.front().first;
@@ -1142,7 +1155,7 @@ void Service::run() {
             if (j.group == kHistory) m->historyGone(j);
         }
         auto stale = [&] {
-            std::lock_guard lk(m->mu);
+            Locked lk(m->mu);
             return m->stop || !enabled_ || m->epochs[j.group] != ep;
         };
         // (kept results and the expiry: probeRun, before a job gets here; compress + write: keepRun, after)
@@ -1159,7 +1172,7 @@ void Service::run() {
                 m->tileEstMs = m->tileEstMs * 0.8 + tileMs * 0.2;
                 load().tileFrame.store(load().frames.load());
                 load().lastTileMs.store(static_cast<float>(tileMs));
-                std::lock_guard lk(m->mu);
+                Locked lk(m->mu);
                 ++m->st.tiles;
                 m->st.maxTileMs = std::max(m->st.maxTileMs, static_cast<u64>(tileMs));
             }
@@ -1205,12 +1218,12 @@ void Service::run() {
                 const bool room = !l.paused.load() && l.gpuBusy.load() < kGpuMax &&
                                   (l.vramShare.load() <= 0.0f || l.vramShare.load() < kVramMax) && m->cpu.busy() < kCpuMax;
                 if (room) break;
-                std::unique_lock lk(m->mu);
-                m->cv.wait_for(lk, std::chrono::milliseconds(250), [&] { return m->stop; });
+                Locked lk(m->mu);
+                m->cv.wait_for(lk.lk, std::chrono::milliseconds(250), [&] { return m->stop; });
             }
             const double waited = msSince(t0);
             if (waited > 1.0) {
-                std::lock_guard lk(m->mu);
+                Locked lk(m->mu);
                 m->st.waitMs += static_cast<u64>(waited);
             }
             lastTile = Clock::now();
@@ -1226,7 +1239,7 @@ void Service::run() {
             up = std::move(up2);
         }
         if (!ok) {
-            std::lock_guard lk(m->mu);
+            Locked lk(m->mu);
             m->tags[j.group].erase(j.tag);
             if (!m->stop && m->epochs[j.group] == ep && enabled_) ++m->st.failed;
             else {
@@ -1244,7 +1257,7 @@ void Service::run() {
         d.e.h = static_cast<u16>(std::min(j.h * j.scale, 65535));
         d.e.rgba = std::move(up);
         {
-            std::lock_guard lk(m->mu);
+            Locked lk(m->mu);
             m->st.workMs += static_cast<u64>(msSince(t0));
             m->st.pixels += static_cast<u64>(j.w) * j.h;
             m->keep.push_back(Impl::Keep{std::move(d), j.key, std::move(j.finish)});
@@ -1253,7 +1266,7 @@ void Service::run() {
     }
     bool atExit = false;
     {
-        std::lock_guard lk(m->mu);
+        Locked lk(m->mu);
         atExit = m->atExit;
     }
     if (!atExit) shutdownEngine();

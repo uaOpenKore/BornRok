@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <optional>
 #include <string>
 
@@ -16,7 +17,7 @@ public:
     // built (seamless warps draw neighbour maps beyond the edge; world/NeighborGround).
     // threads: the ground textures are read + decoded on this many threads (this one included).
     static std::optional<MapData> load(Vfs& vfs, const std::string& mapName, bool healFiller = false,
-                                       unsigned threads = 1);
+                                       unsigned threads = 1, const std::atomic<bool>* stop = nullptr);  // set: nullopt
 };
 
 } // namespace uaro

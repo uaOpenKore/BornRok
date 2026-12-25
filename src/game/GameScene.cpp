@@ -2789,6 +2789,7 @@ void GameScene::onExit(Application& app) {
     cancelEffectTextures();  // none put into a texture of this scene after it is gone
     codedFxLoads_.clear();   // waits for the reads running, as does the next one
     dmgDigitsFut_ = {};
+    prof::done("leaving: loaders waited for");
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
     warps_.clear();
     groundUnits_.clear();
@@ -2944,14 +2945,19 @@ void GameScene::onExit(Application& app) {
     // Free the session-lifetime lazy caches on DISCONNECT from the map server (S. 2026-07-16: caches
     // persist across map changes and are cleared only here). bgfx is still up, so the GPU textures
     // release cleanly. A map change (changeMap) frees ONLY the location renderer, not these.
+    prof::done("leaving: effects");
     CharacterActor::clearSharedCache();  // shared parsed sprites + frame textures (all jobs/mobs/hair)
+    prof::done("leaving: sprite cache");
     app.audio().clearSfxCache();         // decoded SFX clips (BGM keeps streaming separately)
     app.vfs().clearPreloadCache();       // any warmed file bytes
     if (app.vfs().warmCache()) app.warmCache().requestSave();  // cache/warm/ written now, in the background
     cursor_.destroy();
     app.setCursorVisible(true);  // restore the OS cursor for the other scenes
+    prof::done("leaving: other caches");
     clearStandby();
+    prof::done("leaving: standby maps");
     renderer_.destroy();
+    prof::done("leaving: the map");
     shared_tex::evictAllFree();  // the map textures nothing holds any more (warm cache: kept only within a session)
     player_.destroy();
     destroySpritePass();
@@ -11647,10 +11653,10 @@ void GameScene::updatePrefetch(Application& app) {
         const unsigned thr = deepPick ? 1u : 2u;
         prefetchDeepDepth_ = deepPick ? std::max(2, deepDepth) : 0;
         if (deepPick) deepNextT_ = time_ + 1e9;  // until this one is done
-        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_, thr]() {
+        prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, half = memHalf_, thr, stop = prefetchStop_]() {
             prof::g_background = true;
             configureCurrentThread(ThreadRole::Background, "map prefetch");
-            return MapRenderer::prepare(*vfs, name, thr, /*healFiller=*/true, half);  // 2 threads (S. 17.12: «долго»)
+            return MapRenderer::prepare(*vfs, name, thr, /*healFiller=*/true, half, stop.get());  // 2 threads (S. 17.12: «долго»)
         });
         return;
     }
@@ -11668,10 +11674,10 @@ void GameScene::updatePrefetch(Application& app) {
     prefetchRss0_ = readProcessPrivateBytes();
     Vfs* vfs = &app.vfs();
     ++memEvents_;  // a footprint being measured now is not one map's alone
-    prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads, half = memHalf_]() {
+    prefetchFut_ = std::async(std::launch::async, [vfs, name = bestName, threads, half = memHalf_, stop = prefetchStop_]() {
         prof::g_background = true;  // not a frame's work: keep it out of the hitch log
         configureCurrentThread(ThreadRole::Background, "map prefetch");
-        return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true, half);
+        return MapRenderer::prepare(*vfs, name, threads, /*healFiller=*/true, half, stop.get());
     });
 }
 
@@ -12958,8 +12964,11 @@ void GameScene::pumpRetired(bool all) {
 
 void GameScene::clearStandby() {
     if (prefetchFut_.valid()) {  // let a running prepare end before the VFS / scene go away; drop its result
+        prefetchStop_->store(true);  // it gives up at its next step (S. 25.12 log: 321 ms waited here)
         std::unique_ptr<MapPrep> drop = prefetchFut_.get();
+        prefetchStop_ = std::make_shared<std::atomic<bool>>(false);
         prefetchName_.clear();
+        prof::done("leaving: the map being prepared");
     }
     prefetchDeepDepth_ = 0;
     deepNextT_ = 0.0;

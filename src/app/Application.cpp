@@ -412,6 +412,7 @@ int Application::run(const AppConfig& cfg) {
     while (platform_.pump(input_)) {
         const auto frameStart = std::chrono::steady_clock::now();
         prof::g_frameStartUs.store(prof::nowUs(), std::memory_order_relaxed);
+        const ThreadCost cost0 = readThreadCost();
         prof::sectionsReset();
         prof::where("frame start");
 
@@ -634,6 +635,14 @@ int Application::run(const AppConfig& cfg) {
                             parts += b;
                         }
                         if (!parts.empty()) gpu += " | longest: " + parts;
+                    }
+                    // did the game thread compute or wait? (S. 25.12: 15-30 ms in places with nothing to do)
+                    if (const ThreadCost c = readThreadCost(); c.passed > cost0.passed) {
+                        char b[96];
+                        std::snprintf(b, sizeof(b), " | the game thread ran %.0f%% of it, %u page faults",
+                                      100.0 * static_cast<double>(c.ran - cost0.ran) / static_cast<double>(c.passed - cost0.passed),
+                                      static_cast<unsigned>(c.faults - cost0.faults));
+                        gpu += b;
                     }
                     log::info("hitch: freeze {:.1f} ms (usual frame {:.1f} ms; pre {:.1f}, update {:.1f}, render {:.1f}, "
                               "present {:.1f}) | {} |{}{}",

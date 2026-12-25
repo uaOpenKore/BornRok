@@ -24,4 +24,21 @@ enum class ThreadRole {
 //   PS5/Switch    : no-op until each console SDK backend is filled in
 void configureCurrentThread(ThreadRole role, const std::string& name);
 
+// The calling thread was configured as Background.
+bool isBackgroundThread();
+
+// Around a lock the game thread takes too: a Background thread runs at normal priority while this lives. At the lowest
+// one the scheduler may put it aside for 15-30 ms with the lock held, and the game then waits as long. Declare it
+// before the lock. (Windows only; elsewhere the background threads are merely niced.)
+class NormalPriorityScope {
+public:
+    NormalPriorityScope();
+    ~NormalPriorityScope();
+    NormalPriorityScope(const NormalPriorityScope&) = delete;
+    NormalPriorityScope& operator=(const NormalPriorityScope&) = delete;
+
+private:
+    bool raised_ = false;
+};
+
 } // namespace uaro

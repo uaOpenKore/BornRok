@@ -63,7 +63,27 @@ void pinTo(const std::vector<int>& cpus) {
 } // namespace
 #endif
 
+namespace {
+thread_local bool t_background = false;
+}
+
+bool isBackgroundThread() { return t_background; }
+
+NormalPriorityScope::NormalPriorityScope() {
+#if defined(_WIN32)
+    raised_ = t_background && SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+#endif
+}
+
+NormalPriorityScope::~NormalPriorityScope() {
+#if defined(_WIN32)
+    if (raised_) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+#endif
+    (void)raised_;
+}
+
 void configureCurrentThread(ThreadRole role, const std::string& name) {
+    t_background = role == ThreadRole::Background;
 #if defined(_WIN32)
     const std::wstring wname(name.begin(), name.end());
     SetThreadDescription(GetCurrentThread(), wname.c_str());

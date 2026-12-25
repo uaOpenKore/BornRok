@@ -552,7 +552,11 @@ int Application::run(const AppConfig& cfg) {
             render_.gpuStats(gpuMs, vramMb);
             // (the frames a tile shared the GPU with are left out: the bgfx timers are a frame behind, so 2 frames)
             const u64 fr = upscale::load().frames.load(std::memory_order_relaxed);
-            if (gpuMs >= 0.0 && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
+            // Minimized (10 fps) the card clocks down and the same scene takes 30-47 ms instead of 17-20 (S. 26.12 log): not
+            // the game's cost, and the neighbours went for it. Nor in the first second after.
+            static auto fullClock = now;
+            if (input_.minimized) fullClock = now + std::chrono::seconds(1);
+            if (gpuMs >= 0.0 && now >= fullClock && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
                 gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
             const double period = 1000.0 / cap;
             // The neighbour maps' detail follows the game's own GPU time (S. 21.12 «да»: 276 of 442 freezes on a 780M were

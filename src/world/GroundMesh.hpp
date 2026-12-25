@@ -9,7 +9,7 @@ namespace uaro {
 // One ground vertex, ready to upload to a bgfx vertex buffer.
 struct GroundVertex {
     f32 x, y, z;       // position
-    f32 nx, ny, nz;    // normal
+    f32 nx, ny, nz;    // normal, smoothed over the cells that share the corner (not on upright walls)
     f32 u, v;          // texture coords
     u32 color;         // 0xAABBGGRR (bgfx Color0)
 };

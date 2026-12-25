@@ -36,7 +36,7 @@ void main()
     vec3 V = normalize(mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - v_wpos);
     if (u_nrmParams.x > 0.5 && u_nrmParams.z > 0.0)
     {
-        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, normalize(v_wnormal), V, u_nrmParams.z);
+        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, reliefPlane(px, py, v_wnormal), V, u_nrmParams.z);
         vec4 m = texture2DGrad(s_tex, moved, uvx, uvy);
         if (m.a > 0.5)  // not over the edge of a cut-out
         {
@@ -59,6 +59,9 @@ void main()
     {
         vec3 T = normalize(v_wtangent);
         vec3 B = cross(N, T);
+#if HAS_RELIEF
+        reliefAxes(N, px, py, uvx, uvy, T, B);
+#endif
         vec3 nt = texture2D(s_nrm, uv).xyz * 2.0 - 1.0;
         nt.xy *= u_nrmParams.y;                 // bump strength
         N = normalize(nt.x * T + nt.y * B + nt.z * N);

@@ -1,5 +1,6 @@
 #include "world/GroundMesh.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -31,10 +32,11 @@ void pname(std::vector<u8>& v, const std::string& s, int len) {
 }
 
 // 1x1 GND v1.7 with one texture, one full-quad surface, one cube with a top tile.
-std::vector<u8> makeGnd() {
+// `rising`: a second cell beside it that climbs one unit.
+std::vector<u8> makeGnd(bool rising = false) {
     std::vector<u8> b{'G', 'R', 'G', 'N'};
     pu8(b, 1); pu8(b, 7);          // version 1.7
-    pu32(b, 1); pu32(b, 1);        // width, height
+    pu32(b, rising ? 2 : 1); pu32(b, 1);  // width, height
     pf32(b, 10.0f);                // zoom
     pu32(b, 1); pu32(b, 8);        // texture count, name length
     pname(b, "t.bmp", 8);
@@ -51,6 +53,10 @@ std::vector<u8> makeGnd() {
     // one cube: flat, top tile = surface 0, no walls
     pf32(b, 0); pf32(b, 0); pf32(b, 0); pf32(b, 0);
     pi32(b, 0); pi32(b, -1); pi32(b, -1);
+    if (rising) {
+        pf32(b, 0); pf32(b, -10); pf32(b, 0); pf32(b, -10);  // heights grow downward
+        pi32(b, 0); pi32(b, -1); pi32(b, -1);
+    }
     return b;
 }
 } // namespace
@@ -98,4 +104,28 @@ TEST_CASE(groundmesh_empty_when_no_tiles) {
     GroundMesh mesh = GroundMesh::build(*gnd);
     CHECK(mesh.vertices.empty());
     CHECK(mesh.indices.empty());
+}
+
+TEST_CASE(groundmesh_normals_smoothed_over_cells) {
+    auto gnd = Gnd::parse(makeGnd(true));
+    CHECK(gnd.has_value());
+    if (!gnd) return;
+    const GroundMesh mesh = GroundMesh::build(*gnd);
+    // the level cell's normal is up, the climbing one's leans 45 degrees: in the corners they share, both have the mean
+    int shared = 0, own = 0, upright = 0;
+    for (const GroundVertex& v : mesh.vertices) {
+        CHECK_NEAR(std::sqrt(v.nx * v.nx + v.ny * v.ny + v.nz * v.nz), 1.0, 1e-4);
+        if (std::fabs(v.ny) < 0.05f) { ++upright; continue; }  // the closed edge stays flat
+        if (std::fabs(v.x - 1.0f) < 1e-4f) {
+            ++shared;
+            CHECK_NEAR(v.ny, 0.92388, 1e-4);
+            CHECK_NEAR(std::fabs(v.nx), 0.38268, 1e-4);
+        } else {
+            ++own;
+            CHECK_NEAR(v.ny, v.x > 1.5f ? 1.0 : 0.70711, 1e-4);
+        }
+    }
+    CHECK_EQ(shared, 4);
+    CHECK_EQ(own, 4);
+    CHECK(upright > 0);
 }

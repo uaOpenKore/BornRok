@@ -48,6 +48,9 @@ void main()
         vec3 N = normalize(v_wnormal);
         vec3 T = normalize(v_wtangent);
         vec3 B = cross(N, T);
+#if HAS_RELIEF
+        reliefAxes(N, px, py, uvx, uvy, T, B);
+#endif
         vec3 nt = texture2D(s_nrm, uv).xyz * 2.0 - 1.0;
         nt.xy *= u_nrmParams.y;  // bump strength
         vec3 Nw = normalize(nt.x * T + nt.y * B + nt.z * N);

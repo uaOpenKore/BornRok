@@ -13,6 +13,27 @@ float reliefLum(vec2 _uv, float _len)
     return dot(texture2DGrad(s_tex, _uv, vec2(_len, 0.0), vec2(0.0, _len)).rgb, vec3(0.299, 0.587, 0.114));
 }
 
+// The normal map's axes: along the picture's u and v as it lies on the surface. A tangent and its cross product do not
+// give them where the picture is turned or mirrored, and there the relief was lit from the wrong side.
+void reliefAxes(vec3 _n, vec3 _dpx, vec3 _dpy, vec2 _dx, vec2 _dy, inout vec3 _t, inout vec3 _b)
+{
+    vec3 x = cross(_dpy, _n), y = cross(_n, _dpx);
+    vec3 gu = x * _dx.x + y * _dy.x, gv = x * _dx.y + y * _dy.y;
+    if (dot(gu, gu) <= 0.0 || dot(gv, gv) <= 0.0)
+        return;
+    float side = dot(_dpx, x) < 0.0 ? -1.0 : 1.0;
+    _t = normalize(gu) * side;
+    _b = normalize(gv) * side;
+}
+
+// The polygon's own normal (the ground's is smoothed over its neighbours: that one is for the light).
+vec3 reliefPlane(vec3 _dpx, vec3 _dpy, vec3 _n)
+{
+    vec3 c = cross(_dpx, _dpy);
+    float l = dot(c, c);
+    return l > 1.0e-20 ? c / sqrt(l) : normalize(_n);
+}
+
 // How far the texture moves at this pixel. _p: world position, _n: geometric normal, _v: direction to the eye,
 // _dx/_dy: the texture coordinate's screen derivatives, _depth: from the lowest to the highest point, world units.
 // The polygon stands at the middle height, so an even texture does not move.

@@ -46,6 +46,49 @@ GroundVertex makeVert(f32 x, f32 y, f32 z, f32 u, f32 v, u32 color) {
     gv.color = color;
     return gv;
 }
+
+// One normal for all the slopes that meet in a point (their mean), as the original client and GRF Editor light the
+// ground. With a flat one a cell, a cell that leans a little stood out as a darker square on a road or a meadow, and a
+// cliff was a row of facets. Upright quads (walls, the closed edge) stay flat and bend nothing beside them.
+void smoothNormals(std::vector<Quad>& quads, u32 W, u32 H) {
+    struct Corner {
+        f32 y;
+        Vec3 sum;
+        i32 next;  // another height in the same corner of the grid, -1 = none
+    };
+    std::vector<i32> head(static_cast<usize>(W + 1) * (H + 1), -1);
+    std::vector<Corner> corners;
+    corners.reserve(head.size());
+    const auto upright = [](const Quad& q) { return std::fabs(q.v[0].ny) < 0.05f; };
+    const auto cornerOf = [&](const GroundVertex& gv) -> Corner& {
+        const i32 ix = std::clamp(static_cast<i32>(std::lround(gv.x)), 0, static_cast<i32>(W));
+        const i32 iz = std::clamp(static_cast<i32>(std::lround(gv.z)), 0, static_cast<i32>(H));
+        i32& first = head[static_cast<usize>(iz) * (W + 1) + static_cast<usize>(ix)];
+        for (i32 i = first; i >= 0; i = corners[static_cast<usize>(i)].next)
+            if (std::fabs(corners[static_cast<usize>(i)].y - gv.y) < 0.02f) return corners[static_cast<usize>(i)];
+        corners.push_back(Corner{gv.y, Vec3{0.0f, 0.0f, 0.0f}, first});
+        first = static_cast<i32>(corners.size()) - 1;
+        return corners.back();
+    };
+    for (const Quad& q : quads) {
+        if (upright(q)) continue;
+        for (const GroundVertex& gv : q.v) {
+            Corner& c = cornerOf(gv);
+            c.sum = Vec3{c.sum.x + gv.nx, c.sum.y + gv.ny, c.sum.z + gv.nz};
+        }
+    }
+    for (Quad& q : quads) {
+        if (upright(q)) continue;
+        for (GroundVertex& gv : q.v) {
+            const Vec3 s = cornerOf(gv).sum;
+            const f32 len = std::sqrt(s.x * s.x + s.y * s.y + s.z * s.z);
+            if (len < 0.01f) continue;
+            gv.nx = s.x / len;
+            gv.ny = s.y / len;
+            gv.nz = s.z / len;
+        }
+    }
+}
 } // namespace
 
 GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded) {
@@ -247,6 +290,8 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded)
                 if (dropped(ix + 1, iy)) wall(xm1, c.height[1], fy, xm1, c.height[3], fy + 1);
             }
     }
+
+    smoothNormals(quads, W, H);
 
     // Group quads by block of cells, then by texture: each (block, texture) is one contiguous index batch with its
     // own bounding sphere, so the renderer can skip the blocks outside the camera.

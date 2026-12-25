@@ -64,6 +64,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
     }
     auto gnd = Gnd::parse(*gndBytes);
     if (!gnd) return std::nullopt;
+    if (const usize n = gnd->mendWhiteEdge()) log::info("map: {} white cells along the edge take the colour beside them", n);
     m.gnd = std::move(*gnd);
     msGnd = lap();
 

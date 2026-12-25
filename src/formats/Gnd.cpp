@@ -1,5 +1,7 @@
 #include "formats/Gnd.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "core/Log.hpp"
@@ -97,6 +99,55 @@ std::optional<Gnd> Gnd::parse(const std::vector<u8>& bytes) {
         log::error("GND: truncated/corrupt file");
         return std::nullopt;
     }
+}
+
+usize Gnd::mendWhiteEdge() {
+    const int w = static_cast<int>(width_), h = static_cast<int>(height_);
+    if (w < 3 || h < 3 || cubes_.size() != static_cast<usize>(w) * static_cast<usize>(h)) return 0;
+    struct Tint { bool ground = false; int c[3] = {0, 0, 0}, least = 0, most = 0; };
+    const auto tintOf = [&](i32 up) {
+        Tint t;
+        if (up < 0 || static_cast<usize>(up) >= surfaces_.size()) return t;
+        t.ground = true;
+        for (int k = 0; k < 3; ++k) t.c[k] = surfaces_[static_cast<usize>(up)].color[k];
+        t.least = std::min({t.c[0], t.c[1], t.c[2]});
+        t.most = std::max({t.c[0], t.c[1], t.c[2]});
+        return t;
+    };
+    constexpr int kRun = 6, kWhite = 250, kPainted = 235, kNotBlack = 64, kStep = 40;
+    usize changed = 0;
+    for (int side = 0; side < 4; ++side) {  // y = 0, y = h - 1, x = 0, x = w - 1
+        const bool rows = side < 2;
+        const int length = rows ? w : h, in = side % 2 == 0 ? 1 : -1;
+        const int edge = side % 2 == 0 ? 0 : (rows ? h : w) - 1;
+        const auto up = [&](int i, int line) -> i32& {
+            const int x = rows ? i : line, y = rows ? line : i;
+            return cubes_[static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x)].tileUp;
+        };
+        const auto leftWhite = [&](int i) {
+            const Tint own = tintOf(up(i, edge)), next = tintOf(up(i, edge + in)), on = tintOf(up(i, edge + 2 * in));
+            if (!own.ground || !next.ground || !on.ground) return false;
+            if (own.least < kWhite || next.most > kPainted || next.most < kNotBlack) return false;
+            for (int k = 0; k < 3; ++k)
+                if (std::abs(on.c[k] - next.c[k]) > kStep) return false;
+            return true;
+        };
+        for (int i = 0; i < length;) {
+            int end = i;
+            while (end < length && leftWhite(end)) ++end;
+            if (end - i >= kRun)
+                for (int k = i; k < end; ++k) {
+                    GndSurface s = surfaces_[static_cast<usize>(up(k, edge))];  // a copy: other cells may share it
+                    const GndSurface& from = surfaces_[static_cast<usize>(up(k, edge + in))];
+                    std::copy(from.color, from.color + 3, s.color);
+                    up(k, edge) = static_cast<i32>(surfaces_.size());
+                    surfaces_.push_back(s);
+                    ++changed;
+                }
+            i = std::max(end, i + 1);
+        }
+    }
+    return changed;
 }
 
 } // namespace uaro

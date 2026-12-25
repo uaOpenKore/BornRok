@@ -30,6 +30,10 @@ struct GndCube {
 class Gnd {
 public:
     static std::optional<Gnd> parse(const std::vector<u8>& bytes);
+    // A few maps' outermost rows of cells were left white by their makers (Ayothaya, Umbala, cmd_fild02 / 04): a light
+    // straight line along the map's edge. A run of such cells takes the colours of the row behind it. Returns the cells
+    // changed. White over a dark or uneven row is meant so and stays. (uaRO-HD, S. 25.12)
+    usize mendWhiteEdge();
 
     u32 width() const { return width_; }
     u32 height() const { return height_; }

@@ -106,3 +106,34 @@ TEST_CASE(gnd_refuses_counts_past_the_file) {
     pu32(sf, 19000000);
     CHECK(!Gnd::parse(sf).has_value());
 }
+
+// The outermost row left white by the map's makers takes the colour of the row behind it, on surfaces of its own.
+TEST_CASE(gnd_white_edge_takes_the_colour_beside_it) {
+    const auto make = [](u32 painted, int whiteCells) {
+        std::vector<u8> b{'G', 'R', 'G', 'N', 1, 7};
+        pu32(b, 10); pu32(b, 8); pf32(b, 10.0f);
+        pu32(b, 1); pu32(b, 8); pname(b, "tex.bmp", 8);
+        pi32(b, 1); pi32(b, 8); pi32(b, 8); pi32(b, 1);
+        for (int i = 0; i < 8 * 8 * 4; ++i) pu8(b, 0);
+        pu32(b, 2);  // 0 = white, 1 = painted
+        for (const u32 c : {0xffffffffu, painted}) {
+            for (int i = 0; i < 8; ++i) pf32(b, 0);
+            pi16(b, 0); pi16(b, 0); pu32(b, c);
+        }
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 10; ++x) {
+                for (int i = 0; i < 4; ++i) pf32(b, 0);
+                pi32(b, y == 0 && x < whiteCells ? 0 : 1); pi32(b, -1); pi32(b, -1);
+            }
+        return Gnd::parse(b);
+    };
+    auto g = make(0xff6478a0u, 10);
+    CHECK(g.has_value());
+    if (!g) return;
+    CHECK_EQ(g->mendWhiteEdge(), static_cast<usize>(10));
+    for (const GndCube& c : g->cubes()) CHECK_EQ(static_cast<int>(g->surfaces()[static_cast<usize>(c.tileUp)].color[0]), 0xa0);
+    CHECK_EQ(static_cast<int>(g->surfaces()[0].color[0]), 255);  // the shared surface itself is left alone
+    CHECK_EQ(g->mendWhiteEdge(), static_cast<usize>(0));
+    if (auto shortRun = make(0xff6478a0u, 5)) CHECK_EQ(shortRun->mendWhiteEdge(), static_cast<usize>(0));
+    if (auto black = make(0xff202020u, 10)) CHECK_EQ(black->mendWhiteEdge(), static_cast<usize>(0));
+}

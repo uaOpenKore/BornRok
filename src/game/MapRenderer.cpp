@@ -1109,11 +1109,15 @@ void MapRenderer::destroy() {
     stopUpscale();
     texUp_.clear();
     groundNow_.tex.reset();
-    pendingGround_.clear();  // their placeholders are in textures_, freed below
-    pendingRelief_.clear();
+    // hundreds of MB while a map's textures wait their turn: given back on another thread (S. 25.12 log: 220 ms)
+    upscale::freeLater(std::exchange(pendingGround_, {}));  // their placeholders are in textures_, freed below
+    upscale::freeLater(std::exchange(pendingRelief_, {}));
     reliefNow_.tex.reset();
-    asyncGround_.clear();  // waits for the workers (they own copies of their images)
-    asyncRelief_.clear();
+    for (auto* v : {&asyncGround_, &asyncRelief_}) {
+        for (auto& f : *v)
+            if (f.valid()) f.wait();  // the workers (they own copies of their images)
+        upscale::freeLater(std::exchange(*v, {}));
+    }
     if (groundUpgrade_.valid()) groundUpgrade_.wait();
     groundUpgrade_ = {};
     texHalf_.clear();

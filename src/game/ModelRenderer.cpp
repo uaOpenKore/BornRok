@@ -952,7 +952,7 @@ void ModelRenderer::pumpNormals(u64& budgetBytes) {
 
 void ModelRenderer::freeNormals() {
     if (nrmFuture_.valid()) nrmFuture_.get();  // let a running build finish, drop its result
-    pendingNrm_.clear();
+    upscale::freeLater(std::exchange(pendingNrm_, {}));
     nrmNowUp_.reset();
     for (auto t : normals_)
         if (bgfx::isValid(t)) bgfx::destroy(t);
@@ -1263,7 +1263,9 @@ void ModelRenderer::destroy() {
     upscale::freeLater(std::exchange(upWaiting_, {}));
     texNowUp_.reset();
     upscale::freeLater(std::exchange(pendingTex_, {}));  // their placeholders are in textures_, freed below
-    asyncTex_.clear();    // waits for the workers (they own copies of their bytes); placeholders as above
+    for (auto& a : asyncTex_)
+        if (a.fut.valid()) a.fut.wait();  // the workers (they own copies of their bytes); placeholders as above
+    upscale::freeLater(std::exchange(asyncTex_, {}));
     freeNormals();
     placed_.clear();
     for (auto& m : models_) {

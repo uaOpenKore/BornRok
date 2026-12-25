@@ -1805,6 +1805,8 @@ bool Application::upscaleEligible() const {
         const double ramGb = mi.totalKb > 0 ? static_cast<double>(mi.totalKb) / 1048576.0 : 0.0;
         const double vramGb = st && st->gpuMemoryMax > 0 ? static_cast<double>(st->gpuMemoryMax) / 1073741824.0 : 0.0;
         if (ramGb <= 0.0 || vramGb <= 0.0) return false;  // not known yet (before the first frame): asked again later
+        upscaleRamGb_ = ramGb;
+        upscaleVramGb_ = vramGb;
         upscaleHw_ = ramGb > 8.5 && vramGb >= 3.75 ? 1 : 0;
         log::info("upscale: RAM {:.1f} GB, video memory {:.1f} GB -> lazy upscale {}", ramGb, vramGb,
                   upscaleHw_ ? "available" : "off (needs more than 8 GB RAM and a 4 GB video card)");
@@ -1822,7 +1824,11 @@ void Application::applyUpscale() {
     if (!upscale::available()) return;
     auto& svc = upscale::Service::get();
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
-    upscaleAuto_ = display4k() ? 8 : 4;
+    // S. 26.12: x2 on a video card under 8 GB, whatever the display. The driver tells what it grants, not what the card
+    // has: a 12 GB one says 11.1, so an 8 GB one about 7.2 and a 6 GB one about 5.4. Known once upscaleEligible() is.
+    // The same with less than 12 GB of RAM (a 12 GB PC reports ~11.7).
+    const bool smallPc = upscaleEligible() && (upscaleVramGb_ < 6.5 || upscaleRamGb_ < 11.5);
+    upscaleAuto_ = smallPc ? 2 : display4k() ? 8 : 4;
     upscale::g_scale = upscaleScale();  // read when each image is queued
     if (const bgfx::Caps* caps = bgfx::getCaps())
         upscale::g_upFmt = (caps->formats[bgfx::TextureFormat::BC7] & BGFX_CAPS_FORMAT_TEXTURE_2D) ? u8(7)
@@ -1830,7 +1836,8 @@ void Application::applyUpscale() {
                                                                                                     : u8(0);
     log::info("upscale: sprites / effects / UI kept as {}",
               upscale::g_upFmt == 7 ? "BC7" : upscale::g_upFmt == 3 ? "BC3 (no BC7 on this GPU)" : "RGBA8 (no BC7 / BC3)");
-    log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : upscaleAuto_ == 8 ? "the default of a 4K display" : "the default");
+    log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : upscaleAuto_ == 8 ? "the default of a 4K display"
+              : smallPc ? "the default under 8 GB of video memory or 12 GB of RAM" : "the default");
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
     // effects / icons / UI art are data/texture files: they go with the texture quality -- never from the 1k originals

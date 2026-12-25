@@ -190,3 +190,43 @@ TEST_CASE(clothsway_no_canvas_changes_nothing) {
     CHECK_EQ(runs.size(), usize{1});
     CHECK_EQ(v.size(), usize{3});
 }
+
+// S. 26.12: an awning on a house, a sign's strings, and what looks like cloth but is not.
+TEST_CASE(clothsway_house_awning_hanging_things_and_solid_parts) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    const auto quad = [&](f32 y0, f32 z0, f32 y1, f32 z1, f32 u0, f32 u1, f32 v0, f32 v1) {
+        const u32 b = static_cast<u32>(v.size());
+        for (int k = 0; k < 4; ++k) {
+            ClothVertex q{};
+            q.x = (k & 1) ? 20.0f : -20.0f, q.y = (k & 2) ? y1 : y0, q.z = (k & 2) ? z1 : z0;
+            q.u = (k & 1) ? u1 : u0, q.v = (k & 2) ? v1 : v0;
+            v.push_back(q);
+        }
+        for (const u32 k : {0u, 1u, 2u, 2u, 1u, 3u}) i.push_back(b + k);
+    };
+    const auto most = [&](const PlantRun& r) {
+        u32 m = 0;
+        for (u32 k = r.start; k < r.start + r.count; ++k) m = std::max(m, v[i[k]].abgr >> 24);
+        return m;
+    };
+    quad(-200, 0, 0, 0, 0.0f, 0.6f, 0.45f, 1.0f);    // the wall, 200 high
+    quad(-50, 0, -42, 14, 0.0f, 0.75f, 0.0f, 0.2f);  // its awning, 8 high
+    std::vector<PlantRun> runs{{0, 12}};
+    CHECK_EQ(swayCanvas(v, i, runs, {"AL-hou-w4.bmp"}, 1.0f), 2);
+    CHECK_EQ(runs.size(), usize{2});
+    for (const PlantRun& r : runs) CHECK(r.leaf ? most(r) > 20u : most(r) == 0u);
+
+    v.clear(), i.clear();
+    quad(-60, 0, -30, 0, 0.40f, 0.75f, 0.14f, 0.54f);  // things on strings: held at the top
+    runs = {{0, 6}};
+    CHECK_EQ(swayCanvas(v, i, runs, {"pay_gan copy.bmp"}, 1.0f), 2);
+    CHECK(most(runs[0]) > 20u);
+    for (u32 k = 0; k < runs[0].count; ++k)
+        if (v[i[k]].y < -59.9f) CHECK((v[i[k]].abgr >> 24) <= 1u);
+
+    v.clear(), i.clear();
+    quad(-60, 0, -30, 0, 0.14f, 0.25f, 0.05f, 0.16f);  // the end of a pole drawn inside the cloth's part
+    runs = {{0, 6}};
+    CHECK_EQ(swayCanvas(v, i, runs, {"desert_tent03.bmp"}, 1.0f), 0);
+}

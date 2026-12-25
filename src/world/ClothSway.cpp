@@ -575,7 +575,8 @@ namespace {
 struct CanvasRule {
     const char* tex;            // the file's name
     f32 u0, u1, v0, v1;         // the triangles that lie in here
-    enum : char { Tent, LineU, LineV, Pennant } kind = Tent;  // a line of flags runs along u or v; a pennant is held at u0
+    // a line of flags runs along u or v (held at both ends); a pennant is held at u0; what hangs, at v0; solid: not cloth
+    enum : char { Tent, LineU, LineV, Pennant, Hang, Solid } kind = Tent;
 };
 constexpr CanvasRule kCanvas[] = {
     {"pron-frm2", -0.01f, 1.01f, 0.61f, 1.01f},    // the stalls of Prontera, Izlude, Alberta: fruit
@@ -589,6 +590,74 @@ constexpr CanvasRule kCanvas[] = {
     {"izld-market5", 0.75f, 0.99f, 0.67f, 0.87f, CanvasRule::Pennant},
     {"mo-shop1", -0.01f, 0.80f, -0.01f, 1.01f},    // Morroc's carpet sellers
     {"mo-shop2", -0.01f, 0.73f, -0.01f, 0.48f},
+    {"mo-shop4", -0.01f, 0.57f, 0.0f, 0.96f, CanvasRule::Hang},  // and what they hung on a rope
+    {"morc_mo-shop2", -0.01f, 0.62f, -0.01f, 0.48f},  // the same in the ruins
+    // S. 26.12: «тент в пайоне не колышится», «на столбе флаг и элементы», «в моррок руинах», «тенты на домах»
+    {"py_tt1", -0.01f, 0.62f, -0.01f, 1.01f},  // Payon's tent
+    {"py_tt1", 0.70f, 1.01f, 0.40f, 1.01f},
+    {"pay_gan copy", 0.08f, 0.31f, 0.13f, 0.84f, CanvasRule::LineV},   // its shop signs: the cloth between two sticks
+    {"pay_gan copy", 0.75f, 0.98f, 0.30f, 1.0f, CanvasRule::LineV},
+    {"pay_gan copy", 0.39f, 0.76f, 0.135f, 0.55f, CanvasRule::Hang},  // and the things on strings
+    {"pay_gan copy", 0.39f, 0.76f, 0.53f, 0.95f, CanvasRule::Hang},
+    {"pay_gan copy", 0.79f, 1.01f, 0.07f, 0.31f, CanvasRule::Hang},
+    {"pe_j_01", -0.01f, 1.01f, -0.01f, 1.01f, CanvasRule::LineU},  // its ropes with rags
+    {"al-hou-w4", -0.01f, 0.80f, -0.01f, 0.23f},     // the blue awning on Prontera's houses
+    {"rc_sr005", -0.01f, 0.86f, 0.35f, 1.01f},       // Rachel's stalls, in Morroc's ruins and Veins too
+    {"rc_sr055", -0.01f, 0.86f, 0.35f, 1.01f},
+    {"rc_st003", -0.01f, 0.925f, 0.30f, 1.01f},
+    {"rc_st033", -0.01f, 0.925f, 0.30f, 1.01f},
+    {"hg_misc09", -0.01f, 1.0f, -0.01f, 0.47f},      // Hugel
+    {"hu_bak", -0.01f, 1.01f, -0.01f, 0.38f},
+    {"hu_bak", -0.01f, 0.51f, 0.36f, 0.745f},
+    {"hu_fru", -0.01f, 1.01f, -0.01f, 0.665f},
+    {"hu_fru", -0.01f, 1.01f, 0.80f, 1.01f},
+    {"hu_piz", -0.01f, 1.01f, -0.01f, 0.51f},
+    {"hu_piz", -0.01f, 0.57f, 0.49f, 0.94f},
+    {"hu_pala", -0.01f, 1.01f, -0.01f, 0.90f},
+    {"whi_jap1 copy", 0.505f, 0.98f, -0.01f, 1.01f},
+    {"sage_shp01", 0.09f, 0.90f, 0.44f, 0.83f},      // Juno
+    {"sage_shp03", -0.01f, 0.545f, -0.01f, 0.32f},
+    {"sage_shp04", -0.01f, 0.545f, -0.01f, 0.32f},
+    {"sage_bar02", 0.52f, 1.01f, 0.61f, 0.87f},
+    {"sage_tool04", -0.01f, 1.01f, 0.84f, 1.01f, CanvasRule::LineU},
+    {"alde_para01", -0.01f, 0.73f, 0.55f, 1.01f},    // Al De Baran's parasols
+    {"alde_para02", -0.01f, 0.73f, 0.55f, 1.01f},
+    {"j_yatai01", -0.01f, 0.66f, -0.01f, 0.20f, CanvasRule::Hang},  // Amatsu's stall: the curtain and the banner
+    {"j_yatai01", 0.65f, 0.95f, -0.01f, 0.83f, CanvasRule::Hang},
+    {"ch_bal", -0.01f, 1.01f, -0.01f, 1.01f, CanvasRule::LineU},    // Louyang's washing
+    {"gten-1", 0.10f, 0.80f, -0.01f, 1.01f},         // the gypsies' tents
+    {"gten-1", 0.37f, 0.64f, 0.68f, 0.94f, CanvasRule::Solid},
+    {"gten-2", 0.20f, 0.80f, -0.01f, 1.01f},
+    {"nght-1", -0.01f, 1.01f, -0.01f, 0.565f},
+    {"nght-1", -0.01f, 1.01f, 0.58f, 0.77f},
+    {"nght-2", -0.01f, 1.01f, -0.01f, 0.565f},
+    {"nght-3", -0.01f, 1.01f, -0.01f, 0.565f},
+    {"nght-4", -0.01f, 1.01f, -0.01f, 1.01f},
+    {"desert_tent01", 0.112f, 1.01f, -0.01f, 0.55f},  // the desert's: Veins, the expedition's camp
+    {"desert_tent02", 0.112f, 1.01f, -0.01f, 0.55f},
+    {"desert_tent03", 0.112f, 1.01f, -0.01f, 0.51f},
+    {"desert_tent03", 0.13f, 0.26f, 0.03f, 0.17f, CanvasRule::Solid},
+    {"desert_tent04", -0.01f, 0.92f, -0.01f, 0.51f},
+    {"desert_tent04", 0.04f, 0.97f, 0.52f, 0.88f},
+    {"aru_dadachun01", -0.01f, 0.71f, -0.01f, 0.845f},
+    {"aru_dadachun02", -0.01f, 1.01f, -0.01f, 1.01f},
+    {"aru_dadachun03", -0.01f, 1.01f, 0.14f, 1.01f},
+    {"aru_dachun04", -0.01f, 0.48f, 0.64f, 1.01f},
+    {"camp_mtent01", -0.01f, 0.77f, -0.01f, 1.01f},
+    {"camp_mtent02", 0.0f, 1.01f, 0.07f, 1.01f},
+    {"camp_mtent02", -0.01f, 0.13f, 0.30f, 0.73f, CanvasRule::Solid},
+    {"camp_mtent02", 0.87f, 1.01f, 0.56f, 0.74f, CanvasRule::Solid},
+    {"camp_mtent03", -0.01f, 0.56f, 0.355f, 1.01f},  // the awning before it
+    {"goblin01", -0.01f, 0.51f, -0.01f, 0.32f},      // the goblins'
+    {"goblin01", -0.01f, 1.01f, 0.43f, 1.01f},
+    {"goblin02", -0.01f, 0.51f, -0.01f, 0.32f},
+    {"goblin02", -0.01f, 1.01f, 0.43f, 1.01f},
+    {"ni_mar01", 0.10f, 0.88f, -0.01f, 1.01f},       // Niflheim's market
+    {"ni_mar01", -0.01f, 0.38f, 0.0f, 0.37f, CanvasRule::Hang},
+    {"ni_mar01", 0.60f, 1.01f, 0.0f, 0.37f, CanvasRule::Hang},
+    {"ni_mar02", 0.10f, 0.88f, -0.01f, 1.01f},
+    {"ni_mar03", -0.01f, 1.01f, 0.195f, 1.01f},
+    {"ni_mar04", -0.01f, 0.88f, 0.185f, 1.01f},
 };
 }  // namespace
 
@@ -620,7 +689,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                     const ClothVertex& v = verts[idx[t + k]];
                     in = in && v.u >= rule.u0 && v.u <= rule.u1 && v.v >= rule.v0 && v.v <= rule.v1;
                 }
-                if (in) is = &rule;
+                if (in) is = rule.kind == CanvasRule::Solid ? nullptr : &rule;
             }
             Part* p = nullptr;
             for (Part& m : mine)
@@ -655,7 +724,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                      std::llround(static_cast<f64>(v.z) * 50.0));
     };
     std::map<Place, P3> way;
-    f32 top = -1e30f;  // of the tents' cloth
+    f32 top = -1e30f, hem = 1e30f;  // of the tents' cloth
     for (const Part& p : parts) {
         if (!p.rule) continue;
         for (usize t = 0; t + 2 < p.idx.size(); t += 3) {
@@ -668,13 +737,14 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
             for (const ClothVertex* v : {&a, &b, &d}) {
                 P3& w = way[placeOf(*v)];
                 w.x += n.x, w.y += n.y, w.z += n.z;
-                if (p.rule->kind == CanvasRule::Tent) top = std::max(top, -v->y * down);
+                if (p.rule->kind == CanvasRule::Tent) top = std::max(top, -v->y * down), hem = std::min(hem, -v->y * down);
             }
         }
     }
     int cuts = 0;
     while (cuts < 3 && (canvas << (2 * (cuts + 1))) <= 2000) ++cuts;
-    const f32 tall = std::max(hi - lo, 0.1f);
+    // the stall's height, but on a house the awning's own: it would be a hem's breadth of it, and stand still
+    const f32 tall = std::max(std::min(hi - lo, 3.0f * std::max(top - hem, 0.0f)), 0.1f);
     std::vector<u32> laid;
     std::vector<PlantRun> cut;
     for (Part& p : parts) {
@@ -708,6 +778,8 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                             smooth(0.02f, 0.25f, (h - lo) / tall);
                 } else if (p.rule->kind == CanvasRule::Pennant) {
                     reach = 1.0f * std::clamp((v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0), 0.0f, 1.0f);
+                } else if (p.rule->kind == CanvasRule::Hang) {
+                    reach = 1.3f * std::clamp((v.v - p.rule->v0) / (p.rule->v1 - p.rule->v0), 0.0f, 1.0f);
                 } else {  // held at both ends
                     const f32 k = p.rule->kind == CanvasRule::LineU ? (v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0)
                                                                     : (v.v - p.rule->v0) / (p.rule->v1 - p.rule->v0);

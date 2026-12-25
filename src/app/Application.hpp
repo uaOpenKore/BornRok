@@ -183,7 +183,8 @@ public:
     int upscaleCacheGb() const { return upscaleCacheGb_; }  // 90 / 180 / 300 / 600 (upscale/CacheGrow.hpp)
     void setUpscaleCacheGb(int gb);
     // x2 / x4 (S. 20.12: x4 for strong PCs). Until chosen in Settings: x4 on a 4K or larger display, else x2.
-    // the default: x8 on a 4K or larger display (S. 23.12), x4 on the others (S. 22.12)
+    // the default: x8 on a 4K or larger display (S. 23.12), x4 on the others (S. 22.12), x2 on a video card
+    // under 8 GB or with less than 12 GB of RAM (S. 26.12)
     int upscaleScale() const { return upscaleScale_ ? upscaleScale_ : upscaleAuto_; }
     bool display4k() const;
     void setUpscaleScale(int s);
@@ -534,6 +535,7 @@ private:
     int waterRipples_ = 1;                       // animated water ripple on/off; default on (#waterripples)
     int fxWaterTrail_ = 1;                        // water wake trails on/off; default on (#watertrail)
     mutable int upscaleHw_ = -1;  // upscaleEligible's hardware check, once known (-1 = not measured yet)
+    mutable double upscaleRamGb_ = 0.0, upscaleVramGb_ = 0.0;  // the PC's RAM, what the video driver granted then
     int lazyUpscale_ = -1;    // -1 = the default: on where the build has the upscale (S. 20.12)
     int upscaleEngine_ = 0;    // game.cfg `upscaleengine`
     int upscaleScale_ = 0;     // the lazy upscale's factor: 2 / 4 / 8 as chosen, 0 = the default (upscaleAuto_)

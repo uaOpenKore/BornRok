@@ -783,6 +783,7 @@ int Application::run(const AppConfig& cfg) {
 #endif
     // Deterministic teardown: scenes (textures) -> sprites/font -> device -> platform.
     scenes_.clear(*this);
+    upscaletex::setEnabled(false);  // a result still going up holds a texture
     upscale::waitFeeds();  // the freed maps' texture readers: none outlives the archives
     upscale::Service::get().shutdown();  // the lazy x2's thread and its Vulkan device, while ncnn is alive
     if (vfs_.warmCache()) warm_.stop();  // the last write of cache/warm/

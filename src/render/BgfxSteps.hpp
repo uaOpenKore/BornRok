@@ -47,7 +47,7 @@ public:
         }
     }
     // The steps of the last `ms` milliseconds that took 2 ms or more, the longest first; a step holds the ones inside it.
-    std::string longest(double ms, usize most = 5) const {
+    std::string longest(double ms, usize most = 8) const {
         const Clock::time_point from = Clock::now() - std::chrono::microseconds(static_cast<i64>(ms * 1000.0));
         std::vector<Sum> all;
         {

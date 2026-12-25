@@ -159,6 +159,7 @@ struct StrEffect::Prepared {
     };
     std::vector<Tex> tex;
     usize expected = 0;
+    usize next = 0;  // the first of `tex` not uploaded yet
 };
 
 namespace {
@@ -199,21 +200,41 @@ std::shared_ptr<StrEffect::Prepared> StrEffect::prepare(const Vfs& vfs, const st
     return out;
 }
 
+namespace {
+// S. 25.12 log: kyrie's 150 textures (48 MB) in one frame held it 97 ms. An effect loaded in the background shows once
+// they are all in.
+constexpr u64 kFxUploadPerFrame = 4u << 20;
+u64 g_fxBudget = kFxUploadPerFrame;
+}  // namespace
+
+void StrEffect::beginFrame() { g_fxBudget = kFxUploadPerFrame; }
+
 bool StrEffect::adopt(Prepared& p) {
     if (!p.str) return false;
-    releaseTextures();  // free any prior load's handles (Texture has no destructor)
-    str_ = std::move(p.str);
-    tex_.assign(str_->layers().size(), {});
-    for (usize li = 0; li < str_->layers().size(); ++li) tex_[li].resize(str_->layers()[li].textures.size());
-    usize loaded = 0;
-    for (Prepared::Tex& t : p.tex) {
-        if (t.li >= tex_.size() || t.ti >= tex_[t.li].size()) continue;
-        tex_[t.li][t.ti].createUp(static_cast<u16>(t.img.width), static_cast<u16>(t.img.height), t.img.rgba.data(),
-                                /*smooth=*/true, upscale::sourceId("fx:" + str_->layers()[t.li].textures[t.ti]),
-                                upscale::kPrioFx);
-        ++loaded;
+    u64 all = ~u64{0};
+    upload(p, all);
+    return true;
+}
+
+bool StrEffect::upload(Prepared& p, u64& budget) {
+    const std::vector<StrLayer>& layers = p.str->layers();
+    if (p.next == 0) {
+        releaseTextures();  // free any prior load's handles (Texture has no destructor)
+        tex_.assign(layers.size(), {});
+        for (usize li = 0; li < layers.size(); ++li) tex_[li].resize(layers[li].textures.size());
     }
-    log::debug("StrEffect: {} layers, {}/{} textures, maxKey {}", str_->layers().size(), loaded, p.expected,
+    for (; p.next < p.tex.size(); ++p.next) {
+        if (budget == 0) return false;
+        Prepared::Tex& t = p.tex[p.next];
+        if (t.li >= tex_.size() || t.ti >= tex_[t.li].size()) continue;
+        const u64 n = t.img.rgba.size();
+        tex_[t.li][t.ti].createUp(static_cast<u16>(t.img.width), static_cast<u16>(t.img.height), std::move(t.img.rgba),
+                                  /*smooth=*/true, upscale::sourceId("fx:" + layers[t.li].textures[t.ti]),
+                                  upscale::kPrioFx);
+        budget = budget > n ? budget - n : 0;
+    }
+    str_ = std::move(p.str);
+    log::debug("StrEffect: {} layers, {}/{} textures, maxKey {}", str_->layers().size(), p.tex.size(), p.expected,
                str_->maxKey());
     return true;
 }
@@ -221,12 +242,13 @@ bool StrEffect::adopt(Prepared& p) {
 bool StrEffect::load(const Vfs& vfs, const std::string& name) {
     prof::Scope ps(prof::Effect);
     fut_ = {};
+    going_.reset();
     std::shared_ptr<Prepared> p = prepare(vfs, name, false);
     return adopt(*p);
 }
 
 void StrEffect::loadAsync(const Vfs& vfs, const std::string& name) {
-    if (fut_.valid() || str_) return;  // on its way / loaded
+    if (loading() || str_) return;  // on its way / loaded
     const Vfs* v = &vfs;
     fut_ = std::async(std::launch::async, [v, name]() {
         prof::g_background = true;  // not a frame's work
@@ -235,9 +257,12 @@ void StrEffect::loadAsync(const Vfs& vfs, const std::string& name) {
 }
 
 void StrEffect::pollAsync() {
-    if (fut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-    std::shared_ptr<Prepared> p = fut_.get();
-    if (p) adopt(*p);  // a failed one stays not ready (its warning is logged)
+    if (fut_.valid()) {
+        if (fut_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        going_ = fut_.get();
+        if (going_ && !going_->str) going_.reset();  // a failed one stays not ready (its warning is logged)
+    }
+    if (going_ && upload(*going_, g_fxBudget)) going_.reset();
 }
 
 bool StrEffect::loadFromStr(const Vfs& vfs, Str str, const std::string& dir) {

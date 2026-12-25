@@ -17870,6 +17870,7 @@ void GameScene::update(Application& app, double dt) {
     }
     prof::where("game: effect textures");
     CharacterActor::setContentSpriteScale(app.spriteQuality());  // 1k base; 2k/4k pack -> shrink to 1k
+    StrEffect::beginFrame();
     pumpEffectTextures();          // effect textures read on the background loader (S. 17.12)
     pumpCodedFxTextures();
     if (phase_ == Phase::InGame) {

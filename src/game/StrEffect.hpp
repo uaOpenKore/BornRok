@@ -38,9 +38,10 @@ public:
     // load() on a background thread (S. 17.12 «все загрузки вынесем из главного потока»): the .str / .ezv parsed and
     // its textures read + decoded there; ready() uploads them on the game thread when it is done. Not ready meanwhile.
     void loadAsync(const Vfs& vfs, const std::string& name);
-    bool loading() const { return fut_.valid(); }
+    bool loading() const { return fut_.valid() || going_; }
+    static void beginFrame();  // once a frame: what loadAsync's effects may upload in it
     bool ready() const {
-        if (fut_.valid()) const_cast<StrEffect*>(this)->pollAsync();
+        if (loading()) const_cast<StrEffect*>(this)->pollAsync();
         return str_.has_value();
     }
     struct Prepared;  // the CPU half of a load (background)
@@ -72,8 +73,10 @@ private:
     void loadLayerTextures(const Vfs& vfs, const std::string& dir);  // shared by load()/loadFromStr()
     static std::shared_ptr<Prepared> prepare(const Vfs& vfs, const std::string& name, bool background);
     bool adopt(Prepared& p);  // the GPU half: textures created (game thread)
+    bool upload(Prepared& p, u64& budget);  // a part of them, up to `budget` bytes; true when all are in
     void pollAsync();
     std::future<std::shared_ptr<Prepared>> fut_;
+    std::shared_ptr<Prepared> going_;  // read, its textures going up over a few frames
 
     std::optional<Str> str_;
     std::vector<std::vector<Texture>> tex_;  // [layer][texture-frame]

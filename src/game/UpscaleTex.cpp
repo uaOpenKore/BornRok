@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <deque>
 #include <string>
 #include <vector>
 
 #include "core/BcEncode.hpp"
 #include "render/TexCompress.hpp"
+#include "render/TexStream.hpp"
 #include "render/Texture.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
@@ -15,6 +17,16 @@ namespace uaro::upscaletex {
 namespace {
 constexpr usize kUploadsPerFrame = 6;
 constexpr usize kUploadBytesPerFrame = 8u << 20;
+// A result going up in pieces, a few MB a frame (S. 25.12 log: the x4 of a 2048^2 effect texture is 64 MB, and in one
+// upload it held the frame 37-43 ms). It takes its texture's place once it is whole.
+struct Going {
+    TexStream tex;
+    u16 idx = 0;
+    u32 gen = 0;
+    u32 bytes = 0;
+};
+std::deque<Going> g_going;
+constexpr u64 kStreamBytesPerFrame = 4u << 20;
 
 // Every mip level, tightly packed (2x2 box, alpha-weighted colour so a clear texel's colour does not bleed in).
 std::vector<u8> mipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
@@ -87,14 +99,18 @@ void queue(bgfx::TextureHandle h, u32 gen, const void* rgba, std::vector<u8>* ow
 
 void setEnabled(bool on) {
     texup::g_queue = on ? &queue : nullptr;
-    if (!on) upscale::Service::get().dropGroup(upscale::kUi);
+    if (!on) {
+        upscale::Service::get().dropGroup(upscale::kUi);
+        g_going.clear();
+    }
 }
 
 void pump() {
     if (!texup::g_queue) return;
     static std::vector<upscale::Done> done;
     done.clear();
-    upscale::Service::get().takeDone(upscale::kUi, done, kUploadsPerFrame, {}, kUploadBytesPerFrame);
+    if (g_going.empty())  // the last ones are up
+        upscale::Service::get().takeDone(upscale::kUi, done, kUploadsPerFrame, {}, kUploadBytesPerFrame);
     for (upscale::Done& d : done) {
         unsigned idx = 0, gen = 0, mode = 0;
         if (std::sscanf(d.tag.c_str(), "%u:%u:%u", &idx, &gen, &mode) != 3 || idx > 0xffff) continue;
@@ -110,34 +126,50 @@ void pump() {
                           : mode == texup::kWrap      ? BGFX_SAMPLER_NONE
                           : mode == texup::kWrapAniso ? (BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC)
                                                       : BGFX_SAMPLER_POINT;
-        bgfx::TextureHandle up = BGFX_INVALID_HANDLE;
-        usize upBytes = n;
+        Going g;
+        g.idx = static_cast<u16>(idx);
+        g.gen = gen;
         if (isBc7) {  // kept as BC7 (with its mips when asked): uploaded as it is
             const bool hasMips = d.e.chain.size() == bc::chainBytes(d.e.w, d.e.h, static_cast<bc::Format>(d.e.fmt));
             if (!hasMips && d.e.chain.size() != static_cast<usize>(d.e.w / 4) * (d.e.h / 4) * 16) continue;
             const u64 f = hasMips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                      BGFX_SAMPLER_MAG_ANISOTROPIC)
                                   : flags;
-            upBytes = d.e.chain.size();
-            up = bgfx::createTexture2D(d.e.w, d.e.h, hasMips, 1, texFormatOf(d.e.fmt), f,
-                                       takeMemory(std::move(d.e.chain)));
+            g.bytes = static_cast<u32>(d.e.chain.size());
+            g.tex.begin(static_cast<u16>(d.e.w), static_cast<u16>(d.e.h), hasMips, d.e.fmt, f, std::move(d.e.chain));
         } else if (mips) {  // emblems on castle flags (S. 20.12 «сглаживание»): smooth far off and at a slant
             std::vector<u8> chain = mipChain(d.e.rgba, d.e.w, d.e.h);
-            up = bgfx::createTexture2D(d.e.w, d.e.h, true, 1, bgfx::TextureFormat::RGBA8,
-                                       BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
-                                           BGFX_SAMPLER_MAG_ANISOTROPIC,
-                                       takeMemory(std::move(chain)));
+            g.bytes = static_cast<u32>(n);
+            g.tex.begin(static_cast<u16>(d.e.w), static_cast<u16>(d.e.h), true, static_cast<u8>(bc::Format::RGBA8),
+                        BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
+                            BGFX_SAMPLER_MAG_ANISOTROPIC,
+                        std::move(chain));
         } else {
-            up = bgfx::createTexture2D(d.e.w, d.e.h, false, 1, bgfx::TextureFormat::RGBA8, flags,
-                                       takeMemory(std::move(d.e.rgba)));
+            g.bytes = static_cast<u32>(n);
+            g.tex.begin(static_cast<u16>(d.e.w), static_cast<u16>(d.e.h), false, static_cast<u8>(bc::Format::RGBA8), flags,
+                        std::move(d.e.rgba));
         }
+        g_going.push_back(std::move(g));
+    }
+    u64 budget = kStreamBytesPerFrame;
+    while (budget > 0 && !g_going.empty()) {
+        Going& g = g_going.front();
+        texup::Slot* s = texup::slot(g.idx);
+        if (s->gen != g.gen) {  // its texture went meanwhile
+            g_going.pop_front();
+            continue;
+        }
+        if (!g.tex.step(budget)) break;
+        const bgfx::TextureHandle up = g.tex.take();
+        const u32 upBytes = g.bytes;
+        g_going.pop_front();
         if (!bgfx::isValid(up)) continue;  // refused: the original stays
         if (bgfx::isValid(s->up)) {
             bgfx::destroy(s->up);
             g_textureClassBytes -= s->bytes;
         }
         s->up = up;
-        s->bytes = static_cast<u32>(upBytes);
+        s->bytes = upBytes;
         g_textureClassBytes += s->bytes;
         texup::g_any = true;
     }

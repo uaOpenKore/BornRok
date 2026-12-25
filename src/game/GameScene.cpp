@@ -2265,25 +2265,12 @@ const FxSeq* effectFxSeq(u16 id) {
 }
 constexpr float kWarpEffectScale = 1.0f;  // field warp portal effect size (kept modest: 2x read
                                           // as a scary oversized sprite)
-// torch_01 is a 64x64 sprite the .act blows up 7.46x (-> ~477px), so in our world it spans
-// 477*kWorldPerPx ~= 5.2 cells at scale 1.0. The brazier stand (횃불받침대1.rsm) is 8 raw RSW
-// units = 0.8 world tall and the emitter sits exactly at its bowl (maptest: dXZ=0, dY=8), so the
-// position is right — only the flame was oversized: 0.45 made a ~2.3-cell balloon that swallowed
-// the bowl (S.: "огонь не в жаровнях"). 0.20 sizes it to ~1 cell so it nestles in the bowl.
-constexpr float kTorchEffectScale = 0.20f;
-// No depth pull now that the flame is lifted clear of the bowl (kTorchLift): the bias made the
-// flame draw OVER 3D models in front of it too (S.: "огонь просвечивается сквозь модели"). With
-// the flame above the bowl it depth-tests honestly, so a model/wall in front correctly hides it.
-constexpr float kTorchDepthBias = 0.0f;
-// torch_01.act anchors the flame in its lower-middle, so pinned to the emitter (the bowl) the
-// flame sags down into the cage — it read as floating in the MIDDLE of the tall brazier tower
-// (S.: "огонь низко в факеле, должен быть над жаровней"). Lift it so the flame sits up in the
-// bowl; this also moves it clear of ground-level mobs (helps the see-through).
-// After the truecolor vertical flip (frames were upside down) the flame sat half a sprite low,
-// since torch_01.act anchors it in the lower-middle. Raise it by ~half the flame's world height
-// (~477px * kWorldPerPx * kTorchEffectScale / 2 ≈ 0.52) on top of the prior 0.90 (S.: "поднять
-// вверх на пол высоты спрайта").
-constexpr float kTorchLift = 1.42f;
+// A map's fires as the client draws them (roBrowserLegacy MapTorch.js, S. 25.12). The flame starts 10 client units
+// over its RSW record; the sprite one (torch_01, effect 47) is as big as the record's first parameter says (0.3 to
+// 1.15 on our maps), alpha blended: the flame itself plus a wide faint glow. The client draws 7 sprite pixels a unit,
+// and a fire belongs to its brazier, so it keeps that scale and not our characters'.
+constexpr float kTorchLift = 10.0f * cfx::kWorldPerUnit;
+constexpr float kTorchPxPerUnit = 7.0f;
 // Talk-to NPCs read as floating above their shadow; drop them onto it (the body is ~1 world unit,
 // so a fraction here == that fraction of body height). 0.25 sank them ~10% too far into the
 // ground, so 0.10 (S.: "приподнять на 10% высоты" then "ещё на 5%"). Player chars sit the opposite
@@ -17471,6 +17458,7 @@ void GameScene::spawnMapEffects(Application& app) {
     const MapData& md = renderer_.data();
     const float hw = md.gnd.width() * 0.5f, hh = md.gnd.height() * 0.5f;
     mapStrFx_.clear();
+    mapTorches_.clear();
     ambientEmitters_.clear();
     ambientFx_.clear();
     footTracks_.clear();
@@ -17493,6 +17481,15 @@ void GameScene::spawnMapEffects(Application& app) {
             // Stagger the first spawn so a town of chimneys doesn't puff in unison.
             em.acc = em.period * (static_cast<float>(em.seed % 89) / 89.0f);
             ambientEmitters_.push_back(em);
+            continue;
+        }
+        // The coloured torches (red 690, green 691, purple 696): 13 textures played on a square facing the camera
+        if (e.id == 690 || e.id == 691 || e.id == 696) {
+            MapTorch t;
+            t.pos = {hw - e.pos[0] * 0.1f, -e.pos[1] * 0.1f + kTorchLift, e.pos[2] * 0.1f + hh};
+            t.halfSide = (e.param[0] > 0.0f ? e.param[0] : 20.0f) * cfx::kWorldPerUnit * 0.70710678f;  // centre to corner
+            t.name = e.id == 690 ? "torch_red" : e.id == 691 ? "torch_green" : "torch_violet";
+            mapTorches_.push_back(t);
             continue;
         }
         // Known sprite effects (roBrowser EffectTable): id 47 = looping torch flame.
@@ -17527,12 +17524,14 @@ void GameScene::spawnMapEffects(Application& app) {
         // Y is the brazier-bowl height, so the flame sits IN the bowl. Snapping to
         // surfaceHeight dropped it to the floor "below and behind" the brazier (S. report).
         const float wx = hw - e.pos[0] * 0.1f, wz = e.pos[2] * 0.1f + hh;
-        const float wy = -e.pos[1] * 0.1f + kTorchLift;  // authored bowl height + lift into the bowl
-        fx.pos = {wx, wy, wz};                           // flame rises from here, sized by kTorchEffectScale
+        fx.pos = {wx, -e.pos[1] * 0.1f + kTorchLift, wz};  // the flame rises from here
+        fx.scale = (e.param[0] > 0.0f ? e.param[0] : 1.0f) * cfx::kWorldPerUnit /
+                   (kTorchPxPerUnit * CharacterActor::worldPerPx());
         mapEffects_.push_back(std::move(fx));
     }
     if (!mapEffects_.empty())
         log::info("game: spawned {} map effect sprite(s)", mapEffects_.size());
+    if (!mapTorches_.empty()) log::info("game: {} coloured torch(es)", mapTorches_.size());
 
     // Dungeon light glows (#117 B): lift the RSW point lights (until now parsed but unused) into the
     // glow renderer. Same RSW->world mapping as the torches; colour 0..255 -> 0..1; the glow half-size
@@ -21574,13 +21573,43 @@ void GameScene::render(Application& app) {
                               effectRenderScale(fx.str), /*flat=*/false, effectRenderIntensity(fx.str));
                 }
             }
-            for (auto& fx : mapEffects_) {  // RSW effect sprites (torch flames), looped in place
-                if (fx.sprite.ready()) {
+            if (!mapEffects_.empty()) {  // RSW torch flames, looped in place
+                // Alpha blended with the texture's own soft edges (fs_sprite); an alpha just under 1 is what makes
+                // renderWorld blend and leave the depth alone.
+                WorldSpritePass fire = pass;
+                if (bgfx::isValid(cfxProg_)) fire.program = cfxProg_;
+                fire.litProgram = BGFX_INVALID_HANDLE;
+                for (auto& fx : mapEffects_) {
+                    if (!fx.sprite.ready()) continue;
                     fx.sprite.setFrameInterp(fxInterp);
-                    fx.sprite.renderWorld(pass, fx.pos, 0, Anim::Effect, time_, 0.0,
-                                          kTorchDepthBias, 1.0f, kTorchEffectScale,
-                                          /*originAnchor=*/true, /*additive=*/true);
+                    fx.sprite.renderWorld(fire, fx.pos, 0, Anim::Effect, time_, 0.0, 0.0f, 0.998f, fx.scale,
+                                          /*originAnchor=*/true);
                 }
+            }
+            if (!mapTorches_.empty()) {
+                // a frame every 6 ticks of the client's 60 a second; five layers of one square, added
+                static constexpr u8 kLayers[5][3] = {{255, 255, 255}, {125, 255, 125}, {150, 150, 150}, {50, 50, 50}, {51, 153, 153}};
+                const int frame = static_cast<int>(std::fmod(time_ * 10.0, 13.0)) + 1;
+                for (const MapTorch& t : mapTorches_) {
+                    char file[32];
+                    std::snprintf(file, sizeof(file), "%s%02d.bmp", t.name, frame);
+                    cfx::Quad q;
+                    q.tex = fxTexture(app, file);
+                    if (!q.tex) continue;
+                    for (int c = 0; c < 4; ++c) {  // left top, right top, left bottom, right bottom
+                        const float x = (c & 1) ? t.halfSide : -t.halfSide, y = (c & 2) ? -t.halfSide : t.halfSide;
+                        q.p[c] = {t.pos.x + pass.right.x * x + pass.up.x * y, t.pos.y + pass.right.y * x + pass.up.y * y,
+                                  t.pos.z + pass.right.z * x + pass.up.z * y};
+                        q.u[c] = (c & 1) ? 1.0f : 0.0f;
+                        q.v[c] = (c & 2) ? 1.0f : 0.0f;
+                    }
+                    q.clamp = true;
+                    for (const auto& l : kLayers) {
+                        q.abgr = cfx::packColor(l[0], l[1], l[2], 130);
+                        cfxBatch_.add(q);
+                    }
+                }
+                cfxBatch_.flush(pass);
             }
             // Dungeon light glows (#117 B): additive glow per RSW point light, camera-facing
             // (pass.right/up). Drawn in both Glow and Rays modes (mode>=1) — in Rays they also seed

@@ -9,6 +9,7 @@ SAMPLER2D(s_nrm, 2);     // optional tangent-space normal map (only read when u_
 uniform vec4 u_ambient;   // rgb = RSW ambient light
 uniform vec4 u_diffuse;   // rgb = RSW diffuse (sun) light
 uniform vec4 u_fade;      // x = global ground opacity (1 = opaque; <1 in Camera Lock x-ray)
+                          // zw = the player's x and z: the relief's own shade lies 50 cells round
 uniform vec4 u_nrmParams; // x = has normal map (1/0), y = bump strength (#107), z = surface depth (world units), w = gloss
 uniform vec4 u_lightDir;  // xyz = normalized direction TO the RSW sun (#107)
 uniform vec4 u_clip;      // x = enable below-water clip (water reflection), y = water plane world Y (#water)
@@ -55,6 +56,7 @@ void main()
     // in GroundMesh::buildLightmap, so no floor is needed), plus the coloured lightmap added on top.
     // A normal map (#107) perturbs N when present. u_lightDir = RSW sun direction (set every frame).
     vec3 N = normalize(v_wnormal);
+    float shade = 1.0;
     if (u_nrmParams.x > 0.5)
     {
         vec3 T = normalize(v_wtangent);
@@ -62,9 +64,27 @@ void main()
 #if HAS_RELIEF
         reliefAxes(N, px, py, uvx, uvy, T, B);
 #endif
-        vec3 nt = texture2D(s_nrm, uv).xyz * 2.0 - 1.0;
+        vec4 relief = texture2D(s_nrm, uv);
+        vec3 nt = relief.xyz * 2.0 - 1.0;
         nt.xy *= u_nrmParams.y;                 // bump strength
+        vec3 flatN = N;
         N = normalize(nt.x * T + nt.y * B + nt.z * N);
+#if HAS_RELIEF
+        // In the shadow of a house, and where the map's light is at its full, the sun shows no relief at all (S. 25.12
+        // «не хватает объёма текстурам на земле»): the side of each stone towards the light is lighter, the other darker,
+        // the seams deeper, and each throws a small shadow. Bounded, so that nothing turns black.
+        float around = 1.0 - smoothstep(21.0, 25.0, length(v_wpos.xz - u_fade.zw));  // a cell is half a unit
+        if (u_nrmParams.z > 0.0 && around > 0.0)
+        {
+            vec3 from = normalize(u_lightDir.xyz);
+            if (dot(flatN, from) < 0.1)
+                from = normalize(vec3(0.4, 0.8, 0.3));
+            from = normalize(from - flatN * (0.5 * dot(from, flatN)));  // lower: the slopes tell more
+            float k = (1.0 + 0.9 * (dot(N, from) - dot(flatN, from))) * mix(0.72, 1.0, smoothstep(0.1, 0.6, relief.a)) *
+                      reliefShade(uv, uvx, uvy, px, py, flatN, from, u_nrmParams.z);
+            shade = mix(1.0, clamp(pow(max(k, 0.01), 0.75), 0.68, 1.2), around);
+        }
+#endif
     }
     float NL = clamp(dot(N, normalize(u_lightDir.xyz)), 0.0, 1.0);
     vec3 ambC = u_ambient.rgb, difC = u_diffuse.rgb;
@@ -77,7 +97,7 @@ void main()
     vec3 m2 = min(mxc + (1.0 - mxc) * mnc, 1.0);   // cap when ambient+diffuse > 1 (no blow-out)
     vec3 mult = clamp(min(m1, m2), 0.0, 1.0);
 
-    vec3 lit = texel.rgb * mult * lm.a + lm.rgb;   // lm.a at full range = crisp dark shadows
+    vec3 lit = (texel.rgb * mult * lm.a + lm.rgb) * shade;   // lm.a at full range = crisp dark shadows
 #if HAS_RELIEF
     if (u_nrmParams.x > 0.5 && u_nrmParams.w > 0.0)
     {

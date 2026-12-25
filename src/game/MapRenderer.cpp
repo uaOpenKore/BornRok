@@ -1357,7 +1357,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const float lat = radians(static_cast<float>(L.latitude));
     const float ldir[4] = {std::cos(lat) * std::sin(lon), std::cos(lon), std::sin(lat) * std::sin(lon), 0.0f};
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
-    const float fadeVec[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    const float fadeVec[4] = {1.0f, 0.0f, playerPos.x, playerPos.z};
     const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
     const Frustum nfr = Frustum::fromViewProj(proj * view * offset);  // in the neighbour's own (mesh) space
@@ -1456,7 +1456,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
                               BGFX_STATE_BLEND_ALPHA)
                            : (BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z |
                               BGFX_STATE_DEPTH_TEST_LESS);  // no culling for now
-    const float fadeVec[4] = {xray ? worldFade : 1.0f, 0.0f, 0.0f, 0.0f};
+    const float fadeVec[4] = {xray ? worldFade : 1.0f, 0.0f, playerPos.x, playerPos.z};
     const Frustum fr = Frustum::fromViewProj(proj * view);  // blocks of ground outside the camera are skipped
     for (const auto& b : map_.ground.batches) {
         if (!fr.sphereVisible(Vec3{b.cx, b.cy, b.cz}, b.radius)) continue;

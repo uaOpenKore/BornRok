@@ -70,6 +70,12 @@ void main()
             vec3 from = dot(facing, normalize(u_lightDir.xyz)) > 0.1 ? normalize(u_lightDir.xyz) : vec3(0.4, 0.9, 0.2);
             lit *= reliefShade(uv, uvx, uvy, px, py, facing, from, depth);
         }
+        // All of it together no stronger than this against the flat wall (S. 25.12: the colours looked «перенасыщенная»: the
+        // seams went black and the rims burnt out, for the sun, the fill and the shadows each did its share).
+        vec3 flatLit = u_ambient.rgb + u_lightColor.rgb * max(dot(N, normalize(u_lightDir.xyz)), 0.0);
+        vec3 grey = vec3(0.3, 0.59, 0.11);
+        float ratio = dot(lit, grey) / max(dot(flatLit, grey), 0.01);
+        lit = flatLit * clamp(pow(max(ratio, 0.01), 0.55), 0.62, 1.22);
 #endif
         rgb *= lit;
 #if HAS_RELIEF

@@ -82,7 +82,7 @@ void main()
             from = normalize(from - flatN * (0.5 * dot(from, flatN)));  // lower: the slopes tell more
             float k = (1.0 + 0.9 * (dot(N, from) - dot(flatN, from))) * mix(0.72, 1.0, smoothstep(0.1, 0.6, relief.a)) *
                       reliefShade(uv, uvx, uvy, px, py, flatN, from, u_nrmParams.z);
-            shade = mix(1.0, clamp(pow(max(k, 0.01), 0.75), 0.68, 1.2), around);
+            shade = mix(1.0, clamp(pow(max(k, 0.01), 0.55), 0.7, 1.25), around);
         }
 #endif
     }
@@ -97,7 +97,10 @@ void main()
     vec3 m2 = min(mxc + (1.0 - mxc) * mnc, 1.0);   // cap when ambient+diffuse > 1 (no blow-out)
     vec3 mult = clamp(min(m1, m2), 0.0, 1.0);
 
-    vec3 lit = (texel.rgb * mult * lm.a + lm.rgb) * shade;   // lm.a at full range = crisp dark shadows
+    vec3 lit = texel.rgb * mult * lm.a + lm.rgb;   // lm.a at full range = crisp dark shadows
+#if HAS_RELIEF
+    lit = reliefTone(lit, shade);
+#endif
 #if HAS_RELIEF
     if (u_nrmParams.x > 0.5 && u_nrmParams.w > 0.0)
     {
@@ -105,9 +108,9 @@ void main()
         vec3 fwd = mul(u_invView, vec4(0.0, 0.0, 1.0, 0.0)).xyz;
         float rough = reliefRoughness(soft);
         vec3 Ns = normalize(N + normalize(v_wnormal));  // the glint lies over a whole stone, not on each speck of it
-        lit = lit * (1.0 - 0.3 * (1.0 - rough) * u_nrmParams.w) + mix(vec3_splat(1.0), soft, 0.5) * u_nrmParams.w *
+        lit = reliefGlint(lit * (1.0 - 0.08 * (1.0 - rough) * u_nrmParams.w), mix(vec3_splat(1.0), soft, 0.8) * u_nrmParams.w *
                (difC * (reliefSpecular(Ns, V, normalize(u_lightDir.xyz), rough) * lm.a) +
-                mult * (reliefSky(Ns, V, fwd, rough) * mix(0.3, 1.0, lm.a)));
+                mult * (reliefSky(Ns, V, fwd, rough) * mix(0.3, 1.0, lm.a))));
     }
 #endif
     gl_FragColor = vec4(lit, texel.a * u_fade.x);

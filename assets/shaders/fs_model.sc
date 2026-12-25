@@ -72,22 +72,26 @@ void main()
             lit *= reliefShade(uv, uvx, uvy, px, py, facing, from, depth);
         }
         // All of it together no stronger than this against the flat wall (S. 25.12: the colours looked «перенасыщенная»: the
-        // seams went black and the rims burnt out, for the sun, the fill and the shadows each did its share).
+        // seams went black and the rims burnt out, for the sun, the fill and the shadows each did its share). And the wall
+        // itself never brighter than its texture: ambient and sun together came to 1.5, which burnt the gold of the flags.
         vec3 flatLit = u_ambient.rgb + u_lightColor.rgb * max(dot(N, normalize(u_lightDir.xyz)), 0.0);
         vec3 grey = vec3(0.3, 0.59, 0.11);
         float ratio = dot(lit, grey) / max(dot(flatLit, grey), 0.01);
-        lit = flatLit * clamp(pow(max(ratio, 0.01), 0.55), 0.62, 1.22);
-#endif
+        flatLit /= max(max(flatLit.r, max(flatLit.g, flatLit.b)), 1.0);
+        lit = mix(vec3_splat(1.0), flatLit, 0.5);
+        rgb = reliefTone(rgb * lit, clamp(1.1 * pow(max(ratio, 0.01), 0.45), 0.7, 1.25));
+#else
         rgb *= lit;
+#endif
 #if HAS_RELIEF
         if (u_nrmParams.w > 0.0) {
             vec3 soft = texture2DGrad(s_tex, uv, uvx * 4.0, uvy * 4.0).rgb;
             vec3 fwd = mul(u_invView, vec4(0.0, 0.0, 1.0, 0.0)).xyz;
             float rough = reliefRoughness(soft);
             vec3 Ns = normalize(Nw + N);  // the glint lies over a whole stone, not on each speck of it
-            rgb = rgb * (1.0 - 0.3 * (1.0 - rough) * u_nrmParams.w) + mix(vec3_splat(1.0), soft, 0.5) * u_nrmParams.w *
+            rgb = reliefGlint(rgb * (1.0 - 0.08 * (1.0 - rough) * u_nrmParams.w), mix(vec3_splat(1.0), soft, 0.8) * u_nrmParams.w *
                    (u_lightColor.rgb * reliefSpecular(Ns, V, normalize(u_lightDir.xyz), rough) +
-                    min(lit, 1.0) * reliefSky(Ns, V, fwd, rough));
+                    min(lit, 1.0) * reliefSky(Ns, V, fwd, rough)));
         }
 #endif
     }

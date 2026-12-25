@@ -297,7 +297,7 @@ int Application::run(const AppConfig& cfg) {
     const bool surfAuto = kPcMacDefaults && !render_.isSoftwareRenderer();
     g_surfaceDepth = surfDepth_ < 0 ? surfAuto : surfDepth_ != 0;
     g_surfaceGloss = surfGloss_ < 0 ? surfAuto : surfGloss_ != 0;
-    g_carvedWalls = carvedWalls_ != 0;
+    g_carvedWalls = carvedWalls_ < 0 ? surfAuto : carvedWalls_ != 0;  // on by default (S. 25.12)
     g_rockyCliffs = rockyCliffs_ < 0 ? surfAuto : rockyCliffs_ != 0;  // on by default (S. 25.12)
     // Water reflections (#water): resolve the auto default once — Planar on a real desktop GPU, Off on a
     // software rasterizer (WARP). Android/console are forced Off above. A saved value always wins. Then
@@ -1066,6 +1066,7 @@ void Application::applyLowSpecPrefetchDefault() {
         if (surfDepth_ < 0) g_surfaceDepth = false;
         if (surfGloss_ < 0) g_surfaceGloss = false;
         if (rockyCliffs_ < 0) g_rockyCliffs = false;
+        if (carvedWalls_ < 0) g_carvedWalls = false;
     }
     log::info("settings: surface depth {}, gloss {}, rocky cliffs {}, carved walls {}", g_surfaceDepth ? "on" : "off",
               g_surfaceGloss ? "on" : "off", g_rockyCliffs ? "on" : "off", g_carvedWalls ? "on" : "off");
@@ -1497,7 +1498,7 @@ void Application::saveConfig() const {
         << "fsr " << fsr_ << "\n"
         << "language " << language_ << "\n";
     if (normalsMode_ >= 0.0f) out << "normals " << normalsMode_ << "\n";  // -1 = auto (unsaved)
-    if (carvedWalls_) out << "carvedwalls 1\n";
+    if (carvedWalls_ >= 0) out << "carvedwalls " << carvedWalls_ << "\n";
     if (rockyCliffs_ >= 0) out << "rockycliffs " << rockyCliffs_ << "\n";
     if (surfDepth_ >= 0) out << "surfdepth " << surfDepth_ << "\n";
     if (surfGloss_ >= 0) out << "surfgloss " << surfGloss_ << "\n";

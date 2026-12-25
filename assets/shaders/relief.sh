@@ -119,6 +119,24 @@ float reliefShade(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, v
     return mix(1.0, (1.0 - 0.6 * smoothstep(0.02, 0.25, over)) * clamp(1.0 + 1.4 * rim, 0.65, 1.2), seen);
 }
 
+// The relief's light and shade on a colour, _k = 1 no change (S. 25.12 «перенасыщенно», twice): the lit side goes towards
+// white only as far as there is room, so pale stones and gold do not burn out; the dark side loses some of its colour, for a
+// brown made darker by itself looks a deeper brown.
+vec3 reliefTone(vec3 _c, float _k)
+{
+    float dark = min(_k, 1.0);
+    vec3 c = _c * dark;
+    float grey = dot(c, vec3(0.3, 0.59, 0.11));
+    c = mix(vec3_splat(grey), c, 1.0 - 0.6 * (1.0 - dark));
+    return c + _c * max(vec3_splat(1.0) - _c, vec3_splat(0.0)) * max(_k - 1.0, 0.0);
+}
+
+// A glint on a colour: only as far as there is room above it (S. 25.12: the square of Prontera, pale already, burnt white).
+vec3 reliefGlint(vec3 _c, vec3 _glint)
+{
+    return _c + _glint * clamp(vec3_splat(1.0) - _c, vec3_splat(0.0), vec3_splat(1.0));
+}
+
 // 0 = a mirror, 1 = chalk. Grey and bright (metal, polished or wet stone) is smooth, coloured or dark is dull; the
 // middle of a stone is smoother than its seam.
 float reliefRoughness(vec3 _soft)

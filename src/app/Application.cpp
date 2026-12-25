@@ -145,6 +145,16 @@ int Application::run(const AppConfig& cfg) {
         }
     }
 #endif
+    // where the start goes, up to the first frame (one log line; the renderer question above is not counted)
+    std::string startSteps;
+    const auto startT0 = std::chrono::steady_clock::now();
+    auto startLast = startT0;
+    const auto startStep = [&startSteps, &startLast](const char* what) {
+        const auto now = std::chrono::steady_clock::now();
+        startSteps += std::string(startSteps.empty() ? "" : ", ") + what + " " +
+                      std::to_string(static_cast<int>(std::chrono::duration<double, std::milli>(now - startLast).count()));
+        startLast = now;
+    };
     RenderConfig rc;
     rendererStarted_ = renderer_;
     rc.renderer = renderer_ == 0 ? pickAutoRenderer() : renderer_;
@@ -161,6 +171,7 @@ int Application::run(const AppConfig& cfg) {
         platform_.shutdown();
         return 3;
     }
+    startStep("renderer");
 
     assetDir_ = fs::base_dir();
     selfExePath_ = cfg.selfExePath;
@@ -168,6 +179,7 @@ int Application::run(const AppConfig& cfg) {
     font_.init(assetDir_);
     render_.initPostProcess(assetDir_);  // HDR tonemap pipeline (#111); no-op if its shader is absent
     net::Socket::globalInit();
+    startStep("shaders and font");
 
     // Resolve where data.ini + GRFs live (cfg.dataDir, else cwd, else the executable dir), then
     // build the VFS. Kept in dataDir_ so the patcher can trigger a remount at runtime.
@@ -216,6 +228,7 @@ int Application::run(const AppConfig& cfg) {
                                      static_cast<u64>(upscaleCacheGb_) << 30);
 #endif
     mountGameData();
+    startStep("content");
     if (vfs_.warmCache()) {
         warm_.loadAsync();       // in the background: until it is read, paths are searched as before
         warm_.startAutosave();   // every 5 min, so a crash loses at most that
@@ -227,9 +240,8 @@ int Application::run(const AppConfig& cfg) {
 
     // Load the original client's login UI skin (falls back to flat panels if absent).
     uiSkin_.init(vfs_);
-    // Item display names + icon resnames for the merchant shop (best-effort; the shop
-    // falls back to "#<id>" and no icon when the GRF tables are absent).
-    itemDb_.load(vfs_);
+    startStep("server list and skin");
+    // The item names + icons are read in loadConfig() below, once the language is known (they were read twice).
     // Data-from-GRF lub tables (status-effect text, sprite names): run the client's compiled .lub
     // scripts in an embedded Lua VM so the client is driven off the GRF like the original instead of
     // hardcoded C++ tables. Best-effort -- callers fall back to their hardcoded paths if a lub is absent.
@@ -239,8 +251,10 @@ int Application::run(const AppConfig& cfg) {
     // jobname lua instead of collapsing to novice (S. 2026-07-26 Korean body-name list).
     setJobSpriteResolver([this](u16 classId) { return grfData_.jobSpriteName(classId); });
     loadExeClassTables(vfs_);  // body sprites + clothes-dye palettes named exactly like uaRO.exe
+    startStep("game tables");
     audio_.init();  // open the audio device (#103); silent no-op if built without audio
     loadConfig();   // apply saved sound volumes (settings/game.cfg) before any scene plays BGM (#104)
+    startStep("audio, settings and items");
     applyUpscale();  // the lazy x2 upscale per the saved settings (S. 20.12)
     // Per-view GPU / CPU timings for the perf line (gpu by view, calls by view); off when the perf log is off.
     if (perfLogSec_ > 0) bgfx::setDebug(BGFX_DEBUG_PROFILER);
@@ -349,6 +363,9 @@ int Application::run(const AppConfig& cfg) {
     // on desktop this callback never fires (DesktopConsoleServices no-op). (console-port-prep)
     consoleServices().onLifecycle([this](AppLifecycle s) { lifecycle_ = s; });
 
+    startStep("render settings and scene");
+    log::info("start: {} ms to the first frame ({})",
+              static_cast<int>(std::chrono::duration<double, std::milli>(startLast - startT0).count()), startSteps);
     log::info("entering main loop");
     Clock clock;
     // Perf log line (#perf, every perfLogSec_ seconds): fps, frame work time, bgfx stats and memory, so
@@ -1342,7 +1359,8 @@ extern const char* embedded_text(const std::string& code, std::size_t& size);
 
 void Application::loadLanguage() {
     // the item names / descriptions of the content's own language folder (S. 22.12): reload when it changes
-    if (ItemDb::langFolder(language_) != itemDb_.folder()) itemDb_.load(vfs_, language_);
+    if (!itemDbRead_ || ItemDb::langFolder(language_) != itemDb_.folder()) itemDb_.load(vfs_, language_);
+    itemDbRead_ = true;
     std::ifstream in(std::filesystem::path(fs::data_dir()) / "texts" / (language_ + ".cfg"));
     if (in) {  // on-disk override wins
         std::stringstream ss;

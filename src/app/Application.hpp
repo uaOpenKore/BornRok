@@ -455,6 +455,7 @@ private:
     Font font_;
     ui::UiSkin uiSkin_;
     ItemDb itemDb_;
+    bool itemDbRead_ = false;  // read once at start, after the language is known
     GrfData grfData_;
     SceneStack scenes_;
     AssetRegistry warm_;  // the warm cache (cache/warm/): the VFS path records

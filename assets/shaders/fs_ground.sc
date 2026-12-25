@@ -35,9 +35,11 @@ void main()
     vec2 uvx = dFdx(v_texcoord0), uvy = dFdy(v_texcoord0);
     vec3 px = dFdx(v_wpos), py = dFdy(v_wpos);
     vec3 V = normalize(mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - v_wpos);
-    if (u_nrmParams.x > 0.5 && u_nrmParams.z > 0.0)
+    vec3 plane = reliefPlane(px, py, v_wnormal);
+    float deep = u_nrmParams.z * (abs(plane.y) < 0.4 ? 1.5 : 1.0);  // a town's walls as deep as its houses (S. 25.12)
+    if (u_nrmParams.x > 0.5 && deep > 0.0)
     {
-        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, reliefPlane(px, py, v_wnormal), V, u_nrmParams.z);
+        vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, plane, V, deep);
         vec4 m = texture2DGrad(s_tex, moved, uvx, uvy);
         if (m.a > 0.5)  // not over the edge of a cut-out
         {
@@ -80,9 +82,9 @@ void main()
             if (dot(flatN, from) < 0.1)
                 from = normalize(vec3(0.4, 0.8, 0.3));
             from = normalize(from - flatN * (0.5 * dot(from, flatN)));  // lower: the slopes tell more
-            float k = (1.0 + 0.9 * (dot(N, from) - dot(flatN, from))) * mix(0.72, 1.0, smoothstep(0.1, 0.6, relief.a)) *
-                      reliefShade(uv, uvx, uvy, px, py, flatN, from, u_nrmParams.z);
-            shade = mix(1.0, clamp(pow(max(k, 0.01), 0.55), 0.7, 1.25), around);
+            float k = (1.0 + 2.2 * (dot(N, from) - dot(flatN, from))) * mix(0.5, 1.0, smoothstep(0.1, 0.6, relief.a)) *
+                      reliefShade(uv, uvx, uvy, px, py, flatN, from, deep);
+            shade = mix(1.0, clamp(pow(max(k, 0.01), 0.8), 0.45, 1.4), around);
         }
 #endif
     }

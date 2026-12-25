@@ -55,6 +55,12 @@ public:
     void destroy();
     u64 cpuBytes() const;  // RAM it holds (textures waiting for upload), for the [mem] log
     bool ready() const { return ready_; }
+    // The model a flame at `pos` burns on (-1 = none), and how opaque it was drawn last (S. 25.12 «при затухании факела огонь
+    // на нём тоже должен затухать»).
+    int modelAt(const Vec3& pos) const;
+    f32 shownAt(int model) const {
+        return model >= 0 && static_cast<usize>(model) < placed_.size() ? placed_[static_cast<usize>(model)].shown : 1.0f;
+    }
     bool busy() const;  // a worker still running for it (destroy would wait for it)
 
     // camPos/playerPos are world-space; placements between the two (near the
@@ -143,6 +149,7 @@ private:
         u32 indexCount = 0;
         std::string texName;  // data/texture/ name of the diffuse (to build its relief map on demand)
         bool blend = false;   // a see-through texture (glass): drawn last, blended by its alpha (S. 20.12)
+        bool leaf = false;    // a plant's leaves: in the wind, never cut (the wood is)
     };
     // A node that carries rotation keyframes (rotKeys) — e.g. an airship propeller. Its geometry is
     // baked in the node's REST space (scale/offset/mat3 only, NOT the animated rotation) into its own
@@ -185,6 +192,7 @@ private:
         int mi = 0;      // index into models_
         usize obj = 0;   // index into map.placements (its .rsw entry)
         bool cull = false;
+        mutable f32 shown = 1.0f;  // how opaque the last render() drew it
     };
 
     // The near walls and roofs really cut (Carved Walls, world/ReliefCut, S. 25.12: «обязательно в фоновых потоках»): what
@@ -198,8 +206,9 @@ private:
     };
     struct CutSource {
         CutMesh mesh;
-        std::vector<std::string> tex;  // one a run; empty = left alone (glass)
+        std::vector<std::string> tex;  // one a run; empty = left alone (glass, leaves)
         f32 down = 1.0f;
+        bool plant = false;  // its wood: may lie on one texture with the leaves
     };
     struct Cut {
         enum class State : u8 { None, Working, Ready, Never } state = State::None;
@@ -223,6 +232,7 @@ private:
     struct CutHeight {
         u32 w = 0, h = 0;
         std::vector<u8> up;  // empty = leave this texture's faces alone
+        bool cutout = false;  // a fence, leaves: left alone but on a plant's wood
     };
     using CutHeights = std::unordered_map<std::string, CutHeight>;  // the worker's height maps, by texture
     const Vfs* cutVfs_ = nullptr;

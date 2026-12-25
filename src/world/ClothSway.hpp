@@ -53,9 +53,24 @@ void swayCloth(std::vector<ClothVertex>& verts, std::vector<u32>& idx, const Clo
 // how many sheets there were.
 int swayModel(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches, f32 down);
 
-// A whole tree, bush or tuft: its foot stands, the top bends, the leaves at the outside shake (S. 25.12 «листву на
-// деревьях можно колыхать?»); a tree's crown gets the normals of a round body.
-void swayPlant(std::vector<ClothVertex>& verts, f32 down);
+// A plant's triangles: its leaves and its wood. S. 25.12 «я думаю стволы деревьев не нужно колыхать - это уберёт кучу
+// проблем»: things hang on the trunks (signs, lanterns, Umbala's bridges), so only the leaves move.
+struct PlantRun {
+    u32 start = 0, count = 0;                // in the index list
+    const std::vector<u8>* clear = nullptr;  // kLeafMask * kLeafMask: 1 where its texture is see-through; null = nowhere
+    bool leaf = false;
+    usize from = 0;                          // the run it was part of
+};
+inline constexpr int kLeafMask = 64;
+
+// Every run cut into wood and leaves: a piece with see-through texture on it is a leaf, though the bark may be on the same
+// texture. `idx` is put in the new order; the runs keep theirs.
+void splitLeaves(const std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs);
+
+// A leaf is held where it is nearest to the wood and moves the more the farther from it, on every tier alike; the wood
+// stands. What has no wood (grass, reeds), and a low plant without leaves of its own, bends from the ground up. The crown
+// is lit as one round body.
+void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<PlantRun>& runs, f32 down);
 
 // Swings about its highest point, all of it together (S. 25.12: Comodo's lanterns).
 void swayHanging(std::vector<ClothVertex>& verts, f32 down);

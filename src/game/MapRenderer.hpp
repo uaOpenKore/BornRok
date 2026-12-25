@@ -138,6 +138,8 @@ public:
     void renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time, const Vec3& camPos,
                         const Vec3& playerPos, const std::vector<u8>* hiddenModels = nullptr, int drawMask = 15) const;
     // Its models for the seam test (world/NeighborGround), moved by `offset` (identity: the current map's own).
+    int modelAt(const Vec3& pos) const { return ready_ ? models_.modelAt(pos) : -1; }
+    float modelShown(int model) const { return models_.shownAt(model); }
     std::vector<SeamModel> seamModels(const Mat4& offset) const { return models_.seamModels(map_, offset); }
 
     // World Y of the water plane (RSW water level in world units), or NaN if the map has no water.

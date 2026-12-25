@@ -17555,6 +17555,7 @@ void GameScene::spawnMapEffects(Application& app) {
             t.pos = {hw - e.pos[0] * 0.1f, -e.pos[1] * 0.1f + kTorchLift, e.pos[2] * 0.1f + hh};
             t.halfSide = (e.param[0] > 0.0f ? e.param[0] : 20.0f) * cfx::kWorldPerUnit * 0.70710678f;  // centre to corner
             t.name = e.id == 690 ? "torch_red" : e.id == 691 ? "torch_green" : "torch_violet";
+            t.model = renderer_.modelAt(t.pos);
             mapTorches_.push_back(t);
             const Vec3 c = e.id == 690 ? Vec3{0.9f, 0.25f, 0.15f} : e.id == 691 ? Vec3{0.25f, 0.8f, 0.3f} : Vec3{0.6f, 0.3f, 0.9f};
             mapLights_.push_back({t.pos, c, kTorchReach, true, t.pos.x * 1.7f + t.pos.z * 2.3f});
@@ -17568,6 +17569,7 @@ void GameScene::spawnMapEffects(Application& app) {
             g.angle = static_cast<float>(mapGlows_.size() * 137 % 360);  // each its own (the client's is random)
             g.tex = e.id == 693 ? "glow01.bmp" : e.id == 694 ? "glow02.bmp" : e.id == 701 ? "glow11.bmp" : "glow12b .bmp";
             g.teal = e.id == 701;
+            g.model = renderer_.modelAt(g.pos);
             mapGlows_.push_back(g);
             mapLights_.push_back({g.pos, g.teal ? Vec3{0.15f, 0.45f, 0.45f} : Vec3{0.4f, 0.55f, 0.47f}, 5.0f, false, 0.0f});
             continue;
@@ -17611,6 +17613,7 @@ void GameScene::spawnMapEffects(Application& app) {
         fx.pos = {wx, -e.pos[1] * 0.1f + kTorchLift, wz};  // the flame rises from here
         fx.scale = (e.param[0] > 0.0f ? e.param[0] : 1.0f) * cfx::kWorldPerUnit /
                    (kTorchPxPerUnit * CharacterActor::worldPerPx());
+        fx.model = renderer_.modelAt(fx.pos);
         mapEffects_.push_back(std::move(fx));
     }
     if (!mapEffects_.empty())
@@ -21946,8 +21949,8 @@ void GameScene::renderLinksAndMapFx(Application& app, const WorldFrame& wf, Worl
         for (auto& fx : mapEffects_) {
             if (!fx.sprite.ready()) continue;
             fx.sprite.setFrameInterp(fxInterp);
-            fx.sprite.renderWorld(fire, fx.pos, 0, Anim::Effect, time_, 0.0, 0.0f, 0.998f, fx.scale,
-                                  /*originAnchor=*/true);
+            fx.sprite.renderWorld(fire, fx.pos, 0, Anim::Effect, time_, 0.0, 0.0f,
+                                  0.998f * renderer_.modelShown(fx.model), fx.scale, /*originAnchor=*/true);
         }
     }
     if (!mapTorches_.empty()) {
@@ -21969,7 +21972,7 @@ void GameScene::renderLinksAndMapFx(Application& app, const WorldFrame& wf, Worl
             }
             q.clamp = true;
             for (const auto& l : kLayers) {
-                q.abgr = cfx::packColor(l[0], l[1], l[2], 130);
+                q.abgr = cfx::packColor(l[0], l[1], l[2], static_cast<u8>(130.0f * renderer_.modelShown(t.model)));
                 cfxBatch_.add(q);
             }
         }
@@ -21995,7 +21998,8 @@ void GameScene::renderLinksAndMapFx(Application& app, const WorldFrame& wf, Worl
                 q.v[c] = (c & 2) ? 1.0f : 0.0f;
             }
             q.clamp = true;
-            q.abgr = g.teal ? cfx::packColor(50, 150, 150, 255) : cfx::packColor(124, 169, 144, 255);
+            const u8 shown = static_cast<u8>(255.0f * renderer_.modelShown(g.model));
+            q.abgr = g.teal ? cfx::packColor(50, 150, 150, shown) : cfx::packColor(124, 169, 144, shown);
             cfxBatch_.add(q);
         }
         cfxBatch_.flush(pass);

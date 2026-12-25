@@ -91,6 +91,7 @@ struct WarpUnit {
     CharacterActor sprite;
     double lastEmit = 0.0;  // throttle for the rising-particle composite (#137)
     float scale = 1.0f;     // a map fire: its size
+    int model = -1;         // and the brazier it burns on
 };
 
 // A non-warp skill ground unit (trap / wall / zone: Fire Wall, Sanctuary, Pneuma, Quagmire,
@@ -1202,9 +1203,9 @@ private:
     // underwater bubbles each their own, S. 21.12 «все синхронно работают»)
     struct MapStrFx { Vec3 pos; const char* name; float phase = 0.0f; };
     std::vector<MapStrFx> mapStrFx_;
-    struct MapTorch { Vec3 pos; float halfSide = 1.0f; const char* name = ""; };  // RSW coloured torches
+    struct MapTorch { Vec3 pos; float halfSide = 1.0f; const char* name = ""; int model = -1; };  // RSW coloured torches
     std::vector<MapTorch> mapTorches_;
-    struct MapGlow { Vec3 pos; float corner = 3.0f, angle = 0.0f; const char* tex = ""; bool teal = false; };  // RSW glows
+    struct MapGlow { Vec3 pos; float corner = 3.0f, angle = 0.0f; const char* tex = ""; bool teal = false; int model = -1; };  // RSW glows
     std::vector<MapGlow> mapGlows_;
     std::vector<PointLight> mapLights_;     // every lamp, torch and glow of the map, as they light the sprites
     EffectLights fxLights_;                 // the light of the effects drawn (S. 25.12)

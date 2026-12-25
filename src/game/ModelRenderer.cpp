@@ -4,6 +4,7 @@
 #include "game/OrigTextures.hpp"
 #include "core/PrepStats.hpp"
 
+#include <mutex>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -229,6 +230,38 @@ bool isTranslucent(const Image& img) {
 // The see-through textures met so far, by name (game thread only): a map that takes one resident for another map
 // marks its batches from here (S. 20.12).
 std::unordered_set<std::string> g_translucent;
+// Where the plants' textures are see-through (ClothSway splitLeaves), by name; made by prepareTextures on any thread. A node
+// stays where it is, so a mask once found may be read without the lock.
+std::mutex g_leafMutex;
+std::unordered_map<std::string, std::vector<u8>> g_leafMasks;
+const std::vector<u8>* leafMask(const std::string& name) {
+    std::lock_guard lock(g_leafMutex);
+    const auto it = g_leafMasks.find(name);
+    return it == g_leafMasks.end() ? nullptr : &it->second;
+}
+std::vector<u8> makeLeafMask(const std::vector<u8>& bytes) {
+    const bool cache = texcache::global().isOpen();
+    const u64 key = cache ? texcache::keyOf('L', bytes.data(), bytes.size(), 1) : 0;
+    const usize n = static_cast<usize>(kLeafMask) * kLeafMask;
+    if (auto e = cache ? texcache::global().get(key) : std::nullopt; e && e->rgba.size() == n) return std::move(e->rgba);
+    std::vector<u8> out(n, 0);
+    auto img = decodeImage(bytes);
+    if (!img || !img->valid()) return out;
+    keyAndDespillMagenta(*img);
+    for (u32 y = 0; y < kLeafMask; ++y)
+        for (u32 x = 0; x < kLeafMask; ++x) {
+            const usize at = static_cast<usize>((2 * y + 1) * img->height / (2 * kLeafMask)) * img->width +
+                             (2 * x + 1) * img->width / (2 * kLeafMask);
+            out[static_cast<usize>(y) * kLeafMask + x] = img->rgba[at * 4 + 3] < 128 ? 1 : 0;
+        }
+    if (cache) {
+        texcache::Entry e;
+        e.w = kLeafMask, e.h = kLeafMask / 4;
+        e.rgba = out;
+        texcache::global().put(key, e);
+    }
+    return out;
+}
 constexpr u32 kTranslucentBit = 0x80000000u;  // in texcache::Entry::keyed (a texel count, far below it)
 
 // A texture pack's override of a see-through .tga came out opaque (S. 20.12: 0.0.746 glass still solid with the packs
@@ -379,6 +412,32 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const Map
     for (const Rsm& rsm : map.rsmCache)
         for (const std::string& n : rsm.textures())
             if (!n.empty() && (!only || only->count(n)) && seen.insert(n).second) list.push_back(n);
+    // the plants' leaves are told from their wood by the texture (once a texture, kept on disk)
+    std::vector<std::string> leafNames;
+    std::vector<std::vector<u8>> leafBytes;
+    std::unordered_set<int> plants;
+    for (const auto& [obj, mi] : map.placements)
+        if (mi >= 0 && static_cast<usize>(mi) < map.rsmCache.size() && !plants.count(mi) && isPlantModel(obj.filename)) plants.insert(mi);
+    std::unordered_set<std::string> asked;
+    for (const int mi : plants)
+        for (const std::string& n : map.rsmCache[static_cast<usize>(mi)].textures())
+            if (!n.empty() && !leafMask(n) && asked.insert(n).second)
+                if (auto bytes = vfs.readPreferPng("data/texture/" + n)) {
+                    leafNames.push_back(n);
+                    leafBytes.push_back(std::move(*bytes));
+                }
+    std::atomic<usize> next{0};
+    const auto work = [&] {
+        for (usize i; (i = next.fetch_add(1)) < leafNames.size();) {
+            std::vector<u8> mask = makeLeafMask(leafBytes[i]);
+            std::lock_guard lock(g_leafMutex);
+            g_leafMasks.emplace(leafNames[i], std::move(mask));
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned t = 1; t < std::max(1u, threads) && t < leafNames.size(); ++t) pool.emplace_back(work);
+    work();
+    for (std::thread& t : pool) t.join();
     return prepareNamed(vfs, list, threads, half);
 }
 
@@ -592,7 +651,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         // Flatten node meshes into one model-space buffer.
         std::vector<GpuVertex> verts;
         std::vector<u32> indices;
-        struct RawBatch { std::string tex; u32 start, count; };
+        struct RawBatch { std::string tex; u32 start, count; bool leaf = false; };
         std::vector<RawBatch> raw;
 
         // Transform a node mesh by `m` and append its verts/indices/batches to (vv,ii,rr).
@@ -702,6 +761,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         const f32 yDown = rsm.version() >= 0x202 ? -1.0f : 1.0f;  // RSM2: y up
         const bool sails = std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isSailTexture(b.tex); });
         bool sways = false;  // its vertex colours are the wind's
+        bool plantWood = false;
         if (isFlagModel(file) || sails) {
             std::vector<std::pair<u32, u32>> runs;
             std::vector<std::string> tex;
@@ -710,7 +770,17 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             if (sways) ++flags;
             for (usize b = 0; b < raw.size(); ++b) raw[b].start = runs[b].first, raw[b].count = runs[b].second;
         } else if (isPlantModel(file)) {
-            swayPlant(verts, yDown);
+            std::vector<PlantRun> runs;
+            for (const RawBatch& b : raw) runs.push_back({b.start, b.count, leafMask(b.tex)});
+            splitLeaves(verts, indices, runs);
+            swayPlant(verts, indices, runs, yDown);
+            std::vector<RawBatch> parts;
+            for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf});
+            raw = std::move(parts);
+            // bark for the relief: a stem that holds leaves, or a bare tree; low grass bends whole
+            plantWood = std::none_of(verts.begin(), verts.end(), [&](const GpuVertex& v) { return v.abgr != 0; }) ||
+                        (std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return !b.leaf; }) &&
+                         std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return b.leaf; }));
             sways = true;
             ++plants;
         } else if (isHangingModel(file)) {
@@ -736,7 +806,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 // ternary operand (MSVC C2059), so assign it plainly then overwrite.
                 bgfx::TextureHandle n = BGFX_INVALID_HANDLE;  // relief map: buildNormals() fills it in
                 out.push_back({bgfx::isValid(t) ? t : white_, n, rb.start, rb.count, rb.tex,
-                               g_translucent.count(rb.tex) != 0});
+                               g_translucent.count(rb.tex) != 0, rb.leaf});
             }
         };
         if (!verts.empty() && !indices.empty()) {
@@ -794,15 +864,16 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         }
         M.ok = true;
         // Kept for the relief cut near the player: nothing that sways (its colours are the wind's), not a huge one
-        if (!M.batches.empty() && !sways && indices.size() <= 18000) {
+        if (!M.batches.empty() && (!sways || plantWood) && indices.size() <= 18000) {
             auto src = std::make_shared<CutSource>();
             for (const Batch& b : M.batches) {
                 src->mesh.runs.emplace_back(b.indexStart, b.indexCount);
-                src->tex.push_back(b.blend ? std::string() : b.texName);
+                src->tex.push_back(b.blend || b.leaf ? std::string() : b.texName);
             }
             src->mesh.verts = std::move(verts);
             src->mesh.indices = std::move(indices);
             src->down = rsm.version() >= 0x202 ? -1.0f : 1.0f;
+            src->plant = plantWood;
             cuts_[mi].source = std::move(src);
         }
     }
@@ -1424,18 +1495,20 @@ void ModelRenderer::cutWork(const Vfs& vfs, const CutSource& src, CutHeights& he
             CutHeight h;
             if (auto bytes = vfs.readPreferPng("data/texture/" + name))
                 if (auto img = decodeImage(*bytes); img && img->valid()) {
-                    const usize keyed = keyAndDespillMagenta(*img);
-                    if (keyed * 50 < static_cast<usize>(img->width) * img->height) {  // not a fence, not leaves
-                        downscaleToMaxDim(*img, kReliefDim);
-                        const Image relief = reliefMap(*img, kReliefDim, true);
-                        h.w = relief.width, h.h = relief.height;
-                        h.up.resize(relief.rgba.size() / 4);
-                        for (usize i = 0; i < h.up.size(); ++i) h.up[i] = relief.rgba[i * 4 + 3];
-                    }
+                    keyAndDespillMagenta(*img);
+                    usize clear = 0;  // the key colour, or a .png / .webp's own alpha
+                    const usize all = static_cast<usize>(img->width) * img->height;
+                    for (usize i = 0; i < all; ++i) clear += img->rgba[i * 4 + 3] < 128;
+                    h.cutout = clear * 50 >= all;  // a fence, leaves
+                    downscaleToMaxDim(*img, kReliefDim);
+                    const Image relief = reliefMap(*img, kReliefDim, true);
+                    h.w = relief.width, h.h = relief.height;
+                    h.up.resize(relief.rgba.size() / 4);
+                    for (usize i = 0; i < h.up.size(); ++i) h.up[i] = relief.rgba[i * 4 + 3];
                 }
             it = heights.emplace(name, std::move(h)).first;
         }
-        if (!it->second.up.empty()) maps[b] = &it->second;
+        if (!it->second.up.empty() && (src.plant || !it->second.cutout)) maps[b] = &it->second;
     }
     const auto height = [&](usize b, f32 u, f32 v) -> f32 {
         const CutHeight* m = maps[b];
@@ -1448,6 +1521,7 @@ void ModelRenderer::cutWork(const Vfs& vfs, const CutSource& src, CutHeights& he
     job.out = src.mesh;
     ReliefCut how;
     how.down = src.down;
+    if (src.plant) how.depth = 3.2f, how.edge = 1.6f, how.maxTriangles = 10000;  // bark is rough; and trees stand in crowds
     job.out.ok = cutRelief(job.out.verts, job.out.indices, job.out.runs, how, height);
     job.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
@@ -1668,6 +1742,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         }
         // x-ray fades every model; otherwise only the line occluders fade.
         const f32 fadeVal = xray ? forceFade : (occludes ? kFadeAlpha : 1.0f);
+        P.shown = fadeVal;
         const f32 fade[4] = {fadeVal, 0.0f, reliefX_, reliefZ_};
         const f32 fadeGlass[4] = {fadeVal, 1.0f, reliefX_, reliefZ_};  // y: the texture's alpha counts (glass)
         const u64 state = (xray || occludes) ? fadeState : opaqueState;
@@ -1680,7 +1755,6 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             const f32 cdx = P.center.x - playerPos.x, cdz = P.center.z - playerPos.z, reach = kCutFar + P.radius;
             if (cdx * cdx + cdz * cdz < reach * reach) cut = &cuts_[P.mi];
         }
-        const f32 lightCut[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], cut ? -cut->amount : lightDirV_[3]};
         // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn below)
         if (instOn && !xray && !occludes) {
             auto& sc = cut ? instCut_ : noRelief ? instFar_ : instScratch_;
@@ -1695,10 +1769,12 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 continue;
             }
             bgfx::setTransform(place.m);
-            const std::pair<u32, u32> run = cut ? cut->runs[static_cast<usize>(&b - M.batches.data())]
-                                                : std::pair<u32, u32>{b.indexStart, b.indexCount};
-            bgfx::setVertexBuffer(0, cut ? cut->vbh : M.vbh);
-            bgfx::setIndexBuffer(cut ? cut->ibh : M.ibh, run.first, run.second);
+            const Cut* const carved = b.leaf ? nullptr : cut;  // the leaves of a carved tree stay in the wind
+            const f32 lightCut[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], carved ? -carved->amount : lightDirV_[3]};
+            const std::pair<u32, u32> run = carved ? carved->runs[static_cast<usize>(&b - M.batches.data())]
+                                                   : std::pair<u32, u32>{b.indexStart, b.indexCount};
+            bgfx::setVertexBuffer(0, carved ? carved->vbh : M.vbh);
+            bgfx::setIndexBuffer(carved ? carved->ibh : M.ibh, run.first, run.second);
             bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
             // Normal mapping (#107): bind the map + enable lighting only when the batch has one;
             // otherwise a flat normal + hasMap=0 -> the classic unlit look is preserved exactly.
@@ -1775,8 +1851,6 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
     for (u32 mi : used) {
         std::vector<Mat4>& mats = scratch[mi];
         const Model& M = models_[mi];
-        const Cut* c = cut ? &cuts_[mi] : nullptr;
-        const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], c ? -c->amount : lightDirV_[3]};
         const u32 n = static_cast<u32>(mats.size());
         bgfx::InstanceDataBuffer idb{};
         const bool inst = n >= 2 && bgfx::getAvailInstanceDataBuffer(n, sizeof(Mat4)) == n;
@@ -1792,6 +1866,8 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
                 }
                 continue;
             }
+            const Cut* c = cut && !b.leaf ? &cuts_[mi] : nullptr;
+            const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], c ? -c->amount : lightDirV_[3]};
             const bool hasNrm = relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
             const f32 np[4] = {hasNrm ? 1.0f : 0.0f, relief ? g_normalsFactor : 0.0f, surfaceDepth(true), surfaceGloss()};
             for (u32 k = 0; k < (inst ? 1u : n); ++k) {
@@ -1815,6 +1891,20 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
         mats.clear();
     }
     used.clear();
+}
+
+int ModelRenderer::modelAt(const Vec3& pos) const {
+    int best = -1;
+    for (usize i = 0; i < placed_.size(); ++i) {
+        const Placed& P = placed_[i];
+        const Model& M = models_[P.mi];
+        const f32 y = std::fabs(P.place.at(1, 1));
+        if (std::hypot(pos.x - P.center.x, pos.z - P.center.z) > M.radiusXZ * 0.1f * P.sxz + 0.5f ||
+            std::fabs(pos.y - P.center.y) > std::fabs(M.boundCenter.y) * y + 1.5f)
+            continue;
+        if (best < 0 || P.radius < placed_[static_cast<usize>(best)].radius) best = static_cast<int>(i);  // a brazier, not the hall
+    }
+    return best;
 }
 
 ModelRenderer::Pond ModelRenderer::nearestPond(const Vec3& from, f32 maxDist, const Frustum& fr) const {

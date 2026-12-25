@@ -38,9 +38,13 @@ bool isFlagModel(const std::string& file) {
         "\xc8\xd6\xc0\xe5", "\xed\x9c\x98\xec\x9e\xa5",                          // 휘장, a hanging
         "\xb8\xb8\xb1\xb9\xb1\xe2", "\xeb\xa7\x8c\xea\xb5\xad\xea\xb8\xb0",      // 만국기, bunting
         "\xc7\xf6\xbc\xf6\xb8\xb7", "\xed\x98\x84\xec\x88\x98\xeb\xa7\x89",      // 현수막, a banner
+        "\xbb\xa1\xb7\xa7\xc1\xd9", "\xeb\xb9\xa8\xeb\x9e\xab\xec\xa4\x84",  // 빨랫줄, washing on a line (S. 25.12)
     };
     for (const char* w : kWords)
         if (n.find(w) != std::string::npos) return true;
+    const std::string bare = bareName(file);
+    for (const char* w : {"\xc3\xb5" "1", "\xc3\xb5" "2", "\xec\xb2\x9c" "1", "\xec\xb2\x9c" "2"})  // 천1, 천2: Al De Baran's cloths
+        if (bare == w) return true;
     return false;
 }
 
@@ -271,39 +275,157 @@ int swayModel(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vecto
     return static_cast<int>(sheets.size());
 }
 
-void swayPlant(std::vector<ClothVertex>& verts, f32 down) {
+void splitLeaves(const std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs) {
+    std::vector<u32> out;
+    out.reserve(idx.size());
+    std::vector<PlantRun> cut;
+    for (usize r = 0; r < runs.size(); ++r) {
+        const PlantRun& run = runs[r];
+        const usize nt = run.count / 3;
+        std::vector<char> leaf(nt, 0);
+        if (run.clear && run.clear->size() == static_cast<usize>(kLeafMask) * kLeafMask) {
+            // the pieces: triangles that share a corner, on the texture too (a leaf may touch the bark)
+            std::vector<usize> parent(nt);
+            std::iota(parent.begin(), parent.end(), usize{0});
+            const auto find = [&](usize i) {
+                while (parent[i] != i) i = parent[i] = parent[parent[i]];
+                return i;
+            };
+            std::map<std::tuple<i64, i64, i64, i64, i64>, usize> at;
+            std::vector<u32> clear(nt, 0), all(nt, 0);
+            for (usize t = 0; t < nt; ++t) {
+                const ClothVertex* v[3];
+                for (usize k = 0; k < 3; ++k) {
+                    v[k] = &verts[idx[run.start + t * 3 + k]];
+                    const auto key = std::make_tuple(std::llround(static_cast<f64>(v[k]->x) * 50.0),
+                                                     std::llround(static_cast<f64>(v[k]->y) * 50.0),
+                                                     std::llround(static_cast<f64>(v[k]->z) * 50.0),
+                                                     std::llround(static_cast<f64>(v[k]->u) * 500.0),
+                                                     std::llround(static_cast<f64>(v[k]->v) * 500.0));
+                    const auto [it, fresh] = at.emplace(key, t);
+                    if (!fresh) parent[find(t)] = find(it->second);
+                }
+                constexpr int kSteps = 9;
+                for (int i = 1; i < kSteps; ++i)
+                    for (int j = 1; i + j < kSteps; ++j) {
+                        const f32 a = static_cast<f32>(i) / kSteps, b = static_cast<f32>(j) / kSteps, q = 1.0f - a - b;
+                        const auto texel = [](f32 x) {
+                            return std::min(static_cast<int>((x - std::floor(x)) * static_cast<f32>(kLeafMask)), kLeafMask - 1);
+                        };
+                        const int x = texel(v[0]->u * a + v[1]->u * b + v[2]->u * q);
+                        const int y = texel(v[0]->v * a + v[1]->v * b + v[2]->v * q);
+                        clear[t] += (*run.clear)[static_cast<usize>(y * kLeafMask + x)] ? 1u : 0u;
+                        ++all[t];
+                    }
+            }
+            std::vector<u32> pieceClear(nt, 0), pieceAll(nt, 0);
+            for (usize t = 0; t < nt; ++t) pieceClear[find(t)] += clear[t], pieceAll[find(t)] += all[t];
+            for (usize t = 0; t < nt; ++t) leaf[t] = pieceClear[find(t)] * 12 > pieceAll[find(t)];  // over a twelfth
+        }
+        for (const char kind : {char{0}, char{1}}) {
+            PlantRun p{static_cast<u32>(out.size()), 0, run.clear, kind != 0, r};
+            for (usize t = 0; t < nt; ++t)
+                if (leaf[t] == kind) out.insert(out.end(), idx.begin() + run.start + t * 3, idx.begin() + run.start + t * 3 + 3);
+            p.count = static_cast<u32>(out.size()) - p.start;
+            if (p.count) cut.push_back(p);
+        }
+    }
+    idx = std::move(out);
+    runs = std::move(cut);
+}
+
+namespace {
+struct P3 {
+    f32 x, y, z;
+};
+P3 sub(const P3& a, const P3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+f32 dot(const P3& a, const P3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// The square of the distance from a point to a triangle.
+f32 toTriangle2(const P3& p, const P3& a, const P3& b, const P3& c) {
+    const P3 ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+    const f32 d00 = dot(ab, ab), d01 = dot(ab, ac), d11 = dot(ac, ac), d20 = dot(ap, ab), d21 = dot(ap, ac);
+    const f32 den = d00 * d11 - d01 * d01;
+    if (den > 1e-9f) {
+        const f32 v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
+        if (v >= 0.0f && w >= 0.0f && v + w <= 1.0f) {
+            const P3 q{ap.x - ab.x * v - ac.x * w, ap.y - ab.y * v - ac.y * w, ap.z - ab.z * v - ac.z * w};
+            return dot(q, q);
+        }
+    }
+    const auto edge = [&p](const P3& s, const P3& e) {
+        const P3 d = sub(e, s), o = sub(p, s);
+        const f32 l = dot(d, d), t = l > 1e-12f ? std::clamp(dot(o, d) / l, 0.0f, 1.0f) : 0.0f;
+        const P3 q{o.x - d.x * t, o.y - d.y * t, o.z - d.z * t};
+        return dot(q, q);
+    };
+    return std::min({edge(a, b), edge(b, c), edge(c, a)});
+}
+}  // namespace
+
+void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<PlantRun>& runs, f32 down) {
     if (verts.empty()) return;
     f32 lo = 1e30f, hi = -1e30f;
     for (const ClothVertex& v : verts) lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
     const f32 tall = hi - lo;
+    for (ClothVertex& v : verts) v.abgr = 0;  // still
     if (tall < 0.5f) return;
-    // the stem: the middle of what stands on the ground; the crown's middle
-    f32 ax = 0.0f, az = 0.0f, an = 0.0f, c[3] = {0, 0, 0}, cn = 0.0f, reach = 0.0f;
-    for (const ClothVertex& v : verts) {
-        const f32 h = (-v.y * down - lo) / tall;
-        if (h < 0.1f) ax += v.x, az += v.z, an += 1.0f;
-        if (h > 0.35f) c[0] += v.x, c[1] += v.y, c[2] += v.z, cn += 1.0f;
-    }
-    ax /= std::max(an, 1.0f), az /= std::max(an, 1.0f);
-    for (f32& q : c) q /= std::max(cn, 1.0f);
-    for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x - ax, v.z - az));
-    // a tree's top goes 1.5 % of its height aside, a tuft of grass 6 %
+    enum : char { None, Leaf, Wood };
+    std::vector<char> kind(verts.size(), None);
+    std::vector<u32> wood;
+    bool leaves = false;
+    for (const PlantRun& r : runs)
+        for (u32 i = r.start; i < r.start + r.count; ++i) {
+            char& k = kind[idx[i]];
+            k = std::max(k, static_cast<char>(r.leaf ? Leaf : Wood));  // shared by both: the wood holds it
+            if (r.leaf) leaves = true;
+            else wood.push_back(idx[i]);
+        }
+    // a tree's leaves go 1.5 % of its height aside, a tuft of grass 6 %
     const f32 soft = 0.06f - 0.045f * std::clamp((tall - 15.0f) / 45.0f, 0.0f, 1.0f);
-    for (ClothVertex& v : verts) {
-        const f32 h = (-v.y * down - lo) / tall;
-        const f32 out = smooth(0.15f, 0.6f, std::hypot(v.x - ax, v.z - az) / std::max(reach, 0.01f));
-        const f32 bend = std::min(soft * tall, 6.0f) * h * std::sqrt(h);
-        const f32 shake = std::min(0.4f * soft * tall, 1.0f) * out * smooth(0.1f, 0.4f, h);
+    const auto mark = [](ClothVertex& v, f32 bend, f32 shake) {
         const u32 a = byteOf(bend / kSwayReach), r = byteOf(shake / kSwayReach);
         v.abgr = r | (std::max(a, r ? 1u : 0u) << 24);
+    };
+    if (wood.empty() || (!leaves && tall < 20.0f)) {  // no stem to hold on to: from the ground up
+        f32 reach = 0.0f;
+        for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x, v.z));
+        for (ClothVertex& v : verts) {
+            const f32 h = (-v.y * down - lo) / tall;
+            mark(v, std::min(soft * tall, 6.0f) * h * std::sqrt(h),
+                 std::min(0.4f * soft * tall, 1.0f) * smooth(0.15f, 0.6f, std::hypot(v.x, v.z) / std::max(reach, 0.01f)) *
+                     smooth(0.1f, 0.4f, h));
+        }
+        return;
+    }
+    if (!leaves) return;  // a bare tree
+    const auto at = [&](u32 i) { return P3{verts[i].x, verts[i].y, verts[i].z}; };
+    std::vector<f32> away(verts.size(), 0.0f);
+    f32 farthest = 0.0f, c[3] = {0, 0, 0}, cn = 0.0f;
+    for (usize i = 0; i < verts.size(); ++i) {
+        if (kind[i] != Leaf) continue;
+        f32 d2 = 1e30f;
+        for (usize t = 0; t + 2 < wood.size(); t += 3)
+            d2 = std::min(d2, toTriangle2(at(static_cast<u32>(i)), at(wood[t]), at(wood[t + 1]), at(wood[t + 2])));
+        away[i] = std::sqrt(d2);
+        farthest = std::max(farthest, away[i]);
+        c[0] += verts[i].x, c[1] += verts[i].y, c[2] += verts[i].z, cn += 1.0f;
+    }
+    for (f32& q : c) q /= std::max(cn, 1.0f);
+    const f32 whole = std::max(std::min(0.6f * farthest, 0.2f * tall), 0.1f);
+    for (usize i = 0; i < verts.size(); ++i) {
+        if (kind[i] != Leaf) continue;
+        ClothVertex& v = verts[i];
+        const f32 k = std::min(away[i] / whole, 1.0f);
+        mark(v, std::min(soft * tall, 4.0f) * k, std::min(0.6f * soft * tall, 1.2f) * k);
         // The crown is lit as one round body, not as the flat sheets it is made of (S. 25.12 «деревьям тоже не хватает
         // объёма»): light on the sun's side and above, dark beneath.
-        if (tall < 20.0f || cn < 1.0f) continue;
+        if (tall < 20.0f) continue;
         const f32 d[3] = {v.x - c[0], v.y - c[1], v.z - c[2]}, len = std::hypot(d[0], d[1], d[2]);
         if (len < 0.01f) continue;
-        const f32 k = 0.75f * out * smooth(0.2f, 0.45f, h);
-        const f32 n[3] = {v.nx * (1.0f - k) + d[0] / len * k, v.ny * (1.0f - k) + d[1] / len * k,
-                          v.nz * (1.0f - k) + d[2] / len * k};
+        const f32 m = 0.75f * smooth(0.0f, 0.5f, k);
+        const f32 n[3] = {v.nx * (1.0f - m) + d[0] / len * m, v.ny * (1.0f - m) + d[1] / len * m,
+                          v.nz * (1.0f - m) + d[2] / len * m};
         const f32 l = std::hypot(n[0], n[1], n[2]);
         if (l > 0.05f) v.nx = n[0] / l, v.ny = n[1] / l, v.nz = n[2] / l;
     }

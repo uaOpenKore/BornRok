@@ -26,7 +26,7 @@ inline bool g_surfaceDepth = false;
 // The walls and roofs near the player really cut (world/ReliefCut, S. 25.12); needs Normals too. The default is Application's.
 inline bool g_carvedWalls = false;
 inline bool g_surfaceGloss = false;
-inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.07f : 0.08f; }
+inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.07f : 0.12f; }
 inline float surfaceGloss() { return g_surfaceGloss ? 1.0f : 0.0f; }
 
 // Grass (#grass, Settings -> Video). g_grassEnabled toggles the ground-grass billboards; the Normals

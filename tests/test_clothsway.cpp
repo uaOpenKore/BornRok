@@ -59,6 +59,9 @@ TEST_CASE(cloth_nothing_to_sway) {
     CHECK(isFlagModel("prt\\Flag_e_01.rsm2"));
     CHECK(isFlagModel("\xc8\xd6\xc0\xe5.rsm"));
     CHECK(!isFlagModel("prt\\house.rsm"));
+    CHECK(isFlagModel("x\\\xbb\xa1\xb7\xa7\xc1\xd9" "2.rsm"));  // 빨랫줄2, washing on a line
+    CHECK(isFlagModel("x\\\xc3\xb5" "1.rsm"));  // 천1, a cloth
+    CHECK(!isFlagModel("x\\\xc3\xb5\xc1\xa4\xc6\xb2.rsm"));  // 천정틀, a ceiling
     CHECK(swayTime(0.0) > 0.0f);
 }
 
@@ -73,22 +76,43 @@ TEST_CASE(cloth_names_of_plants_and_lanterns) {
     CHECK(!isHangingModel("x\\\xc7\xd8\xba\xaf\xb0\xa1_\xb5\xee\xb1\xe2\xb5\xd5" "1.rsm"));       // its pole
 }
 
-TEST_CASE(cloth_plant_stands_and_its_crown_moves) {
+TEST_CASE(cloth_plant_wood_stands_and_every_tier_of_leaves_moves) {
     std::vector<ClothVertex> v;
     std::vector<u32> i;
-    quad(v, i, -3, -40, 3, 0, 0);      // the stem, y down
-    quad(v, i, -40, -100, 40, -40, 0);  // the crown
-    swayPlant(v, 1.0f);
-    for (const ClothVertex& q : v) {
-        CHECK(((q.abgr >> 8) & 0xff) == 0u);
-        if (q.y > -1.0f) CHECK((q.abgr >> 24) == 0u);
-        if (q.y < -99.0f) {
-            CHECK((q.abgr >> 24) > 20u);
-            CHECK((q.abgr & 0xff) > 0u);
-            CHECK(q.nx * q.x > 0.0f);  // away from the crown's middle
-            CHECK(q.ny < 0.0f);
-        }
-        CHECK(std::fabs(std::hypot(q.nx, q.ny, q.nz) - 1.0f) < 0.01f);
+    quad(v, i, -3, -100, 3, 0, 0);     // the stem, y down
+    quad(v, i, 3, -100, 40, -80, 0);   // the upper leaf
+    quad(v, i, 3, -30, 40, -10, 0);    // the lower one
+    for (usize k = 0; k < v.size(); ++k) v[k].u = (k & 1 ? 0.45f : 0.05f) + (k < 4 ? 0.5f : 0.0f), v[k].v = k & 2 ? 0.9f : 0.1f;
+    std::vector<u8> clear(kLeafMask * kLeafMask, 0);  // bark and leaf on one texture: see-through in its left half
+    for (int y = 0; y < kLeafMask; ++y)
+        for (int x = 0; x < kLeafMask / 2; ++x) clear[static_cast<usize>(y * kLeafMask + x)] = x & 1;
+    std::vector<PlantRun> runs{{0, static_cast<u32>(i.size()), &clear}};
+    splitLeaves(v, i, runs);
+    CHECK(runs.size() == 2u);
+    CHECK(!runs[0].leaf);
+    CHECK(runs[0].count == 6u);
+    CHECK(runs[1].leaf);
+    CHECK(runs[1].start == 6u);
+    CHECK(runs[1].count == 12u);
+    CHECK(i.size() == 18u);
+    swayPlant(v, i, runs, 1.0f);
+    for (usize k = 0; k < v.size(); ++k) {
+        CHECK(((v[k].abgr >> 8) & 0xff) == 0u);
+        if (k < 4 || v[k].x < 4.0f) CHECK(v[k].abgr == 0u);  // the wood, and where the leaves sit on it
+        else CHECK(v[k].abgr == v[v.size() - 1].abgr && (v[k].abgr >> 24) > 20u && (v[k].abgr & 0xff) > 10u);
+        CHECK(std::fabs(std::hypot(v[k].nx, v[k].ny, v[k].nz) - 1.0f) < 0.01f);
+    }
+}
+
+TEST_CASE(cloth_grass_bends_and_a_bare_tree_does_not) {
+    for (const f32 tall : {10.0f, 60.0f}) {
+        std::vector<ClothVertex> v;
+        std::vector<u32> i;
+        quad(v, i, -3, -tall, 3, 0, 0);
+        std::vector<PlantRun> runs{{0, 6}};
+        splitLeaves(v, i, runs);
+        swayPlant(v, i, runs, 1.0f);
+        for (const ClothVertex& q : v) CHECK((q.abgr != 0u) == (tall < 20.0f && q.y < -1.0f));
     }
 }
 

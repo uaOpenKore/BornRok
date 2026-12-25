@@ -2271,6 +2271,7 @@ constexpr float kWarpEffectScale = 1.0f;  // field warp portal effect size (kept
 // and a fire belongs to its brazier, so it keeps that scale and not our characters'.
 constexpr float kTorchLift = 10.0f * cfx::kWorldPerUnit;
 constexpr float kTorchPxPerUnit = 7.0f;
+constexpr float kTorchReach = 7.0f;  // cells a torch lights the sprites at
 // Talk-to NPCs read as floating above their shadow; drop them onto it (the body is ~1 world unit,
 // so a fraction here == that fraction of body height). 0.25 sank them ~10% too far into the
 // ground, so 0.10 (S.: "приподнять на 10% высоты" then "ещё на 5%"). Player chars sit the opposite
@@ -2989,6 +2990,7 @@ void GameScene::initSpritePass(Application& app) {
     spriteLitProg_ = load_program(app.assetDir(), "vs_sprite3d", "fs_spritelit");
     spriteNrmSampler_ = bgfx::createUniform("s_nrm", bgfx::UniformType::Sampler);
     spriteLightU_ = bgfx::createUniform("u_spriteLight", bgfx::UniformType::Vec4);
+    spritePointU_ = bgfx::createUniform("u_spritePoint", bgfx::UniformType::Vec4, 3);
     if (!bgfx::isValid(spriteProg_))
         log::warn("game: billboard shader unavailable; actors fall back to 2D markers");
     shadow_.load(app);  // flat ground shadow under actors (best-effort; no-op if shadow.spr absent)
@@ -3016,6 +3018,7 @@ void GameScene::destroySpritePass() {
     if (bgfx::isValid(spriteLitProg_)) bgfx::destroy(spriteLitProg_);
     if (bgfx::isValid(spriteNrmSampler_)) bgfx::destroy(spriteNrmSampler_);
     if (bgfx::isValid(spriteLightU_)) bgfx::destroy(spriteLightU_);
+    if (bgfx::isValid(spritePointU_)) bgfx::destroy(spritePointU_);
     if (bgfx::isValid(spriteSampler_)) bgfx::destroy(spriteSampler_);
     if (bgfx::isValid(spriteBias_)) bgfx::destroy(spriteBias_);
     if (bgfx::isValid(spriteFade_)) bgfx::destroy(spriteFade_);
@@ -3032,6 +3035,7 @@ void GameScene::destroySpritePass() {
     spriteLitProg_ = BGFX_INVALID_HANDLE;
     spriteNrmSampler_ = BGFX_INVALID_HANDLE;
     spriteLightU_ = BGFX_INVALID_HANDLE;
+    spritePointU_ = BGFX_INVALID_HANDLE;
     spriteSampler_ = BGFX_INVALID_HANDLE;
     spriteBias_ = BGFX_INVALID_HANDLE;
     spriteFade_ = BGFX_INVALID_HANDLE;
@@ -17493,6 +17497,20 @@ void GameScene::drawLoadingOverlay(Application& app, double since) {
     rd.endFrame();  // present the standalone overlay frame, THEN block on the load below
 }
 
+void GameScene::gatherSpriteLights(const Vec3& around) {
+    constexpr float kNear = 50.0f;  // cells; figures further off are a few pixels high
+    spriteLights_.clear();
+    for (const PointLight& l : mapLights_) {
+        const float dx = l.pos.x - around.x, dz = l.pos.z - around.z, reach = kNear + l.range;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        spriteLights_.push_back(l);
+        if (!l.flame) continue;
+        const float t = static_cast<float>(std::fmod(time_, 1000.0)) + l.seed;
+        const float k = 0.92f + 0.05f * std::sin(t * 9.1f) + 0.03f * std::sin(t * 23.7f);
+        spriteLights_.back().color = l.color * k;
+    }
+}
+
 void GameScene::spawnMapEffects(Application& app) {
     mapEffects_.clear();
     const MapData& md = renderer_.data();
@@ -17500,6 +17518,7 @@ void GameScene::spawnMapEffects(Application& app) {
     mapStrFx_.clear();
     mapTorches_.clear();
     mapGlows_.clear();
+    mapLights_.clear();
     ambientEmitters_.clear();
     ambientFx_.clear();
     footTracks_.clear();
@@ -17531,6 +17550,8 @@ void GameScene::spawnMapEffects(Application& app) {
             t.halfSide = (e.param[0] > 0.0f ? e.param[0] : 20.0f) * cfx::kWorldPerUnit * 0.70710678f;  // centre to corner
             t.name = e.id == 690 ? "torch_red" : e.id == 691 ? "torch_green" : "torch_violet";
             mapTorches_.push_back(t);
+            const Vec3 c = e.id == 690 ? Vec3{0.9f, 0.25f, 0.15f} : e.id == 691 ? Vec3{0.25f, 0.8f, 0.3f} : Vec3{0.6f, 0.3f, 0.9f};
+            mapLights_.push_back({t.pos, c, kTorchReach, true, t.pos.x * 1.7f + t.pos.z * 2.3f});
             continue;
         }
         // The glows over lamps and crystals (Manuk, Splendide, Midgard camp, Nidhoggur's Nest; rbl MapGlow.js, S. 25.12)
@@ -17542,7 +17563,12 @@ void GameScene::spawnMapEffects(Application& app) {
             g.tex = e.id == 693 ? "glow01.bmp" : e.id == 694 ? "glow02.bmp" : e.id == 701 ? "glow11.bmp" : "glow12b .bmp";
             g.teal = e.id == 701;
             mapGlows_.push_back(g);
+            mapLights_.push_back({g.pos, g.teal ? Vec3{0.15f, 0.45f, 0.45f} : Vec3{0.4f, 0.55f, 0.47f}, 5.0f, false, 0.0f});
             continue;
+        }
+        if (e.id == 47) {  // its light does not wait for the flame's sprite
+            const Vec3 at{hw - e.pos[0] * 0.1f, -e.pos[1] * 0.1f + kTorchLift + 0.5f, e.pos[2] * 0.1f + hh};
+            mapLights_.push_back({at, Vec3{0.9f, 0.5f, 0.2f}, kTorchReach, true, at.x * 1.7f + at.z * 2.3f});
         }
         // Known sprite effects (roBrowser EffectTable): id 47 = looping torch flame.
         const char* sprite = (e.id == 47) ? "torch_01" : nullptr;
@@ -17598,6 +17624,11 @@ void GameScene::spawnMapEffects(Application& app) {
         const float halfSize = std::clamp(L.range * 0.03f, 1.5f, 4.0f);
         // Colour is already 0..1 (float in the RSW) — feed it straight through, no /255.
         glows.push_back({Vec3{wx, wy, wz}, L.color[0], L.color[1], L.color[2], halfSize});
+        // dim on purpose (0.3 0.2 0.1 mostly: many overlap), a few are far too bright (ve_in: 5)
+        const auto part = [](float v) { return std::clamp(v * 1.5f, 0.0f, 1.0f); };
+        if (L.range > 0.0f)
+            mapLights_.push_back({Vec3{wx, wy, wz}, Vec3{part(L.color[0]), part(L.color[1]), part(L.color[2])},
+                                  std::min(L.range * 0.1f, 14.0f), false, 0.0f});
     }
     glow_.setLights(std::move(glows));
     if (!glow_.empty())
@@ -21264,6 +21295,9 @@ void GameScene::renderWorldSprites(Application& app, const WorldFrame& wf) {
             // спрайтах x2, когда x1.5 на спрайтах x3" (ground/models keep the plain grade).
             pass.lightTS[3] = 0.35f * (g_normalsFactor * 2.0f) / 0.75f;
         }
+        gatherSpriteLights(target);
+        pass.points = &spriteLights_;
+        pass.pointUniform = spritePointU_;
         renderGroundFx(app, wf, pass);
         renderLinksAndMapFx(app, wf, pass);
         renderUnits(app, wf, pass);

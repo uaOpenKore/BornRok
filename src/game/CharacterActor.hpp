@@ -12,6 +12,7 @@
 
 #include "core/Types.hpp"
 #include "core/math/Math.hpp"
+#include "world/PointLights.hpp"
 #include "formats/Act.hpp"
 #include "formats/Image.hpp"
 #include "formats/Imf.hpp"
@@ -46,6 +47,8 @@ struct WorldSpritePass {
     bgfx::UniformHandle nrmSampler = BGFX_INVALID_HANDLE;   // s_nrm
     bgfx::UniformHandle lightUniform = BGFX_INVALID_HANDLE; // u_spriteLight
     float lightTS[4] = {0, 0, 1, 0};  // xyz = sun dir in billboard space, w = strength (0 = off)
+    const std::vector<PointLight>* points = nullptr;         // the lamps and torches near the camera, or none
+    bgfx::UniformHandle pointUniform = BGFX_INVALID_HANDLE;  // u_spritePoint[3]
 };
 
 // Which motion group of the .act to play. The RO action index is motion*8 + dir;

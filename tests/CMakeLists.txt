@@ -34,6 +34,7 @@ add_executable(client_core_tests ${_tests_all}
   test_gr2.cpp
   test_particles.cpp
   test_groundmesh.cpp
+  test_pointlights.cpp
   test_modelmesh.cpp
   test_pathfind.cpp
   test_warplinks.cpp

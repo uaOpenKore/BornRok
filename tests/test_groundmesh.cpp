@@ -10,6 +10,7 @@
 
 #include "formats/Gnd.hpp"
 #include "microtest.hpp"
+#include "world/ModelFoot.hpp"
 #include "world/WaterShore.hpp"
 
 using namespace uaro;
@@ -222,6 +223,52 @@ TEST_CASE(groundmesh_rocky_corners_spare_paths_water_models_and_edge) {
     CHECK_EQ(at(GroundMesh::rockyCorners(gnd, &*gat, 100.0f, {tree}), 2, 3), 1);
     CHECK_EQ(at(GroundMesh::rockyCorners(gnd, &*gat, 0.0f, {}), 3, 2), 0);  // by the water
     CHECK_EQ(at(GroundMesh::rockyCorners(gnd, &*gat, 0.0f, {}), 3, 3), 1);
+}
+
+TEST_CASE(modelfoot_keeps_the_whole_foot_not_the_crown) {
+    const Gnd gnd = makeCliff();
+    // a plate 30 units (three cells) wide lying level, one node, two triangles
+    std::vector<u8> b{'G', 'R', 'S', 'M', 1, 4};
+    const auto zeros = [&b](usize n) { b.insert(b.end(), n, 0); };
+    pu32(b, 0), pu32(b, 0), b.push_back(255), zeros(16), pu32(b, 1), zeros(40);
+    zeros(40), pu32(b, 1);                         // the main node's name, one node
+    b.push_back('a'), zeros(39), zeros(40), pu32(b, 1), pu32(b, 0);
+    for (int i = 0; i < 9; ++i) pf32(b, i % 4 == 0 ? 1.0f : 0.0f);
+    for (int i = 0; i < 10; ++i) pf32(b, 0.0f);    // offset, position, angle, axis
+    for (int i = 0; i < 3; ++i) pf32(b, 1.0f);
+    pu32(b, 4);
+    for (const auto& [x, z] : {std::pair{-14.0f, -14.0f}, {14.0f, -14.0f}, {14.0f, 14.0f}, {-14.0f, 14.0f}})
+        pf32(b, x), pf32(b, 0.0f), pf32(b, z);
+    pu32(b, 1), pu32(b, 0xffffffffu), pf32(b, 0.0f), pf32(b, 0.0f);
+    pu32(b, 2);
+    for (const auto& f : {std::array<u8, 3>{0, 1, 2}, std::array<u8, 3>{0, 2, 3}}) {
+        for (u8 k : f) b.push_back(k), b.push_back(0);
+        zeros(6 + 4 + 8);
+    }
+    pu32(b, 0), pu32(b, 0);
+    auto rsm = Rsm::parse(b);
+    CHECK(rsm.has_value());
+    if (!rsm) return;
+    const std::vector<Rsm> models{std::move(*rsm)};
+    const auto kept = [&](f32 up, int index) {
+        RswModel o;
+        o.pos[1] = -up * 10.0f;
+        std::vector<u8> free(64, 1);
+        keepUnderModels(free, gnd, {{o, index}}, models);
+        return free;
+    };
+    const auto low = kept(1.5f, 0);  // on the slope, over the cells 2..4; the ring makes it 1..5
+    CHECK_EQ(static_cast<int>(low[3 * 8 + 3]), 0);
+    CHECK_EQ(static_cast<int>(low[1 * 8 + 1]), 0);
+    CHECK_EQ(static_cast<int>(low[6 * 8 + 6]), 0);
+    CHECK_EQ(static_cast<int>(low[0]), 1);
+    CHECK_EQ(static_cast<int>(low[7 * 8 + 7]), 1);
+    const std::vector<u8> all(64, 1);
+    CHECK(kept(12.0f, 0) == all);  // a crown high above
+    CHECK(kept(1.5f, -1) == all);  // no such file
+    std::vector<u8> other(5, 1);   // not this map's
+    keepUnderModels(other, gnd, {}, models);
+    CHECK_EQ(other.size(), 5u);
 }
 
 TEST_CASE(watershore_depth_slope_and_walls) {

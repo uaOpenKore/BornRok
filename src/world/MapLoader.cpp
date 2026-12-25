@@ -1,4 +1,5 @@
 #include "world/MapLoader.hpp"
+#include "world/ModelFoot.hpp"
 #include "world/NeighborGround.hpp"
 
 #include <algorithm>
@@ -94,12 +95,6 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
                   static_cast<usize>(std::count_if(m.rim.begin(), m.rim.end(), [](u8 r) { return r != 0; })));
     }
     msRim = lap();
-    if (g_rockyCliffs)
-        m.rocky = std::make_shared<const std::vector<u8>>(
-            GroundMesh::rockyCorners(m.gnd, m.gat ? &*m.gat : nullptr, m.rsw.water().level, m.rsw.models()));
-    m.ground = GroundMesh::build(m.gnd, nullptr, m.rocky.get());
-    msMesh = lap();
-
     // Ground textures live under data/texture/. Read + decoded on the prepare's own thread budget (S. 21.12 «да»:
     // the decode was 300-1400 ms a map on one thread while the model textures already used several); the order of
     // m.textures stays the GND's. read/decode in the log = the threads' summed busy time, not wall time.
@@ -166,6 +161,15 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
         }
         m.placements.emplace_back(obj, idx);
     }
+    if (stopped()) return std::nullopt;
+    lap();
+    if (g_rockyCliffs) {  // after the models: the ground stays put under them
+        auto corners = GroundMesh::rockyCorners(m.gnd, m.gat ? &*m.gat : nullptr, m.rsw.water().level, m.rsw.models());
+        keepUnderModels(corners, m.gnd, m.placements, m.rsmCache);
+        m.rocky = std::make_shared<const std::vector<u8>>(std::move(corners));
+    }
+    m.ground = GroundMesh::build(m.gnd, nullptr, m.rocky.get());
+    msMesh = lap();
 
     log::info("map {}: ground {} verts, {} textures, {} placements ({} unique models)",
               mapName, m.ground.vertices.size(), m.textures.size(), m.placements.size(),

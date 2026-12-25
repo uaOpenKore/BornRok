@@ -1206,6 +1206,9 @@ private:
     std::vector<MapTorch> mapTorches_;
     struct MapGlow { Vec3 pos; float corner = 3.0f, angle = 0.0f; const char* tex = ""; bool teal = false; };  // RSW glows
     std::vector<MapGlow> mapGlows_;
+    std::vector<PointLight> mapLights_;     // every lamp, torch and glow of the map, as they light the sprites
+    std::vector<PointLight> spriteLights_;  // those near the camera this frame, the flames trembling
+    void gatherSpriteLights(const Vec3& around);
     std::unordered_map<u32, std::string> names_;       // gid -> name (from ZC_ACK_REQNAME)
     std::unordered_map<u32, std::string> charNames_;   // char id -> name (0x194): forgers / brewers of items
     std::unordered_set<u32> charNameAsked_;            // char ids already asked for (0x00a2), once each
@@ -1262,6 +1265,7 @@ private:
     bgfx::ProgramHandle spriteLitProg_ = BGFX_INVALID_HANDLE;   // vs_sprite3d + fs_spritelit
     bgfx::UniformHandle spriteNrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm (slot 1)
     bgfx::UniformHandle spriteLightU_ = BGFX_INVALID_HANDLE;      // u_spriteLight
+    bgfx::UniformHandle spritePointU_ = BGFX_INVALID_HANDLE;      // u_spritePoint[3]
     bgfx::UniformHandle spriteSampler_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle spriteBias_ = BGFX_INVALID_HANDLE;  // per-layer sprite depth bias
     bgfx::UniformHandle spriteFade_ = BGFX_INVALID_HANDLE;  // sprite alpha (dying-corpse dissolve)

@@ -208,6 +208,7 @@ add_library(client_world STATIC
   world/GroundMesh.cpp
   world/WaterShore.cpp
   world/ModelMesh.cpp
+  world/ModelFoot.cpp
   world/SpriteComposer.cpp
   world/Pathfind.cpp
   world/WarpLinks.cpp

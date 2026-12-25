@@ -12,6 +12,9 @@ uniform vec4 u_spriteFade;
 // to fs_sprite3d, ~0.35 = subtle emboss). Uniform, not a varying, so this pair shares
 // vs_sprite3d's varyings exactly (no DX11 link trap).
 uniform vec4 u_spriteLight;
+// The lamps and torches near the figure (world/PointLights.hpp), red, green, blue: xyz = from where, in billboard
+// space, times strength; w = the even part.
+uniform vec4 u_spritePoint[3];
 
 void main()
 {
@@ -22,8 +25,12 @@ void main()
     // in the normal map is texture -v, hence the y flip.
     vec3 n = texture2D(s_nrm, v_texcoord0).xyz * 2.0 - 1.0;
     n.y = -n.y;
-    float ndl = max(dot(normalize(n), u_spriteLight.xyz), 0.0);
+    n = normalize(n);
+    float ndl = max(dot(n, u_spriteLight.xyz), 0.0);
     // Ambient 0.6 + diffuse 0.7 * N.L (the figure has a volume since 0.0.951), blended by strength so 0 stays identity.
     float lit = mix(1.0, 0.6 + 0.7 * ndl, u_spriteLight.w);
-    gl_FragColor = vec4(t.rgb * v_color0.rgb * lit, u_spriteFade.x * v_color0.a);
+    vec3 lamps = max(vec3(dot(n, u_spritePoint[0].xyz) + u_spritePoint[0].w,
+                          dot(n, u_spritePoint[1].xyz) + u_spritePoint[1].w,
+                          dot(n, u_spritePoint[2].xyz) + u_spritePoint[2].w), vec3_splat(0.0));
+    gl_FragColor = vec4(t.rgb * (v_color0.rgb * lit + lamps), u_spriteFade.x * v_color0.a);
 }

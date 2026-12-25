@@ -2858,6 +2858,19 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         return {O.x + R.x * xi + U.x * yj, O.y + R.y * xi + U.y * yj, O.z + R.z * xi + U.z * yj};
     };
 
+    // The lamps and torches near by, at the figure's middle; weaker in full daylight, where a flame is hardly seen
+    LightProbe lamps;
+    if (!additive && pass.points && !pass.points->empty()) {
+        lamps = probeLights(*pass.points, O + U * (1.2f * sizeScale));
+        const float day = std::clamp(0.3f * envLight.x + 0.59f * envLight.y + 0.11f * envLight.z, 0.0f, 1.0f);
+        const Vec3 F = cross(R, U);  // to the camera
+        for (Vec4& c : lamps.ch) {
+            const Vec3 d{c.x, c.y, c.z};
+            const float k = 1.2f - 0.7f * day;
+            c = Vec4{dot(d, R) * k, dot(d, U) * k, dot(d, F) * k, c.w * k};
+        }
+    }
+
     // Each composed layer becomes a camera-facing quad on the actor's billboard
     // plane (feet at the world cell), sized in world units so perspective scales
     // it and the map depth-buffer occludes it. fs_sprite3d alpha-cuts + fades the sprite.
@@ -2886,11 +2899,17 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         // mobs recolour; PCs/effects are unchanged. (S.: "use the act files, the mouse is red".)
         // Dim the sprite by the ground cell's environment light (#118): a char/mob in a building's
         // shadow darkens. Not for additive effects (they're emissive). Default white = identity.
+        const bgfx::TextureHandle colour = t.handle();
+        const Texture* relief = lit ? &frameNrmTex(q.part, q.sprIndex, q.indexed) : nullptr;
+        if (relief && !relief->valid()) relief = nullptr;
+        // without the relief the lamps go into the vertex colour, evenly
+        const Vec3 env = relief ? envLight
+                                : Vec3{envLight.x + lamps.ch[0].w, envLight.y + lamps.ch[1].w, envLight.z + lamps.ch[2].w};
         u8 cr = q.r, cg = q.g, cb = q.b;  // NB: tr/br/tl/bl are the quad corners above — don't shadow them
         if (!additive) {
-            cr = static_cast<u8>(std::clamp(static_cast<float>(q.r) * envLight.x, 0.0f, 255.0f));
-            cg = static_cast<u8>(std::clamp(static_cast<float>(q.g) * envLight.y, 0.0f, 255.0f));
-            cb = static_cast<u8>(std::clamp(static_cast<float>(q.b) * envLight.z, 0.0f, 255.0f));
+            cr = static_cast<u8>(std::clamp(static_cast<float>(q.r) * env.x, 0.0f, 255.0f));
+            cg = static_cast<u8>(std::clamp(static_cast<float>(q.g) * env.y, 0.0f, 255.0f));
+            cb = static_cast<u8>(std::clamp(static_cast<float>(q.b) * env.z, 0.0f, 255.0f));
         }
         const u32 col = (static_cast<u32>(q.a) << 24) | (static_cast<u32>(cb) << 16) |
                         (static_cast<u32>(cg) << 8) | static_cast<u32>(cr);
@@ -2917,7 +2936,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         // Objects (character/NPC/mob sprite) filter from Setup Video (#104): 0=point, else linear.
         const u32 oFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
                            (g_objectFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
-        bgfx::setTexture(0, pass.sampler, t.handle(), oFlags);
+        bgfx::setTexture(0, pass.sampler, colour, oFlags);
         if (bgfx::isValid(pass.bias)) bgfx::setUniform(pass.bias, biasVec);
         // Always set the fade (the fs_sprite3d shader reads it): 1.0 for a living actor
         // keeps it byte-for-byte opaque, < 1.0 dissolves a dying corpse.
@@ -2929,18 +2948,23 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         // Lit-sprite path (S.: sprite relief): non-additive quads with a valid luminance-derived
         // normal map draw through fs_spritelit (normal on slot 1, sun dir as a uniform). Additive
         // quads (effects) are emissive and keep the plain shader; strength 0 also keeps it.
-        if (bgfx::isValid(pass.litProgram) && !additive && pass.lightTS[3] > 0.001f) {
-            Texture& nt = frameNrmTex(q.part, q.sprIndex, q.indexed);
-            if (nt.valid()) {
-                bgfx::setTexture(1, pass.nrmSampler, nt.handle(), oFlags);
-                // a mirrored quad shows its relief mirrored: the light turned the same way, or the lit side would jump
-                // from one side to the other as the figure turns
-                const float light[4] = {q.mirror ? -pass.lightTS[0] : pass.lightTS[0], pass.lightTS[1], pass.lightTS[2],
-                                        pass.lightTS[3]};
-                if (bgfx::isValid(pass.lightUniform)) bgfx::setUniform(pass.lightUniform, light);
-                bgfx::submit(pass.view, pass.litProgram);
-                continue;
+        if (relief) {
+            bgfx::setTexture(1, pass.nrmSampler, relief->handle(), oFlags);
+            // a mirrored quad shows its relief mirrored: the light turned the same way, or the lit side would jump
+            // from one side to the other as the figure turns
+            const float turn = q.mirror ? -1.0f : 1.0f;
+            const float light[4] = {turn * pass.lightTS[0], pass.lightTS[1], pass.lightTS[2], pass.lightTS[3]};
+            if (bgfx::isValid(pass.lightUniform)) bgfx::setUniform(pass.lightUniform, light);
+            if (bgfx::isValid(pass.pointUniform)) {
+                float points[12];
+                for (int c = 0; c < 3; ++c) {
+                    const Vec4& l = lamps.ch[c];
+                    points[c * 4] = turn * l.x, points[c * 4 + 1] = l.y, points[c * 4 + 2] = l.z, points[c * 4 + 3] = l.w;
+                }
+                bgfx::setUniform(pass.pointUniform, points, 3);
             }
+            bgfx::submit(pass.view, pass.litProgram);
+            continue;
         }
         bgfx::submit(pass.view, pass.program);
     }

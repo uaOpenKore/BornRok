@@ -31,33 +31,28 @@ vec2 reliefShift(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, ve
     vec3 gv = (px * _dx.y + py * _dy.y) / det;
     vec2 full = -vec2(dot(_v, gu), dot(_v, gv)) * (_depth / vn);  // from the top of the relief to its bottom
 
-    float len = max(max(length(_dx), length(_dy)) * 1.5, 0.004);  // finer than this is paint, not relief
+    float pix = max(max(length(_dx), length(_dy)), 1.0e-6);
+    float slide = length(full) / pix;  // top to bottom, in pixels of the screen
+    if (slide < 1.0)
+        return vec2(0.0, 0.0);  // too far away to be seen
+    float len = max(pix * 1.5, 0.004);  // finer than this is paint, not relief
     float mean = reliefLum(_uv, 0.25);
-    const int kSteps = 12;
-    float stepH = 1.0 / float(kSteps);
-    float ray = 1.0, prevRay = 1.0, prevH = 0.0, t = 1.0;
+    float stepH = 1.0 / clamp(ceil(slide), 3.0, 12.0);  // no step finer than a pixel (S.'s log 25.12: 12 always cost 3-4 ms)
+    float ray = 1.0, t = 0.0;
     float h = clamp(0.5 + (reliefLum(_uv - full * 0.5, len) - mean) * 1.6, 0.0, 1.0);
-    float hit = 0.0;
-    prevH = h;
-    for (int i = 0; i < kSteps; ++i)
+    for (int i = 0; i < 12; ++i)
     {
-        if (hit < 0.5)
+        float prevRay = ray, prevH = h;
+        ray -= stepH;
+        h = clamp(0.5 + (reliefLum(_uv + full * (0.5 - ray), len) - mean) * 1.6, 0.0, 1.0);
+        if (h >= ray)
         {
-            prevRay = ray;
-            prevH = h;
-            ray -= stepH;
-            h = clamp(0.5 + (reliefLum(_uv + full * (0.5 - ray), len) - mean) * 1.6, 0.0, 1.0);
-            if (h >= ray)
-            {
-                // between the last two steps, where the ray meets the line through both heights
-                float a = prevRay - prevH, b = h - ray;
-                t = mix(prevRay, ray, a / max(a + b, 1.0e-4));
-                hit = 1.0;
-            }
+            // between the last two steps, where the ray meets the line through both heights
+            float a = prevRay - prevH, b = h - ray;
+            t = mix(prevRay, ray, a / max(a + b, 1.0e-4));
+            break;
         }
     }
-    if (hit < 0.5)
-        t = 0.0;
     return full * (0.5 - t);
 }
 
@@ -82,5 +77,17 @@ float reliefSpecular(vec3 _n, vec3 _v, vec3 _l, float _rough)
     float g = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));  // the 4 nl nv of the formula is taken in here
     float f = 0.04 + 0.96 * pow(1.0 - max(dot(hv, _v), 0.0), 5.0);
     return min(a2 / (d * d) * g * f * 0.25 * nl, 4.0);
+}
+
+// The sky's glint, seen from every side (S. 25.12: with the sun alone the gloss «какой-то не явный»: it shows only against
+// the light). A bright patch of sky stands where the middle of the picture would mirror it on level ground, so the stones
+// flash one after another as the player walks. _fwd: the view space's z axis.
+float reliefSky(vec3 _n, vec3 _v, vec3 _fwd, float _rough)
+{
+    if (dot(_fwd, _v) > 0.0)
+        _fwd = -_fwd;  // the view space looks along -z in the client (right-handed), along +z elsewhere
+    vec3 l = normalize(vec3(_fwd.x, max(-_fwd.y, 0.2), _fwd.z));
+    float smooth1 = 1.0 - _rough;
+    return pow(max(dot(reflect(-_v, _n), l), 0.0), mix(4.0, 24.0, smooth1)) * smooth1 * 0.65;
 }
 #endif

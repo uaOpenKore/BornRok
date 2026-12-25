@@ -57,8 +57,12 @@ void main()
 #if HAS_RELIEF
         if (u_nrmParams.w > 0.0) {
             vec3 soft = texture2DGrad(s_tex, uv, uvx * 4.0, uvy * 4.0).rgb;
-            rgb += u_lightColor.rgb * mix(vec3_splat(1.0), soft, 0.5) *
-                   (reliefSpecular(Nw, V, normalize(u_lightDir.xyz), reliefRoughness(soft)) * u_nrmParams.w);
+            vec3 fwd = mul(u_invView, vec4(0.0, 0.0, 1.0, 0.0)).xyz;
+            float rough = reliefRoughness(soft);
+            vec3 Ns = normalize(Nw + N);  // the glint lies over a whole stone, not on each speck of it
+            rgb = rgb * (1.0 - 0.3 * (1.0 - rough) * u_nrmParams.w) + mix(vec3_splat(1.0), soft, 0.5) * u_nrmParams.w *
+                   (u_lightColor.rgb * reliefSpecular(Ns, V, normalize(u_lightDir.xyz), rough) +
+                    min(lit, 1.0) * reliefSky(Ns, V, fwd, rough));
         }
 #endif
     }

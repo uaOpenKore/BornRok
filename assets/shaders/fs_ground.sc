@@ -79,8 +79,12 @@ void main()
     if (u_nrmParams.x > 0.5 && u_nrmParams.w > 0.0)
     {
         vec3 soft = texture2DGrad(s_tex, uv, uvx * 4.0, uvy * 4.0).rgb;
-        lit += difC * mix(vec3_splat(1.0), soft, 0.5) *
-               (reliefSpecular(N, V, normalize(u_lightDir.xyz), reliefRoughness(soft)) * u_nrmParams.w * lm.a);
+        vec3 fwd = mul(u_invView, vec4(0.0, 0.0, 1.0, 0.0)).xyz;
+        float rough = reliefRoughness(soft);
+        vec3 Ns = normalize(N + normalize(v_wnormal));  // the glint lies over a whole stone, not on each speck of it
+        lit = lit * (1.0 - 0.3 * (1.0 - rough) * u_nrmParams.w) + mix(vec3_splat(1.0), soft, 0.5) * u_nrmParams.w *
+               (difC * (reliefSpecular(Ns, V, normalize(u_lightDir.xyz), rough) * lm.a) +
+                mult * (reliefSky(Ns, V, fwd, rough) * mix(0.3, 1.0, lm.a)));
     }
 #endif
     gl_FragColor = vec4(lit, texel.a * u_fade.x);

@@ -180,6 +180,7 @@ public:
     u32 dropGroup(u32 group);
     u32 epoch(u32 group) const;
     usize pending() const;
+    usize historyPending() const;  // the textures of maps left behind, worked on when nothing else waits
     // A map's results come from the disk far faster than it uploads them (S. 25.12 log: 10 GB waiting in RAM, freezes
     // all the while): one with kOwnerHold bytes of them not taken yet gets no more until it takes some, the others go
     // on. Its feeder asks feedOn before each file: false while enough of its images wait to be looked up.

@@ -39,7 +39,7 @@ inline const FountainRule* fountainRule(const std::string& modelFile) {
          {"\xb1\xe2\xc5\xb8\xb8\xb6\xc0\xbb\\hu_bun02.bmp", ""}, 0.3f},  // Hugel, Dewata
         {"\xc0\xce\xb4\xf8""02\\\xc0\xce\xb4\xf8""02\xba\xd0\xbc\xf6\xb4\xeb.rsm",
          {"\xb3\xbb\xba\xce\xbc\xd2\xc7\xb0\\dg2_bosspond01_01.bmp", ""}, 0.3f,
-         {{"\xb3\xbb\xba\xce\xbc\xd2\xc7\xb0\\dg2_bosspond01_01.bmp"}}},  // the second memorial dungeon
+         {{"\xb3\xbb\xba\xce\xbc\xd2\xc7\xb0\\dg2_bosspond01_01.bmp"}, {"\xb3\xbb\xba\xce\xbc\xd2\xc7\xb0\\dg2_bosspond01_01.bmp"}}},  // the second memorial dungeon
         {"oldcastle\\fountain.rsm",
          {"oldcastle\\oc_107.tga", ""}, 0.3f,
          {{"oldcastle\\oc_107.tga"}}},  // the old castle

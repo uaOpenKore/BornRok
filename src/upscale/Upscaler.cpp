@@ -1066,6 +1066,12 @@ usize Service::pending() const {
     return n + impl_->probe.size() - std::min(n + impl_->probe.size(), impl_->historyJobs);  // the history apart
 }
 
+usize Service::historyPending() const {
+    if (!impl_) return 0;
+    std::lock_guard lk(impl_->mu);
+    return impl_->historyJobs;
+}
+
 Stats Service::stats() const {
     if (!impl_) return {};
     std::lock_guard lk(impl_->mu);
@@ -1078,11 +1084,7 @@ std::string Service::statusLine() const {
                          : !enabled_ ? "off" : ready_ ? "on x" + std::to_string(scale()) : "starting";
     std::string hist;  // the session history (S. 21.12)
     {
-        usize hq = 0;
-        if (impl_) {
-            std::lock_guard lk(impl_->mu);
-            hq = impl_->historyJobs;
-        }
+        const usize hq = historyPending();
         if (hq || s.history)
             hist = "session history " + std::to_string(hq) + " queued / " + std::to_string(s.history) + " done, ";
     }

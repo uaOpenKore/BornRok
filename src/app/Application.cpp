@@ -696,14 +696,16 @@ int Application::run(const AppConfig& cfg) {
                 else if (!up.enabled()) t += "off";
                 else {
                     const u64 tiles = up.stats().tiles;
-                    const usize left = up.pending();
+                    const usize left = up.pending(), old = up.historyPending();
                     add("x%.0f ", upscaleScale());
                     if (!up.ready()) t += "starting";
-                    else if (left == 0) t += "idle";
+                    else if (left + old == 0) t += "idle";
                     else t += (tiles != ovTiles ? "working, "
                                : upscale::load().vramShare.load() >= upscale::kVramMax ? "waiting for video memory, "
                                                                                        : "waiting, ") +
                               std::to_string(left) + " left";
+                    // a warp moves the last map's textures here: without it the count looked wiped (S. 25.12)
+                    if (up.ready() && old) t += " + " + std::to_string(old) + " from past maps";
                     ovTiles = tiles;
                 }
             }

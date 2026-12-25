@@ -245,3 +245,25 @@ TEST_CASE(imageio_model_relief_keeps_rows_of_tiles) {
     CHECK(model > 80);
     CHECK(model > ground);
 }
+
+TEST_CASE(imageio_picture_volume_lights_the_figure_not_the_ground) {
+    Image img;  // a grey disc on white, as an item's illustration
+    img.width = img.height = 200;
+    img.rgba.assign(static_cast<usize>(200) * 200 * 4, 255);
+    for (int y = 0; y < 200; ++y)
+        for (int x = 0; x < 200; ++x)
+            if ((x - 100) * (x - 100) + (y - 100) * (y - 100) < 70 * 70) {
+                u8* p = &img.rgba[(static_cast<usize>(y) * 200 + static_cast<usize>(x)) * 4];
+                p[0] = p[1] = p[2] = 128;
+            }
+    pictureVolume(img);
+    const auto at = [&](usize x, usize y) { return static_cast<int>(img.rgba[(y * 200 + x) * 4]); };
+    CHECK(at(5, 5) == 255);
+    CHECK(at(195, 100) == 255);
+    CHECK(at(60, 60) > at(100, 100));  // the light comes from the upper left
+    CHECK(at(140, 140) < at(100, 100));
+    CHECK(img.rgba[3] == 255);
+    Image tiny;
+    pictureVolume(tiny);  // nothing to do, no crash
+    CHECK(!tiny.valid());
+}

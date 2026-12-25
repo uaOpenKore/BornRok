@@ -17,8 +17,9 @@ class Vfs;
 // gets null; the picture is there a few frames later.
 namespace uiimg {
 using Ticket = u64;
-// The first of `paths` that reads and decodes (hi-res .webp / .png over each); `magenta` keys RO's magenta background.
-Ticket request(const Vfs& vfs, std::vector<std::string> paths, bool magenta);
+// The first of `paths` that reads and decodes (hi-res .webp / .png over each); `magenta` keys RO's magenta background;
+// `volume` lights it as a solid thing (pictureVolume).
+Ticket request(const Vfs& vfs, std::vector<std::string> paths, bool magenta, bool volume = false);
 // Done: true, `out` the picture (left invalid when none of the paths had one). Still loading: false.
 bool take(Ticket t, ui::UiImage& out);
 void forget(Ticket t);  // not wanted any more
@@ -33,7 +34,7 @@ class AsyncUiImages {
 public:
     // The picture for `k`, or null (none, or still loading). `paths()` gives the files to try, asked on the first use.
     template <class PathsFn>
-    const ui::UiImage* get(const Vfs& vfs, const K& k, PathsFn&& paths, bool magenta) {
+    const ui::UiImage* get(const Vfs& vfs, const K& k, PathsFn&& paths, bool magenta, bool volume = false) {
         if (auto it = done_.find(k); it != done_.end()) {
             if (it->second.valid()) used_[k] = uiimg::nowSec();
             return it->second.valid() ? &it->second : nullptr;
@@ -45,7 +46,7 @@ public:
                 done_.emplace(k, ui::UiImage{});  // nothing to load: a negative entry
                 return nullptr;
             }
-            loading_.emplace(k, uiimg::request(vfs, std::move(ps), magenta));
+            loading_.emplace(k, uiimg::request(vfs, std::move(ps), magenta, volume));
             return nullptr;
         }
         ui::UiImage img;

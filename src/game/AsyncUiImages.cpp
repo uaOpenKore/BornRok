@@ -26,12 +26,12 @@ public:
         cv_.notify_all();
         if (thread_.joinable()) thread_.join();
     }
-    Ticket push(const Vfs& vfs, std::vector<std::string> paths, bool magenta) {
+    Ticket push(const Vfs& vfs, std::vector<std::string> paths, bool magenta, bool volume) {
         Ticket t;
         {
             std::lock_guard<std::mutex> l(m_);
             t = ++next_;
-            jobs_.push_back({t, &vfs, std::move(paths), magenta});
+            jobs_.push_back({t, &vfs, std::move(paths), magenta, volume});
             if (!thread_.joinable()) thread_ = std::thread([this] { run(); });
         }
         cv_.notify_one();
@@ -67,6 +67,7 @@ private:
         const Vfs* vfs = nullptr;
         std::vector<std::string> paths;
         bool magenta = false;
+        bool volume = false;
     };
     void run() {
         prof::g_background = true;  // not a frame's work
@@ -87,6 +88,7 @@ private:
                 if (!bytes) continue;
                 if (auto dec = decodeImage(*bytes); dec && dec->valid()) {  // PNG/WebP/BMP/TGA by magic
                     if (j.magenta) keyAndDespillMagenta(*dec);
+                    if (j.volume) pictureVolume(*dec);
                     img = std::move(dec);
                     used = p;
                     break;
@@ -119,8 +121,8 @@ Loader& loader() {
 
 }  // namespace
 
-Ticket request(const Vfs& vfs, std::vector<std::string> paths, bool magenta) {
-    return loader().push(vfs, std::move(paths), magenta);
+Ticket request(const Vfs& vfs, std::vector<std::string> paths, bool magenta, bool volume) {
+    return loader().push(vfs, std::move(paths), magenta, volume);
 }
 
 bool take(Ticket t, ui::UiImage& out) {

@@ -346,6 +346,87 @@ Image spriteRelief(const Image& frame) {
     return out;
 }
 
+void pictureVolume(Image& img) {
+    if (!img.valid() || img.width < 16 || img.height < 16) return;
+    Image fig = img;  // the relief is smooth: made of a small copy, whatever the pack's size
+    downscaleToMaxDim(fig, 640);
+    const i32 w = static_cast<i32>(fig.width), h = static_cast<i32>(fig.height);
+    const usize n = static_cast<usize>(w) * static_cast<usize>(h);
+    // An item stands on white: the pale ground reached from the edge is not the figure, nor a glow or a shadow that
+    // fades into it (the colour changes little by little; a figure begins with a step).
+    const auto dim = [&](usize i) { return std::min({fig.rgba[i * 4], fig.rgba[i * 4 + 1], fig.rgba[i * 4 + 2]}); };
+    std::vector<usize> todo;
+    const auto pale = [&](i32 x, i32 y, int from) {
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        const usize i = static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x);
+        u8* p = &fig.rgba[i * 4];
+        const int d = dim(i);
+        if (p[3] < 128 || (d < 215 && (d < 70 || std::abs(d - from) > 5))) return;
+        p[3] = 0;
+        todo.push_back(i);
+    };
+    bool clear = false;  // the colour key left a ground already
+    for (usize i = 0; i < n && !clear; ++i) clear = fig.rgba[i * 4 + 3] < 128;
+    if (!clear) {
+        for (i32 x = 0; x < w; ++x) pale(x, 0, 255), pale(x, h - 1, 255);
+        for (i32 y = 0; y < h; ++y) pale(0, y, 255), pale(w - 1, y, 255);
+        while (!todo.empty()) {
+            const i32 x = static_cast<i32>(todo.back() % static_cast<usize>(w));
+            const i32 y = static_cast<i32>(todo.back() / static_cast<usize>(w));
+            const int d = dim(todo.back());
+            todo.pop_back();
+            pale(x - 1, y, d), pale(x + 1, y, d), pale(x, y - 1, d), pale(x, y + 1, d);
+        }
+    }
+    usize solid = 0;
+    for (usize i = 0; i < n; ++i) solid += fig.rgba[i * 4 + 3] >= 128;
+    if (solid == 0) return;
+    const bool full = solid * 10 > n * 9;
+    const Image r = full ? reliefMap(fig, 640, true) : spriteRelief(fig);
+    if (!r.valid()) return;
+
+    // how much lighter or darker than a level place, there and then between the texels
+    constexpr float lx = -0.5f, ly = 0.55f, lz = 0.67f;
+    const float amount = full ? 0.45f : 0.85f;
+    std::vector<float> f(static_cast<usize>(r.width) * r.height, 0.0f);
+    for (usize i = 0; i < f.size(); ++i) {
+        const u8* q = &r.rgba[i * 4];
+        const float x = static_cast<float>(q[0]) / 127.5f - 1.0f, y = 1.0f - static_cast<float>(q[1]) / 127.5f;
+        const float z = static_cast<float>(q[2]) / 127.5f - 1.0f;
+        const float len = std::max(1e-3f, std::sqrt(x * x + y * y + z * z));
+        f[i] = std::clamp(amount * ((x * lx + y * ly + z * lz) / len - lz), -0.45f, 0.3f);
+    }
+    if (!full) {
+        // On white the edge found is a guess: the light fades out towards it, so that it never draws a line of its own.
+        std::vector<float> in(n);
+        for (usize i = 0; i < n; ++i) in[i] = fig.rgba[i * 4 + 3] >= 128 ? 1.0f : 0.0f;
+        if (!clear) in = boxBlur(boxBlur(in, w, h, std::max(1, w / 90)), w, h, std::max(1, w / 90));
+        for (usize i = 0; i < n; ++i) f[i] *= clear ? in[i] : std::clamp(2.0f * in[i] - 1.0f, 0.0f, 1.0f);
+    }
+    const i32 rw = static_cast<i32>(r.width), rh = static_cast<i32>(r.height);
+    const auto at = [&](i32 x, i32 y) {
+        return f[static_cast<usize>(std::clamp(y, 0, rh - 1)) * r.width + static_cast<usize>(std::clamp(x, 0, rw - 1))];
+    };
+    for (u32 y = 0; y < img.height; ++y) {
+        const float v = (static_cast<float>(y) + 0.5f) * static_cast<float>(rh) / static_cast<float>(img.height) - 0.5f;
+        const i32 y0 = static_cast<i32>(std::floor(v));
+        const float ty = v - static_cast<float>(y0);
+        for (u32 x = 0; x < img.width; ++x) {
+            const float u = (static_cast<float>(x) + 0.5f) * static_cast<float>(rw) / static_cast<float>(img.width) - 0.5f;
+            const i32 x0 = static_cast<i32>(std::floor(u));
+            const float tx = u - static_cast<float>(x0);
+            const float k = (at(x0, y0) * (1.0f - tx) + at(x0 + 1, y0) * tx) * (1.0f - ty) +
+                            (at(x0, y0 + 1) * (1.0f - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+            u8* p = &img.rgba[(static_cast<usize>(y) * img.width + x) * 4];
+            for (int c = 0; c < 3; ++c) {  // lighter: towards white, so a pale colour does not burn out
+                const float q = static_cast<float>(p[c]);
+                p[c] = static_cast<u8>(std::clamp(k > 0.0f ? q + (255.0f - q) * k * 0.6f + q * k * 0.4f : q * (1.0f + k),
+                                                  0.0f, 255.0f) + 0.5f);
+            }
+        }
+    }
+}
+
 Image reliefMap(const Image& diffuse, u32 maxDim, bool model) {
     prepstat::Timer pt(prepstat::Relief);
     Image out;

@@ -60,6 +60,10 @@ constexpr u32 kReliefDim = 512;
 constexpr u32 kReliefDimUp = 1024;
 // model: a model's texture, whose details are finer than the ground's.
 Image reliefMap(const Image& diffuse, u32 maxDim = kReliefDim, bool model = false);
+// A picture of the interface given a volume of its own (an NPC's portrait, an item's illustration): lit from the upper
+// left into its colours. A figure on a clear or white ground swells from its outline in; a picture that fills its frame (a
+// card) gets the relief of its drawing only. The flat parts keep their colour, the alpha is untouched.
+void pictureVolume(Image& img);
 
 // Texture size cap (Settings -> Video -> Texture Size; 512 on the Switch/L4T profile): halve the image
 // with a 2x2 box filter until neither side exceeds maxDim, like dropping the top mip levels. Colour is

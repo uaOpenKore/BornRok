@@ -13314,7 +13314,7 @@ const ui::UiImage* GameScene::itemCollection(Application& app, u32 nameid) {
                                  app.itemDb().cardImagePath(nameid)})
             if (!path.empty()) ps.push_back(std::move(path));
         return ps;
-    }, /*magenta=*/true);
+    }, /*magenta=*/true, /*volume=*/g_normalsFactor > 0.001f);  // S. 25.12 «добавить объёма на рисунки в описании итема»
 }
 
 const ui::UiImage* GameScene::skillIcon(Application& app, const std::string& name) {
@@ -24439,7 +24439,7 @@ void GameScene::updateCutin(Application& app) {
             if (file.size() < 4 || (file.compare(file.size() - 4, 4, ".bmp") != 0 && file.compare(file.size() - 4, 4, ".BMP") != 0))
                 file += ".bmp";
             const Vfs& vfs = app.vfs();
-            cutinJob_ = std::async(std::launch::async, [&vfs, file]() {
+            cutinJob_ = std::async(std::launch::async, [&vfs, file, volume = g_normalsFactor > 0.001f]() {
                 CutinDecoded r;
                 const std::string uiPath =
                     "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/illust/" + file;
@@ -24458,6 +24458,7 @@ void GameScene::updateCutin(Application& app) {
                 if (b)
                     if (auto dec = decodeImage(*b); dec && dec->valid()) {  // hi-res .png over .bmp (S.)
                         applyMagentaKey(*dec);
+                        if (volume) pictureVolume(*dec);  // S. 25.12 «и на портреты нпц»
                         r.img = std::move(dec);
                     }
                 return r;

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <atomic>
 #include <utility>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "core/Types.hpp"
+#include "core/math/Math.hpp"
 #include "core/thread/FreeLater.hpp"
 
 namespace uaro {
@@ -104,6 +106,7 @@ public:
         }
         prof::Scope ps(prof::Texture);
         prof::addBytes(prof::Texture, static_cast<u64>(w) * h * 4);
+        meanGlow(static_cast<const u8*>(rgba8), w, h);
         const bgfx::Memory* mem = nullptr;
         if (owned) {
             auto* px = new std::vector<u8>(std::move(*owned));
@@ -206,8 +209,23 @@ public:
 
     bgfx::TextureHandle handle() const { return texup::resolve(handle_); }  // its lazy x2 when that is in
     bool valid() const { return bgfx::isValid(handle_); }
+    // The mean of its colours times their alpha, 0..1: how much and what light it gives when drawn glowing
+    // (EffectLights). 0 for the textures made without plain pixels.
+    const Vec3& glow() const { return glow_; }
 
 private:
+    void meanGlow(const u8* px, u32 w, u32 h) {
+        const u32 nx = std::min(w, 16u), ny = std::min(h, 16u);
+        u32 sum[3] = {0, 0, 0};
+        for (u32 y = 0; y < ny; ++y)
+            for (u32 x = 0; x < nx; ++x) {
+                const u8* p = px + (static_cast<usize>((2 * y + 1) * h / (2 * ny)) * w + (2 * x + 1) * w / (2 * nx)) * 4;
+                for (int c = 0; c < 3; ++c) sum[c] += static_cast<u32>(p[c]) * p[3];
+            }
+        const float k = 1.0f / (static_cast<float>(nx * ny) * 65025.0f);
+        glow_ = {static_cast<float>(sum[0]) * k, static_cast<float>(sum[1]) * k, static_cast<float>(sum[2]) * k};
+    }
+    Vec3 glow_{0, 0, 0};
     bgfx::TextureHandle handle_ = BGFX_INVALID_HANDLE;
     u32 bytes_ = 0;
 };

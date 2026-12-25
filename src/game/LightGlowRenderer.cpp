@@ -108,4 +108,52 @@ void LightGlowRenderer::render(bgfx::ViewId view, const Vec3& right, const Vec3&
     bgfx::submit(view, program_);
 }
 
+void LightGlowRenderer::renderGround(bgfx::ViewId view, const std::vector<PointLight>& lamps, float strength,
+                                     const Vec3& eye, const std::function<float(float, float)>& heightAt) const {
+    if (!ready_ || !bgfx::isValid(program_) || lamps.empty() || strength <= 0.0f) return;
+    constexpr u32 kMost = 8, kSide = 20;  // the strongest lamps; squares a side
+    std::vector<const PointLight*> by;
+    for (const PointLight& l : lamps) by.push_back(&l);
+    const auto power = [](const PointLight* l) { return std::max({l->color.x, l->color.y, l->color.z}) * l->range; };
+    std::sort(by.begin(), by.end(), [&](const PointLight* a, const PointLight* b) { return power(a) > power(b); });
+    if (by.size() > kMost) by.resize(kMost);
+    constexpr u32 kRow = kSide + 1, kVerts = kRow * kRow, kIndices = kSide * kSide * 6;
+    for (const PointLight* l : by) {
+        if (bgfx::getAvailTransientVertexBuffer(kVerts, layout_) < kVerts ||
+            bgfx::getAvailTransientIndexBuffer(kIndices) < kIndices)
+            return;
+        bgfx::TransientVertexBuffer tvb;
+        bgfx::TransientIndexBuffer tib;
+        bgfx::allocTransientVertexBuffer(&tvb, kVerts, layout_);
+        bgfx::allocTransientIndexBuffer(&tib, kIndices);
+        GlowVert* v = reinterpret_cast<GlowVert*>(tvb.data);
+        u16* id = reinterpret_cast<u16*>(tib.data);
+        for (u32 j = 0; j < kRow; ++j)
+            for (u32 i = 0; i < kRow; ++i) {
+                const float x = l->pos.x + l->range * (2.0f * static_cast<float>(i) / kSide - 1.0f);
+                const float z = l->pos.z + l->range * (2.0f * static_cast<float>(j) / kSide - 1.0f);
+                Vec3 p{x, heightAt(x, z), z};
+                const Vec3 d = l->pos - p;
+                const float in = std::max(0.0f, 1.0f - (d.x * d.x + d.y * d.y + d.z * d.z) / (l->range * l->range));
+                const float k = strength * in * in;
+                const Vec3 e = eye - p;  // off the ground towards the eye, or the two would fight for the depth
+                p = p + e * (0.12f / std::max(1.0f, std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z)));
+                const u32 col = 0xff000000u | (static_cast<u32>(cb(l->color.z * k)) << 16) |
+                                (static_cast<u32>(cb(l->color.y * k)) << 8) | cb(l->color.x * k);
+                *v++ = {p.x, p.y, p.z, 0.5f, 0.5f, col};  // the middle of the round: the fall-off is ours
+            }
+        for (u32 j = 0; j < kSide; ++j)
+            for (u32 i = 0; i < kSide; ++i) {
+                const u16 a = static_cast<u16>(j * kRow + i), b = static_cast<u16>(a + kRow);
+                const u16 q[6] = {a, static_cast<u16>(a + 1), b, static_cast<u16>(a + 1), static_cast<u16>(b + 1), b};
+                for (const u16 n : q) *id++ = n;
+            }
+        bgfx::setVertexBuffer(0, &tvb);
+        bgfx::setIndexBuffer(&tib);
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL |
+                       BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_DST_COLOR, BGFX_STATE_BLEND_ONE));
+        bgfx::submit(view, program_);
+    }
+}
+
 }  // namespace uaro

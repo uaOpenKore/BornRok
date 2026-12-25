@@ -1,9 +1,11 @@
 #pragma once
 #include <bgfx/bgfx.h>
 
+#include <functional>
 #include <vector>
 
 #include "core/math/Math.hpp"
+#include "world/PointLights.hpp"
 
 namespace uaro {
 
@@ -39,6 +41,10 @@ public:
     // hides it, the ledge it stands by does not (S. 17.12: «источники света просвечиваются через горы»)
     void render(bgfx::ViewId view, const Vec3& right, const Vec3& up, const Glow* extras = nullptr,
                 u32 extraCount = 0, const Vec3* eye = nullptr) const;
+
+    // Lamps lighting the ground round them: a mesh laid on it that multiplies what is drawn there, 1 .. 1 + colour.
+    void renderGround(bgfx::ViewId view, const std::vector<PointLight>& lamps, float strength, const Vec3& eye,
+                      const std::function<float(float, float)>& heightAt) const;
 
 private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_glow + fs_glow

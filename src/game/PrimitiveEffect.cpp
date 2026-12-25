@@ -79,6 +79,11 @@ void submitPrim(const WorldSpritePass& pass, const Texture& tex, const V* verts,
     bgfx::allocTransientIndexBuffer(&tib, in);
     std::memcpy(tvb.data, verts, sizeof(V) * static_cast<usize>(vn));
     std::memcpy(tib.data, idx, sizeof(u16) * static_cast<usize>(in));
+    if (pass.glow && additive)
+        for (int i = 0; i + 2 < in; i += 3) {
+            const V &a = verts[idx[i]], &b = verts[idx[i + 1]], &c = verts[idx[i + 2]];
+            pass.glow->addTriangle({a.x, a.y, a.z}, {b.x, b.y, b.z}, {c.x, c.y, c.z}, glowOf(b.abgr, tex.glow()));
+        }
     bgfx::setVertexBuffer(0, &tvb);
     bgfx::setIndexBuffer(&tib);
     bgfx::setTexture(0, pass.sampler, tex.handle());

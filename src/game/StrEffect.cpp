@@ -401,6 +401,11 @@ void StrEffect::render(const WorldSpritePass& pass, const Vec3& pos, double elap
         V* vd = reinterpret_cast<V*>(tvb.data);
         for (int c = 0; c < 4; ++c)
             vd[c] = {wc[c].x, wc[c].y, wc[c].z, kC[c].u, kC[c].v, col};
+        if (pass.glow && an.destAlpha == 2) {  // D3DBLEND_ONE: added to the picture
+            const Vec3 rgb = glowOf(col, t.glow());
+            pass.glow->addTriangle(wc[0], wc[1], wc[2], rgb);
+            pass.glow->addTriangle(wc[0], wc[2], wc[3], rgb);
+        }
         u16* id = reinterpret_cast<u16*>(tib.data);
         id[0] = 0; id[1] = 1; id[2] = 2; id[3] = 0; id[4] = 2; id[5] = 3;
 

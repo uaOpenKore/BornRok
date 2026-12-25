@@ -14124,7 +14124,7 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
         if (p.fxTex >= 0 && static_cast<usize>(p.fxTex) < fxTexState_.size() &&
             (fxTexState_[static_cast<usize>(p.fxTex)] == FxTexState::Loading ||
              fxTexState_[static_cast<usize>(p.fxTex)] == FxTexState::Missing))
-            return;
+            continue;  // this one only
         if (p.fxTex >= 0 && static_cast<usize>(p.fxTex) < fxTextures_.size() &&
             bgfx::isValid(fxTextures_[p.fxTex]))
             ptex = texup::resolve(fxTextures_[p.fxTex]);
@@ -14136,6 +14136,8 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
         verts.push_back({c[1].x, c[1].y, c[1].z, 1.0f, 0.0f, col});
         verts.push_back({c[2].x, c[2].y, c[2].z, 1.0f, 1.0f, col});
         verts.push_back({c[3].x, c[3].y, c[3].z, 0.0f, 1.0f, col});
+        if (pass.glow && !p.alphaBlend && sys == &skillParticles_)  // a round glow's mean is about an eighth
+            pass.glow->add(p.pos, glowOf(col, {0.13f, 0.13f, 0.13f}), 4.0f * hx * hy);
     }
     flush();
 }
@@ -15246,7 +15248,9 @@ void GameScene::ensureAuraFx(Application& app) {
     log::info("game: level 99 aura textures pikapika2={} ring_blue={} whitelight={} freezing_circle={}", a, b, c, d);
 }
 
-void GameScene::drawAuras(Application& app, const WorldSpritePass& pass, bool ground) {
+void GameScene::drawAuras(Application& app, const WorldSpritePass& lit, bool ground) {
+    WorldSpritePass pass = lit;
+    pass.glow = nullptr;  // worn all the time: no lamp
     // two passes a frame (S. 20.12): the rings + sparkles under the sprites, the orbs over them
     if (!ground) {
         for (const auto& [gid, aura] : auras_) {
@@ -17509,6 +17513,7 @@ void GameScene::gatherSpriteLights(const Vec3& around) {
         const float k = 0.92f + 0.05f * std::sin(t * 9.1f) + 0.03f * std::sin(t * 23.7f);
         spriteLights_.back().color = l.color * k;
     }
+    spriteLights_.insert(spriteLights_.end(), fxLights_.lamps().begin(), fxLights_.lamps().end());
 }
 
 void GameScene::spawnMapEffects(Application& app) {
@@ -17519,6 +17524,7 @@ void GameScene::spawnMapEffects(Application& app) {
     mapTorches_.clear();
     mapGlows_.clear();
     mapLights_.clear();
+    fxLights_.clear();
     ambientEmitters_.clear();
     ambientFx_.clear();
     footTracks_.clear();
@@ -21295,9 +21301,18 @@ void GameScene::renderWorldSprites(Application& app, const WorldFrame& wf) {
             // спрайтах x2, когда x1.5 на спрайтах x3" (ground/models keep the plain grade).
             pass.lightTS[3] = 0.35f * (g_normalsFactor * 2.0f) / 0.75f;
         }
+        fxLights_.settle(time_);
         gatherSpriteLights(target);
         pass.points = &spriteLights_;
         pass.pointUniform = spritePointU_;
+        pass.glow = &fxLights_;
+        if (!fxLights_.lamps().empty()) {  // on the ground too, weaker in full daylight as on the figures
+            const auto& sun = renderer_.data().rsw.light();
+            const auto lum = [](const f32* c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; };
+            const float day = std::clamp(lum(sun.ambient) + 0.5f * lum(sun.diffuse), 0.0f, 1.0f);
+            glow_.renderGround(pass.view, fxLights_.lamps(), 1.2f - 0.6f * day, eye,
+                               [this](float x, float z) { return renderer_.heightAt(x, z); });
+        }
         renderGroundFx(app, wf, pass);
         renderLinksAndMapFx(app, wf, pass);
         renderUnits(app, wf, pass);
@@ -21350,9 +21365,11 @@ void GameScene::renderGroundFx(Application& app, const WorldFrame&, WorldSpriteP
             }
             if (demoSpr_.ready())
                 for (auto& kv : groundUnits_)
-                    if (kv.second.bomb)
+                    if (kv.second.bomb) {
+                        if (pass.glow) pass.glow->add(kv.second.pos + Vec3{0.0f, 0.6f, 0.0f}, {0.9f, 0.45f, 0.15f}, 1.0f);
                         demoSpr_.renderWorld(pass, kv.second.pos, 0, Anim::Effect, time_, kv.second.born, 0.0f,
                                              200.0f / 255.0f, 1.2f, true);
+                    }
         }
     }
     // NPC Stop's sprite under the one held (EF_NPC_STOP, rbl Rag/GroundSprite.js): 이펙트\스톱 looping, alpha
@@ -22920,6 +22937,12 @@ void GameScene::renderFireballsAndHits(Application& app, const WorldFrame&, Worl
                 const float deg = std::fmod(std::atan2(sy, sx) * 57.29578f + 360.0f, 360.0f);
                 static const u8 kFacing[4] = {2, 1, 0, 3};
                 action = kFacing[std::clamp(static_cast<int>(deg / 90.0f), 0, 3)];
+            }
+            if (pass.glow && fb.additive) {  // a sprite has no mean colour at hand: by the ball's kind
+                const std::string_view kind = fb.sprite;
+                const Vec3 c = kind == "fireball" ? Vec3{1.0f, 0.5f, 0.15f} : kind == "waterball" ? Vec3{0.3f, 0.6f, 1.0f}
+                                                                                                  : Vec3{0.6f, 0.6f, 0.7f};
+                pass.glow->add(p, c * fb.alpha, 1.2f * fb.scale * fb.scale);
             }
             fireball_.renderWorld(pass, p, action, Anim::Effect, time_, fb.towardGid ? fb.born : 0.0, 0.0f, fb.alpha, fb.scale,
                                   true, fb.additive, true, false, roll);  // Effect loops on time_; additive fire glow. roll: fixed (Cold Bolt's falling waterball = 180 deg) or along the flight (faceFlight); fb.scale shrinks Cold Bolt's waterball

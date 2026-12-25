@@ -112,6 +112,11 @@ void QuadBatch::flush(const WorldSpritePass& pass) {
         for (std::uint32_t k = 0; k < n; ++k) {
             const Quad& q = quads_[i + k];
             for (int c = 0; c < 4; ++c) vd[k * 4 + c] = {q.p[c].x, q.p[c].y, q.p[c].z, q.u[c], q.v[c], q.abgr};
+            if (pass.glow && q.dst == kOne) {
+                const Vec3 rgb = glowOf(q.abgr, first.tex->glow());
+                pass.glow->addTriangle(q.p[0], q.p[1], q.p[2], rgb);
+                pass.glow->addTriangle(q.p[1], q.p[3], q.p[2], rgb);
+            }
             const auto b = static_cast<std::uint16_t>(k * 4);
             // v0 v1 v2 / v1 v3 v2 (the client's triangle strip of the four corners)
             id[k * 6 + 0] = b, id[k * 6 + 1] = b + 1, id[k * 6 + 2] = b + 2;

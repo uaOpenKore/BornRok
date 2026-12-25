@@ -1207,6 +1207,7 @@ private:
     struct MapGlow { Vec3 pos; float corner = 3.0f, angle = 0.0f; const char* tex = ""; bool teal = false; };  // RSW glows
     std::vector<MapGlow> mapGlows_;
     std::vector<PointLight> mapLights_;     // every lamp, torch and glow of the map, as they light the sprites
+    EffectLights fxLights_;                 // the light of the effects drawn (S. 25.12)
     std::vector<PointLight> spriteLights_;  // those near the camera this frame, the flames trembling
     void gatherSpriteLights(const Vec3& around);
     std::unordered_map<u32, std::string> names_;       // gid -> name (from ZC_ACK_REQNAME)

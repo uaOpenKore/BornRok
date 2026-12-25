@@ -147,3 +147,46 @@ TEST_CASE(cloth_sail_bellies_between_its_rims) {
     CHECK(most > 40u);
     CHECK(swaySails(v, i, runs, {"mast.bmp"}) == 0);
 }
+
+// S. 26.12: tents and awnings billow between what holds them; the frame stands.
+TEST_CASE(clothsway_awning_moves_off_its_frame) {
+    CHECK(isCanvasTexture("\xc7\xc1\xb7\xd0\xc5\xd7\xb6\xf3\\PRON-frm2.bmp"));
+    CHECK(!isCanvasTexture("pron-frm1.bmp"));
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    const auto quad4 = [&](f32 x0, f32 y0, f32 z0, f32 x1, f32 y1, f32 z1, f32 v0) {  // slopes along z
+        const u32 b = static_cast<u32>(v.size());
+        for (int k = 0; k < 4; ++k) {
+            ClothVertex q{};
+            q.x = (k & 1) ? x1 : x0, q.y = (k & 2) ? y1 : y0, q.z = (k & 2) ? z1 : z0;
+            q.u = (k & 1) ? 0.9f : 0.1f, q.v = (k & 2) ? v0 + 0.3f : v0;
+            q.ny = -1.0f;
+            v.push_back(q);
+        }
+        for (const u32 k : {0u, 1u, 2u, 2u, 1u, 3u}) i.push_back(b + k);
+    };
+    quad4(-20, -40, 0, 20, -30, 20, 0.65f);  // the awning: from the ridge down to its free edge (y grows downwards)
+    quad4(-20, 0, 0, 20, 0, 20, 0.1f);       // the goods below, on the same texture
+    std::vector<PlantRun> runs{{0, 12}};
+    CHECK_EQ(swayCanvas(v, i, runs, {"pron-frm2.bmp"}, 1.0f), 2);
+    CHECK_EQ(runs.size(), usize{2});
+    for (const PlantRun& r : runs) {
+        u32 most = 0;
+        for (u32 k = r.start; k < r.start + r.count; ++k) {
+            const ClothVertex& q = v[i[k]];
+            most = std::max(most, q.abgr >> 24);
+            if (r.leaf && q.y < -39.9f) CHECK_EQ(q.abgr >> 24, 0u);  // the ridge is held
+            if (r.leaf) CHECK_EQ((q.abgr >> 8) & 255u, 0xb4u);
+        }
+        CHECK(r.leaf ? most > 20u : most == 0u);
+    }
+}
+
+TEST_CASE(clothsway_no_canvas_changes_nothing) {
+    std::vector<ClothVertex> v(3);
+    std::vector<u32> i{0, 1, 2};
+    std::vector<PlantRun> runs{{0, 3}};
+    CHECK_EQ(swayCanvas(v, i, runs, {"wall.bmp"}, 1.0f), 0);
+    CHECK_EQ(runs.size(), usize{1});
+    CHECK_EQ(v.size(), usize{3});
+}

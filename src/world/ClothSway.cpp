@@ -571,6 +571,161 @@ int swaySails(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vecto
     return sails;
 }
 
+namespace {
+struct CanvasRule {
+    const char* tex;            // the file's name
+    f32 u0, u1, v0, v1;         // the triangles that lie in here
+    enum : char { Tent, LineU, LineV, Pennant } kind = Tent;  // a line of flags runs along u or v; a pennant is held at u0
+};
+constexpr CanvasRule kCanvas[] = {
+    {"pron-frm2", -0.01f, 1.01f, 0.61f, 1.01f},    // the stalls of Prontera, Izlude, Alberta: fruit
+    {"pron-bak2", -0.01f, 1.01f, 0.61f, 1.01f},    // bread
+    {"pron-meatm2", -0.01f, 0.93f, 0.61f, 1.01f},  // meat
+    {"pron-fishm1", -0.01f, 0.76f, -0.01f, 0.45f},  // fish
+    {"pron-floshp1", -0.01f, 0.83f, -0.01f, 0.56f},  // flowers
+    {"pron-floshp2", 0.74f, 1.01f, 0.40f, 1.01f, CanvasRule::LineV},
+    {"izld-market7", -0.01f, 1.01f, -0.01f, 1.01f},  // Izlude's market in the middle
+    {"izld-market5", -0.01f, 0.50f, 0.67f, 1.01f, CanvasRule::LineU},
+    {"izld-market5", 0.75f, 0.99f, 0.67f, 0.87f, CanvasRule::Pennant},
+    {"mo-shop1", -0.01f, 0.80f, -0.01f, 1.01f},    // Morroc's carpet sellers
+    {"mo-shop2", -0.01f, 0.73f, -0.01f, 0.48f},
+};
+}  // namespace
+
+bool isCanvasTexture(const std::string& tex) {
+    const std::string n = bareName(tex);
+    return std::any_of(std::begin(kCanvas), std::end(kCanvas), [&](const CanvasRule& r) { return n == r.tex; });
+}
+
+int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs,
+               const std::vector<std::string>& tex, f32 down) {
+    struct Part {
+        std::vector<u32> idx;
+        const CanvasRule* rule = nullptr;  // null: the frame
+        usize from = 0;
+    };
+    std::vector<Part> parts;
+    std::vector<P3> frame;
+    usize canvas = 0;
+    for (usize r = 0; r < runs.size(); ++r) {
+        std::vector<Part> mine(1);
+        mine[0].from = r;
+        const std::string name = r < tex.size() ? bareName(tex[r]) : std::string();
+        for (u32 t = runs[r].start; t + 2 < runs[r].start + runs[r].count; t += 3) {
+            const CanvasRule* is = nullptr;
+            for (const CanvasRule& rule : kCanvas) {
+                if (name != rule.tex) continue;
+                bool in = true;
+                for (u32 k = 0; k < 3; ++k) {
+                    const ClothVertex& v = verts[idx[t + k]];
+                    in = in && v.u >= rule.u0 && v.u <= rule.u1 && v.v >= rule.v0 && v.v <= rule.v1;
+                }
+                if (in) is = &rule;
+            }
+            Part* p = nullptr;
+            for (Part& m : mine)
+                if (m.rule == is) p = &m;
+            if (!p) p = &mine.emplace_back(Part{{}, is, r});
+            for (u32 k = 0; k < 3; ++k) {
+                p->idx.push_back(idx[t + k]);
+                const ClothVertex& v = verts[idx[t + k]];
+                if (!is) frame.push_back({v.x, v.y, v.z});
+            }
+            if (is) ++canvas;
+        }
+        for (Part& m : mine)
+            if (!m.idx.empty()) parts.push_back(std::move(m));
+    }
+    if (canvas == 0) return 0;
+    for (const Part& p : parts)  // a line of flags holds the tent at its ends, as the plain ropes do
+        if (p.rule && (p.rule->kind == CanvasRule::LineU || p.rule->kind == CanvasRule::LineV))
+            for (const u32 i : p.idx) frame.insert(frame.end(), 3, P3{verts[i].x, verts[i].y, verts[i].z});
+
+    f32 lo = 1e30f, hi = -1e30f, c[3] = {0, 0, 0};
+    for (const ClothVertex& v : verts) {
+        lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
+        c[0] += v.x, c[2] += v.z;
+    }
+    c[0] /= static_cast<f32>(verts.size()), c[2] /= static_cast<f32>(verts.size());
+    // The way of each corner: off the cloth, upward (outward where it stands), the mean of all the cloth that meets there,
+    // so its two sides and the pieces beside it go together. One number of cuts for the same reason.
+    using Place = std::tuple<i64, i64, i64>;
+    const auto placeOf = [](const ClothVertex& v) {
+        return Place(std::llround(static_cast<f64>(v.x) * 50.0), std::llround(static_cast<f64>(v.y) * 50.0),
+                     std::llround(static_cast<f64>(v.z) * 50.0));
+    };
+    std::map<Place, P3> way;
+    f32 top = -1e30f;  // of the tents' cloth
+    for (const Part& p : parts) {
+        if (!p.rule) continue;
+        for (usize t = 0; t + 2 < p.idx.size(); t += 3) {
+            const ClothVertex &a = verts[p.idx[t]], &b = verts[p.idx[t + 1]], &d = verts[p.idx[t + 2]];
+            const P3 e = sub({b.x, b.y, b.z}, {a.x, a.y, a.z}), f = sub({d.x, d.y, d.z}, {a.x, a.y, a.z});
+            P3 n{e.y * f.z - e.z * f.y, e.z * f.x - e.x * f.z, e.x * f.y - e.y * f.x};  // as long as it is large
+            const f32 len = std::sqrt(dot(n, n)), up = -n.y * down;
+            const f32 out = n.x * (a.x + b.x + d.x - 3.0f * c[0]) + n.z * (a.z + b.z + d.z - 3.0f * c[2]);
+            if (up < -0.1f * len || (up < 0.1f * len && out < 0.0f)) n = {-n.x, -n.y, -n.z};
+            for (const ClothVertex* v : {&a, &b, &d}) {
+                P3& w = way[placeOf(*v)];
+                w.x += n.x, w.y += n.y, w.z += n.z;
+                if (p.rule->kind == CanvasRule::Tent) top = std::max(top, -v->y * down);
+            }
+        }
+    }
+    int cuts = 0;
+    while (cuts < 3 && (canvas << (2 * (cuts + 1))) <= 2000) ++cuts;
+    const f32 tall = std::max(hi - lo, 0.1f);
+    std::vector<u32> laid;
+    std::vector<PlantRun> cut;
+    for (Part& p : parts) {
+        const usize first = verts.size();
+        if (p.rule) {
+            // the way rides through the cutting in the tangent's place, which is put back after
+            std::vector<usize> tris(p.idx.size() / 3);
+            std::iota(tris.begin(), tris.end(), usize{0});
+            std::vector<ClothVertex> ways(p.idx.size());
+            std::vector<u32> wayIdx(p.idx.size());
+            for (usize i = 0; i < p.idx.size(); ++i) {
+                ways[i] = verts[p.idx[i]];
+                const P3 w = way[placeOf(ways[i])];
+                const f32 len = std::max(std::sqrt(dot(w, w)), 1e-6f);
+                ways[i].tx = w.x / len, ways[i].ty = w.y / len, ways[i].tz = w.z / len;
+                wayIdx[i] = static_cast<u32>(i);
+            }
+            const usize wayFirst = ways.size();
+            cutCloth(ways, wayIdx, tris, usize{1} << cuts);
+            cutCloth(verts, p.idx, tris, usize{1} << cuts);
+            for (usize i = first; i < verts.size(); ++i) {
+                ClothVertex& v = verts[i];
+                const ClothVertex& q = ways[wayFirst + i - first];
+                f32 reach = 0.0f;
+                if (p.rule->kind == CanvasRule::Tent) {
+                    f32 d2 = 1e30f;
+                    for (usize t = 0; t + 2 < frame.size(); t += 3)
+                        d2 = std::min(d2, toTriangle2({v.x, v.y, v.z}, frame[t], frame[t + 1], frame[t + 2]));
+                    const f32 h = -v.y * down;
+                    reach = std::min(0.14f * std::sqrt(d2), 1.6f) * smooth(0.0f, 0.2f, (top - h) / tall) *
+                            smooth(0.02f, 0.25f, (h - lo) / tall);
+                } else if (p.rule->kind == CanvasRule::Pennant) {
+                    reach = 1.0f * std::clamp((v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0), 0.0f, 1.0f);
+                } else {  // held at both ends
+                    const f32 k = p.rule->kind == CanvasRule::LineU ? (v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0)
+                                                                    : (v.v - p.rule->v0) / (p.rule->v1 - p.rule->v0);
+                    reach = 1.8f * std::sin(3.14159f * std::clamp(k, 0.0f, 1.0f));
+                }
+                const f32 len = std::max(std::hypot(q.tx, q.ty, q.tz), 1e-6f);
+                v.abgr = byteOf(q.tx / len * 0.5f + 0.5f) | (0xb4u << 8) | (byteOf(q.tz / len * 0.5f + 0.5f) << 16) |
+                         (byteOf(reach / kSwayReach) << 24);
+            }
+        }
+        cut.push_back({static_cast<u32>(laid.size()), static_cast<u32>(p.idx.size()), nullptr, p.rule != nullptr, p.from});
+        laid.insert(laid.end(), p.idx.begin(), p.idx.end());
+    }
+    idx = std::move(laid);
+    runs = std::move(cut);
+    return static_cast<int>(canvas);
+}
+
 f32 swayTime(double seconds) {
     constexpr double kLoop = 20.0 * 3.14159265358979323846;
     const double t = std::fmod(std::max(seconds, 0.0), kLoop);

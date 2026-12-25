@@ -761,7 +761,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         const f32 yDown = rsm.version() >= 0x202 ? -1.0f : 1.0f;  // RSM2: y up
         const bool sails = std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isSailTexture(b.tex); });
         bool sways = false;  // its vertex colours are the wind's
-        bool plantWood = false;
+        bool plantWood = false, canvasFrame = false;
         if (isFlagModel(file) || sails) {
             std::vector<std::pair<u32, u32>> runs;
             std::vector<std::string> tex;
@@ -783,6 +783,16 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                          std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return b.leaf; }));
             sways = true;
             ++plants;
+        } else if (std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isCanvasTexture(b.tex); })) {
+            std::vector<PlantRun> runs;
+            std::vector<std::string> tex;
+            for (const RawBatch& b : raw) runs.push_back({b.start, b.count}), tex.push_back(b.tex);
+            if (swayCanvas(verts, indices, runs, tex, yDown)) {
+                std::vector<RawBatch> parts;
+                for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf});
+                raw = std::move(parts);
+                sways = canvasFrame = true;  // the frame keeps its relief
+            }
         } else if (isHangingModel(file)) {
             swayHanging(verts, yDown);
             sways = true;
@@ -864,7 +874,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         }
         M.ok = true;
         // Kept for the relief cut near the player: nothing that sways (its colours are the wind's), not a huge one
-        if (!M.batches.empty() && (!sways || plantWood) && indices.size() <= 18000) {
+        if (!M.batches.empty() && (!sways || plantWood || canvasFrame) && indices.size() <= 18000) {
             auto src = std::make_shared<CutSource>();
             for (const Batch& b : M.batches) {
                 src->mesh.runs.emplace_back(b.indexStart, b.indexCount);

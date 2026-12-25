@@ -1,4 +1,4 @@
-// A flag, a sail, a plant or a lantern in the wind (world/ClothSway.hpp): moves the point and turns its normal with the wave. _color: rgb = the way the
+// A flag, a sail, a tent, a plant or a lantern in the wind (world/ClothSway.hpp): moves the point and turns its normal with the wave. _color: rgb = the way the
 // cloth swings (0.5 = none), a = how far; _time 0 = still. The wave depends on the place alone, so both sides of a cloth
 // and all its triangles move as one; it runs down the cloth and never swings behind its place (a wall may be there).
 // Every rate is a multiple of 0.1: the time repeats after 20 pi.
@@ -23,9 +23,13 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
                 _pos.xz += way * (_color.a * 32.0 * size);
             }
         } else {
-            bool sail = _color.g > 0.56;
-            vec3 d = mul(_model, vec4(_color.r * 2.0 - 1.0, 0.0, _color.b * 2.0 - 1.0, 0.0)).xyz * (_color.a * (sail ? 32.0 : 8.0));
-            vec3 k = vec3(0.8, 2.0, 0.6) * (sail ? 0.2 : 1.0);
+            bool tent = _color.g > 0.66;  // it goes up as well: what its level way lacks to a length of 1
+            bool sail = _color.g > 0.56 && !tent;
+            vec2 way = _color.rb * 2.0 - 1.0;
+            vec3 d = mul(_model, vec4(way.x, 0.0, way.y, 0.0)).xyz;
+            if (tent) d.y += sqrt(max(0.0, 1.0 - dot(way, way))) * length(mul(_model, vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+            d *= _color.a * (sail ? 32.0 : 8.0);
+            vec3 k = vec3(0.8, 2.0, 0.6) * (sail ? 0.2 : tent ? 0.7 : 1.0);
             float p = dot(_pos, k), q = p * 1.7 + 1.0;
             float gust = 0.7 + 0.3 * sin(_time * 0.4 + (_pos.x + _pos.z) * 0.05);
             float wave = 0.5 + 0.32 * sin(_time * 1.8 + p) + 0.18 * sin(_time * 3.1 + q);

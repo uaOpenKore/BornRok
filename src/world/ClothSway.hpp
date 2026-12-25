@@ -11,7 +11,8 @@ namespace uaro {
 // two triangles: it is found by its shape, cut into a fine mesh and told how far and which way each point may move; the
 // wave itself is the vertex shader's (sway.sh). The amount rides in the vertex colour, which the model shaders do not use:
 // rgb = the way (model space, 0.5 = none), a = how far (kSwayReach at 1). 0 = still. The green says what it is, for the
-// way is level: 0x80 a flag, 0xa0 a sail (4 times the reach, a broad slow belly), 0 a plant (a = how far the wind bends
+// way is level: 0x80 a flag, 0xa0 a sail (4 times the reach, a broad slow belly), 0xb4 a tent (its way also goes up: what
+// is missing to a length of 1), 0 a plant (a = how far the wind bends
 // it, red = how far its leaves shake), 0xff a thing that hangs (a = how deep below its hook, 4 times the reach).
 struct ClothVertex {  // the model renderers' vertex
     f32 x, y, z;
@@ -79,6 +80,16 @@ void swayHanging(std::vector<ClothVertex>& verts, f32 down);
 // yards and ropes. The indices are laid out anew. Returns how many.
 int swaySails(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
               const std::vector<std::string>& tex);
+
+// Tents, awnings and lines of little flags (S. 26.12: Izlude's, the stalls', Morroc's), told by the texture and the place
+// on it.
+bool isCanvasTexture(const std::string& tex);
+
+// Splits every run into frame and canvas (`leaf`), as splitLeaves does; the canvas is cut finer and billows between the
+// places that hold it: the frame, its top and the ground. `tex` = the texture of each run. Returns how many triangles of
+// canvas there were; with 0 nothing was changed.
+int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs,
+               const std::vector<std::string>& tex, f32 down);
 
 // The seconds the shaders get: repeats without a jump (every wave in sway.sh is a multiple of 0.1), never 0 (= still).
 f32 swayTime(double seconds);

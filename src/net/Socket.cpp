@@ -175,15 +175,16 @@ Socket::State Socket::poll() {
     if (resolving_) {
         sockaddr_in sa{};
         {
-            std::lock_guard lk(resolving_->mu);
-            if (!resolving_->done) return state_;
-            if (!resolving_->ok) {
-                log::error("net: cannot resolve host '{}'", resolving_->host);
+            const auto r = resolving_;  // held past the lock: the reset below freed the mutex while it was locked
+            std::lock_guard lk(r->mu);
+            if (!r->done) return state_;
+            if (!r->ok) {
+                log::error("net: cannot resolve host '{}'", r->host);
                 resolving_.reset();
                 state_ = State::Failed;
                 return state_;
             }
-            sa = resolving_->addr;
+            sa = r->addr;
         }
         resolving_.reset();
         startConnect(&sa, static_cast<int>(sizeof sa));

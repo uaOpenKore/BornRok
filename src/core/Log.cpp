@@ -26,6 +26,10 @@ std::FILE* g_file = nullptr;   // optional file sink (output_log.txt); the only 
 // Lines go to the disk on a writer thread: an fprintf + fflush per line on the game thread waited on a busy disk
 // (S. 21.12 log: 1.2 s in a frame that only took a finished job and logged one line, while the texture cache was
 // being rewritten). flush() drains it at exit and from the crash handler, so a crash still leaves the log.
+// Two locks: g_ioMu is held while lines go to the disk, g_mu only for a moment around the queue, so a disk that hangs
+// holds the writer alone (S.'s log 25.12: one lock for both held the game 4.4 s at a log line, and the stall watchdog
+// with it). Taken in this order: g_ioMu, then g_mu.
+std::mutex g_ioMu;
 std::mutex g_mu;
 std::condition_variable g_cv;
 std::deque<std::string> g_queue;
@@ -44,10 +48,14 @@ void writerLoop() {
             std::unique_lock<std::mutex> lk(g_mu);
             g_cv.wait(lk, [] { return g_stop || !g_queue.empty(); });
             if (g_queue.empty() && g_stop) return;
-            batch.swap(g_queue);
-            for (const std::string& l : batch) emit(l);  // under the lock: flush() and the writer never interleave
-            if (g_file) std::fflush(g_file);
         }
+        std::lock_guard<std::mutex> io(g_ioMu);  // flush() and the writer never interleave
+        {
+            std::lock_guard<std::mutex> lk(g_mu);
+            batch.swap(g_queue);  // empty when flush() was here first
+        }
+        for (const std::string& l : batch) emit(l);
+        if (g_file) std::fflush(g_file);
         batch.clear();
     }
 }
@@ -89,8 +97,9 @@ void set_log_file(std::string_view path) {
 }
 
 void flush() {
-    // From a crash handler the faulting thread may hold the lock: wait a little, then write what's queued anyway
-    std::unique_lock<std::mutex> lk(g_mu, std::defer_lock);
+    // From a crash handler the faulting thread may hold a lock: wait a little, then write what's queued anyway
+    std::unique_lock<std::mutex> io(g_ioMu, std::defer_lock), lk(g_mu, std::defer_lock);
+    for (int i = 0; i < 50 && !io.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(4));
     for (int i = 0; i < 50 && !lk.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(4));
     for (const std::string& l : g_queue) emit(l);
     g_queue.clear();

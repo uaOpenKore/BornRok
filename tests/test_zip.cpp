@@ -9,6 +9,8 @@
 #include "zip_builder.hpp"
 
 #include <atomic>
+#include <map>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -203,5 +205,37 @@ TEST_CASE(vfs_addons_zip_first_and_once) {
     auto a = vfs.read("data/german/n.txt");
     CHECK(a.has_value());
     if (a) CHECK(to_str(*a) == "new");
+    stdfs::remove_all(tmp);
+}
+
+// An index of more than 20000 entries is worked out in parts on several threads and merged: the order, the lookups and
+// the rule for doubled names (the last one in the archive stays) are those of one pass.
+TEST_CASE(zip_big_index_in_parts) {
+    std::vector<std::tuple<std::string, std::string, bool>> in;
+    for (int i = 0; i < 30000; ++i)
+        in.push_back({"data/d" + std::to_string(i % 7) + "/f" + std::to_string(i % 25000), std::to_string(i), false});
+    stdfs::path tmp = stdfs::temp_directory_path() / "uaro_zip_parts";
+    stdfs::remove_all(tmp);
+    stdfs::create_directories(tmp);
+    const std::string zp = (tmp / "a.zip").string();
+    testgrf::write_file(zp, testzip::build_zip(in));
+
+    ZipArchive z;
+    CHECK(z.open(zp));
+    std::map<std::string, std::string> want;
+    for (const auto& [n, d, deflated] : in) want[n] = d;
+    CHECK_EQ(z.entries().size(), want.size());
+    auto it = want.begin();
+    usize wrong = 0;
+    z.entries().forPrefix("", [&](std::string_view n) {
+        if (it == want.end() || it->first != n) ++wrong;
+        else ++it;
+    });
+    CHECK_EQ(wrong, 0u);
+    for (const auto& [n, d] : want) {
+        const auto got = z.read(n);
+        if (!got || to_str(*got) != d) ++wrong;
+    }
+    CHECK_EQ(wrong, 0u);
     stdfs::remove_all(tmp);
 }

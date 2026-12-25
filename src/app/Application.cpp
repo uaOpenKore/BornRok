@@ -253,8 +253,9 @@ int Application::run(const AppConfig& cfg) {
     loadExeClassTables(vfs_);  // body sprites + clothes-dye palettes named exactly like uaRO.exe
     startStep("game tables");
     audio_.init();  // open the audio device (#103); silent no-op if built without audio
+    startStep("audio");
     loadConfig();   // apply saved sound volumes (settings/game.cfg) before any scene plays BGM (#104)
-    startStep("audio, settings and items");
+    startStep("settings, language and items");
     applyUpscale();  // the lazy x2 upscale per the saved settings (S. 20.12)
     // Per-view GPU / CPU timings for the perf line (gpu by view, calls by view); off when the perf log is off.
     if (perfLogSec_ > 0) bgfx::setDebug(BGFX_DEBUG_PROFILER);
@@ -1370,7 +1371,12 @@ extern const char* embedded_text(const std::string& code, std::size_t& size);
 
 void Application::loadLanguage() {
     // the item names / descriptions of the content's own language folder (S. 22.12): reload when it changes
-    if (!itemDbRead_ || ItemDb::langFolder(language_) != itemDb_.folder()) itemDb_.load(vfs_, language_);
+    if (!itemDbRead_ || ItemDb::langFolder(language_) != itemDb_.folder()) {
+        const auto t0 = std::chrono::steady_clock::now();
+        itemDb_.load(vfs_, language_);
+        log::info("ItemDb: read in {:.0f} ms",
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
     itemDbRead_ = true;
     std::ifstream in(std::filesystem::path(fs::data_dir()) / "texts" / (language_ + ".cfg"));
     if (in) {  // on-disk override wins

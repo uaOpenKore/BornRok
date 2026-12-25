@@ -260,7 +260,7 @@ bool Vfs::existsFrom(ContentSource tag, const std::string& vpath) const {
 std::vector<std::string> Vfs::listFrom(ContentSource tag, const std::string& prefix) const {
     const std::string norm = GrfArchive::normalize(prefix);
     std::vector<std::string> out;
-    // Both archive types keep a sorted map of vpaths: walk the [prefix, ...) range.
+    // Both archive types keep their vpaths sorted: walk the [prefix, ...) range.
     const auto scan = [&](const auto& entries) {
         for (auto it = entries.lower_bound(norm); it != entries.end(); ++it) {
             if (it->first.compare(0, norm.size(), norm) != 0) break;
@@ -268,7 +268,7 @@ std::vector<std::string> Vfs::listFrom(ContentSource tag, const std::string& pre
         }
     };
     for (const auto& zip : zips_)
-        if (zip.tag == tag) scan(zip.arc->entries());
+        if (zip.tag == tag) zip.arc->entries().forPrefix(norm, [&](std::string_view n) { out.emplace_back(n); });
     for (const auto& grf : grfs_)
         if (grf.tag == tag) scan(grf.arc->entries());
     return out;
@@ -283,7 +283,7 @@ std::vector<std::string> Vfs::list(const std::string& prefix) const {
             uniq.insert(it->first);
         }
     };
-    for (const auto& zip : zips_) scan(zip.arc->entries());
+    for (const auto& zip : zips_) zip.arc->entries().forPrefix(norm, [&](std::string_view n) { uniq.emplace(n); });
     for (const auto& grf : grfs_) scan(grf.arc->entries());
     return {uniq.begin(), uniq.end()};
 }

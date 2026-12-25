@@ -3,8 +3,11 @@
 
 #include <zlib.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
+#include <system_error>
+#include <thread>
 
 #include "core/Log.hpp"
 #include "resource/Cp949.hpp"  // portable UTF-8 -> cp949 (identical on every platform)
@@ -107,6 +110,21 @@ std::optional<std::vector<u8>> rawInflate(const u8* src, usize srcLen, u32 outLe
     return out;
 }
 
+// fn(0) .. fn(n - 1), each on a thread of its own, the last one here; no thread to be had -> here as well
+template <class Fn>
+void runParts(usize n, const Fn& fn) {
+    std::vector<std::thread> threads;
+    for (usize i = 0; i + 1 < n; ++i) {
+        try {
+            threads.emplace_back([&fn, i] { fn(i); });
+        } catch (const std::system_error&) {
+            fn(i);
+        }
+    }
+    if (n > 0) fn(n - 1);
+    for (std::thread& t : threads) t.join();
+}
+
 }  // namespace
 
 bool ZipArchive::open(const std::string& path, std::function<bool(const std::string&)> keep) {
@@ -143,7 +161,7 @@ bool ZipArchive::openImpl(const std::string& path) {
 void ZipArchive::close() {
     if (stream_.is_open()) stream_.close();
     pf_.close();
-    entries_.clear();
+    index_ = ZipIndex{};
     path_.clear();
 }
 
@@ -217,87 +235,178 @@ bool ZipArchive::parseCentralDirectory() {
     const usize dirEnd = path_.find_last_of("/\\");
     const std::string file = GrfArchive::normalize(dirEnd == std::string::npos ? path_ : path_.substr(dirEnd + 1));
     const bool langPack = file == "addons.zip";  // every folder in it is a language
+    // Where each entry's header begins (their length varies): one quick walk, then the names are worked out in parts.
+    std::vector<usize> at;
+    at.reserve(static_cast<usize>(std::min<u64>(totalEntries, cd.size() / 46)));
     usize pos = 0;
     for (u64 n = 0; n < totalEntries; ++n) {
         if (pos + 46 > cd.size() || rd32(&cd[pos]) != kSigCentral) {
             log::error("ZIP: malformed central directory in {} at entry {}", path_, n);
             return false;
         }
-        const u16 flag = rd16(&cd[pos + 8]);  // general-purpose bit flag; bit 11 (0x0800) = UTF-8 name
-        const u16 method = rd16(&cd[pos + 10]);
-        u64 compressed = rd32(&cd[pos + 20]);
-        u64 uncompressed = rd32(&cd[pos + 24]);
         const u16 nameLen = rd16(&cd[pos + 28]);
         const u16 extraLen = rd16(&cd[pos + 30]);
-        const u16 commentLen = rd16(&cd[pos + 32]);
-        u64 localOffset = rd32(&cd[pos + 42]);
         if (pos + 46 + nameLen + extraLen > cd.size()) {
             log::error("ZIP: truncated entry in central directory of {}", path_);
             return false;
         }
-        const std::string rawName(reinterpret_cast<const char*>(&cd[pos + 46]), nameLen);
-        std::string name = rawName;
-        // A zip that flags UTF-8 (bit 11) needs its names converted to cp949 to match the client's
-        // cp949 asset requests. Some repacks store UTF-8 names WITHOUT the flag, though — recognise a
-        // valid non-ASCII UTF-8 name and convert it too, so Korean sprite paths keep matching (S.
-        // 2026-09-10: "спрайты вчера были, сегодня перестали" — a re-packed sprite.zip lost the flag).
-        const bool utf8Flagged = (flag & 0x0800) != 0;
-        const bool utf8Unflagged = !utf8Flagged && isValidUtf8(rawName);
-        if (utf8Flagged || utf8Unflagged) name = utf8ToCp949(rawName);
+        at.push_back(pos);
+        pos += 46 + nameLen + extraLen + rd16(&cd[pos + 32]);
+    }
 
-        // Zip64 extended-information extra field (header id 0x0001): the true 64-bit values,
-        // present in order only for those 32-bit fields that held the 0xFFFFFFFF sentinel.
-        const u8* extra = &cd[pos + 46 + nameLen];
-        for (u16 ep = 0; ep + 4 <= extraLen;) {
-            const u16 id = rd16(extra + ep);
-            const u16 sz = rd16(extra + ep + 2);
-            if (ep + 4 + sz > extraLen) break;
-            if (id == 0x0001) {
-                usize q = ep + 4;
-                if (uncompressed == kU32Max && q + 8 <= ep + 4u + sz) { uncompressed = rd64(extra + q); q += 8; }
-                if (compressed == kU32Max && q + 8 <= ep + 4u + sz) { compressed = rd64(extra + q); q += 8; }
-                if (localOffset == kU32Max && q + 8 <= ep + 4u + sz) { localOffset = rd64(extra + q); q += 8; }
-                break;
+    struct Part {
+        std::vector<ZipIndex::Rec> recs;
+        std::vector<char> names;
+    };
+    const u32 total = static_cast<u32>(at.size());
+    // An entry's rank decides which of two with one name stays: the last real entry, else the first alias.
+    const auto add = [](Part& p, const std::string& name, ZipIndex::Rec r, u32 rank) {
+        r.nameAt = static_cast<u32>(p.names.size());
+        r.nameLen = static_cast<u16>(std::min<usize>(name.size(), 0xFFFF));
+        r.rank = rank;
+        p.names.insert(p.names.end(), name.begin(), name.begin() + r.nameLen);
+        p.recs.push_back(r);
+    };
+    const auto work = [&](Part& part, usize from, usize to) {
+        part.recs.reserve(to - from);
+        part.names.reserve((to - from) * 64);
+        for (usize n = from; n < to; ++n) {
+            const u8* h = &cd[at[n]];
+            const u16 flag = rd16(h + 8);  // general-purpose bit flag; bit 11 (0x0800) = UTF-8 name
+            u64 compressed = rd32(h + 20);
+            u64 uncompressed = rd32(h + 24);
+            const u16 nameLen = rd16(h + 28);
+            const u16 extraLen = rd16(h + 30);
+            u64 localOffset = rd32(h + 42);
+            const std::string rawName(reinterpret_cast<const char*>(h + 46), nameLen);
+            // A zip that flags UTF-8 (bit 11) needs its names converted to cp949 to match the client's
+            // cp949 asset requests. Some repacks store UTF-8 names WITHOUT the flag, though — recognise a
+            // valid non-ASCII UTF-8 name and convert it too, so Korean sprite paths keep matching (S.
+            // 2026-09-10: "спрайты вчера были, сегодня перестали" — a re-packed sprite.zip lost the flag).
+            const bool utf8Flagged = (flag & 0x0800) != 0;
+            const bool utf8Unflagged = !utf8Flagged && isValidUtf8(rawName);
+
+            // Zip64 extended-information extra field (header id 0x0001): the true 64-bit values,
+            // present in order only for those 32-bit fields that held the 0xFFFFFFFF sentinel.
+            const u8* extra = h + 46 + nameLen;
+            for (u32 ep = 0; ep + 4 <= extraLen;) {
+                const u16 id = rd16(extra + ep);
+                const u16 sz = rd16(extra + ep + 2);
+                if (ep + 4 + sz > extraLen) break;
+                if (id == 0x0001) {
+                    usize q = ep + 4;
+                    if (uncompressed == kU32Max && q + 8 <= ep + 4u + sz) { uncompressed = rd64(extra + q); q += 8; }
+                    if (compressed == kU32Max && q + 8 <= ep + 4u + sz) { compressed = rd64(extra + q); q += 8; }
+                    if (localOffset == kU32Max && q + 8 <= ep + 4u + sz) { localOffset = rd64(extra + q); q += 8; }
+                    break;
+                }
+                ep += 4u + sz;
             }
-            ep += 4 + sz;
-        }
-        pos += 46 + nameLen + extraLen + commentLen;
 
-        ZipEntry ent;
-        // lowercase + '/'; matches GRF vpaths. Re-root data-subdir zips under data/ (see helper).
-        ent.name = rerootUnderData(GrfArchive::normalize(name), langPack);
-        ent.method = method;
-        ent.compressed = compressed;
-        ent.uncompressed = uncompressed;
-        ent.localHeaderOffset = localOffset;
-        if (ent.isFile() && (!keep_ || keep_(ent.name))) {  // skip directory entries (+ filtered out)
+            // lowercase + '/'; matches GRF vpaths. Re-root data-subdir zips under data/ (see helper).
+            const std::string name = rerootUnderData(
+                GrfArchive::normalize(utf8Flagged || utf8Unflagged ? utf8ToCp949(rawName) : rawName), langPack);
+            if (name.empty() || name.back() == '/' || (keep_ && !keep_(name))) continue;  // a folder, or filtered out
+            ZipIndex::Rec r;
+            r.localHeaderOffset = localOffset;
+            r.compressed = static_cast<u32>(std::min<u64>(compressed, kU32Max));
+            r.uncompressed = static_cast<u32>(std::min<u64>(uncompressed, kU32Max));
+            r.method = rd16(h + 10);
+            const u32 seq = static_cast<u32>(n);
             // When we converted an UNFLAGGED name on a UTF-8 guess, also register the RAW name as an
-            // alias (emplace = never clobber a real entry): if the guess was wrong and the bytes were
+            // alias (never over a real entry): if the guess was wrong and the bytes were
             // already cp949, the raw name is the one asset requests use. Non-destructive either way.
             if (utf8Unflagged) {
                 const std::string rawKey = rerootUnderData(GrfArchive::normalize(rawName), langPack);
-                if (rawKey != ent.name) {
-                    ZipEntry alias = ent;
-                    alias.name = rawKey;
-                    entries_.emplace(std::move(rawKey), std::move(alias));
-                }
+                if (rawKey != name) add(part, rawKey, r, total - seq);
             }
-            entries_[ent.name] = std::move(ent);
+            add(part, name, r, total + 1 + seq);
         }
+        std::sort(part.recs.begin(), part.recs.end(), [&part](const ZipIndex::Rec& a, const ZipIndex::Rec& b) {
+            const int c = std::string_view(part.names.data() + a.nameAt, a.nameLen)
+                              .compare(std::string_view(part.names.data() + b.nameAt, b.nameLen));
+            return c != 0 ? c < 0 : a.rank < b.rank;
+        });
+    };
+
+    const usize nParts = at.size() < 20000 ? 1 : std::clamp<usize>(std::thread::hardware_concurrency(), 1, 8);
+    std::vector<Part> parts(nParts);
+    runParts(nParts, [&](usize i) { work(parts[i], at.size() * i / nParts, at.size() * (i + 1) / nParts); });
+    std::vector<u8>().swap(cd);  // 200 MB for sprite.zip: not held through the merge
+    std::vector<usize>().swap(at);
+
+    // One block of names, one sorted table
+    usize nameBytes = 0, count = 0;
+    for (const Part& p : parts) nameBytes += p.names.size(), count += p.recs.size();
+    if (nameBytes > kU32Max) {
+        log::error("ZIP: the names of {} take over 4 GB", path_);
+        return false;
     }
+    index_.names_.reserve(nameBytes);
+    std::vector<ZipIndex::Rec>& recs = index_.recs_;
+    recs.reserve(count);
+    std::vector<usize> bounds{0};
+    for (Part& p : parts) {
+        const u32 base = static_cast<u32>(index_.names_.size());
+        for (ZipIndex::Rec& r : p.recs) r.nameAt += base;
+        index_.names_.insert(index_.names_.end(), p.names.begin(), p.names.end());
+        recs.insert(recs.end(), p.recs.begin(), p.recs.end());
+        bounds.push_back(recs.size());
+        p = Part{};
+    }
+    const auto less = [this](const ZipIndex::Rec& a, const ZipIndex::Rec& b) {
+        const int c = index_.name(a).compare(index_.name(b));
+        return c != 0 ? c < 0 : a.rank < b.rank;
+    };
+    using Diff = std::vector<ZipIndex::Rec>::difference_type;
+    for (usize step = 1; step < nParts; step *= 2)  // neighbouring sorted runs merged in pairs, the pairs side by side
+        runParts((nParts + 2 * step - 1) / (2 * step), [&](usize i) {
+            const usize a = i * 2 * step, m = std::min(a + step, nParts), b = std::min(a + 2 * step, nParts);
+            if (m < b)
+                std::inplace_merge(recs.begin() + static_cast<Diff>(bounds[a]), recs.begin() + static_cast<Diff>(bounds[m]),
+                                   recs.begin() + static_cast<Diff>(bounds[b]), less);
+        });
+    // of equal names the last (highest rank) stays
+    usize out = 0;
+    for (usize i = 0; i < recs.size(); ++i) {
+        if (i + 1 < recs.size() && index_.name(recs[i]) == index_.name(recs[i + 1])) continue;
+        recs[out++] = recs[i];
+    }
+    recs.resize(out);
     return true;
 }
 
-bool ZipArchive::contains(const std::string& vpath) const { return find(vpath) != nullptr; }
+usize ZipIndex::lowerBound(std::string_view n) const {
+    const auto it = std::lower_bound(recs_.begin(), recs_.end(), n,
+                                     [this](const Rec& r, std::string_view v) { return name(r) < v; });
+    return static_cast<usize>(it - recs_.begin());
+}
 
-const ZipEntry* ZipArchive::find(const std::string& vpath) const {
-    auto it = entries_.find(GrfArchive::normalize(vpath));
-    return it == entries_.end() ? nullptr : &it->second;
+const ZipIndex::Rec* ZipIndex::find(std::string_view n) const {
+    const usize i = lowerBound(n);
+    return i < recs_.size() && name(recs_[i]) == n ? &recs_[i] : nullptr;
+}
+
+bool ZipArchive::contains(const std::string& vpath) const {
+    return index_.find(GrfArchive::normalize(vpath)) != nullptr;
+}
+
+std::optional<ZipEntry> ZipArchive::find(const std::string& vpath) const {
+    std::string norm = GrfArchive::normalize(vpath);
+    const ZipIndex::Rec* r = index_.find(norm);
+    if (r == nullptr) return std::nullopt;
+    ZipEntry e;
+    e.name = std::move(norm);
+    e.method = r->method;
+    e.compressed = r->compressed;
+    e.uncompressed = r->uncompressed;
+    e.localHeaderOffset = r->localHeaderOffset;
+    return e;
 }
 
 std::optional<std::vector<u8>> ZipArchive::read(const std::string& vpath) {
-    const ZipEntry* ent = find(vpath);
-    if (ent == nullptr || (!pf_.isOpen() && !stream_.is_open())) return std::nullopt;
+    const std::optional<ZipEntry> ent = find(vpath);
+    if (!ent || (!pf_.isOpen() && !stream_.is_open())) return std::nullopt;
     if (ent->method != 0 && ent->method != 8) {
         log::error("ZIP: {} unsupported compression method {}", ent->name, ent->method);
         return std::nullopt;

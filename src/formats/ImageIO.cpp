@@ -205,6 +205,125 @@ Image normalFromLuminance(const Image& diffuse, float strength) {
     return out;
 }
 
+namespace {
+// Mean over (2r+1)^2, the edge repeated.
+std::vector<float> boxBlur(const std::vector<float>& src, i32 w, i32 h, i32 r) {
+    std::vector<float> rows(src.size()), out(src.size());
+    const float k = 1.0f / static_cast<float>(2 * r + 1);
+    const auto at = [w](i32 x, i32 y) { return static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x); };
+    for (i32 y = 0; y < h; ++y) {
+        double sum = 0.0;
+        for (i32 x = -r; x <= r; ++x) sum += src[at(std::clamp(x, 0, w - 1), y)];
+        for (i32 x = 0; x < w; ++x) {
+            rows[at(x, y)] = static_cast<float>(sum) * k;
+            sum += static_cast<double>(src[at(std::min(x + r + 1, w - 1), y)]) - src[at(std::max(x - r, 0), y)];
+        }
+    }
+    std::vector<double> sums(static_cast<usize>(w), 0.0);  // all columns at once: a column at a time misses the cache
+    for (i32 y = -r; y <= r; ++y)
+        for (i32 x = 0; x < w; ++x) sums[static_cast<usize>(x)] += rows[at(x, std::clamp(y, 0, h - 1))];
+    for (i32 y = 0; y < h; ++y) {
+        const i32 in = std::min(y + r + 1, h - 1), gone = std::max(y - r, 0);
+        for (i32 x = 0; x < w; ++x) {
+            double& sum = sums[static_cast<usize>(x)];
+            out[at(x, y)] = static_cast<float>(sum) * k;
+            sum += static_cast<double>(rows[at(x, in)]) - rows[at(x, gone)];
+        }
+    }
+    return out;
+}
+
+// The largest (sign 1) or smallest (sign -1) value within r along both axes.
+std::vector<float> widen(const std::vector<float>& src, i32 w, i32 h, i32 r, float sign) {
+    std::vector<float> rows(src.size()), out(src.size());
+    const auto at = [w](i32 x, i32 y) { return static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x); };
+    for (i32 y = 0; y < h; ++y)
+        for (i32 x = 0; x < w; ++x) {
+            float m = -1.0e9f;
+            for (i32 i = std::max(0, x - r); i <= std::min(w - 1, x + r); ++i) m = std::max(m, sign * src[at(i, y)]);
+            rows[at(x, y)] = m;
+        }
+    for (i32 y = 0; y < h; ++y) {
+        const auto first = out.begin() + static_cast<std::ptrdiff_t>(at(0, y));
+        std::fill(first, first + w, -1.0e9f);
+        for (i32 j = std::max(0, y - r); j <= std::min(h - 1, y + r); ++j)
+            for (i32 x = 0; x < w; ++x) out[at(x, y)] = std::max(out[at(x, y)], rows[at(x, j)]);
+        for (i32 x = 0; x < w; ++x) out[at(x, y)] *= sign;
+    }
+    return out;
+}
+}  // namespace
+
+Image reliefMap(const Image& diffuse) {
+    prepstat::Timer pt(prepstat::Relief);
+    Image out;
+    if (!diffuse.valid()) return out;
+    // brightness, averaged down to kReliefDim; the cut-out texels (keyed to black) take no part
+    u32 f = 1;
+    while (diffuse.width / f > kReliefDim || diffuse.height / f > kReliefDim) f *= 2;
+    const u32 uw = std::max(1u, diffuse.width / f), uh = std::max(1u, diffuse.height / f);
+    const i32 w = static_cast<i32>(uw), h = static_cast<i32>(uh);
+    const usize n = static_cast<usize>(uw) * uh;
+    std::vector<float> lum(n);
+    double total = 0.0;
+    usize solid = 0;
+    for (u32 y = 0; y < uh; ++y)
+        for (u32 x = 0; x < uw; ++x) {
+            float sum = 0.0f;
+            u32 cnt = 0;
+            for (u32 j = y * f; j < std::min((y + 1) * f, diffuse.height); ++j)
+                for (u32 i = x * f; i < std::min((x + 1) * f, diffuse.width); ++i) {
+                    const u8* p = &diffuse.rgba[(static_cast<usize>(j) * diffuse.width + i) * 4];
+                    if (p[3] < 128) continue;
+                    sum += (0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]) / 255.0f;
+                    ++cnt;
+                }
+            lum[static_cast<usize>(y) * uw + x] = cnt ? sum / static_cast<float>(cnt) : -1.0f;
+            if (cnt) total += sum / static_cast<float>(cnt), ++solid;
+        }
+    const float mean = solid ? static_cast<float>(total / static_cast<double>(solid)) : 0.0f;
+    for (float& v : lum)
+        if (v < 0.0f) v = mean;
+
+    const i32 side = std::max(w, h), fine = std::max(1, side / 512), seamR = std::max(2, side / 64);
+    const std::vector<float> soft = boxBlur(boxBlur(lum, w, h, fine), w, h, fine);         // no speckle
+    const std::vector<float> filled = widen(widen(soft, w, h, seamR, 1.0f), w, h, seamR, -1.0f);  // dark lines closed
+    const std::vector<float> around = boxBlur(soft, w, h, std::max(2, side / 32));
+    std::vector<float> height(n);
+    for (usize i = 0; i < n; ++i) {
+        float seam = std::clamp(((filled[i] - soft[i]) / (filled[i] + 0.12f) - 0.06f) / 0.34f, 0.0f, 1.0f);
+        seam = seam * seam * (3.0f - 2.0f * seam);
+        const float body = std::clamp((soft[i] - around[i]) / (around[i] + 0.12f), -0.5f, 0.5f);
+        height[i] = std::clamp(0.72f - 0.62f * seam + 0.35f * body, 0.0f, 1.0f);
+    }
+    height = boxBlur(height, w, h, fine);
+
+    out.width = uw;
+    out.height = uh;
+    out.rgba.resize(n * 4);
+    // a small texture's texel covers more of the surface: the same step in height is a gentler slope there
+    const float slope = 2.4f * std::clamp(static_cast<float>(side) / static_cast<float>(kReliefDim), 0.5f, 1.0f);
+    const auto at = [&](i32 x, i32 y) {
+        return height[static_cast<usize>(std::clamp(y, 0, h - 1)) * uw + static_cast<usize>(std::clamp(x, 0, w - 1))];
+    };
+    const auto pack = [](float v) { return static_cast<u8>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    for (i32 y = 0; y < h; ++y)
+        for (i32 x = 0; x < w; ++x) {
+            const float gx = (at(x + 1, y - 1) + 2.0f * at(x + 1, y) + at(x + 1, y + 1)) -
+                             (at(x - 1, y - 1) + 2.0f * at(x - 1, y) + at(x - 1, y + 1));
+            const float gy = (at(x - 1, y + 1) + 2.0f * at(x, y + 1) + at(x + 1, y + 1)) -
+                             (at(x - 1, y - 1) + 2.0f * at(x, y - 1) + at(x + 1, y - 1));
+            const float nx = -gx * slope, ny = -gy * slope;
+            const float inv = 1.0f / std::sqrt(nx * nx + ny * ny + 1.0f);
+            u8* q = &out.rgba[(static_cast<usize>(y) * uw + static_cast<usize>(x)) * 4];
+            q[0] = pack(nx * inv * 0.5f + 0.5f);
+            q[1] = pack(ny * inv * 0.5f + 0.5f);
+            q[2] = pack(inv * 0.5f + 0.5f);
+            q[3] = pack(at(x, y));
+        }
+    return out;
+}
+
 std::string normalMapPath(const std::string& diffusePath) {
     // Replace the extension after the last '.' (only if that '.' is in the final path segment) with
     // "_n.png"; if there is no extension, just append "_n.png".

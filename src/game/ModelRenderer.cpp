@@ -896,7 +896,7 @@ void ModelRenderer::buildNormals(Application& app) {
                     // derived from the diffuse's luminance: read back from the disk cache when made before, else made
                     // and compressed like the ground's (S. 17.12: these uploaded RGBA8, up to 89 MB a texture)
                     const bool cache = texcache::global().isOpen() && in[i].bytes.size() >= 4096;
-                    const u64 ckey = cache ? texcache::keyOf('n', in[i].bytes.data(), in[i].bytes.size(),
+                    const u64 ckey = cache ? texcache::keyOf('H', in[i].bytes.data(), in[i].bytes.size(),
                                                              static_cast<u64>(texMax) | (u64(g_texCompress.load()) << 33))
                                            : 0;
                     if (auto e = cache ? texcache::global().get(ckey) : std::nullopt; e && !e->chain.empty()) {
@@ -904,7 +904,7 @@ void ModelRenderer::buildNormals(Application& app) {
                         r.data = std::move(e->chain);
                     } else if (auto img = decodeImage(in[i].bytes); img && img->valid()) {
                         downscaleToMaxDim(*img, static_cast<u32>(texMax));  // same cap as the diffuse
-                        const Image gen = normalFromLuminance(*img, 3.0f);  // x2 base; scaled live by g_normalsFactor
+                        const Image gen = reliefMap(*img);  // scaled live by g_normalsFactor
                         if (gen.valid() && gen.width <= 0xffff && gen.height <= 0xffff) {
                             r.w = static_cast<u16>(gen.width);
                             r.h = static_cast<u16>(gen.height);

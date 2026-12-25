@@ -1,16 +1,16 @@
-// Surface depth (parallax occlusion mapping) and gloss for the ground and the models (S. 25.12), both read out of the
-// colour texture itself: bright = high, dark seams = deep -- what the relief (normal) maps are made from too. No other
-// texture is needed. Included by fs_ground.sc and fs_model.sc after s_tex; HAS_RELIEF is 0 where the profile has no
-// texture2DGrad (GLSL 120) and the surface stays flat there.
+// Surface depth (parallax occlusion mapping) and gloss for the ground and the models (S. 25.12), the depth read
+// out of the relief map (s_nrm: rgb = normal, a = height, made from the colour texture by reliefMap in ImageIO.cpp), the
+// gloss out of the colours. Included by fs_ground.sc and fs_model.sc after s_tex and s_nrm; HAS_RELIEF is 0 where the
+// profile has no texture2DGrad (GLSL 120) and the surface stays flat there.
 #if BGFX_SHADER_LANGUAGE_GLSL && BGFX_SHADER_LANGUAGE_GLSL < 130
 #	define HAS_RELIEF 0
 #else
 #	define HAS_RELIEF 1
 
-float reliefLum(vec2 _uv, float _len)
+float reliefHeight(vec2 _uv, float _len)
 {
     // the same mip whatever the angle: `_len` = the size of a pixel in the texture
-    return dot(texture2DGrad(s_tex, _uv, vec2(_len, 0.0), vec2(0.0, _len)).rgb, vec3(0.299, 0.587, 0.114));
+    return texture2DGrad(s_nrm, _uv, vec2(_len, 0.0), vec2(0.0, _len)).a;
 }
 
 // The normal map's axes: along the picture's u and v as it lies on the surface. A tangent and its cross product do not
@@ -57,15 +57,15 @@ vec2 reliefShift(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, ve
     if (slide < 1.0)
         return vec2(0.0, 0.0);  // too far away to be seen
     float len = max(pix * 1.5, 0.004);  // finer than this is paint, not relief
-    float mean = reliefLum(_uv, 0.25);
+    float mean = reliefHeight(_uv, 0.25);  // a hand-made map without a height (a = 1 all over) stays flat
     float stepH = 1.0 / clamp(ceil(slide), 3.0, 12.0);  // no step finer than a pixel (S.'s log 25.12: 12 always cost 3-4 ms)
     float ray = 1.0, t = 0.0;
-    float h = clamp(0.5 + (reliefLum(_uv - full * 0.5, len) - mean) * 1.6, 0.0, 1.0);
+    float h = clamp(0.5 + reliefHeight(_uv - full * 0.5, len) - mean, 0.0, 1.0);
     for (int i = 0; i < 12; ++i)
     {
         float prevRay = ray, prevH = h;
         ray -= stepH;
-        h = clamp(0.5 + (reliefLum(_uv + full * (0.5 - ray), len) - mean) * 1.6, 0.0, 1.0);
+        h = clamp(0.5 + reliefHeight(_uv + full * (0.5 - ray), len) - mean, 0.0, 1.0);
         if (h >= ray)
         {
             // between the last two steps, where the ray meets the line through both heights

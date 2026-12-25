@@ -142,3 +142,44 @@ TEST_CASE(imageio_alpha_cutout_keeps_a_few_magenta_pixels) {
     CHECK_EQ(keyAndDespillMagenta(im), 0u);
     CHECK_EQ(im.rgba[(static_cast<usize>(30) * 64 + 12) * 4 + 3], 255);
 }
+
+TEST_CASE(imageio_relief_map_seams_deep_specks_flat) {
+    // 1024 x 1024: stones of 128 with dark seams of 12 between them, and single dark specks on the stones
+    Image img;
+    img.width = img.height = 1024;
+    img.rgba.assign(static_cast<usize>(1024) * 1024 * 4, 255);
+    for (u32 y = 0; y < 1024; ++y)
+        for (u32 x = 0; x < 1024; ++x) {
+            const bool seam = x % 128 < 12 || y % 128 < 12;
+            const bool speck = x % 16 == 0 && y % 16 == 0;
+            u8* p = &img.rgba[(static_cast<usize>(y) * 1024 + x) * 4];
+            p[0] = p[1] = p[2] = static_cast<u8>(seam ? 50 : (speck ? 90 : 180));
+        }
+    const Image r = reliefMap(img);
+    CHECK(r.valid());
+    CHECK_EQ(r.width, kReliefDim);
+    CHECK_EQ(r.height, kReliefDim);
+    const auto px = [&](u32 x, u32 y) { return &r.rgba[(static_cast<usize>(y) * r.width + x) * 4]; };
+    const u8* seam = px(64 * 3 + 3, 64 * 3 + 35);
+    const u8* top = px(64 * 3 + 35, 64 * 3 + 35);
+    CHECK(seam[3] < 60);
+    CHECK(top[3] > 160);
+    CHECK(top[2] > 245);  // the stone's top is level, specks and all
+    // the sides lean away from the stone: left of it to -x, right of it to +x
+    CHECK(px(64 * 3 + 6, 64 * 3 + 35)[0] < 100);
+    CHECK(px(64 * 4 - 1, 64 * 3 + 35)[0] > 155);
+    CHECK(!reliefMap(Image{}).valid());
+
+    // one colour: level everywhere; tiny and odd sizes pass
+    for (u32 side : {1u, 3u, 64u}) {
+        Image even;
+        even.width = side;
+        even.height = side == 3u ? 5u : side;
+        even.rgba.assign(static_cast<usize>(even.width) * even.height * 4, 200);
+        const Image e = reliefMap(even);
+        CHECK(e.valid());
+        CHECK_EQ(e.width, even.width);
+        CHECK_EQ(e.height, even.height);
+        for (usize i = 0; i < e.rgba.size(); i += 4) CHECK(e.rgba[i + 2] == 255 && e.rgba[i + 3] == e.rgba[3]);
+    }
+}

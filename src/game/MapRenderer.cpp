@@ -646,8 +646,8 @@ std::vector<MapPrep::Tile> MapRenderer::buildReliefTiles(Vfs& vfs, const MapData
 }
 
 // One tile's relief map: the hand-authored _n bytes when there are any (kept RGBA8, like the models'), else
-// derived from the diffuse's own luminance (S.: "исходя из яркости пикселя сделать высоту нормали") -- subtle
-// strength, the dark seams of stone/brick become grooves without over-embossing painted detail -- and
+// derived from the diffuse by reliefMap (S.: "исходя из яркости пикселя сделать высоту нормали"): the dark seams of
+// stone / brick become grooves, painted detail is left out, the alpha keeps the height for the surface depth -- and
 // compressed like the ground tiles (S. 17.12: these were most of the RAM a standby map still held).
 MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Image* diffuse) {
     // converted before (S. 17.12 disk cache): the authored bytes, or the diffuse pixels it is derived from
@@ -660,7 +660,7 @@ MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Ima
         } else if (!authored && diffuse && diffuse->valid() &&
                    static_cast<usize>(diffuse->width) * diffuse->height >= kCacheMinTexels) {
             cache = true;
-            ckey = texcache::keyOf('r', diffuse->rgba.data(), diffuse->rgba.size(),
+            ckey = texcache::keyOf('h', diffuse->rgba.data(), diffuse->rgba.size(),
                                    diffuse->width | (u64(diffuse->height) << 16) | (u64(g_texCompress.load()) << 33));
         }
         if (cache)
@@ -675,7 +675,7 @@ MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Ima
             img = std::move(*d);
         }
     } else if (diffuse && diffuse->valid()) {
-        img = normalFromLuminance(*diffuse, 3.0f);  // x2 base; scaled live by g_normalsFactor
+        img = reliefMap(*diffuse);  // scaled live by g_normalsFactor
         derived = true;
     }
     if (img.valid()) {

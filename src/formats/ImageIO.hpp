@@ -46,6 +46,14 @@ std::string normalMapPath(const std::string& diffusePath);
 // (~1.5 = subtle, ~3 = pronounced). Returns an invalid Image for invalid input.
 Image normalFromLuminance(const Image& diffuse, float strength);
 
+// The relief of a ground / model texture (S. 25.12), worked out of its colours: rgb = the tangent-space normal, a = the
+// height it comes from (255 = highest), which the surface depth walks through. Dark lines narrower than a stone are deep
+// seams, what lies between them is a rounded top; speckle and painted shading, which plain brightness turned into
+// scratches and pits, are left out. At most kReliefDim a side: finer than that no relief is seen, and it takes less memory
+// than the full-size normal map did. Empty for an invalid image.
+constexpr u32 kReliefDim = 512;
+Image reliefMap(const Image& diffuse);
+
 // Texture size cap (Settings -> Video -> Texture Size; 512 on the Switch/L4T profile): halve the image
 // with a 2x2 box filter until neither side exceeds maxDim, like dropping the top mip levels. Colour is
 // averaged weighted by alpha, so a cut-out edge next to keyed (alpha 0) texels keeps its colour instead

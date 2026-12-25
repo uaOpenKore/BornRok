@@ -61,11 +61,12 @@ TEST_CASE(imageio_key_and_despill_magenta) {
 
 TEST_CASE(imageio_despill_leaves_solid_purple_alone) {
     // A solid purple region with NO neighbouring pure-magenta key must be 100% untouched (no key
-    // present at all -> the function returns early), so real purple/pink textures never get eaten.
+    // present at all), so real purple/pink textures never get eaten. Its green keeps it apart from the key: a strong
+    // magenta with little green (spill over 100) IS the key, squeezed by a texture pack's compression.
     Image im;
     im.width = 2;
     im.height = 1;
-    im.rgba = {128, 0, 128, 255, 128, 0, 128, 255};
+    im.rgba = {128, 70, 128, 255, 128, 70, 128, 255};
     CHECK_EQ(keyAndDespillMagenta(im), 0u);
     CHECK_EQ(im.rgba[0], 128);
     CHECK_EQ(im.rgba[2], 128);

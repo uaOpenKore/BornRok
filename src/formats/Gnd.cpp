@@ -42,6 +42,7 @@ std::optional<Gnd> Gnd::parse(const std::vector<u8>& bytes) {
             log::error("GND: implausible textures ({} x {})", texCount, texNameLen);
             return std::nullopt;
         }
+        if (static_cast<u64>(texCount) * texNameLen > r.remaining()) throw std::out_of_range("GND textures");
         gnd.textures_.reserve(texCount);
         for (u32 i = 0; i < texCount; ++i) gnd.textures_.push_back(r.read_cstring(texNameLen));
 
@@ -59,6 +60,8 @@ std::optional<Gnd> Gnd::parse(const std::vector<u8>& bytes) {
             }
             const u64 lmBytes =
                 static_cast<u64>(gnd.lightmapCount_) * gnd.lmW_ * gnd.lmH_ * 4;
+            // A damaged count must not become an allocation of gigabytes (bad_alloc ends the game).
+            if (lmBytes > r.remaining()) throw std::out_of_range("GND lightmaps");
             gnd.lightmap_.resize(static_cast<usize>(lmBytes));
             r.read_bytes(gnd.lightmap_.data(), static_cast<usize>(lmBytes));
         }
@@ -69,6 +72,7 @@ std::optional<Gnd> Gnd::parse(const std::vector<u8>& bytes) {
             log::error("GND: implausible surface count {}", surfaceCount);
             return std::nullopt;
         }
+        if (static_cast<u64>(surfaceCount) * 40 > r.remaining()) throw std::out_of_range("GND surfaces");
         gnd.surfaces_.reserve(surfaceCount);
         for (u32 i = 0; i < surfaceCount; ++i) {
             GndSurface s;

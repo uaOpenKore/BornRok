@@ -91,7 +91,7 @@ inline int64_t nowUs() {
 }
 // The time between the marks, this frame (game thread only): the hitch line names the longest parts of a long update
 // (S. 21.12: 20-30 ms updates with no asset loads, the cause not seen)
-inline constexpr int kSecMax = 64;
+inline constexpr int kSecMax = 128;
 inline const char* g_secName[kSecMax];
 inline int64_t g_secUs[kSecMax];
 inline int g_secN = 0;

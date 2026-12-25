@@ -18,11 +18,13 @@
 // the desktop/Android/Linux builds. First real compile happens on a Windows box (see
 // docs/xbox-uwp-build-km.md).
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "platform/FileSystem.hpp"
@@ -442,6 +444,10 @@ void Platform::shutdown() {
 }
 
 bool Platform::createWindow(const WindowConfig& cfg) { return window_.open(cfg); }
+
+void Platform::sleepNs(long long ns) {
+    if (ns > 0) std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
+}
 
 void Platform::keepAlive() {
     if (g.window) {

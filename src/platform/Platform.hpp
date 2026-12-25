@@ -26,6 +26,9 @@ public:
     // next pump() (S. 17.12: the loading screen must not freeze the window)
     void keepAlive();
 
+    // Sleep with the OS's finest timer (the frame cap)
+    static void sleepNs(long long ns);
+
     // Show/hide the OS mouse cursor (the in-game scene hides it to draw the RO cursor
     // sprite, and restores it on exit).
     void setCursorVisible(bool visible);

@@ -1362,6 +1362,20 @@ u64 s_texFrame = 0;
 double s_nowSec = 0.0;  // steady seconds at the last beginFrame
 std::unordered_map<std::string, u64> s_texRetryAt;
 constexpr u64 kTexRetryFrames = 30;   // ~1 s at the 30 fps cap
+// Sprite frames decoded + uploaded for their first draw, this game frame, microseconds. A crowd coming into view cost
+// 15-35 ms in one frame (logs of 21-22.12): past the budget a unit never drawn before waits for the next frame, whole.
+i64 s_firstDrawUs = 0;
+constexpr i64 kFirstDrawBudgetUs = 6000;
+struct FirstDrawTimer {
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    FirstDrawTimer() = default;
+    FirstDrawTimer(const FirstDrawTimer&) = delete;
+    FirstDrawTimer& operator=(const FirstDrawTimer&) = delete;
+    ~FirstDrawTimer() {
+        s_firstDrawUs +=
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+    }
+};
 constexpr u64 kTexMinIdleFrames = 90; // never release a frame drawn in the last ~3 s
 }  // namespace
 
@@ -1712,6 +1726,7 @@ u64 CharacterActor::evictIdleOlderThan(double idleSec, usize* count) {
 
 void CharacterActor::beginFrame() {
     ++s_texFrame;
+    s_firstDrawUs = 0;
     s_nowSec = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     // Swap in the xBR upscales the workers finished (a few per frame, so a crowd's batch spreads out).
     s_xbrPool.takeDone(s_xbrReady);
@@ -1825,6 +1840,10 @@ static void xbrUpscaleFrame(std::vector<u8>& rgba, int& w, int& h) {
     }
 }
 
+bool CharacterActor::frameCached(int part, int idx, bool indexed) const {
+    return s_frameTex.count(appearanceKey_ + (indexed ? "#i" : "#r") + std::to_string(part * 100000 + idx)) != 0;
+}
+
 Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
     const int key = part * 100000 + idx;  // pngOverride_ (per-actor) is still int-keyed
     const std::string skey = appearanceKey_ + (indexed ? "#i" : "#r") + std::to_string(key);
@@ -1839,6 +1858,7 @@ Texture& CharacterActor::frameTex(int part, int idx, bool indexed) {
         s_texRetryAt.erase(r);
     }
     prof::Scope ps(prof::FrameTex);  // hitch log: a frame decoded + uploaded on its first draw
+    FirstDrawTimer budget;
 
     Sprite* sp = (part >= 0 && part < kParts && spr_[part]) ? &*spr_[part] : nullptr;
     Texture t;
@@ -1917,6 +1937,7 @@ Texture& CharacterActor::frameNrmTex(int part, int idx, bool indexed) {
         s_texRetryAt.erase(r);
     }
 
+    FirstDrawTimer budget;
     // Rebuild the frame's RGBA exactly like frameTex (PNG override first, then the palette
     // expansion) and derive the normal map from its luminance (S.: sprite relief).
     Image src;
@@ -2589,6 +2610,12 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     // Each composed layer becomes a camera-facing quad on the actor's billboard
     // plane (feet at the world cell), sized in world units so perspective scales
     // it and the map depth-buffer occludes it. fs_sprite3d alpha-cuts + fades the sprite.
+    // (only while beginFrame runs every frame: other scenes have no frame clock to give a fresh budget)
+    if (!shown_ && s_firstDrawUs >= kFirstDrawBudgetUs &&
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - s_nowSec < 0.5)
+        for (const ComposedQuad& q : quads)
+            if (!frameCached(q.part, q.sprIndex, q.indexed)) return;  // the next frame, with a fresh budget
+    shown_ = true;
     for (usize qi = 0; qi < quads.size(); ++qi) {
         const ComposedQuad& q = quads[qi];
         Texture& t = frameTex(q.part, q.sprIndex, q.indexed);

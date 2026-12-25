@@ -74,6 +74,7 @@ public:
     // Read exactly `n` raw bytes.
     void read_bytes(void* dst, usize n) {
         ensure(n);
+        if (n == 0) return;  // an empty vector's data() may be null, which memcpy must not get
         std::memcpy(dst, data_ + pos_, n);
         pos_ += n;
     }

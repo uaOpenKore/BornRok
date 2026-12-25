@@ -22,6 +22,7 @@
 #  include <netdb.h>
 #  include <netinet/in.h>
 #  include <netinet/tcp.h>
+#  include <poll.h>
 #  include <sys/socket.h>
 #  include <sys/types.h>
 #  include <unistd.h>
@@ -189,6 +190,15 @@ Socket::State Socket::poll() {
         return state_;
     }
 
+#if !defined(_WIN32)
+    // Not select(): with 1024 files open (archives, caches) the descriptor no longer fits its fd_set.
+    pollfd pfd{static_cast<int>(fd_), POLLOUT, 0};
+    if (::poll(&pfd, 1, 0) <= 0) return state_;  // still pending (or transient error)
+    int err = 0;
+    socklen_t len = sizeof(err);
+    if (getsockopt(static_cast<int>(fd_), SOL_SOCKET, SO_ERROR, &err, &len) != 0) err = errno;
+    state_ = (err == 0 && !(pfd.revents & POLLNVAL)) ? State::Connected : State::Failed;
+#else
     fd_set wset, eset;
     FD_ZERO(&wset);
     FD_ZERO(&eset);
@@ -209,6 +219,7 @@ Socket::State Socket::poll() {
                    reinterpret_cast<char*>(&err), &len);
         state_ = (err == 0) ? State::Connected : State::Failed;
     }
+#endif
     return state_;
 }
 

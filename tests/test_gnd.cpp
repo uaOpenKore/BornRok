@@ -86,3 +86,23 @@ TEST_CASE(gnd_rejects_bad_signature) {
     b[0] = 'X';
     CHECK(!Gnd::parse(b).has_value());
 }
+
+// A damaged count must be refused, not turned into an allocation of gigabytes.
+TEST_CASE(gnd_refuses_counts_past_the_file) {
+    auto head = [](u32 textures) {
+        std::vector<u8> b{'G', 'R', 'G', 'N'};
+        pu8(b, 1); pu8(b, 7);
+        pu32(b, 1); pu32(b, 1);
+        pf32(b, 10.0f);
+        pu32(b, textures);
+        pu32(b, 8);
+        return b;
+    };
+    std::vector<u8> lm = head(0);
+    pi32(lm, 30000000); pi32(lm, 8); pi32(lm, 8); pi32(lm, 1);
+    CHECK(!Gnd::parse(lm).has_value());
+    std::vector<u8> sf = head(0);
+    pi32(sf, 0); pi32(sf, 8); pi32(sf, 8); pi32(sf, 1);
+    pu32(sf, 19000000);
+    CHECK(!Gnd::parse(sf).has_value());
+}

@@ -281,9 +281,12 @@ public:
     // the wheels only while walking). By default a non-player sprite loops its idle in place (poring
     // bounce / falcon flap); set this so its Idle holds frame 0 instead. Walk still animates. (S.)
     void setHoldIdle(bool on) { holdIdle_ = on; }
+    // This one takes the place of `old` on screen (a new look): it is not held back as a unit that just came in
+    void takesPlaceOf(const CharacterActor& old) { shown_ = old.shown_; }
 
 private:
     Texture& frameTex(int part, int idx, bool indexed);
+    bool frameCached(int part, int idx, bool indexed) const;  // its texture is there already
     // Per-frame normal map generated from the frame's own luminance (bump-from-diffuse); used
     // by the lit-sprite path. Cached like frameTex; returns failedTex_ (invalid) on failure.
     Texture& frameNrmTex(int part, int idx, bool indexed);
@@ -332,6 +335,7 @@ private:
     std::shared_ptr<Sprite> spr_[kParts];
     std::shared_ptr<Action> act_[kParts];
     std::shared_ptr<Imf> imf_;   // optional data/imf/<job>_<sex>.imf: per-frame body layer/attach adj
+    bool shown_ = false;  // drawn in the world at least once: never held back again (see kFirstDrawBudgetUs)
     std::string appearanceKey_;                   // identity string (all pixel-affecting load params) -> shared-cache prefix
     std::shared_ptr<AsyncReq> pending_;  // a loadActorAsync on the background loader (see ready())
     void pollAsync();

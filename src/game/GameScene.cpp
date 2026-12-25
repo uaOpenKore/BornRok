@@ -4956,16 +4956,6 @@ void GameScene::fireAilmentOnset(Application& app, const Vec3& at, u16 o1o, u16 
     if (fresh & 0x0010) playWorldSfx(app, "_blind.wav", at);    // BLIND
 }
 
-namespace {
-// The server's MVPs (mob_db MEXP > 0), tools/gen_mvp_ids.py
-bool isMvpClass(u16 cls) {
-    static const u16 kIds[] = {
-#include "game/MvpIds.inc"
-    };
-    return std::binary_search(std::begin(kIds), std::end(kIds), cls);
-}
-}  // namespace
-
 void GameScene::upsertActor(Application& app, const net::ActorEntry& e) {
     MapActor& a = actors_[e.gid];
     const bool isNew = !a.spriteTried;
@@ -5130,7 +5120,9 @@ void GameScene::loadPcLook(Application& app, u32 gid, MapActor& a, bool riding) 
     j.clothColor = e.clothesColor;
     j.key = CharacterActor::lookKey(j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
                                     j.clothColor);
-    if (CharacterActor::lookCached(j.key)) {  // composed before: instant
+    // One lock over the check and the load: a worker taking the caches in between would hold this frame up
+    std::unique_lock<std::recursive_mutex> caches(CharacterActor::cacheMutex(), std::try_to_lock);
+    if (caches.owns_lock() && CharacterActor::lookCached(j.key)) {  // composed before: instant
         a.sprite.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
                       j.clothColor);
         a.lookPending.clear();
@@ -5150,7 +5142,9 @@ void GameScene::reloadPlayerLook(Application& app) {
     j.shield = s.charShield, j.hairColor = s.charHairColor, j.clothColor = s.charClothColor;
     j.key = CharacterActor::lookKey(j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
                                     j.clothColor);
-    if (CharacterActor::lookCached(j.key)) {  // composed before: instant
+    // One lock over the check and the load: a worker taking the caches in between would hold this frame up
+    std::unique_lock<std::recursive_mutex> caches(CharacterActor::cacheMutex(), std::try_to_lock);
+    if (caches.owns_lock() && CharacterActor::lookCached(j.key)) {  // composed before: instant
         player_.load(app.vfs(), j.cls, j.sex, j.hair, j.hb, j.hm, j.ht, j.riding, j.weapon, j.shield, j.hairColor,
                      j.clothColor);
         playerLookPending_.clear();
@@ -5169,11 +5163,15 @@ void GameScene::pumpPcLooks(Application& app) {
         auto it = actors_.find(d.job.gid);
         if (d.job.gid == app.session().accountId) {
             if (playerLookPending_ == d.job.key) {
-                if (d.actor.ready()) player_ = std::move(d.actor);  // else the old one stays
+                if (d.actor.ready()) {  // else the old one stays
+                    d.actor.takesPlaceOf(player_);
+                    player_ = std::move(d.actor);
+                }
                 playerLookPending_.clear();
             }
         } else if (it != actors_.end() && it->second.lookPending == d.job.key) {
             MapActor& a = it->second;
+            d.actor.takesPlaceOf(a.sprite);
             a.sprite = std::move(d.actor);
             a.lookPending.clear();
             a.spriteTried = a.sprite.ready();
@@ -10830,10 +10828,13 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         std::swap(renderer_, *readyMap);
         renderer_.loadExtras(app);  // the water and grass it was waiting for (S. 20.12): both now (one each call)
         renderer_.loadExtras(app);
+        prof::done("warp: water+grass");
         renderer_.startTextureUpgrade(app.vfs());  // a neighbour prepared at half size: its full textures back
+        prof::done("warp: texture upgrade");
         // the lazy x2 (S. 20.12): the new current map's textures up to the location's priority, the map left down
         // to the neighbours' one
         renderer_.startUpscale(app.vfs(), upscale::kPrioMap);
+        prof::done("warp: x2 queue");
         // the map left: its x2 goes on only while he is near it (pumpNeighbourUpscale, S. 21.12)
         if (!left.empty() && readyMap->upscaling()) readyMap->stopUpscale();
         for (StandbyMap& sm : standby_) sm.gap = -1.0f, sm.receding = false;  // measured afresh from the new map
@@ -10846,6 +10847,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
         log::info("[seamless] '{}' -> '{}' without a loading screen ('{}' kept in standby)", left, base, left);
         touchingNew.insert(left);
         trimStandby(app, srvTo, &touchingNew);
+        prof::done("warp: free maps");
     } else if (!sameMap) {
         if (app.warpPrefetch()) {
             log::info("[seamless] '{}' was not prepared: loading screen", base);
@@ -10888,6 +10890,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     updateMapBgm(app);     // switch BGM to the new map's track (no-op if it's the same theme)
     applySkyColor(app);    // per-map sky on warp too (light outdoors, dark in dungeons)
     actors_.clear();
+    prof::done("warp: map objects");
     pcLookQueue_.clear();  // their looks: not wanted any more (one loading still finishes, then is dropped)
     if (!playerLookPending_.empty()) {  // ours still is
         playerLookPending_.clear();
@@ -15527,6 +15530,9 @@ void GameScene::loadMinimap(Application& app) {
             if (auto bytes = vfs->readPreferPng(path))  // hi-res .png over .bmp (S.)
                 if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
                     applyMagentaKey(*dec);
+                    // Drawn 180 points wide: a 4K pack's 2048x2048 one (16 MB copied twice on the game thread) froze a
+                    // frame for 21-28 ms a moment after every map entry (logs of 22.12).
+                    downscaleToMaxDim(*dec, 1024);
                     out = std::move(dec);
                 }
             return out;
@@ -15538,8 +15544,11 @@ void GameScene::loadMinimap(Application& app) {
     if (std::optional<Image> dec = minimapPending_.get()) {
         minimap_.w = static_cast<int>(dec->width);
         minimap_.h = static_cast<int>(dec->height);
-        minimap_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
-                            /*smooth=*/true, upscale::sourceId("minimap:" + minimapFor_));
+        if (std::max(dec->width, dec->height) >= 1024)  // more pixels than it is ever drawn with: no x2 of it
+            minimap_.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true);
+        else
+            minimap_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(),
+                                  /*smooth=*/true, upscale::sourceId("minimap:" + minimapFor_));
     }
 }
 
@@ -20412,6 +20421,7 @@ void GameScene::render(Application& app) {
     bool haveVp = false;
     Vec4 markerClip{0, 0, 0, -1};
     if (renderer_.ready()) {
+        prof::where("render: map");
         // Aim at the character's head, not its feet: playerPos_ is the ground cell,
         // so lift the look-at by ~one body height (the sprite is ~1 cell tall).
         constexpr float kHeadLookHeight = 1.8f;  // look at ~2x char height (S.: "вдвое выше чара")
@@ -20575,11 +20585,13 @@ void GameScene::render(Application& app) {
             }
         }
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
+        prof::where("render: neighbours");
         // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).
         drawNeighbours(app, view, proj, eye, fadeTarget);
         bool waterDrawn = false;
         vp = proj * view;
         haveVp = true;
+        prof::where("render: light + ground marks");
         // Volumetric light source (#117). S.: on outdoor maps use a POINT light source in view, NOT a
         // sky disc at infinity — the infinite sun projected above the top of the down-looking RO camera
         // and was never on screen. Anchor a warm point light to the player (screen centre) lifted up and
@@ -20689,6 +20701,7 @@ void GameScene::render(Application& app) {
             pass.right = {view.m[0], view.m[4], view.m[8]};
             pass.up = {view.m[1], view.m[5], view.m[9]};
             camUp_ = pass.up;  // cache for pickActor's click box (sized along the billboard up)
+            prof::where("render: 3d units");
             // Granny 3D models (#31/#71: flags/guardians/emperium/treasure) FIRST — before the actor
             // billboards, writing depth, so a char/NPC/mob billboard drawn afterwards depth-tests against
             // the model and is no longer covered by it (S.: "модели рисуются поверх спрайтов чаров/нпц").
@@ -20756,17 +20769,29 @@ void GameScene::render(Application& app) {
                 if (!lvl && hasCart) lvl = 1;
                 if (!lvl) return;
                 CharacterActor& cartSprite_ = cartSprites_[lvl];
-                if (cartSpriteState_[lvl] == 0) {  // load each level's 손수레<N> body once
+                // Each level's 손수레<N> body is loaded once, in the background: loadActor here waited for the sprite
+                // caches a player's look loading on a worker holds -- 70-560 ms freezes when the first cart of a level
+                // came into view (logs of 21-22.12).
+                if (cartSpriteState_[lvl] == 0 || cartSpriteState_[lvl] == 3) {
                     // The pushcart sprite is 손수레 ("handcart") in the effect folder -- NOT 수레
                     // (that lost the 손 prefix and never resolved). Verified in the GRF: the levelled
                     // carts are 손수레1..손수레8, with a bare 손수레 as the fallback. (S.)
                     const std::string cart = "\xbc\xd5\xbc\xf6\xb7\xb9";  // 손수레
-                    bool ok = cartSprite_.loadActor(app.vfs(), cart + std::to_string(lvl), -1);  // 손수레N
-                    if (!ok) ok = cartSprite_.loadActor(app.vfs(), cart, -1);  // fall back to base 손수레
-                    cartSprite_.setHoldIdle(true);  // wheels spin only while WALKING, static at rest (S.)
-                    cartSpriteState_[lvl] = ok ? 1 : 2;
-                    log::info("cart: option={:#x} level={} -> sprite {}", option, lvl,
-                              ok ? "loaded" : "MISSING");
+                    if (cartSpriteState_[lvl] == 0) {
+                        cartSpriteState_[lvl] = 3;
+                        cartSprite_.loadActorAsync(app.vfs(), cart + std::to_string(lvl), -1);  // 손수레N
+                    }
+                    bool ok = cartSprite_.ready();
+                    if (!ok && !cartSprite_.loading() && !cartBaseTried_[lvl]) {
+                        cartBaseTried_[lvl] = true;
+                        cartSprite_.loadActorAsync(app.vfs(), cart, -1);  // fall back to base 손수레
+                        ok = cartSprite_.ready();
+                    }
+                    if (ok || !cartSprite_.loading()) {
+                        cartSprite_.setHoldIdle(true);  // wheels spin only while WALKING, static at rest (S.)
+                        cartSpriteState_[lvl] = ok ? 1 : 2;
+                        log::info("cart: option={:#x} level={} -> sprite {}", option, lvl, ok ? "loaded" : "MISSING");
+                    }
                 }
                 if (cartSprite_.ready()) {
                     cartSprite_.setFrameInterp(app.animInterp());
@@ -20840,6 +20865,7 @@ void GameScene::render(Application& app) {
                 return faceDir(worldOct < 0 ? 0 : static_cast<u8>(worldOct));
             };
             const bool fxInterp = app.fxInterp();  // effect frame interpolation (S.)
+            prof::where("render: ground effects");
             // Ground skill units (Fire Wall / Sanctuary / Pneuma / Quagmire / ...): loop the skill's
             // ground .str at the cell for the unit's lifetime. unitId -> skillId -> skillFxDef .str;
             // units without a mapped ground effect (traps/songs) draw nothing yet (need sprites).
@@ -21449,6 +21475,7 @@ void GameScene::render(Application& app) {
                     e->render(pass, fx.pos, dur > 0.0 ? std::fmod(time_ + fx.phase * dur, dur) : time_);
                 }
             }
+            prof::where("render: units");
             // Flat ground shadows under every character, drawn before the billboards so
             // the sprites stand on top. Skipped for warp/effect sprites and for dead or
             // sitting units (RO hides the shadow then).
@@ -23695,6 +23722,7 @@ void GameScene::render(Application& app) {
     layerModalUp_ = dropDialogOpen_ || vendAddOpen_ || phase_ == Phase::Failed || menuOpen_ || cardOpen_ ||
                     emblemPickerOpen_ || homunRenameOpen_ || identifyOpen_ || slotOpen_ || warpOpen_ || whisperSelectOpen_;
 
+    prof::where("render: cutin");
     // A portrait for the NPC talking when its script shows none (S. 21.12 «делай портреты, хоть какие-нибудь, веселее
     // будет»): by its sprite -- the Kafras and the city soldiers, then the sprites whose scripts show one character
     // (the sprite -> portrait pairs the server's own cutin calls use most).
@@ -24020,6 +24048,7 @@ void GameScene::render(Application& app) {
         sb.setMultiply(false);
     }
 
+    prof::where("render: names + bars");
     // Player sprites are billboarded in the 3D pass above. Here we add 2D markers
     // for the units NOT billboarded (NPCs/monsters always; players too if the
     // billboard shader is missing), so nothing silently disappears.
@@ -24715,6 +24744,7 @@ void GameScene::render(Application& app) {
         }
     }
 
+    prof::where("render: hud");
     // Minimap (top-right) + BasicInfo panel (top-left). The dev HUD (map name + position +
     // status) flows just below the panel so the two never overlap; the panel height depends
     // on its Alt+V state (collapsed 22 / short 40 / full 150).
@@ -25018,6 +25048,7 @@ void GameScene::render(Application& app) {
         font.draw(sb, 16, 30.0f, 1.3f, ui::color::kTextDim, status_);
     }
 
+    prof::where("render: chat");
     // Chat: recent lines stacked above a bottom-left input box (in place of the old
     // Disconnect button — "Log out" now lives in the ESC menu). The box shows a hint
     // when unfocused; Enter focuses it, Enter again sends, Esc closes it.
@@ -25373,6 +25404,7 @@ void GameScene::render(Application& app) {
         escMenu_.open = false;
     }
 
+    prof::where("render: dialog + shops");
     // NPC dialog box (bottom of the screen): the script text plus a Next/Close button
     // or the menu options. Not shown while the death window is up.
     if (dialogOpen_ && !dead_) {
@@ -26570,6 +26602,7 @@ void GameScene::render(Application& app) {
             conn_.send(net::buildRestart(0));  // 0 = return to save point; the warp clears dead_
     }
 
+    prof::where("render: inventory windows");
     // Inventory: an on-screen "Items" button (bottom-right) toggles a grid window of the
     // carried items (icon + stack count, names from the item DB), like roBrowser's
     // inventory. No keyboard hotkey is wired yet (the platform input has no letter keys),
@@ -27737,6 +27770,7 @@ void GameScene::render(Application& app) {
         }
 
     }  // Close the HUD-windows gate (opened above as "!dead && !menu && !dialog && !shop") right
+    prof::where("render: other windows");
     // BEFORE the item-info popup, so RMB opens the description even inside an NPC shop (S.: "в
     // магазинах по ПКМ не открывается инфа итема" — the popup was set by the shop's RMB handler but
     // never drawn because the whole HUD block was suppressed in shop mode). The gate is reopened
@@ -31104,6 +31138,7 @@ void GameScene::render(Application& app) {
         }
     }
 
+    prof::where("render: cursor + dialogs");
     // Mouse cursor, drawn last so it sits on top of every panel: the RO cursors sprite,
     // its action chosen by what is under the pointer — attack over a monster, talk over
     // an NPC, otherwise the default arrow — animated. Only when the sprite loaded (else

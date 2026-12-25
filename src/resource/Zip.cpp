@@ -202,6 +202,10 @@ bool ZipArchive::parseCentralDirectory() {
     }
 
     // Read the whole central directory and walk its (variable-length) headers.
+    if (cdSize > static_cast<u64>(fileSize)) {  // damaged: not an allocation of that size (bad_alloc ends the game)
+        log::error("ZIP: implausible central directory size {} in {}", cdSize, path_);
+        return false;
+    }
     std::vector<u8> cd(static_cast<usize>(cdSize));
     stream_.seekg(static_cast<std::streamoff>(cdOffset));
     stream_.read(reinterpret_cast<char*>(cd.data()), static_cast<std::streamsize>(cdSize));
@@ -303,6 +307,11 @@ std::optional<std::vector<u8>> ZipArchive::read(const std::string& vpath) {
     // directory's, so read them here to find the true data start.
     // The local header + the data: one seek/read sequence under the archive's I/O lock (more than one thread
     // reads, see ioMu_); the inflate below runs outside it.
+    constexpr u64 kMaxAsset = 512ull * 1024 * 1024;  // as in Grf.cpp: a damaged size field
+    if (ent->compressed > kMaxAsset || ent->uncompressed > kMaxAsset) {
+        log::warn("ZIP: implausible entry size, skipping {} ({} -> {})", ent->name, ent->compressed, ent->uncompressed);
+        return std::nullopt;
+    }
     std::vector<u8> comp(static_cast<usize>(ent->compressed));
     if (pf_.isOpen()) {  // by offset, no lock: another thread's big read does not hold this one up
         u8 lh[30];

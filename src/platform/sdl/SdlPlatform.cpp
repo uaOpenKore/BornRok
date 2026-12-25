@@ -382,6 +382,10 @@ void Platform::keepAlive() {
     SDL_PumpEvents();  // the OS message loop runs; SDL keeps the events for pump()
 }
 
+void Platform::sleepNs(long long ns) {
+    if (ns > 0) SDL_DelayNS(static_cast<Uint64>(ns));
+}
+
 bool Platform::pump(InputState& state) {
     // Clear the per-frame fields; mouse position and button-held state persist.
     state.escape = state.resized = false;

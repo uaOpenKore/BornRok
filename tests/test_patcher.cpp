@@ -129,14 +129,13 @@ TEST_CASE(manifest_server_fallback_url) {
 }
 
 TEST_CASE(content_quality_defaults) {
-    // 4k tier.
-    CHECK(defaultQuality("windows-x64") == "4k");
-    CHECK(defaultQuality("linux-x64") == "4k");
-    CHECK(defaultQuality("macos-x64") == "4k");
-    CHECK(defaultQuality("macos-arm") == "4k");
-    CHECK(defaultQuality("xbox") == "4k");
-    CHECK(defaultQuality("ps5") == "4k");
-    // 1k tier (incl. the former 2k platforms and steamdeck/switch/mobile).
+    // 1k is the default everywhere (S. 2026-07-28); 2k / 4k are opted into in Settings.
+    CHECK(defaultQuality("windows-x64") == "1k");
+    CHECK(defaultQuality("linux-x64") == "1k");
+    CHECK(defaultQuality("macos-x64") == "1k");
+    CHECK(defaultQuality("macos-arm") == "1k");
+    CHECK(defaultQuality("xbox") == "1k");
+    CHECK(defaultQuality("ps5") == "1k");
     CHECK(defaultQuality("windows-arm") == "1k");
     CHECK(defaultQuality("linux-arm") == "1k");
     CHECK(defaultQuality("android-x64") == "1k");
@@ -165,7 +164,7 @@ TEST_CASE(content_quality_bundled) {
 TEST_CASE(content_quality_resolve) {
     CHECK(resolveQuality("4k", "linux-arm") == "4k");  // explicit config wins over the 1k default
     CHECK(resolveQuality("1k", "windows-x64") == "1k");
-    CHECK(resolveQuality("", "windows-x64") == "4k");  // empty -> platform default
+    CHECK(resolveQuality("", "windows-x64") == "1k");  // empty -> platform default
     CHECK(resolveQuality("2k", "windows-x64") == "1k");  // no 2k textures any more -> 1k
     CHECK(resolveQuality("2k", "windows-x64", true) == "2k");  // sprites: 1k or 2k
     CHECK(resolveQuality("4k", "windows-x64", true) == "2k");  // no 4k sprites -> 2k

@@ -475,7 +475,8 @@ private:
     // cart level -- with a few autotrade shops of mixed levels on screen that was several loads a frame
     // (S. 2026-11-23: low fps in Prontera; 8,498 'cart: ... sprite loaded' lines in one log).
     std::array<CharacterActor, 6> cartSprites_;
-    std::array<u8, 6> cartSpriteState_{};  // per level: 0 = not tried, 1 = loaded, 2 = missing
+    std::array<u8, 6> cartSpriteState_{};  // per level: 0 = not tried, 1 = loaded, 2 = missing, 3 = loading
+    std::array<bool, 6> cartBaseTried_{};  // the plain cart sprite asked for (the level's own one is missing)
     CharacterActor arrow_;         // flying-arrow projectile sprite (data/sprite/npc/skel_archer_arrow)
     bool arrowLoaded_ = false;     // lazy-load guard for the arrow sprite
     CharacterActor boomerang_;     // CR_SHIELDBOOMERANG (251) flying shield (data/sprite/아이템/cr_shieldboomerang)

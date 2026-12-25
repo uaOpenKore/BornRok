@@ -30,6 +30,7 @@
 #include "core/SysMem.hpp"
 #include "formats/Webp.hpp"
 #include "core/time/Clock.hpp"
+#include "core/time/FramePacer.hpp"
 #include "game/BootScene.hpp"
 #include "game/CharacterActor.hpp"
 #include "game/LoginScene.hpp"
@@ -406,6 +407,7 @@ int Application::run(const AppConfig& cfg) {
             if (t.joinable()) t.join();
         }
     } stallJoin{stallStop, stallWatch};
+    FramePacer pacer;  // the fps cap
     while (platform_.pump(input_)) {
         const auto frameStart = std::chrono::steady_clock::now();
         prof::g_frameStartUs.store(prof::nowUs(), std::memory_order_relaxed);
@@ -611,8 +613,8 @@ int Application::run(const AppConfig& cfg) {
                             gpu += gpu.empty() ? "no x2 tile" : ", no x2 tile";
                         }
                     }
-                    // the longest parts between the marks (the update's sections), when the update itself was long
-                    if (ms(tUpd, tRender) >= 10.0) {
+                    // the longest parts between the marks (the sections of the update and the render), when either was long
+                    if (std::max(ms(tUpd, tRender), ms(tRender, tPresent)) >= 10.0) {
                         int idx[prof::kSecMax];
                         const int n = prof::g_secN;
                         for (int i = 0; i < n; ++i) idx[i] = i;
@@ -753,12 +755,10 @@ int Application::run(const AppConfig& cfg) {
         // minimized window is held at 10 fps (game logic and the network keep running) so it stops
         // taking a core from whatever the player switched to - or from the game server on the same box.
         const int fpsCap = input_.minimized ? (fpsLimit_ > 0 ? std::min(fpsLimit_, 10) : 10) : fpsLimit_;
-        if (fpsCap > 0) {
-            const auto target = std::chrono::duration<double>(1.0 / fpsCap);
-            const auto spent = std::chrono::steady_clock::now() - frameStart;
-            if (spent < target)
-                std::this_thread::sleep_for(target - spent);
-        }
+        const i64 pause = pacer.wait(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                         std::chrono::steady_clock::now().time_since_epoch()).count(),
+                                     fpsCap > 0 ? 1000000000ll / fpsCap : 0);
+        if (pause > 0) Platform::sleepNs(pause);
     }
     log::info("exiting");
 

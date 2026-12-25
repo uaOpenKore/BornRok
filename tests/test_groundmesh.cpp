@@ -62,12 +62,14 @@ TEST_CASE(groundmesh_builds_top_quad) {
     if (!gnd) return;
 
     GroundMesh mesh = GroundMesh::build(*gnd);
-    CHECK_EQ(mesh.vertices.size(), static_cast<usize>(4));
-    CHECK_EQ(mesh.indices.size(), static_cast<usize>(6));
+    // the top quad, then the walls down from the map's four edges (S. 16.12)
+    CHECK(mesh.vertices.size() >= 4 + 4 * 4);
+    CHECK_EQ(mesh.vertices.size() % 4, static_cast<usize>(0));
+    CHECK_EQ(mesh.indices.size(), mesh.vertices.size() / 4 * 6);
     CHECK_EQ(mesh.batches.size(), static_cast<usize>(1));
     if (!mesh.batches.empty()) {
         CHECK_EQ(mesh.batches[0].textureId, 0);
-        CHECK_EQ(mesh.batches[0].indexCount, 6u);
+        CHECK_EQ(mesh.batches[0].indexCount, static_cast<u32>(mesh.indices.size()));
     }
     // corners of the cell (kTile = 1), X mirrored (x -> W - x, W = 1): v0/v2 sit at
     // x = 1, v1/v3 at x = 0; Z is unchanged.
@@ -89,13 +91,11 @@ TEST_CASE(groundmesh_builds_top_quad) {
 
 TEST_CASE(groundmesh_empty_when_no_tiles) {
     auto bytes = makeGnd();
-    // flip the top-tile index (offset: it is the 3rd-from-last i32 in the cube)
-    // easier: parse, then build from a GND whose cube has no surfaces -> via a
-    // separate tiny check: an out-of-range tile index yields no quad.
+    for (usize k = 0; k < 4; ++k) bytes[bytes.size() - 12 + k] = 0xff;  // the cube's tileUp = -1
     auto gnd = Gnd::parse(bytes);
     CHECK(gnd.has_value());
     if (!gnd) return;
-    // sanity: the normal case produced geometry; covered above.
     GroundMesh mesh = GroundMesh::build(*gnd);
-    CHECK(mesh.vertices.size() == 4);
+    CHECK(mesh.vertices.empty());
+    CHECK(mesh.indices.empty());
 }

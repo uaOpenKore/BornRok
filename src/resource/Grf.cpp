@@ -138,6 +138,8 @@ void GrfArchive::close() {
 }
 
 bool GrfArchive::parseTable(u64 tableOffset, u32 fileCount, bool v300) {
+    stream_.seekg(0, std::ios::end);
+    const u64 fileEnd = static_cast<u64>(stream_.tellg());
     stream_.seekg(static_cast<std::streamoff>(kHeaderSize + tableOffset), std::ios::beg);
 
     // v0x300 prefixes the two size fields with 4 reserved (zero) bytes.
@@ -160,6 +162,12 @@ bool GrfArchive::parseTable(u64 tableOffset, u32 fileCount, bool v300) {
     const u32 compressedLen = sr.u32le();
     const u32 uncompressedLen = sr.u32le();
 
+    // A damaged archive must not become an allocation of gigabytes (bad_alloc ends the game); deflate packs at
+    // most 1032:1.
+    if (compressedLen > fileEnd || uncompressedLen > static_cast<u64>(compressedLen) * 1032 + 64) {
+        log::error("GRF: implausible file table sizes ({} -> {}) in {}", compressedLen, uncompressedLen, path_);
+        return false;
+    }
     std::vector<u8> comp(compressedLen);
     stream_.read(reinterpret_cast<char*>(comp.data()), compressedLen);
     if (static_cast<u32>(stream_.gcount()) != compressedLen) {

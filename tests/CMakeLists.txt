@@ -56,6 +56,7 @@ add_executable(client_core_tests ${_tests_all}
   test_korefiles.cpp
   test_thread.cpp
   test_perf.cpp
+  test_framepacer.cpp
   test_bcencode.cpp
   test_kernels.cpp
 )

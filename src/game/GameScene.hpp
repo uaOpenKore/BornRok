@@ -1686,6 +1686,17 @@ private:
     // Reference (Ctrl+F, S. 2026-11-23 after uaRO HD's «Довідник»): monsters and items from the server's db,
     // drops with chances, where a monster lives, who drops an item (resource/EmbeddedReference.cpp).
     bool refOpen_ = false;
+    // Statistics (Ctrl+S, S. 26.12): what the game takes of the computer, gathered once a second while open
+    struct StatRow {
+        std::string label, value;
+        float fill = -1.0f;  // 0..1: a bar under it
+        int level = 1;       // 0 a heading, 1 a line, 2 a part of the line above
+    };
+    bool statsOpen_ = false;
+    u32 statsSeq_ = 0;
+    std::vector<StatRow> statsRows_;
+    void gatherStats(Application& app);  // GameSceneStats.cpp
+    void drawStats(Application& app, const RenderFrame& rf);
     int refTab_ = 0;               // 0 monsters, 1 items, 2 locations, 3 elements, 4 world map
     std::string refMap_;           // selected location (tab 2)
     // the card's picture (S. 19.12): the selected monster's sprite, the locations' minimaps
@@ -1961,7 +1972,7 @@ private:
     // open window / the hotbar / the minimap (gathered into uiBlockRects_ as they're drawn),
     // the world click and the ground-cell highlight are suppressed, so clicking a panel no
     // longer also walks the character (S.: "не могу кликнуть по окну — чар бежит").
-    enum WinId { WIN_STATUS, WIN_INVENTORY, WIN_EQUIP, WIN_SKILLS, WIN_MENU, WIN_STORAGE, WIN_CART, WIN_FRIENDS, WIN_GUILD, WIN_QUEST, WIN_CRAFT, WIN_REF, WIN_COUNT };
+    enum WinId { WIN_STATUS, WIN_INVENTORY, WIN_EQUIP, WIN_SKILLS, WIN_MENU, WIN_STORAGE, WIN_CART, WIN_FRIENDS, WIN_GUILD, WIN_QUEST, WIN_CRAFT, WIN_REF, WIN_STATS, WIN_COUNT };
     struct WinPos { float x = 0.0f, y = 0.0f; bool placed = false; };
     WinPos winPos_[WIN_COUNT];
     int winRows_[WIN_COUNT] = {};                // user-chosen visible rows (0 = auto-fit); set by the

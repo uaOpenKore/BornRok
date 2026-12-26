@@ -167,6 +167,24 @@ public:
     bool xbrUpscale() const { return xbr_ != 0; }
     bool charDye() const { return charDye_ != 0; }   // hair/clothes dyes on PCs (off on Android/Switch by default)
     void setCharDye(bool on);
+    // The numbers of the last second, for the counter and the statistics window (Ctrl+S, S. 26.12). -1 = unknown.
+    struct PerfNow {
+        u32 seq = 0;  // a new one each second
+        double fps = 0.0;
+        int late = 0;                          // frames over 25 ms
+        double workMs = 0.0, workMaxMs = 0.0;  // the game thread's frame, without waiting for the screen
+        double cpu = -1.0, cpuAll = -1.0;      // share of all the threads: the game's, the whole computer's
+        unsigned cores = 1;
+        double cpuTemp = -1.0, gpuTemp = -1.0;
+        double gpuFrameMs = -1.0;              // the game's GPU time a frame
+        double gpuGame = -1.0, gpuUpscale = 0.0;  // shares of the second
+        double vramMb = -1.0;
+        i64 ram = -1, ramResident = -1;
+        double netDown = -1.0, netUp = -1.0;   // KB/s
+        u64 netRx = 0, netTx = 0;              // this session
+        double tiles = 0.0;                    // upscale tiles a second
+    };
+    const PerfNow& perfNow() const { return perfNow_; }
     bool showPerf() const { return showPerf_ != 0; }   // the FPS / CPU / RAM / GPU counter in the top-left corner
     void setShowPerf(bool on) { showPerf_ = on ? 1 : 0; saveConfig(); }
     int renderer() const { return renderer_; }
@@ -575,6 +593,7 @@ private:
     bool dyeGuideDone_ = false;
     bool configLoaded_ = false;
     std::string perfOverlayText_;
+    PerfNow perfNow_;
     void drawPerfOverlay();
     float uiScale_ = 1.0f;                       // in-game UI magnification (#134)
     bool uiScaleAuto_ = true;                     // derive uiScale from screen height (S.: default Auto)

@@ -18520,6 +18520,7 @@ void GameScene::update(Application& app, double dt) {
                         case WIN_GUILD: guildOpen_ = false; break;
                         case WIN_QUEST: questOpen_ = false; break;
                         case WIN_REF: refOpen_ = false; refSearchFocused_ = false; break;
+                        case WIN_STATS: statsOpen_ = false; break;
                         case WIN_CRAFT:  // cancel the skill on the server, not just hide (S.)
                             conn_.send(net::buildCraftReply(craftList_.kind, net::CraftItem{}));
                             craftOpen_ = false; break;
@@ -18670,6 +18671,8 @@ void GameScene::update(Application& app, double dt) {
         refOpen_ = !refOpen_;
         refSearchFocused_ = refOpen_;
     }
+    // Ctrl+S -> the statistics (S. 26.12)
+    if (in.ctrl && in.hotkeyRow == 2 && in.hotkeyCol == 1 && !chatFocused_) statsOpen_ = !statsOpen_;
     if (in.keyChatToggle) chatCollapsed_ = !chatCollapsed_; // Alt+X -> collapse/expand chat (S.)
     if (in.keyBasicInfo)                                    // Alt+V cycles the panel
         basicInfoState_ = (basicInfoState_ == 2) ? 1 : 2;  // toggle full <-> short (S.: drop the 3rd
@@ -18768,6 +18771,8 @@ void GameScene::update(Application& app, double dt) {
         } else if (bproxyOpen_) {
             bproxyOpen_ = false;
             bproxyFocus_ = -1;
+        } else if (statsOpen_) {
+            statsOpen_ = false;
         } else if (refOpen_) {  // ESC closes the Reference, on every tab incl. the world map (S.)
             refOpen_ = false;
             refSearchFocused_ = false;
@@ -28857,6 +28862,7 @@ void GameScene::renderOtherWindows(Application& app, const RenderFrame& rf) {
         renderCardAndCraft(app, rf);
         renderQuestWindow(app, rf);
         renderReferenceWindow(app, rf);
+        drawStats(app, rf);
         renderFriendsWindow(app, rf);
         // Incoming party invite (#78): "(name) invites you to their party" -> OK / Cancel.
         if (partyInviteAid_) {
@@ -29455,6 +29461,70 @@ void GameScene::renderQuestWindow(Application& app, const RenderFrame& rf) {
 }
 
 // The guide: monsters, items, maps.
+// The statistics window (Ctrl+S, S. 26.12); its rows: GameSceneStats.cpp
+void GameScene::drawStats(Application& app, const RenderFrame& rf) {
+    if (!statsOpen_) return;
+    if (statsSeq_ != app.perfNow().seq || statsRows_.empty()) {
+        statsSeq_ = app.perfNow().seq;
+        gatherStats(app);
+    }
+    SpriteBatch& sb = rf.sb;
+    Font& font = rf.font;
+    constexpr float kRow = 17.0f, kBar = 8.0f, kHeadGap = 5.0f, bw = 400.0f;
+    float need = 8.0f;
+    for (const StatRow& r : statsRows_) need += kRow + (r.level == 0 ? kHeadGap : 0.0f) + (r.fill >= 0.0f ? kBar : 0.0f);
+    // two columns on a low screen: every number stays in sight
+    const float room = static_cast<float>(rf.uiH) - kSkinTitleH - 16.0f;
+    const bool two = need > room;
+    const float w = two ? bw * 2.0f : bw;
+    float colH = need;
+    if (two) {  // the second column begins at the heading past the middle
+        float h = 8.0f;
+        for (const StatRow& r : statsRows_) {
+            if (r.level == 0 && h >= need * 0.45f) break;
+            h += kRow + (r.level == 0 ? kHeadGap : 0.0f) + (r.fill >= 0.0f ? kBar : 0.0f);
+        }
+        colH = std::max(h, need - h + 8.0f);
+    }
+    const float bh = kSkinTitleH + colH + 4.0f;
+    winPlace(WIN_STATS, 60.0f, 60.0f);
+    // whole on the screen where it fits, however far down it was dragged before the rows grew
+    winPos_[WIN_STATS].y = std::min(winPos_[WIN_STATS].y, std::max(0.0f, static_cast<float>(rf.uiH) - bh));
+    const float bx = winPos_[WIN_STATS].x, by = winPos_[WIN_STATS].y;
+    winRect_[WIN_STATS][0] = bx, winRect_[WIN_STATS][1] = by;
+    winRect_[WIN_STATS][2] = w, winRect_[WIN_STATS][3] = bh;
+    winShown_[WIN_STATS] = true;
+    ScopedLayer deaf(*this, sb, rf.uin, WIN_STATS, false);
+    if (winTitlebar(app, rf, WIN_STATS, w, "Statistics (Ctrl+S)")) statsOpen_ = false;
+    ui::frameBody(sb, bx, by, w, bh, kSkinTitleH);
+    winBlock(bx, by, w, bh);
+    float x = bx + 10.0f, y = by + kSkinTitleH + 4.0f, used = 8.0f;
+    bool second = false;
+    for (const StatRow& r : statsRows_) {
+        if (two && !second && r.level == 0 && used >= need * 0.45f) {
+            second = true;
+            x += bw;
+            y = by + kSkinTitleH + 4.0f;
+        }
+        const float y0 = y;
+        if (r.level == 0) y += kHeadGap;
+        const float scale = r.level == 0 ? 1.1f : 1.0f;
+        const float ind = r.level == 0 ? 0.0f : r.level == 1 ? 8.0f : 22.0f;
+        const u32 col = r.level == 0 ? ui::rgba(0, 95, 60, 255) : r.level == 1 ? ui::color::kWinText : ui::rgba(88, 94, 108, 255);
+        font.draw(sb, x + ind, y + 2.0f, scale, col, r.label);
+        if (!r.value.empty()) font.draw(sb, x + bw - 20.0f - font.width(r.value, scale), y + 2.0f, scale, col, r.value);
+        y += kRow;
+        if (r.fill >= 0.0f) {
+            const float full = bw - 20.0f - ind, share = std::min(1.0f, r.fill);
+            sb.draw(x + ind, y, full, 3.0f, ui::rgba(0, 0, 0, 40));
+            sb.draw(x + ind, y, full * share, 3.0f,
+                    share >= 0.95f ? ui::rgba(200, 60, 50, 255) : share >= 0.8f ? ui::rgba(215, 150, 30, 255) : ui::rgba(0, 140, 90, 255));
+            y += kBar;
+        }
+        used += y - y0;
+    }
+}
+
 void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
     SpriteBatch& sb = rf.sb;
     Font& font = rf.font;

@@ -402,6 +402,8 @@ int Application::run(const AppConfig& cfg) {
     int ovGpuN = 0, ovGpuTileN = 0;
     u64 ovTilesUs = 0;
     double perfCpuSec0 = readProcessCpuSeconds();
+    SysCpuTimes ovSys0 = readSystemCpuTimes();
+    double ovWorkMs = 0.0, ovWorkMax = 0.0;
     u64 ovRx0 = ~0ull, ovTx0 = 0;  // network byte totals at the last counter sample
     u64 ovTiles = 0;  // upscale tiles done by the last second
     const unsigned ovCores = std::max(1u, std::thread::hardware_concurrency());
@@ -702,6 +704,8 @@ int Application::run(const AppConfig& cfg) {
         }
         ++perfFrames;
         ++ovFrames;
+        ovWorkMs += workMs;
+        ovWorkMax = std::max(ovWorkMax, workMs);
         {
             const float iv = static_cast<float>(std::chrono::duration<double, std::milli>(workEnd - ivPrev).count());
             ivPrev = workEnd;
@@ -735,6 +739,20 @@ int Application::run(const AppConfig& cfg) {
                 t += be + "    ";  // wider gaps (S. 18.12)
             }
             add("FPS %.0f", fps);
+            PerfNow& now = perfNow_;  // the same for the statistics window
+            ++now.seq;
+            now.fps = fps, now.late = ovLate;
+            now.workMs = ovWorkMs / std::max(1, ovFrames), now.workMaxMs = ovWorkMax;
+            ovWorkMs = ovWorkMax = 0.0;
+            now.cpu = cpuShare, now.cores = ovCores;
+            {
+                const SysCpuTimes sys = readSystemCpuTimes();
+                now.cpuAll = cpuBusyShare(ovSys0, sys);
+                ovSys0 = sys;
+            }
+            now.cpuTemp = cpuT, now.gpuTemp = gpuT;
+            now.ram = ram, now.ramResident = readProcessRssBytes();
+            now.vramMb = vramMb;
             add(" (late %.0f)", static_cast<double>(ovLate));  // frames over 25 ms this second: the felt stutter
             ovLate = 0;
             if (cpuShare >= 0.0) add("    CPU %.0f%%", cpuShare * 100.0);
@@ -748,6 +766,9 @@ int Application::run(const AppConfig& cfg) {
                 const double tilesMs = static_cast<double>(tilesUs - ovTilesUs) / 1000.0 / ovSec;  // a second
                 ovTilesUs = tilesUs;
                 if (frameMs >= 0.0) add("    GPU %.0f%%", std::min(100.0, (frameMs * fps + tilesMs) / 10.0));
+                now.gpuFrameMs = frameMs;
+                now.gpuGame = frameMs >= 0.0 ? std::min(1.0, frameMs * fps / 1000.0) : -1.0;
+                now.gpuUpscale = std::min(1.0, tilesMs / 1000.0);
                 ovGpuMs = ovGpuTileMs = 0.0;
                 ovGpuN = ovGpuTileN = 0;
             }
@@ -772,6 +793,7 @@ int Application::run(const AppConfig& cfg) {
                               std::to_string(left) + " left";
                     // a warp moves the last map's textures here: without it the count looked wiped (S. 25.12)
                     if (up.ready() && old) t += " + " + std::to_string(old) + " from past maps";
+                    now.tiles = tiles >= ovTiles ? static_cast<double>(tiles - ovTiles) / ovSec : 0.0;
                     ovTiles = tiles;
                 }
             }
@@ -783,6 +805,8 @@ int Application::run(const AppConfig& cfg) {
                     add("    NET %.1f", (rx - ovRx0) / 1024.0 / ovSec);
                     add("/%.1f KB/s", (tx - ovTx0) / 1024.0 / ovSec);
                 }
+                if (ovRx0 != ~0ull) now.netDown = (rx - ovRx0) / 1024.0 / ovSec, now.netUp = (tx - ovTx0) / 1024.0 / ovSec;
+                now.netRx = rx, now.netTx = tx;
                 ovRx0 = rx;
                 ovTx0 = tx;
             }

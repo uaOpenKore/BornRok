@@ -56,6 +56,7 @@ public:
         switch (p[0] | p[1] << 8) {
             case 0x90: case 0xc5: case 0xf3: case 0x9f: case 0xe4: case 0xe6: case 0x12f: case 0x1b2:
                 windowMine_ = false;
+                botAt_ = now_;
                 break;
             default: break;
         }
@@ -63,6 +64,8 @@ public:
 
     bool busy(const State& s, double now) {
         windowUp_ = s.window;
+        now_ = now;
+        if (s.window && !windowMine_) botAt_ = now;
         // the target / item is new, or something still happens: walking, hitting, casting
         if (s.target != target_ || s.pickup != pickup_) aimAt_ = now;
         target_ = s.target, pickup_ = s.pickup;
@@ -74,7 +77,9 @@ public:
                  now - std::max({aimAt_, moveAt_, actAt_ - kStuck + kAnswer, s.lastHit, s.skillUntil}) > kStuck;
         const bool act = (s.window && windowMine_) || walk_ || sit_ || (skillAt_ > 0.0 && now < skillEnd) ||
                          ((s.target || s.pickup) && !stuck_);
-        if (!s.window && !act) windowMine_ = true;  // nothing up: the next window is the player's unless the bot asks
+        // Nothing up: the next window is the player's unless the bot asks. The answer takes a while, and a Kafra closes
+        // her dialog before the storage opens, so what the bot asked for stays the bot's for some time.
+        if (!s.window && !act && now - botAt_ > kBotWindow) windowMine_ = true;
         if (act) lastBusy_ = now;
         return act || now - lastBusy_ < kSettle;
     }
@@ -84,9 +89,10 @@ public:
 private:
     static constexpr double kAnswer = 0.7;  // the server's answer to a request may take this long
     static constexpr double kStuck = 6.0;
+    static constexpr double kBotWindow = 3.0;
     static constexpr double kSettle = 0.25;  // between two clicks of the player the bot does not jump in
     double walkAt_ = -100.0, sitAt_ = -100.0, actAt_ = -100.0, skillAt_ = -100.0, aimAt_ = -100.0, moveAt_ = -100.0,
-           lastBusy_ = -100.0;
+           lastBusy_ = -100.0, botAt_ = -100.0, now_ = 0.0;
     u32 target_ = 0, pickup_ = 0;
     bool walk_ = false, sit_ = false, windowMine_ = true, windowUp_ = false, stuck_ = false;
 };

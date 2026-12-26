@@ -312,3 +312,36 @@ TEST_CASE(bproxy_priority_whose_window) {
     CHECK(p.busy(s, 6.0));
     CHECK(p.busy(s, 900.0));
 }
+
+// The server's answer comes several frames after the request (@gstorage, a Kafra).
+TEST_CASE(bproxy_priority_bots_window_comes_later) {
+    P p;
+    P::State s;
+    const B chat = pkt(0xf3, 27);
+    CHECK(!p.busy(s, 1.0));
+    p.onBotPacket(chat.data(), chat.size());
+    CHECK(!p.busy(s, 1.02));
+    CHECK(!p.busy(s, 1.5));
+    s.window = true;  // the storage the bot asked for
+    CHECK(!p.busy(s, 1.52));
+    CHECK(!p.busy(s, 60.0));
+    s.window = false;  // the dialog closes, then the storage opens
+    CHECK(!p.busy(s, 60.1));
+    s.window = true;
+    CHECK(!p.busy(s, 60.3));
+    s.window = false;
+    CHECK(!p.busy(s, 60.5));
+    s.window = true;  // long after: not the bot's
+    CHECK(!p.busy(s, 60.6));
+    s.window = false;
+    CHECK(!p.busy(s, 61.0));
+    CHECK(!p.busy(s, 70.0));
+    s.window = true;
+    CHECK(p.busy(s, 70.1));
+    s.window = false;
+    CHECK(!p.busy(s, 80.0));
+    p.onBotPacket(chat.data(), chat.size());
+    did(p, 0x90, 7, 80.1);  // the player clicks an NPC right after the bot's request
+    s.window = true;
+    CHECK(p.busy(s, 80.3));
+}

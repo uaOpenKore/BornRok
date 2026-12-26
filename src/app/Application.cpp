@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <chrono>
+#include <format>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -98,6 +99,46 @@ void loadExeClassTables(const Vfs& vfs) {
     };
     setBodyPaletteTable(load("data/reality_tab.txt"));
     setBodySpriteTable(load("data/class_tab.txt"));
+}
+
+// /gputest: the frame's GPU time with everything, then with one part of the picture left out, 2.5 s each (the first
+// second not counted: the timers run behind and the card changes its clock), then with everything again.
+void gpuTestStep(double gpuMs, bool alone) {
+    struct Phase { const char* name; int off; };
+    static constexpr Phase kPhases[] = {{"all", 0}, {"grass", GpuTest::Grass}, {"inner leaves", GpuTest::InnerLeaves},
+                                        {"all leaves", GpuTest::Leaves}, {"carved walls", GpuTest::Cuts},
+                                        {"depth and gloss", GpuTest::Surface}, {"models", GpuTest::Models}, {"all again", 0}};
+    constexpr int kCount = static_cast<int>(std::size(kPhases));
+    static int phase = 0, n = 0;
+    static double sum = 0.0, mean[kCount] = {};
+    static std::chrono::steady_clock::time_point since;
+    const auto now = std::chrono::steady_clock::now();
+    if (g_gpuTest.ask && !g_gpuTest.on) {
+        g_gpuTest.on = true;
+        phase = n = 0;
+        sum = 0.0;
+        since = now;
+    }
+    g_gpuTest.ask = false;
+    if (!g_gpuTest.on) return;
+    const double t = std::chrono::duration<double>(now - since).count();
+    if (t > 1.0 && alone && gpuMs >= 0.0) sum += gpuMs, ++n;
+    if (t < 2.5 || (n < 20 && t < 8.0)) return;  // longer while the x2 shares the card
+    mean[phase] = n ? sum / n : -1.0;
+    n = 0;
+    sum = 0.0;
+    since = now;
+    if (++phase < kCount) {
+        g_gpuTest.off = kPhases[phase].off;
+        return;
+    }
+    g_gpuTest.on = false;
+    g_gpuTest.off = 0;
+    std::string line = std::format("GPU test: a frame {:.1f} / {:.1f} ms; of it", mean[0], mean[kCount - 1]);
+    for (int i = 1; i + 1 < kCount; ++i)
+        line += std::format("{} {} {:.1f}", i > 1 ? "," : "", kPhases[i].name, (mean[0] + mean[kCount - 1]) * 0.5 - mean[i]);
+    log::info("{}", line);
+    g_gpuTest.report = line;
 }
 }  // namespace
 
@@ -569,11 +610,12 @@ int Application::run(const AppConfig& cfg) {
             if (input_.minimized) fullClock = now + std::chrono::seconds(1);
             if (gpuMs >= 0.0 && now >= fullClock && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
                 gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
+            gpuTestStep(gpuMs, fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2 && now >= fullClock);
             const double period = 1000.0 / cap;
             // The neighbour maps' detail follows the game's own GPU time (S. 21.12 «да»: 276 of 442 freezes on a 780M were
             // the main pass over the frame with the neighbours drawn): it sinks fast while the GPU work runs past 80 % of a
             // 60 Hz frame and climbs back slowly under 55 %; the gap between keeps it from swinging.
-            if (gpuAvg >= 0.0 && !input_.minimized) {
+            if (gpuAvg >= 0.0 && !input_.minimized && !g_gpuTest.on) {
                 const double budget = std::max(period, 1000.0 / 60.0);
                 float& nd = g_neighborDetail;
                 const float before = nd;

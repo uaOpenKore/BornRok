@@ -1592,7 +1592,7 @@ constexpr f32 kNeighborSmallFar = 50.0f;  // world units (ground cells) = 100 ma
 constexpr f32 kNeighborSmallW = 1.5f;     // world units = 3 map cells across
 constexpr f32 kNeighborFar = 200.0f;      // world units = 400 map cells (S. 17.12: simplified past that)
 constexpr f32 kNeighborFarW = 4.0f;       // world units = 8 map cells across
-constexpr f32 kThickFar = 30.0f;          // world units = 60 map cells: past it a crown without its inner leaves (S. 26.12)
+constexpr f32 kThickFar = 12.5f;          // world units = 25 map cells: past it a crown without its inner leaves (S. 26.12)
 constexpr f32 kNoReliefFar = 100.0f;      // world units = 200 map cells: no normal map past it
 }  // namespace
 
@@ -1872,6 +1872,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     for (usize pi = 0; pi < placed_.size(); ++pi) {
         const Placed& P = placed_[pi];
         if (hidden && pi < hidden->size() && (*hidden)[pi]) continue;  // a seam copy of the current map's model
+        if (g_gpuTest.without(GpuTest::Models)) break;
         const Model& M = models_[P.mi];
         const Mat4 placeMoved = offset ? *offset * P.place : Mat4{};
         const Mat4& place0 = P.place;  // RSW placement -> world (composed once at load), in the map's own coordinates
@@ -1932,7 +1933,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         const Cut* cut = nullptr;
         if (static_cast<usize>(P.mi) < cuts_.size() && cuts_[P.mi].amount > 0.0f) {
             const f32 cdx = P.center.x - playerPos.x, cdz = P.center.z - playerPos.z, reach = kCutFar + P.radius;
-            if (cdx * cdx + cdz * cdz < reach * reach) cut = &cuts_[P.mi];
+            if (cdx * cdx + cdz * cdz < reach * reach && !g_gpuTest.without(GpuTest::Cuts)) cut = &cuts_[P.mi];
         }
         // What fades is blended: after everything opaque and the ground (below).
         if (xray || occludes) {
@@ -1941,7 +1942,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         }
         // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn here)
         if (instOn) {
-            const bool thin = M.thick && rx * rx + rz * rz > kThickFar * kThickFar;
+            const bool thin = M.thick && (rx * rx + rz * rz > kThickFar * kThickFar || g_gpuTest.without(GpuTest::InnerLeaves));
             auto& sc = cut ? instCut_ : noRelief ? instFar_ : thin ? instThin_ : instScratch_;
             auto& used = cut ? instCutUsed_ : noRelief ? instFarUsed_ : thin ? instThinUsed_ : instUsed_;
             if (sc[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
@@ -2003,6 +2004,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
             std::memcpy(idb.data, mats.data(), static_cast<usize>(n) * sizeof(Mat4));
         }
         for (const Batch& b : M.batches) {
+            if (b.leaf && g_gpuTest.without(GpuTest::Leaves)) continue;
             if (b.blend && glassDefer_) {  // glass: drawn by render() after everything opaque
                 for (const Mat4& m : mats) {
                     const f32 dx = m.m[12] - glassCam_.x, dy = m.m[13] - glassCam_.y, dz = m.m[14] - glassCam_.z;

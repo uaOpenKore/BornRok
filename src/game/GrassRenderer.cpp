@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <array>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -78,6 +79,9 @@ inline u32 flowerColour(int i) {
     }
 }
 
+// S. 26.12: three sheets a tuft up to 20 cells from the player, two up to 40, one past that (world units = 2 cells)
+constexpr float kThreeSheets = 10.0f, kTwoSheets = 20.0f;
+constexpr u32 kSheetIdx = 12;  // indices of one sheet of the instanced tuft
 constexpr int kTuftW = 128, kTuftH = 128, kNumModels = 5, kNumBlades = 15;
 
 // A horizontal ATLAS of kNumModels distinct procedural grass tufts (S.: "сгенерируй 5 разных моделей
@@ -457,20 +461,34 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
     gfade_ = bgfx::createUniform("u_grassFade", bgfx::UniformType::Vec4);
     if (instanced_) {
         inst_ = bgfx::createUniform("u_grassInst", bgfx::UniformType::Vec4);
-        // The unit tuft: three quads, turned and leant by the shader; position = (side -1/+1, up 0/1, quad 0..2),
-        // texcoord = (u within the atlas cell, v 1 at the root)
-        static const float kUnit[12][5] = {
-            {-1, 0, 0, 0, 1}, {1, 0, 0, 1, 1}, {1, 1, 0, 1, 0}, {-1, 1, 0, 0, 0},
-            {-1, 0, 1, 0, 1}, {1, 0, 1, 1, 1}, {1, 1, 1, 1, 0}, {-1, 1, 1, 0, 0},
-            {-1, 0, 2, 0, 1}, {1, 0, 2, 1, 1}, {1, 1, 2, 1, 0}, {-1, 1, 2, 0, 0}};
-        static const u16 kUnitIdx[18] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11};
+        // The unit tuft: three sheets, turned and leant by the shader; position = (side -1..+1, up 0..1, sheet 0..2),
+        // texcoord = (u within the atlas cell, v 1 at the root). A sheet is cut to the fan of its blades (narrow at the
+        // root, whole at 0.58, a little in at the top): 31 % less of the empty texture to shade (S. 26.12 log: the fields
+        // cost 17 ms of GPU instead of 11 since the third sheet).
+        static const float kRow[3][2] = {{0.0f, 0.34f}, {0.58f, 1.0f}, {0.95f, 0.78f}};  // up, half-width
+        static const auto kUnit = [] {
+            std::array<float, 3 * 6 * 5> v{};
+            usize at = 0;
+            for (int sheet = 0; sheet < 3; ++sheet)
+                for (const auto& row : kRow)
+                    for (const float side : {-row[1], row[1]})
+                        for (const float f : {side, row[0], static_cast<float>(sheet), 0.5f + 0.5f * side, 1.0f - row[0]}) v[at++] = f;
+            return v;
+        }();
+        static const auto kUnitIdx = [] {
+            std::array<u16, 3 * kSheetIdx> v{};
+            usize at = 0;
+            for (int sheet = 0; sheet < 3; ++sheet)
+                for (const int q : {0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4}) v[at++] = static_cast<u16>(sheet * 6 + q);
+            return v;
+        }();
         bgfx::VertexLayout ul;
         ul.begin()
             .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
             .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
             .end();
-        unitVb_ = bgfx::createVertexBuffer(bgfx::makeRef(kUnit, sizeof(kUnit)), ul);
-        unitIb_ = bgfx::createIndexBuffer(bgfx::makeRef(kUnitIdx, sizeof(kUnitIdx)));
+        unitVb_ = bgfx::createVertexBuffer(bgfx::makeRef(kUnit.data(), sizeof(kUnit)), ul);
+        unitIb_ = bgfx::createIndexBuffer(bgfx::makeRef(kUnitIdx.data(), sizeof(kUnitIdx)));
     }
     ready_ = true;
     laps.lap("gpu objects");
@@ -738,7 +756,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
         adopt(job->p);
     }
     if (g_grassHeightFrac != builtHeight_ || g_grassFlowers != builtFlowers_) buildMesh(g_grassHeightFrac);
-    if (quadCount_ == 0 || !bgfx::isValid(vbh_)) return;
+    if (quadCount_ == 0 || !bgfx::isValid(vbh_) || g_gpuTest.without(GpuTest::Grass)) return;
     const float fade[4] = {1.0f, 0.0f, 0.0f, 0.0f};
     // Wind sway of the blade tips (#grasswind, default on). One slow wind for the whole field; the tip
     // amplitude scales with the tuft height so short grass barely stirs and tall grass leans. Toggle off
@@ -758,12 +776,12 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
     // the outer fifth of the radius (at least 4 cells) is where tufts thin out one by one (vs_grass)
     const float gfade[4] = {playerX, playerZ, lodR, lodR > 0.5f ? std::max(4.0f, lodR * 0.2f) : 0.0f};
 
-    const float instU[4] = {builtHw_, 1.0f / static_cast<float>(kNumModels), 0.0f, 0.0f};
+    const float instU[4] = {builtHw_, 1.0f / static_cast<float>(kNumModels), kThreeSheets, kTwoSheets};
     auto submitRange = [&](u32 start, u32 count, u32 sheets) {  // in tufts
         if (offset) bgfx::setTransform(offset);
         if (instanced_) {
             bgfx::setVertexBuffer(0, unitVb_);
-            bgfx::setIndexBuffer(unitIb_, 0, sheets * 6u);
+            bgfx::setIndexBuffer(unitIb_, 0, sheets * kSheetIdx);
             bgfx::setInstanceDataBuffer(vbh_, start, count);
             bgfx::setUniform(inst_, instU);
         } else {
@@ -790,9 +808,9 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
         if (maxDist > 0.0f && std::sqrt(dx * dx + dz * dz) - ch.radius > maxDist) continue;  // a neighbour's far part
         if (fr && !fr->sphereVisible(Vec3{ch.cx, ch.cy, ch.cz}, std::sqrt(ch.radius * ch.radius + ch.halfY * ch.halfY)))
             continue;
-        // Three sheets a tuft up to 60 cells from the player, two up to 120, one past that (S. 26.12)
+        // The shader leaves sheets out tuft by tuft; a chunk wholly past a border does not even send them
         const float d = std::sqrt(dx * dx + dz * dz) - ch.radius;
-        submitRange(ch.idxStart, ch.idxCount, d < 30.0f ? 3u : d < 60.0f ? 2u : 1u);
+        submitRange(ch.idxStart, ch.idxCount, d < kThreeSheets + 1.0f ? 3u : d < kTwoSheets + 1.0f ? 2u : 1u);
     }
 }
 

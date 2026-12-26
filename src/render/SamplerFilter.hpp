@@ -1,9 +1,22 @@
 #pragma once
 #include <atomic>
+#include <string>
 
 #include "core/Types.hpp"
 
 namespace uaro {
+
+// What the picture's parts cost the GPU here (/gputest, S. 26.12): Application leaves them out one after another, a few
+// seconds each, and logs the time saved.
+struct GpuTest {
+    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Surface = 16, Models = 32 };
+    int off = 0;         // the parts left out now
+    bool ask = false;    // the command was given
+    bool on = false;     // under way
+    std::string report;  // for the chat, when done
+    bool without(int part) const { return (off & part) != 0; }
+};
+inline GpuTest g_gpuTest;
 
 // Texture-filter modes chosen in Setup Video (#104), read by the ground (world) and actor-sprite
 // (objects) draw paths to override their bgfx sampler at draw time. 0 = disabled (nearest/point,
@@ -26,9 +39,9 @@ inline bool g_surfaceDepth = false;
 // The walls and roofs near the player really cut (world/ReliefCut, S. 25.12); needs Normals too. The default is Application's.
 inline bool g_carvedWalls = false;
 inline bool g_surfaceGloss = false;
-inline float surfaceDepth(bool model) { return !g_surfaceDepth ? 0.0f : model ? 0.07f : 0.12f; }
+inline float surfaceDepth(bool model) { return !g_surfaceDepth || g_gpuTest.without(GpuTest::Surface) ? 0.0f : model ? 0.07f : 0.12f; }
 // The ground's weaker (S. 26.12: the glint on the paving «ярковат ... чуток послабить»).
-inline float surfaceGloss(bool model) { return !g_surfaceGloss ? 0.0f : model ? 1.0f : 0.65f; }
+inline float surfaceGloss(bool model) { return !g_surfaceGloss || g_gpuTest.without(GpuTest::Surface) ? 0.0f : model ? 1.0f : 0.65f; }
 
 // Grass (#grass, Settings -> Video). g_grassEnabled toggles the ground-grass billboards; the Normals
 // level drives their HEIGHT as a fraction of character height (S.: x1 = 20%, x1.5 = 30%, x2 = 40%).

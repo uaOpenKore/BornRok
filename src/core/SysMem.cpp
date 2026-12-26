@@ -1,6 +1,7 @@
 #include "core/SysMem.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -192,6 +193,39 @@ double readProcessCpuSeconds() {
 #else
     return -1.0;
 #endif
+}
+
+CpuUse readProcessCpuUse() {
+    CpuUse c;
+#if defined(UARO_WIN_DESKTOP) && (defined(_M_X64) || defined(__x86_64__))
+    ULONG64 cycles = 0;
+    if (QueryProcessCycleTime(GetCurrentProcess(), &cycles)) {
+        c.ran = cycles;
+        c.passed = __rdtsc();
+    }
+#else
+    const double sec = readProcessCpuSeconds();
+    if (sec < 0.0) return c;
+    c.ran = static_cast<u64>(sec * 1e9);
+    c.passed = static_cast<u64>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+#endif
+    return c;
+}
+
+double cpuUseShare(const CpuUse& a, const CpuUse& b, unsigned cores) {
+    if (a.passed == 0 || b.passed <= a.passed || b.ran < a.ran || cores == 0) return -1.0;
+    return std::min(1.0, static_cast<double>(b.ran - a.ran) / (static_cast<double>(b.passed - a.passed) * cores));
+}
+
+i64 readProcessTakenBytes() {
+#if defined(__APPLE__)
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+        return static_cast<i64>(info.phys_footprint);
+#endif
+    return std::max(readProcessPrivateBytes(), readProcessRssBytes());
 }
 
 #if defined(__linux__)

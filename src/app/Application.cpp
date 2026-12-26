@@ -397,7 +397,11 @@ int Application::run(const AppConfig& cfg) {
     int ovLate = 0;
     std::vector<float> perfIv;
     perfIv.reserve(4096);
-    double ovCpu0 = readProcessCpuSeconds();
+    CpuUse ovCpu0 = readProcessCpuUse();
+    double ovGpuMs = 0.0, ovGpuTileMs = 0.0;  // the GPU times of this second's frames: alone / sharing the card with a tile
+    int ovGpuN = 0, ovGpuTileN = 0;
+    u64 ovTilesUs = 0;
+    double perfCpuSec0 = readProcessCpuSeconds();
     u64 ovRx0 = ~0ull, ovTx0 = 0;  // network byte totals at the last counter sample
     u64 ovTiles = 0;  // upscale tiles done by the last second
     const unsigned ovCores = std::max(1u, std::thread::hardware_concurrency());
@@ -552,6 +556,11 @@ int Application::run(const AppConfig& cfg) {
             render_.gpuStats(gpuMs, vramMb);
             // (the frames a tile shared the GPU with are left out: the bgfx timers are a frame behind, so 2 frames)
             const u64 fr = upscale::load().frames.load(std::memory_order_relaxed);
+            if (gpuMs >= 0.0) {
+                const bool alone = fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2;
+                (alone ? ovGpuMs : ovGpuTileMs) += gpuMs;
+                ++(alone ? ovGpuN : ovGpuTileN);
+            }
             // Minimized (10 fps) the card clocks down and the same scene takes 30-47 ms instead of 17-20 (S. 26.12 log): not
             // the game's cost, and the neighbours went for it. Nor in the first second after.
             static auto fullClock = now;
@@ -702,8 +711,9 @@ int Application::run(const AppConfig& cfg) {
             }
         }
         if (const double ovSec = std::chrono::duration<double>(workEnd - ovT0).count(); ovSec >= 1.0) {
-            const double cpu = readProcessCpuSeconds();
-            const i64 rss = readProcessRssBytes();
+            const CpuUse cpu = readProcessCpuUse();
+            const double cpuShare = cpuUseShare(ovCpu0, cpu, ovCores);
+            const i64 ram = readProcessTakenBytes();
             // FPS / CPU (% of all cores, like Task Manager) + temperature / RAM / GPU load (its time per frame x fps)
             // + temperature / the game's video memory (S. 2026-11-23); unknown parts are left out.
             const double fps = ovFrames / ovSec;
@@ -727,10 +737,20 @@ int Application::run(const AppConfig& cfg) {
             add("FPS %.0f", fps);
             add(" (late %.0f)", static_cast<double>(ovLate));  // frames over 25 ms this second: the felt stutter
             ovLate = 0;
-            if (cpu >= 0.0 && ovCpu0 >= 0.0) add("    CPU %.0f%%", (cpu - ovCpu0) / (ovSec * ovCores) * 100.0);
+            if (cpuShare >= 0.0) add("    CPU %.0f%%", cpuShare * 100.0);
             if (cpuT >= 0.0) add(" %.0f\xC2\xB0" "C", cpuT);
-            if (rss >= 0) add("    RAM %.1f GB", static_cast<double>(rss) / 1073741824.0);
-            if (gpuMs >= 0.0) add("    GPU %.0f%%", std::min(100.0, gpuMs * fps / 10.0));
+            if (ram >= 0) add("    RAM %.1f GB", static_cast<double>(ram) / 1073741824.0);
+            // The GPU: the average frame of this second (not its last one) x fps, plus the upscale's tiles, which bgfx's
+            // timers know nothing of (S. 26.12). A frame beside a tile is stretched by it: used only without others.
+            {
+                const double frameMs = ovGpuN > 0 ? ovGpuMs / ovGpuN : ovGpuTileN > 0 ? ovGpuTileMs / ovGpuTileN : -1.0;
+                const u64 tilesUs = upscale::load().tilesUs.load(std::memory_order_relaxed);
+                const double tilesMs = static_cast<double>(tilesUs - ovTilesUs) / 1000.0 / ovSec;  // a second
+                ovTilesUs = tilesUs;
+                if (frameMs >= 0.0) add("    GPU %.0f%%", std::min(100.0, (frameMs * fps + tilesMs) / 10.0));
+                ovGpuMs = ovGpuTileMs = 0.0;
+                ovGpuN = ovGpuTileN = 0;
+            }
             if (gpuT >= 0.0) add(" %.0f\xC2\xB0" "C", gpuT);
             if (vramMb >= 0.0) add("    VRAM %.1f GB", vramMb / 1024.0);
             // the lazy upscale: off / its factor and what it does now (S. 23.12)
@@ -788,6 +808,13 @@ int Application::run(const AppConfig& cfg) {
                           g_textureClassBytes.load() / 1048576, gb(static_cast<double>(rss)), gb(static_cast<double>(priv)),
                           gb(mem.availKb < 0 ? -1.0 : static_cast<double>(mem.availKb) * 1024.0),
                           gb(mem.swapUsedKb < 0 ? -1.0 : static_cast<double>(mem.swapUsedKb) * 1024.0));
+                // what the on-screen counter says, to hold against the lines above and the Task Manager; the CPU by the
+                // system's timer ticks (the figure it had before 0.0.973) beside it
+                const double cpuSec = readProcessCpuSeconds();
+                log::info("counter: {} | cpu by timer ticks {:.1f}% over {:.0f} s", perfOverlayText_,
+                          cpuSec >= 0.0 && perfCpuSec0 >= 0.0 ? (cpuSec - perfCpuSec0) / (perfSec * ovCores) * 100.0 : -1.0,
+                          perfSec);
+                perfCpuSec0 = cpuSec;
                 if (!perfIv.empty()) {
                     std::vector<float> sorted = perfIv;
                     std::sort(sorted.begin(), sorted.end());

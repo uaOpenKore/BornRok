@@ -488,6 +488,7 @@ void shutdownEngine() {
 // Tile side now: from kTile down to kTileMin while tiles run long (the GPU is shared with the game), back up when short.
 static std::atomic<int> g_tile{kTile};
 static void adaptTile(double ms) {
+    load().tilesUs.fetch_add(static_cast<u64>(ms * 1000.0), std::memory_order_relaxed);
     const int t = g_tile.load(std::memory_order_relaxed);
     int n = t;
     // a tile should fit in the GPU time a frame leaves free (S. 20.12), else in half the frame

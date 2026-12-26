@@ -918,7 +918,9 @@ void RenderDevice::gpuStats(double& gpuMs, double& vramMb) const {
     const i64 texB = bgfxc::textureMemory(*st), rtB = bgfxc::renderTargetMemory(*st);
     const double tex = texB > 0 ? static_cast<double>(texB) : 0.0;
     const double rt = rtB > 0 ? static_cast<double>(rtB) : 0.0;
-    if (tex + rt > 0.0) vramMb = (tex + rt) / 1048576.0;
+    // S. 26.12 log: 5.2 GB of textures and targets while the driver held 9.8
+    const double held = std::max(tex + rt, static_cast<double>(st->gpuMemoryUsed));
+    if (held > 0.0) vramMb = held / 1048576.0;
 }
 
 std::string RenderDevice::presentLine(double frameMs) const {

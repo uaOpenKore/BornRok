@@ -36,6 +36,19 @@ i64 parseStatusPrivateKb(const std::string& statusText);  // RssAnon + VmSwap, k
 // CPU time this process has used so far (user + system, all threads), in seconds; -1 = unknown. Two readings
 // over a wall-clock interval give the CPU load (the on-screen perf counter, S. 2026-11-23).
 double readProcessCpuSeconds();
+// The same as counters for a precise share: `ran` of `passed` x cores. Windows x64: the threads' own cycles against the
+// TSC -- GetProcessTimes only charges whole timer ticks to whoever runs at the tick, so threads that wake for a
+// millisecond each frame go uncounted (S. 26.12 «статистика показывает не полную статистику»). Elsewhere the CPU
+// seconds above against a steady clock, in ns. 0 / 0 = unknown.
+struct CpuUse {
+    u64 ran = 0, passed = 0;
+};
+CpuUse readProcessCpuUse();
+double cpuUseShare(const CpuUse& a, const CpuUse& b, unsigned cores);  // a earlier, b later; 0..1, -1 = unknown
+// The memory the game takes, for the on-screen counter: its own allocations even where the system has moved them out of
+// the working set (S. 26.12 log: 2.9 GB resident of 12.1 taken after the window was minimized), or the resident size
+// where that is larger or the only one known. macOS: the footprint Activity Monitor shows. -1 = unknown.
+i64 readProcessTakenBytes();
 // Temperatures for the on-screen counter (S. 2026-11-23), degrees C; -1 = unknown. Linux: hwmon (k10temp /
 // coretemp / zenpower / cpu_thermal; amdgpu / radeon / nouveau). Windows: GPU only for NVIDIA (nvml.dll from the
 // driver); the CPU and AMD/Intel GPUs expose no temperature without a vendor SDK or admin rights there.

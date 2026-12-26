@@ -1,5 +1,6 @@
 // Helpers behind the Switch/L4T performance pass: camera frustum culling, the texture size cap,
 // retry back-off, /proc memory parsing for the perf log line, and the receive-buffer cursor.
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -178,6 +179,28 @@ TEST_CASE(sysmem_system_cpu_busy_from_proc_stat) {
     CHECK(std::abs(cpuBusyShare(a, b) - 0.6) < 1e-9);  // 1000 more ticks, 400 of them idle
     CHECK(cpuBusyShare(b, a) < 0.0);                    // backwards: unknown
     CHECK_EQ(parseProcStatCpu("garbage\n").total, 0u);
+}
+
+TEST_CASE(sysmem_cpu_use_share) {
+    CHECK(std::abs(cpuUseShare({100, 1000}, {500, 1200}, 4) - 0.5) < 1e-9);  // 400 ran of 200 x 4
+    CHECK(std::abs(cpuUseShare({100, 1000}, {2100, 1200}, 4) - 1.0) < 1e-9);
+    CHECK(cpuUseShare({0, 0}, {500, 1200}, 4) < 0.0);        // no first reading
+    CHECK(cpuUseShare({500, 1200}, {100, 1300}, 4) < 0.0);   // backwards
+    CHECK(cpuUseShare({100, 1000}, {500, 1200}, 0) < 0.0);
+    // a thread that works all the time is one core
+    const CpuUse a = readProcessCpuUse();
+    const auto t0 = std::chrono::steady_clock::now();
+    volatile unsigned x = 0;
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(100)) x = x + 1;
+    const double s = cpuUseShare(a, readProcessCpuUse(), 1);
+    CHECK(s > 0.2);
+}
+
+TEST_CASE(sysmem_taken_covers_private_and_resident) {
+    std::vector<char> block(32u << 20, 1);
+    CHECK_EQ(static_cast<int>(block[12345]), 1);
+    const i64 taken = readProcessTakenBytes();
+    CHECK(taken >= static_cast<i64>(block.size()));
 }
 
 TEST_CASE(sysmem_parses_statm) {

@@ -65,10 +65,10 @@ vec2 reliefShift(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, ve
         return vec2(0.0, 0.0);  // too far away to be seen
     float lod = reliefLod(max(pix * 1.5, 0.004));  // finer than this is paint, not relief
     float mean = reliefHeight(_uv, reliefLod(0.25));  // a hand-made map without a height (a = 1 all over) stays flat
-    float stepH = 1.0 / clamp(ceil(slide), 3.0, 12.0);  // no step finer than a pixel (S.'s log 25.12: 12 always cost 3-4 ms)
+    float stepH = 1.0 / clamp(ceil(slide * 0.5), 3.0, 8.0);  // two pixels a step: the line between two steps gives the rest (S.'s log 26.12: 3-5 ms)
     float ray = 1.0, t = 0.0;
     float h = clamp(0.5 + reliefHeight(_uv - full * 0.5, lod) - mean, 0.0, 1.0);
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 8; ++i)
     {
         float prevRay = ray, prevH = h;
         ray -= stepH;
@@ -118,9 +118,9 @@ float reliefShade(vec2 _uv, vec2 _dx, vec2 _dy, vec3 _dpx, vec3 _dpy, vec3 _n, v
     float len = max(pix, 0.002);
     float lod = reliefLod(len);
     float h = reliefHeight(_uv, lod), over = 0.0;
-    for (int i = 1; i <= 4; ++i)
+    for (int i = 1; i <= 3; ++i)
     {
-        float t = float(i) * 0.25;
+        float t = float(i) / 3.0;
         over = max(over, reliefHeight(_uv + way * t, lod) - h - 0.5 * t);
     }
     float rim = h - reliefHeight(_uv, reliefLod(max(len * 4.0, 0.03)));

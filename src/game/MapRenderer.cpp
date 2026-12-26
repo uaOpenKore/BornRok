@@ -1,5 +1,6 @@
 #include "game/MapRenderer.hpp"
 #include "game/ReliefUp.hpp"
+#include "core/BcEncode.hpp"
 #include "core/PrepStats.hpp"
 #include "core/math/Frustum.hpp"
 
@@ -19,6 +20,7 @@
 #include <optional>
 #include <thread>
 #include <utility>
+#include <unordered_set>
 
 #include "app/Application.hpp"
 #include "core/simd/Kernels.hpp"
@@ -408,6 +410,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     constexpr u64 kTexFlags = kGroundTexFlags;
     textures_.reserve(prep->ground.size());
     texShared_.clear();
+    tileSolid_.assign(prep->ground.size(), 0);
     usize groundShared = 0;
     half_ = prep->half;
     reliefHalf_ = prep->half;
@@ -421,6 +424,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
             const bgfx::TextureHandle h = shared_tex::acquire(tileKey(ti, t.kind ? t.kind : 'g'));
             if (bgfx::isValid(h)) {
                 textures_.push_back(h);
+                noteSolid(ti);
                 texShared_.push_back(1);
                 texHalf_.push_back(t.kind == 'G' ? 1 : 0);
                 ++groundShared;
@@ -530,6 +534,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     cellLight_ = std::move(prep->cellLight);
 
     program_ = acquire_program(app.assetDir(), "vs_ground", "fs_ground");
+    programSolid_ = acquire_program(app.assetDir(), "vs_ground", "fs_ground_solid");
     if (!bgfx::isValid(program_))
         log::warn("MapRenderer: ground shader program unavailable (shaders not compiled?)");
 
@@ -854,6 +859,21 @@ void MapRenderer::syncGrass(Application& app) {
     log::info("MapRenderer: grass {}", g_grassEnabled ? (grass_.ready() ? "built" : "none on this map") : "freed");
 }
 
+namespace {
+// The ground textures without one see-through texel, by name (game thread only): what bc::solid found at the last upload.
+std::unordered_set<std::string> g_groundSolid;
+}  // namespace
+
+void MapRenderer::noteSolid(usize ti) {
+    if (ti < tileSolid_.size())
+        tileSolid_[ti] = ti < map_.gnd.textures().size() && g_groundSolid.count(map_.gnd.textures()[ti]) != 0 ? 1 : 0;
+}
+
+bgfx::ProgramHandle MapRenderer::programFor(int textureId) const {
+    const bool solid = textureId >= 0 && static_cast<usize>(textureId) < tileSolid_.size() && tileSolid_[textureId] != 0;
+    return solid && bgfx::isValid(programSolid_) && !g_gpuTest.without(GpuTest::SolidGround) ? programSolid_ : program_;
+}
+
 // Ground tile ti's texture let go: released when shared, destroyed when its own (the 1x1 placeholders), never white.
 void MapRenderer::releaseTile(usize ti) {
     if (ti >= textures_.size()) return;
@@ -861,6 +881,7 @@ void MapRenderer::releaseTile(usize ti) {
     if (ti < texShared_.size() && texShared_[ti]) shared_tex::release(t);
     else if (bgfx::isValid(t) && t.idx != white_.idx) bgfx::destroy(t);
     if (ti < texShared_.size()) texShared_[ti] = 0;
+    if (ti < tileSolid_.size()) tileSolid_[ti] = 0;
     textures_[ti] = white_;
 }
 
@@ -1065,6 +1086,7 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
                 if (!bgfx::isValid(h)) continue;  // gone meanwhile: the half one stays
                 releaseTile(u.ti);
                 textures_[u.ti] = h;
+                noteSolid(u.ti);
                 if (u.ti < texShared_.size()) texShared_[u.ti] = 1;
                 if (u.ti < texHalf_.size()) texHalf_[u.ti] = 0;
             } else if (!u.tile.chain.empty()) {
@@ -1116,6 +1138,11 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
             p = std::move(pendingGround_.back());
             pendingGround_.pop_back();
             if (stale(p)) continue;
+            if (p.kind != 'U' && p.ti < map_.gnd.textures().size()) {  // the x2 of a solid one is solid
+                const std::string& name = map_.gnd.textures()[p.ti];
+                if (bc::solid(p.chain, p.w, p.h, static_cast<bc::Format>(p.fmt))) g_groundSolid.insert(name);
+                else g_groundSolid.erase(name);
+            }
             groundNow_.tex.begin(p.w, p.h, true, p.fmt, kTexFlags, std::move(p.chain));
         } else if (stale(p)) {
             groundNow_.tex.reset();
@@ -1131,6 +1158,7 @@ bool MapRenderer::pumpUploads(u64 budgetBytes) {
             shared_tex::key(p.kind ? p.kind : p.half ? 'G' : 'g',
                             p.ti < map_.gnd.textures().size() ? map_.gnd.textures()[p.ti] : std::string()),
             real, pBytes);
+        noteSolid(p.ti);
         if (p.kind == 'U') {
             if (texUp_.size() < textures_.size()) texUp_.resize(textures_.size(), 0);
             texUp_[p.ti] = 1;
@@ -1238,6 +1266,7 @@ void MapRenderer::destroy() {
     }
     textures_.clear();
     texShared_.clear();
+    tileSolid_.clear();
     releaseNormalTextures();
     normalsBuilt_ = false;
     if (bgfx::isValid(flatNrm_)) bgfx::destroy(flatNrm_);
@@ -1250,6 +1279,8 @@ void MapRenderer::destroy() {
     dropGroundRef();
     if (bgfx::isValid(sampler_)) bgfx::destroy(sampler_);
     if (bgfx::isValid(program_)) release_program(program_);
+    if (bgfx::isValid(programSolid_)) release_program(programSolid_);
+    programSolid_ = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(lightmap_)) bgfx::destroy(lightmap_);
     if (bgfx::isValid(lightmapSampler_)) bgfx::destroy(lightmapSampler_);
     if (bgfx::isValid(mapDim_)) bgfx::destroy(mapDim_);
@@ -1454,7 +1485,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
         bgfx::setUniform(lightDir_, ldir);
         bgfx::setUniform(clip_, clipOff);
         bgfx::setState(state);
-        bgfx::submit(0, program_);
+        bgfx::submit(0, programFor(b.textureId));
     }
     // The models: culled and faded in this map's own coordinates.
     const Vec3 camLocal = toLocal(camPos);
@@ -1548,7 +1579,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
             const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // no below-water clip in the normal pass (#water)
             bgfx::setUniform(clip_, clipOff);
             bgfx::setState(state);
-            bgfx::submit(0, program_);
+            bgfx::submit(0, xray ? program_ : programFor(b.textureId));
         }
     };
 

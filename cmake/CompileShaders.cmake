@@ -218,6 +218,7 @@ function(client_compile_shaders TARGET)
                 --varyingdef "${ARG_VARYING}"
                 ${_shader_includes}
         DEPENDS "${_src}" "${ARG_VARYING}" "${UARO_CLIENT_ROOT}/assets/shaders/relief.sh" "${UARO_CLIENT_ROOT}/assets/shaders/fs_model.sh"
+                "${UARO_CLIENT_ROOT}/assets/shaders/fs_ground.sh"
         COMMENT "shaderc ${_name} -> ${_sub}"
         VERBATIM)
       list(APPEND _all_outputs "${_out}")

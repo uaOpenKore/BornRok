@@ -247,12 +247,16 @@ private:
     static void groundRefRelease(void*, void* user);
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle programSolid_ = BGFX_INVALID_HANDLE;  // without the discard, for the solid tiles (tileSolid_)
+    bgfx::ProgramHandle programFor(int textureId) const;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     std::vector<bgfx::TextureHandle> textures_;  // parallel to map_.textures
     bgfx::TextureHandle white_ = BGFX_INVALID_HANDLE;
     // Optional per-tile normal maps (<tex>_n.png), parallel to textures_; flatNrm_ (a
     // 128,128,255 = tangent-space "up" texel) stands in where a tile ships no _n.png so the
     // ground shader always has a valid slot-2 binding and renders relief-free. (#107)
+    std::vector<u8> tileSolid_;  // parallel to textures_: 1 = the texture in place has no see-through texel
+    void noteSolid(usize ti);    // ... from what its last upload was found to be
     std::vector<u8> texShared_;  // parallel to textures_: 1 = held in shared_tex (released, not destroyed)
     std::vector<u8> texHalf_;    // parallel to textures_: 1 = a half-size copy (MapPrep::half)
     bool half_ = false;          // prepared with half-size textures, not upgraded yet

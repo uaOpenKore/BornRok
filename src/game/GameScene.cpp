@@ -11407,11 +11407,23 @@ void GameScene::updatePrefetch(Application& app) {
     // textures and reliefs, or a crowd's sprites, are on their way. Half a minute at most: something that never ends
     // (a texture refused, map after map on a ride) must not hold it for good.
     {
-        const bool waiting = prefetchFut_.valid() || renderer_.originalsWaiting() || CharacterActor::framesWaiting() >= 8 ||
+        const bool why[4] = {prefetchFut_.valid(), renderer_.originalsWaiting(),
                              std::any_of(standby_.begin(), standby_.end(),
-                                         [](const StandbyMap& sm) { return sm.r && sm.r->originalsWaiting(); });
-        if (!waiting) originalsSince_ = -1.0;
-        else if (originalsSince_ < 0.0) originalsSince_ = time_;
+                                         [](const StandbyMap& sm) { return sm.r && sm.r->originalsWaiting(); }),
+                             CharacterActor::framesWaiting() >= 8};
+        const bool waiting = why[0] || why[1] || why[2] || why[3];
+        if (!waiting) {
+            // what a long wait was for (S. 26.12: "waiting for the originals" on and on after a map entered again)
+            if (originalsSince_ >= 0.0 && time_ - originalsSince_ >= 5.0)
+                log::info("upscale: the originals took {:.0f} s; frames with a map being prepared {}, this map's textures {}, "
+                          "the neighbours' {}, sprites {}",
+                          time_ - originalsSince_, originalsWhy_[0], originalsWhy_[1], originalsWhy_[2], originalsWhy_[3]);
+            originalsSince_ = -1.0;
+        } else if (originalsSince_ < 0.0) {
+            originalsSince_ = time_;
+            std::fill(std::begin(originalsWhy_), std::end(originalsWhy_), 0);
+        }
+        for (int i = 0; i < 4; ++i) originalsWhy_[i] += why[i] ? 1 : 0;
         upscale::load().originals = waiting && time_ - originalsSince_ < 30.0;
     }
     checkMemLimits(app);

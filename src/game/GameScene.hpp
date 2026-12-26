@@ -454,6 +454,7 @@ private:
     // A point of ours in its own world (the turn undone)
     static Vec3 standbyLocal(const StandbyMap& sm, const Vec3& p);  // its cell -> our world (0x7b01)
     std::shared_ptr<std::atomic<bool>> prefetchStop_ = std::make_shared<std::atomic<bool>>(false);  // the scene is going away
+    int originalsWhy_[4] = {};      // the frames of this wait by cause: a map prepared, ours, the neighbours', sprites
     double originalsSince_ = -1.0;  // when original textures began to be waited for (the lazy x2 stands), -1 = none
     std::shared_ptr<std::atomic<bool>> prefetchHurry_;  // the player is through its portal: cut it short
     std::future<std::unique_ptr<MapPrep>> prefetchFut_;  // the background prepare (one at a time)

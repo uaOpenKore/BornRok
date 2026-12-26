@@ -1036,6 +1036,19 @@ void ModelRenderer::buildNormals(Application& app) {
             for (const AnimNode& an : m.animNodes) collect(an.batches);
         }
     }
+    // Resident already, held by another map or left by one: taken as it is (S. 26.12 «перезахожу на карту и у меня
+    // постоянно waiting for the originals»). Each map used to read, upload and keep its own copy of every one: 5486
+    // uploads in his log for 2110 textures, a texture every second frame.
+    std::erase_if(names, [&](const std::string& n) {
+        bgfx::TextureHandle h = shared_tex::acquire(shared_tex::key('B', n));
+        const bool up = bgfx::isValid(h);
+        if (!up) h = shared_tex::acquire(shared_tex::key('b', n));
+        if (!bgfx::isValid(h)) return false;
+        setNormal(n, h, up);
+        return true;
+    });
+    normalsBuilt_ = true;  // built or being built (freeNormals stops it)
+    if (names.empty()) return;
     struct In {
         std::string name;
         std::vector<u8> bytes;
@@ -1119,7 +1132,30 @@ void ModelRenderer::buildNormals(Application& app) {
         for (auto& t : pool) t.join();
         return out;
     });
-    normalsBuilt_ = true;  // built or being built (freeNormals stops it)
+}
+
+// The relief of texture `name` for all its batches; the one it had (the plain one, when the x2's comes) is let go.
+void ModelRenderer::setNormal(const std::string& name, bgfx::TextureHandle h, bool up) {
+    if (up) nrmUp_.insert(name);
+    bgfx::TextureHandle old = BGFX_INVALID_HANDLE;
+    auto fill = [&](std::vector<Batch>& batches) {
+        for (Batch& b : batches)
+            if (b.texName == name) {
+                if (bgfx::isValid(b.nrm)) old = b.nrm;
+                b.nrm = h;
+            }
+    };
+    for (Model& m : models_) {
+        fill(m.batches);
+        for (AnimNode& an : m.animNodes) fill(an.batches);
+    }
+    normals_.push_back(h);
+    if (!bgfx::isValid(old)) return;
+    // one hold only: two spellings of a name share a texture
+    const auto it = std::find_if(normals_.begin(), normals_.end(), [&](bgfx::TextureHandle t) { return t.idx == old.idx; });
+    if (it == normals_.end()) return;
+    normals_.erase(it);
+    shared_tex::release(old);
 }
 
 void ModelRenderer::pumpNormals(u64& budgetBytes) {
@@ -1133,31 +1169,24 @@ void ModelRenderer::pumpNormals(u64& budgetBytes) {
         if (!nrmNowUp_.active()) {
             r = std::move(pendingNrm_.back());
             pendingNrm_.pop_back();
-            if (r.data.empty() || (!r.up && nrmUp_.count(r.name))) continue;
+            if (r.data.empty() || nrmUp_.count(r.name)) continue;
+            // another map's came in meanwhile
+            if (const bgfx::TextureHandle there = shared_tex::acquire(shared_tex::key(r.up ? 'B' : 'b', r.name));
+                bgfx::isValid(there)) {
+                setNormal(r.name, there, r.up);
+                upscale::freeLater(std::exchange(r.data, {}));
+                continue;
+            }
             const u64 flags = r.mips ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_MIN_ANISOTROPIC |
                                         BGFX_SAMPLER_MAG_ANISOTROPIC)
                                      : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
             nrmNowUp_.begin(r.w, r.h, r.mips, r.fmt, flags, std::move(r.data));
         }
+        const usize nBytes = nrmNowUp_.bytes();
         if (!nrmNowUp_.step(budgetBytes)) break;
         const bgfx::TextureHandle h = nrmNowUp_.take();
         if (!bgfx::isValid(h)) continue;
-        normals_.push_back(h);
-        if (r.up) nrmUp_.insert(r.name);
-        bgfx::TextureHandle old = BGFX_INVALID_HANDLE;  // the plain one the x2's replaces: one per texture name
-        auto fill = [&](std::vector<Batch>& batches) {
-            for (Batch& b : batches)
-                if (b.texName == r.name) {
-                    if (bgfx::isValid(b.nrm)) old = b.nrm;
-                    b.nrm = h;
-                }
-        };
-        for (Model& m : models_) {
-            fill(m.batches);
-            for (AnimNode& an : m.animNodes) fill(an.batches);
-        }
-        if (bgfx::isValid(old) && std::erase_if(normals_, [&](bgfx::TextureHandle t) { return t.idx == old.idx; }))
-            bgfx::destroy(old);
+        setNormal(r.name, shared_tex::publish(shared_tex::key(r.up ? 'B' : 'b', r.name), h, nBytes), r.up);
     }
 }
 
@@ -1167,8 +1196,7 @@ void ModelRenderer::freeNormals() {
     if (nrmFuture_.valid()) nrmFuture_.get();  // a running build stops at the texture it is at; its result dropped
     upscale::freeLater(std::exchange(pendingNrm_, {}));
     nrmNowUp_.reset();
-    for (auto t : normals_)
-        if (bgfx::isValid(t)) bgfx::destroy(t);
+    for (auto t : normals_) shared_tex::release(t);
     normals_.clear();
     nrmUp_.clear();
     auto clear = [](std::vector<Batch>& batches) {

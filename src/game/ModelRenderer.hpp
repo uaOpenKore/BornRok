@@ -275,7 +275,10 @@ private:
     bool half_ = false;
     std::future<std::shared_ptr<ModelTexPrep>> upgradeFut_;
     void dropTexture(bgfx::TextureHandle h);  // released when shared, else destroyed (and out of its list)
-    std::vector<bgfx::TextureHandle> normals_;   // owned relief maps (only while Normals is on)
+    // Relief maps, one hold in shared_tex per texture name (only while Normals is on): 'b' plain, 'B' of the x2. Let go
+    // they stay resident like the textures they belong to, so a map entered again has them at once (S. 26.12).
+    std::vector<bgfx::TextureHandle> normals_;
+    void setNormal(const std::string& name, bgfx::TextureHandle h, bool up);  // takes over one hold of h
     bool normalsBuilt_ = false;
     // Relief maps are built in the background (S. 2026-11-30: 1.2 s of Prontera's 2.9 s load): buildNormals reads
     // the files and starts the work; pumpUploads takes the result when it is done and uploads it in portions,

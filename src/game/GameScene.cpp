@@ -13315,7 +13315,7 @@ const ui::UiImage* GameScene::itemIcon(Application& app, u32 nameid) {
         std::vector<std::string> ps;
         if (std::string path = app.itemDb().iconPath(nameid); !path.empty()) ps.push_back(std::move(path));
         return ps;
-    }, /*magenta=*/true);
+    }, /*magenta=*/true, /*volume=*/g_normalsFactor > 0.001f);  // S. 26.12 «добавим объём иконкам скиллов, и итемам»
 }
 
 // The large COLLECTION illustration shown in the item-description popup (S.: "нету изображения итема").
@@ -13357,7 +13357,7 @@ const ui::UiImage* GameScene::skillIcon(Application& app, const std::string& nam
         std::vector<std::string> ps{kItemDir + name + ".bmp"};
         if (auto a = kIconAlias.find(name); a != kIconAlias.end()) ps.push_back(kItemDir + a->second + ".bmp");
         return ps;
-    }, /*magenta=*/true);
+    }, /*magenta=*/true, /*volume=*/g_normalsFactor > 0.001f);
 }
 
 const ui::UiImage* GameScene::statusIcon(Application& app, u16 si) {
@@ -25152,9 +25152,11 @@ void GameScene::renderNamePlates(Application& app, const RenderFrame& rf) {
             const float sx = (c.x / c.w * 0.5f + 0.5f) * uiW;
             const float sy = (1.0f - (c.y / c.w * 0.5f + 0.5f)) * uiH;
             const float isz = 20.0f;
-            if (const ui::UiImage* ic = itemIcon(app, gi.nameid))
+            if (const ui::UiImage* ic = itemIcon(app, gi.nameid)) {
+                // its shadow lies on the ground, away from the light (up and to the left, as pictureVolume has it)
+                ui::imageScaled(sb, *ic, sx - isz * 0.5f + 3.0f, sy - isz * 0.42f, isz, isz * 0.5f, ui::rgba(0, 0, 0, 90));
                 ui::imageScaled(sb, *ic, sx - isz * 0.5f, sy - isz, isz, isz);
-            else  // no icon in the GRF: a small marker so the drop stays visible/clickable
+            } else  // no icon in the GRF: a small marker so the drop stays visible/clickable
                 sb.draw(sx - 4.0f, sy - 10.0f, 8.0f, 8.0f, ui::rgba(245, 222, 120, 235));
             if (id == hovItem) {
                 std::string nm = app.itemDb().name(gi.nameid);

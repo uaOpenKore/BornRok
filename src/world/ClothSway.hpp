@@ -68,6 +68,10 @@ inline constexpr int kLeafMask = 64;
 // texture. `idx` is put in the new order; the runs keep theirs.
 void splitLeaves(const std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs);
 
+// A second, smaller and turned set of a tree's leaf sheets inside its crown: two or three crossed sheets are all most crowns
+// are made of.
+void thickenCrown(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs);
+
 // A leaf is held where it is nearest to the wood and moves the more the farther from it, on every tier alike; the wood
 // stands. What has no wood (grass, reeds), and a low plant without leaves of its own, bends from the ground up. The crown
 // is lit as one round body.

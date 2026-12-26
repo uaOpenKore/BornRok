@@ -6,6 +6,7 @@
 #include <map>
 #include <numeric>
 #include <tuple>
+#include <unordered_map>
 
 #include "core/math/Math.hpp"
 
@@ -363,6 +364,50 @@ f32 toTriangle2(const P3& p, const P3& a, const P3& b, const P3& c) {
 }
 }  // namespace
 
+void thickenCrown(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs) {
+    f32 lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f}, bottom = 1e30f, top = -1e30f;
+    u32 leaves = 0;
+    for (const PlantRun& r : runs)
+        for (u32 i = r.start; i < r.start + r.count; ++i) {
+            const ClothVertex& v = verts[idx[i]];
+            bottom = std::min(bottom, v.y), top = std::max(top, v.y);
+            if (!r.leaf) continue;
+            ++leaves;
+            const f32 q[3] = {v.x, v.y, v.z};
+            for (int k = 0; k < 3; ++k) lo[k] = std::min(lo[k], q[k]), hi[k] = std::max(hi[k], q[k]);
+        }
+    if (!leaves || leaves > 6000 || top - bottom < 20.0f) return;  // no crown, one full enough, or a bush
+    const f32 c[3] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+    const f32 turn = 0.38f, cs = std::cos(turn), sn = std::sin(turn), in = 0.86f;
+    std::vector<u32> out;
+    out.reserve(idx.size() + leaves);
+    std::unordered_map<u32, u32> copyOf;
+    for (PlantRun& r : runs) {
+        const u32 start = static_cast<u32>(out.size());
+        out.insert(out.end(), idx.begin() + r.start, idx.begin() + r.start + r.count);  // the outer ones first: they hide the rest
+        if (r.leaf)
+            for (u32 i = r.start; i < r.start + r.count; ++i) {
+                const auto [it, fresh] = copyOf.try_emplace(idx[i], static_cast<u32>(verts.size()));
+                if (fresh) {
+                    ClothVertex v = verts[idx[i]];
+                    const auto spin = [&](f32& x, f32& z) {
+                        const f32 a = x * cs - z * sn;
+                        z = x * sn + z * cs;
+                        x = a;
+                    };
+                    v.x -= c[0], v.z -= c[2];
+                    spin(v.x, v.z), spin(v.nx, v.nz), spin(v.tx, v.tz);
+                    v.x = c[0] + v.x * in, v.z = c[2] + v.z * in, v.y = c[1] + (v.y - c[1]) * in;
+                    verts.push_back(v);
+                }
+                out.push_back(it->second);
+            }
+        r.start = start;
+        r.count = static_cast<u32>(out.size()) - start;
+    }
+    idx = std::move(out);
+}
+
 void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<PlantRun>& runs, f32 down) {
     if (verts.empty()) return;
     f32 lo = 1e30f, hi = -1e30f;
@@ -387,6 +432,10 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         const u32 a = byteOf(bend / kSwayReach), r = byteOf(shake / kSwayReach);
         v.abgr = r | (std::max(a, r ? 1u : 0u) << 24);
     };
+    // how little light gets there, 1 = the least (sway.sh plantLight)
+    const auto dim = [](ClothVertex& v, f32 k) {
+        v.abgr |= static_cast<u32>(std::clamp(k, 0.0f, 1.0f) * 255.0f + 0.5f) << 16;
+    };
     if (wood.empty() || (!leaves && tall < 20.0f)) {  // no stem to hold on to: from the ground up
         f32 reach = 0.0f;
         for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x, v.z));
@@ -395,6 +444,7 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
             mark(v, std::min(soft * tall, 6.0f) * h * std::sqrt(h),
                  std::min(0.4f * soft * tall, 1.0f) * smooth(0.15f, 0.6f, std::hypot(v.x, v.z) / std::max(reach, 0.01f)) *
                      smooth(0.1f, 0.4f, h));
+            dim(v, 0.9f * (1.0f - smooth(0.0f, 0.75f, h)));  // dark at the root, among its own leaves
         }
         return;
     }
@@ -412,6 +462,11 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         c[0] += verts[i].x, c[1] += verts[i].y, c[2] += verts[i].z, cn += 1.0f;
     }
     for (f32& q : c) q /= std::max(cn, 1.0f);
+    f32 wide = 0.01f, high = 0.01f;
+    for (usize i = 0; i < verts.size(); ++i)
+        if (kind[i] == Leaf)
+            wide = std::max(wide, std::hypot(verts[i].x - c[0], verts[i].z - c[2])),
+            high = std::max(high, std::fabs(verts[i].y - c[1]));
     const f32 whole = std::max(std::min(0.6f * farthest, 0.2f * tall), 0.1f);
     for (usize i = 0; i < verts.size(); ++i) {
         if (kind[i] != Leaf) continue;
@@ -421,6 +476,9 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         // The crown is lit as one round body, not as the flat sheets it is made of (S. 25.12 «деревьям тоже не хватает
         // объёма»): light on the sun's side and above, dark beneath.
         if (tall < 20.0f) continue;
+        // and no light gets into its middle or under it (S. 26.12 «и листве на деревьях и кустах»)
+        const f32 up = -(v.y - c[1]) * down / high, out = std::hypot((v.x - c[0]) / wide, (v.z - c[2]) / wide, up);
+        dim(v, (1.0f - smooth(0.15f, 0.85f, out)) * 0.75f + 0.45f * smooth(0.1f, -0.9f, up));
         const f32 d[3] = {v.x - c[0], v.y - c[1], v.z - c[2]}, len = std::hypot(d[0], d[1], d[2]);
         if (len < 0.01f) continue;
         const f32 m = 0.75f * smooth(0.0f, 0.5f, k);

@@ -42,6 +42,13 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
     }
 }
 
+// How much light gets to a plant's leaf: less in the middle of the crown and at the root of a bush (its colour's b, a plant
+// = no green). In a cut model the colour is the cut.
+float plantLight(vec4 _color, float _time)
+{
+    return _time < 0.0 || _color.g > 0.25 ? 1.0 : 1.0 - 0.55 * _color.b;
+}
+
 // The real relief of a wall or a roof (world/ReliefCut.hpp): the point goes into the model by what its colour says (rgb, 0.5
 // = 0, 3 units at the full), `_time` < 0 = how much of it, 0 .. -1, and less towards 30 cells (15 units) off the player.
 void cutIn(vec4 _color, float _time, vec2 _player, mat4 _model, inout vec3 _pos)

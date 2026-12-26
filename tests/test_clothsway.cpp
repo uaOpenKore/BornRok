@@ -27,6 +27,8 @@ f32 area(const std::vector<ClothVertex>& v, const std::vector<u32>& i, u32 start
 }
 }  // namespace
 
+static constexpr u32 kMove = 0xff00ffffu;  // a plant's colour without its shade
+
 TEST_CASE(cloth_flag_is_cut_and_hangs_from_its_top) {
     std::vector<ClothVertex> v;
     std::vector<u32> i;
@@ -98,8 +100,8 @@ TEST_CASE(cloth_plant_wood_stands_and_every_tier_of_leaves_moves) {
     swayPlant(v, i, runs, 1.0f);
     for (usize k = 0; k < v.size(); ++k) {
         CHECK(((v[k].abgr >> 8) & 0xff) == 0u);
-        if (k < 4 || v[k].x < 4.0f) CHECK(v[k].abgr == 0u);  // the wood, and where the leaves sit on it
-        else CHECK(v[k].abgr == v[v.size() - 1].abgr && (v[k].abgr >> 24) > 20u && (v[k].abgr & 0xff) > 10u);
+        if (k < 4 || v[k].x < 4.0f) CHECK((v[k].abgr & kMove) == 0u);  // the wood, and where the leaves sit on it
+        else CHECK((v[k].abgr & kMove) == (v[v.size() - 1].abgr & kMove) && (v[k].abgr >> 24) > 20u && (v[k].abgr & 0xff) > 10u);
         CHECK(std::fabs(std::hypot(v[k].nx, v[k].ny, v[k].nz) - 1.0f) < 0.01f);
     }
 }
@@ -112,7 +114,7 @@ TEST_CASE(cloth_grass_bends_and_a_bare_tree_does_not) {
         std::vector<PlantRun> runs{{0, 6}};
         splitLeaves(v, i, runs);
         swayPlant(v, i, runs, 1.0f);
-        for (const ClothVertex& q : v) CHECK((q.abgr != 0u) == (tall < 20.0f && q.y < -1.0f));
+        for (const ClothVertex& q : v) CHECK(((q.abgr & kMove) != 0u) == (tall < 20.0f && q.y < -1.0f));
     }
 }
 
@@ -229,4 +231,40 @@ TEST_CASE(clothsway_house_awning_hanging_things_and_solid_parts) {
     quad(-60, 0, -30, 0, 0.14f, 0.25f, 0.05f, 0.16f);  // the end of a pole drawn inside the cloth's part
     runs = {{0, 6}};
     CHECK_EQ(swayCanvas(v, i, runs, {"desert_tent03.bmp"}, 1.0f), 0);
+}
+
+TEST_CASE(clothsway_crown_is_thickened_and_dark_inside) {
+    // a trunk and one leaf sheet across it, y down
+    std::vector<ClothVertex> v;
+    const auto add = [&](f32 x, f32 y, f32 z) { v.push_back({x, y, z, 0, 0, 0, 0, 0, 1, 1, 0, 0}); };
+    add(-1, 0, 0), add(1, 0, 0), add(0, -40, 0);
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < 3; ++i) add(-20.0f + 20.0f * i, -20.0f - 20.0f * j, 0);
+    std::vector<u32> ix{0, 1, 2};
+    for (u32 j = 0; j < 2; ++j)
+        for (u32 i = 0; i < 2; ++i) {
+            const u32 a = 3 + j * 3 + i;
+            for (u32 k : {a, a + 1, a + 4, a, a + 4, a + 3}) ix.push_back(k);
+        }
+    std::vector<PlantRun> runs{{0, 3, nullptr, false, 0}, {3, 24, nullptr, true, 1}};
+    const std::vector<u32> before = ix;
+    thickenCrown(v, ix, runs);
+    CHECK(runs[0].count == 3 && runs[1].start == 3 && runs[1].count == 48);
+    CHECK(ix.size() == 51 && v.size() == 21);
+    CHECK(std::equal(before.begin(), before.end(), ix.begin()));  // the outer sheets as they were, and first
+    bool inside = true;
+    for (usize i = 12; i < v.size(); ++i) inside = inside && std::hypot(v[i].x, v[i].z) < 20.0f && std::fabs(v[i].y + 40.0f) < 20.0f;
+    CHECK(inside);
+    swayPlant(v, ix, runs, 1.0f);
+    const auto dark = [&](u32 i) { return (v[i].abgr >> 16) & 0xffu; };
+    CHECK(dark(7) > dark(9) + 60);   // the middle against the top corner
+    CHECK(dark(3) > dark(9));        // below against above
+    CHECK((v[0].abgr & 0x00ff0000u) == 0);
+    // a small bush is left as it is
+    std::vector<ClothVertex> low(v.begin(), v.begin() + 3);
+    for (ClothVertex& q : low) q.y *= 0.2f;
+    std::vector<u32> lx{0, 1, 2};
+    std::vector<PlantRun> lr{{0, 3, nullptr, true, 0}};
+    thickenCrown(low, lx, lr);
+    CHECK(lx.size() == 3 && low.size() == 3);
 }

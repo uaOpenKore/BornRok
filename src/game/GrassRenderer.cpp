@@ -119,13 +119,14 @@ std::vector<u8> grassAtlasPixels() {
                     const float yb = yf / bl[i].hFrac;
                     const float cx = bl[i].bx + bl[i].lean * (yb * yb);          // parabolic lean
                     const float hw = std::max(0.35f * sc, bl[i].baseHW * (1.0f - yb));
-                    const float d = std::fabs(static_cast<float>(xl) + 0.5f - cx);
+                    const float off = static_cast<float>(xl) + 0.5f - cx, d = std::fabs(off);
                     const float cov = std::clamp((hw - d) / sc + 0.5f, 0.0f, 1.0f);  // ~1px AA at this res
                     if (cov > bestCov) {
                         bestCov = cov;
                         const float nd = std::clamp(d / std::max(hw, 0.001f), 0.0f, 1.0f);
-                        const float core = 0.55f + 0.45f * std::clamp(nd / 0.35f, 0.0f, 1.0f);  // midrib
-                        bestLum = bl[i].lum * (0.72f + 0.28f * yb) * core;
+                        const float core = 0.68f + 0.32f * std::clamp(nd / 0.35f, 0.0f, 1.0f);  // midrib
+                        const float round = 1.0f - 0.22f * std::clamp(off / std::max(hw, 0.001f), -1.0f, 1.0f);  // lit from the left
+                        bestLum = bl[i].lum * (0.72f + 0.28f * yb) * core * round;
                     }
                 }
                 u8* o = &px[(static_cast<usize>(y) * AW + v * kTuftW + xl) * 4];
@@ -456,12 +457,13 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
     gfade_ = bgfx::createUniform("u_grassFade", bgfx::UniformType::Vec4);
     if (instanced_) {
         inst_ = bgfx::createUniform("u_grassInst", bgfx::UniformType::Vec4);
-        // The unit tuft: two crossed quads; position = (side -1/+1, up 0/1, quad 0 across X / 1 across Z),
+        // The unit tuft: three quads, turned and leant by the shader; position = (side -1/+1, up 0/1, quad 0..2),
         // texcoord = (u within the atlas cell, v 1 at the root)
-        static const float kUnit[8][5] = {
+        static const float kUnit[12][5] = {
             {-1, 0, 0, 0, 1}, {1, 0, 0, 1, 1}, {1, 1, 0, 1, 0}, {-1, 1, 0, 0, 0},
-            {-1, 0, 1, 0, 1}, {1, 0, 1, 1, 1}, {1, 1, 1, 1, 0}, {-1, 1, 1, 0, 0}};
-        static const u16 kUnitIdx[12] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+            {-1, 0, 1, 0, 1}, {1, 0, 1, 1, 1}, {1, 1, 1, 1, 0}, {-1, 1, 1, 0, 0},
+            {-1, 0, 2, 0, 1}, {1, 0, 2, 1, 1}, {1, 1, 2, 1, 0}, {-1, 1, 2, 0, 0}};
+        static const u16 kUnitIdx[18] = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11};
         bgfx::VertexLayout ul;
         ul.begin()
             .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
@@ -497,7 +499,7 @@ void GrassRenderer::buildMesh(float heightFrac) {
 void GrassRenderer::meshOf(const std::vector<Clump>& clumps_, float heightFrac, bool flowers, std::vector<u8>& vbOut,
                            std::vector<u32>& idx, std::vector<Chunk>& chunks_) {
     // One 32-byte instance per tuft (S. 17.12: 8 vertices + 12 indices were ~240 bytes a tuft, ~60 MB a grassy map);
-    // the shader (vs_grass_inst) builds the two crossed quads. Chunks count instances.
+    // the shader (vs_grass_inst) builds its quads. Chunks count instances.
     const float frac = std::clamp(heightFrac, 0.05f, 1.0f);
     const float h = kHeightBase * frac;    // tuft height
     const float hw = kWidthBase * frac;    // tuft half-width (independent of height now)
@@ -589,25 +591,35 @@ void GrassRenderer::uploadMesh(std::vector<u8>&& vb, std::vector<u32>&& idx, std
         vbh_ = bgfx::createVertexBuffer(ownedMemory(std::move(vb)), layout);
         return;
     }
-    // No instancing on this GPU: the two crossed quads on the CPU, as before (8 vertices, 12 indices a tuft)
+    // No instancing on this GPU: the quads of vs_grass_inst made on the CPU (12 vertices, 18 indices a tuft)
     const GInstance* in = reinterpret_cast<const GInstance*>(vb.data());
     const float hw = builtHw_, uStep = 1.0f / static_cast<float>(kNumModels);
     std::vector<GVertex> verts;
     std::vector<u32> ix;
-    verts.reserve(static_cast<usize>(n) * 8);
-    ix.reserve(static_cast<usize>(n) * 12);
+    verts.reserve(static_cast<usize>(n) * 12);
+    ix.reserve(static_cast<usize>(n) * 18);
+    const auto lit = [](u32 rgb, float k) {  // a flower keeps its hue
+        float c[3], most = 255.0f;
+        for (int q = 0; q < 3; ++q) c[q] = static_cast<float>((rgb >> (q * 8)) & 0xffu) * k, most = std::max(most, c[q]);
+        u32 out = 0;
+        for (int q = 0; q < 3; ++q) out |= static_cast<u32>(c[q] * 255.0f / most + 0.5f) << (q * 8);
+        return out;
+    };
     for (u32 i = 0; i < n; ++i) {
         const GInstance& t = in[i];
         const u32 turn = static_cast<u32>(t.turn) << 24;
-        const u32 col = static_cast<u32>(t.col) | turn, top = static_cast<u32>(t.top) | turn;
         const float by = t.y, ty = t.y + t.height, u0 = t.u0, u1 = t.u0 + uStep;
-        for (int axis = 0; axis < 2; ++axis) {
-            const float ax = axis == 0 ? hw : 0.0f, az = axis == 0 ? 0.0f : hw;
+        const float way = std::fmod(t.turn * 2.399f + t.x * 7.0f + t.z * 11.0f, 6.2832f);
+        for (int sheet = 0; sheet < 3; ++sheet) {
+            const float a = way + static_cast<float>(sheet) * 2.0944f, ca = std::cos(a), sa = std::sin(a);
+            const float ax = ca * hw, az = sa * hw, root = 0.05f * t.height, tip = 0.55f * t.height;
+            const u32 col = lit(static_cast<u32>(t.col), 0.78f) | turn;
+            const u32 top = lit(static_cast<u32>(t.top), 1.6f + 0.3f * 0.7071f * (ca - sa)) | turn;
             const u32 base = static_cast<u32>(verts.size());
-            verts.push_back({t.x - ax, by, t.z - az, u0, 1.0f, col});
-            verts.push_back({t.x + ax, by, t.z + az, u1, 1.0f, col});
-            verts.push_back({t.x + ax, ty, t.z + az, u1, 0.0f, top});
-            verts.push_back({t.x - ax, ty, t.z - az, u0, 0.0f, top});
+            verts.push_back({t.x - ax - sa * root, by, t.z - az + ca * root, u0, 1.0f, col});
+            verts.push_back({t.x + ax - sa * root, by, t.z + az + ca * root, u1, 1.0f, col});
+            verts.push_back({t.x + ax - sa * tip, ty, t.z + az + ca * tip, u1, 0.0f, top});
+            verts.push_back({t.x - ax - sa * tip, ty, t.z - az + ca * tip, u0, 0.0f, top});
             for (u32 k : {0u, 1u, 2u, 0u, 2u, 3u}) ix.push_back(base + k);
         }
     }
@@ -756,7 +768,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
             bgfx::setUniform(inst_, instU);
         } else {
             bgfx::setVertexBuffer(0, vbh_);
-            bgfx::setIndexBuffer(ibh_, start * 12u, count * 12u);
+            bgfx::setIndexBuffer(ibh_, start * 18u, count * 18u);
         }
         bgfx::setTexture(0, sampler_, grassTex_);
         bgfx::setUniform(fade_, fade);

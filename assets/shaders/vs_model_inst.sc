@@ -18,7 +18,7 @@ void main()
     cutIn(a_color0, u_lightDir.w, u_fade.zw, model, worldPos.xyz);
     gl_Position = mul(u_viewProj, worldPos);
     v_texcoord0 = a_texcoord0;
-    v_color0 = vec4_splat(1.0);
+    v_color0 = vec4_splat(plantLight(a_color0, u_lightDir.w));
     v_wnormal  = n;
     v_wtangent = mul(model, vec4(a_tangent, 0.0)).xyz;
     v_wpos = worldPos.xyz;

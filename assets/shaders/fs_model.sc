@@ -94,6 +94,7 @@ void main()
                     min(lit, 1.0) * reliefSky(Ns, V, fwd, rough)));
         }
 #endif
+        rgb *= v_color0.r;  // the shade inside a crown
     }
     // u_fade.y = 1: a see-through texture (glass, S. 20.12) keeps its own alpha; else opaque (x = the camera fade)
     gl_FragColor = vec4(rgb, u_fade.x * mix(1.0, t.a, u_fade.y));

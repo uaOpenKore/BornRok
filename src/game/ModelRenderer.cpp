@@ -800,6 +800,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             std::vector<PlantRun> runs;
             for (const RawBatch& b : raw) runs.push_back({b.start, b.count, leafMask(b.tex)});
             splitLeaves(verts, indices, runs);
+            thickenCrown(verts, indices, runs);
             swayPlant(verts, indices, runs, yDown);
             std::vector<RawBatch> parts;
             for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf});

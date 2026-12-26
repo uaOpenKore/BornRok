@@ -24428,6 +24428,7 @@ void GameScene::updateCutin(Application& app) {
                     case 725: want = "job_black_hucke01"; break;
                     case 741: want = "job_bard_aiolo01"; break;
                     case 743: want = "job_sage_kayron"; break;
+                    case 744: want = "3rd_gc_daora01"; break;  // the assassin woman: Netpia in Prontera (S. 26.12)
                     case 803: want = "hu_alex01"; break;
                     case 831: want = "zonda_01"; break;
                     case 846: want = "kh_ellisia_port"; break;

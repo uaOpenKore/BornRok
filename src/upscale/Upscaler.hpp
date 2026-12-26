@@ -45,8 +45,8 @@ inline u32 modelKey() { return kModelVersion | (scale() == 8 ? 0x80u : scale() =
 // blocks (a bc::Format): BC7 (S. 20.12 «Б», near-lossless, a quarter of RGBA8), BC3 on a GPU without BC7 (S. 20.12
 // «если БЦ7 не поддерживается использовать БЦ3»), 0 = RGBA8 (neither). Set by the game thread from bgfx caps.
 inline std::atomic<u8> g_upFmt{0};
-// An asset's lasting name -> Job::src. Not the pixels, not the factor: when either changes, the same source comes with
-// another key and its old result is deleted (S. 20.12: the cache expires on an asset change or a factor change).
+// An asset's lasting name -> Job::src. Not the pixels: when they change, the same source comes with another key and
+// its old result of the same factor is deleted (S. 20.12). Every factor's result is kept (S. 26.12).
 inline u64 sourceId(const std::string& name) {
     return name.empty() ? 0 : texcache::keyOf('I', reinterpret_cast<const u8*>(name.data()), name.size(), 0);
 }

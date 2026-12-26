@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <unordered_map>
 
 #include "core/math/Math.hpp"
@@ -63,12 +64,24 @@ Key keyOf(const Vec3& p) {
     return {q(p.x), q(p.y), q(p.z)};
 }
 
+struct EdgeKey {
+    Key a, b;
+    EdgeKey(const Key& p, const Key& q) : a(p), b(q) {
+        if (std::tie(b.x, b.y, b.z) < std::tie(a.x, a.y, a.z)) std::swap(a, b);
+    }
+    bool operator==(const EdgeKey&) const = default;
+};
+struct EdgeHash {
+    usize operator()(const EdgeKey& k) const { return KeyHash{}(k.a) * 31u + KeyHash{}(k.b); }
+};
+
 // What moves the points at one place: each plane meeting there and how deep its texture is.
 struct Place {
     struct Side {
         Vec3 n;
         f32 sum = 0.0f, limit = 0.0f;
         u32 count = 0;
+        bool rim = false;  // not a plane: the way out past a roof's free edge
     };
     std::vector<Side> sides;
     bool still = false;
@@ -211,6 +224,24 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
 
     std::unordered_map<Key, Place, KeyHash> places;
     places.reserve(done.size());
+    // A roof's free edge (the eaves, the gable): no other triangle goes on there (S. 26.12 «я про крыши тоже имел ввиду»)
+    struct Edge {
+        u32 tri;
+        u8 side;
+        u32 count;
+    };
+    std::unordered_map<EdgeKey, Edge, EdgeHash> edges;
+    if (cut.rim > 0.0f) {
+        edges.reserve(done.size() * 2);
+        for (usize i = 0; i < done.size(); ++i) {
+            const u32 c[3] = {done[i].a, done[i].b, done[i].c};
+            for (u8 k = 0; k < 3; ++k) {
+                const auto [it, fresh] = edges.try_emplace(EdgeKey(keyOf(posOf(verts[c[k]])), keyOf(posOf(verts[c[(k + 1) % 3]]))),
+                                                           Edge{static_cast<u32>(i), k, 0});
+                ++it->second.count;
+            }
+        }
+    }
     for (const Tri& t : done) {
         // What a point gets is the mean round it, weighed by the distance: what is finer than the mesh (a window's bars)
         // would come out as teeth.
@@ -236,6 +267,7 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
             Place& p = places[keyOf(posOf(v))];
             Place::Side* side = nullptr;
             for (Place::Side& s : p.sides) {
+                if (s.rim) continue;
                 const f32 same = dot3(s.n, t.n);
                 if (same > 0.85f) side = &s;
                 if (same < -0.7f) p.still = true;  // both sides of a sheet
@@ -247,6 +279,26 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
             side->sum += deep[c];
             side->limit = std::min(side->limit, t.depth);
             ++side->count;
+        }
+    }
+    for (const auto& [key, e] : edges) {
+        const Tri& t = done[e.tri];
+        if (e.count != 1 || t.depth <= 0.0f || t.n.y * cut.down > -0.3f) continue;
+        const u32 c[3] = {t.a, t.b, t.c};
+        const Vec3 a = posOf(verts[c[e.side]]), b = posOf(verts[c[(e.side + 1) % 3]]), in = posOf(verts[c[(e.side + 2) % 3]]);
+        Vec3 n = cross(b - a, t.n);
+        const f32 len = std::sqrt(dot3(n, n));
+        if (len < 1e-6f) continue;
+        n = n * ((dot3(in - a, n) > 0.0f ? -1.0f : 1.0f) / len);
+        for (const Key& at : {key.a, key.b}) {
+            Place& p = places[at];
+            Place::Side* side = nullptr;
+            f32 deep = 0.0f, limit = t.depth;  // as deep as the roof is there
+            for (Place::Side& s : p.sides) {
+                if (s.rim && dot3(s.n, n) > 0.85f) side = &s;
+                if (!s.rim && dot3(s.n, t.n) > 0.85f) deep = s.sum / static_cast<f32>(s.count), limit = std::min(limit, s.limit);
+            }
+            if (!side) p.sides.push_back({n, deep, limit, 1, true});
         }
     }
     if (!joints.empty())
@@ -264,13 +316,19 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
             verts[i].abgr = 0x00808080u;
             const Place& p = places[keyOf(posOf(verts[i]))];
             if (p.still) continue;
-            // An edge sinks less than the faces beside it: both its depths add up there, and a ridge would drop below the
-            // slope behind it.
-            const f32 part = p.sides.size() > 1 ? 0.45f : 1.0f;
+            // An edge (a house's corner, a ridge): 70 % of its relief goes in, 30 % stands out (S. 26.12), so its outline is
+            // rough and no thinner than the house was.
+            const bool corner = p.sides.size() > 1;
+            const f32 part = corner ? cut.corner : 1.0f, out = corner ? cut.standOut : 0.0f;
             Vec3 d{0, 0, 0};
             for (int round = 0; round < 6; ++round)  // the point that lies as deep as each of the planes wants
-                for (const Place::Side& s : p.sides)
-                    d = d - s.n * (s.sum / static_cast<f32>(s.count) * s.limit * part + dot3(d, s.n));
+                for (const Place::Side& s : p.sides) {
+                    if (s.rim) {  // only outwards: a wall may stand right below the edge
+                        d = d + s.n * ((1.0f - s.sum) * s.limit * cut.rim - dot3(d, s.n));
+                        continue;
+                    }
+                    d = d - s.n * ((s.sum / static_cast<f32>(s.count) - out) * s.limit * part + dot3(d, s.n));
+                }
             const f32 len = std::sqrt(dot3(d, d));
             const f32 most = std::min(2.0f * cut.depth, kCutReach);
             if (len > most) d = d * (most / len);

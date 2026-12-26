@@ -28,6 +28,9 @@ TEST_CASE(reliefcut_goes_in_and_stays_closed) {
     ReliefCut cut;
     CHECK(cutRelief(v, ix, runs, cut, height));
     CHECK(ix.size() > 600u);
+    // the faces go in; at the edge the two share, 30 % of the relief stands out (S. 26.12)
+    const f32 most = cut.depth * 0.55f * cut.corner * cut.standOut + 0.03f;
+    f32 out = 0.0f;
     CHECK(runs[0].first == 0u);
     CHECK(runs[1].first == runs[0].second);
     CHECK(runs[1].first + runs[1].second == static_cast<u32>(ix.size()));
@@ -42,7 +45,9 @@ TEST_CASE(reliefcut_goes_in_and_stays_closed) {
         same = same && (fresh || it->second == p.abgr);  // one place moves as one: no holes
         if (p.abgr >> 24) {
             const f32 dx = channel(p.abgr, 0), dz = channel(p.abgr, 16);
-            in = in && dx < 0.02f && dz < 0.02f;
+            const bool edge = p.x > 19.9f && p.z > -0.1f;
+            in = in && dx < (edge ? most : 0.02f) && dz < (edge ? most : 0.02f);
+            if (edge) out = std::max(out, std::max(dx, dz));
             deepest = std::min(deepest, std::min(dx, dz));
         }
         const ClothVertex& q = v[ix[i - i % 3 + (i + 1) % 3]];
@@ -50,6 +55,7 @@ TEST_CASE(reliefcut_goes_in_and_stays_closed) {
     }
     CHECK(same);
     CHECK(in);
+    CHECK(out > 0.05f);
     CHECK(shorter);
     CHECK(deepest < -0.3f);
     CHECK(deepest >= -cut.depth - 0.02f);
@@ -86,4 +92,23 @@ TEST_CASE(reliefcut_loose_joint_stays) {
     }
     CHECK(still);
     CHECK(others);
+}
+
+TEST_CASE(reliefcut_roof_edge_stands_out) {
+    // a flat roof, y down: its free edges only go outwards
+    std::vector<ClothVertex> v;
+    std::vector<u32> ix;
+    quad(v, ix, {{0, -20, 0}, {20, -20, 0}, {0, -20, 20}, {20, -20, 20}}, 0, -1, 0);
+    std::vector<std::pair<u32, u32>> runs{{0, 6}};
+    CHECK(cutRelief(v, ix, runs, {}, [](usize, f32 u, f32 w) { return 0.5f + 0.5f * std::sin(u * 9.0f) * std::cos(w * 7.0f); }));
+    f32 least = 1.0f, most = 0.0f;
+    bool inside = true;
+    for (const u32 i : ix) {
+        const f32 dx = channel(v[i].abgr, 0);
+        if (v[i].x > 19.9f) least = std::min(least, dx), most = std::max(most, dx);
+        else if (v[i].x > 0.1f) inside = inside && std::fabs(dx) < 0.02f;
+    }
+    CHECK(least > -0.02f);
+    CHECK(most > 0.2f);
+    CHECK(inside);
 }

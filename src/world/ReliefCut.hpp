@@ -20,6 +20,9 @@ struct ReliefCut {
     f32 depth = 1.4f;       // the deepest seam, model units
     f32 edge = 2.0f;        // no edge longer than this is left
     u32 maxTriangles = 40000;  // of one model: a big one gets a longer edge
+    f32 corner = 0.9f;      // the relief of an edge where two faces meet, against a face's
+    f32 standOut = 0.3f;    // how much of that stands out of the model, the rest goes in
+    f32 rim = 0.6f;         // the tiles at a roof's free edge stand out past it by up to this much of its depth
     f32 down = 1.0f;        // +1 when y grows downwards (RSM), -1 upwards (RSM2)
 };
 

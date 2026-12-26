@@ -1629,7 +1629,7 @@ void ModelRenderer::cutWork(const Vfs& vfs, const CutSource& src, CutHeights& he
     job.out = src.mesh;
     ReliefCut how;
     how.down = src.down;
-    if (src.plant) how.depth = 3.2f, how.edge = 1.6f, how.maxTriangles = 10000;  // bark is rough; and trees stand in crowds
+    if (src.plant) how.depth = 3.2f, how.edge = 1.6f, how.maxTriangles = 10000, how.corner = 0.45f, how.rim = 0.0f;  // bark is rough; and trees stand in crowds
     job.out.ok = cutRelief(job.out.verts, job.out.indices, job.out.runs, how, height);
     job.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }

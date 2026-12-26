@@ -875,6 +875,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                     for (const u32 i : wi) wv.push_back(verts[i]), mx += verts[i].x, mz += verts[i].z;
                     mx /= static_cast<f32>(wv.size());
                     mz /= static_cast<f32>(wv.size());
+                    fountainRim(wv, mx, mz, fr->rim[lv]);
                     for (GpuVertex& v : wv) {
                         if (lv) v.x = mx + (v.x - mx) * up.inner, v.z = mz + (v.z - mz) * up.inner;
                         W.r = std::max(W.r, std::hypot(v.x, v.z));

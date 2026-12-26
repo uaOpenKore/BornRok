@@ -19,6 +19,10 @@ struct FountainRule {
     // its painted rim), and the band. tex null = no such level.
     struct Upper { const char* tex = nullptr; f32 inner = 1.0f, band = 0.3f; };
     Upper up[2] = {};
+    // A level that is a ring of water painted together with its stone edges: how much of the ring's width is stone at the
+    // outer and at the inner side.
+    struct Rim { f32 out = 0.0f, in = 0.0f; };
+    Rim rim[3] = {};
 };
 inline constexpr int kFountainLevels = 3;  // the water and two levels of upper bowls
 
@@ -43,6 +47,10 @@ inline const FountainRule* fountainRule(const std::string& modelFile) {
         {"oldcastle\\fountain.rsm",
          {"oldcastle\\oc_107.tga", ""}, 0.3f,
          {{"oldcastle\\oc_107.tga"}}},  // the old castle
+        {"\xbf\xdc\xba\xce\xbc\xd2\xc7\xb0\\\xb5\xbf\xbb\xf3""01.rsm",
+         {"\xb1\xe2\xc5\xb8\xb8\xb6\xc0\xbb\\dong-under copy.bmp", ""}, 0.3f,
+         {{"\xb1\xe2\xc5\xb8\xb8\xb6\xc0\xbb\\dong-under copy.bmp"}},
+         {{0.16f, 0.17f}, {0.18f, 0.12f}}},  // the statue under the iron arbour (prt_gld), S. 26.12
     };
     std::string f = modelFile;
     for (char& c : f) c = c == '/' ? '\\' : c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
@@ -57,6 +65,23 @@ inline bool fountainTexture(const FountainRule& r, const std::string& texName, i
     if (t.empty()) return false;
     if (level > 0) return r.up[level - 1].tex && t == r.up[level - 1].tex;
     return t == r.tex[0] || t == r.tex[1];
+}
+
+// The stone edges of a ring taken off: its outer points moved in, its inner ones out, about the middle (cx, cz).
+template <class V>
+void fountainRim(std::vector<V>& ring, f32 cx, f32 cz, const FountainRule::Rim& rim) {
+    if (ring.empty() || (rim.out <= 0.0f && rim.in <= 0.0f)) return;
+    f32 lo = 1e30f, hi = 0.0f;
+    for (const V& v : ring) {
+        const f32 d = std::hypot(v.x - cx, v.z - cz);
+        lo = std::min(lo, d), hi = std::max(hi, d);
+    }
+    for (V& v : ring) {
+        const f32 d = std::hypot(v.x - cx, v.z - cz);
+        if (d < 1e-4f) continue;
+        const f32 k = (d > (lo + hi) * 0.5f ? d - rim.out * (hi - lo) : d + rim.in * (hi - lo)) / d;
+        v.x = cx + (v.x - cx) * k, v.z = cz + (v.z - cz) * k;
+    }
 }
 
 // The level triangles among `cand` (vertex indices, three each) at the height that has the most area, and those within

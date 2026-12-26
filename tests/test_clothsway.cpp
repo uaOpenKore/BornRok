@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "world/ClothSway.hpp"
+#include "world/FountainWater.hpp"
 
 using namespace uaro;
 
@@ -268,4 +269,14 @@ TEST_CASE(clothsway_crown_is_thickened_and_dark_inside) {
     std::vector<PlantRun> lr{{0, 3, nullptr, true, 0}};
     thickenCrown(low, lx, lr);
     CHECK(lx.size() == 3 && low.size() == 3 && lr[0].inner == 0);
+}
+
+TEST_CASE(fountain_ring_without_its_stone_edges) {
+    struct P { f32 x, y, z; };
+    std::vector<P> ring{{15.0f, 1.0f, 3.0f}, {5.0f, 1.0f, -7.0f}, {9.0f, 1.0f, 3.0f}};  // about (5, 3): 10, 10 and 4 away
+    fountainRim(ring, 5.0f, 3.0f, {0.5f, 0.25f});
+    CHECK(std::fabs(ring[0].x - 12.0f) < 1e-3f && std::fabs(ring[1].z + 4.0f) < 1e-3f);  // 3 nearer
+    CHECK(std::fabs(ring[2].x - 10.5f) < 1e-3f);                                         // 1.5 farther out
+    const FountainRule* r = fountainRule("\xbf\xdc\xba\xce\xbc\xd2\xc7\xb0/\xb5\xbf\xbb\xf3""01.rsm");  // prt_gld
+    CHECK(r && r->up[0].tex && fountainTexture(*r, r->tex[0], 1) && r->rim[0].out > 0.1f && r->rim[1].out > 0.1f);
 }

@@ -156,6 +156,7 @@ struct StrEffect::Prepared {
     struct Tex {
         usize li = 0, ti = 0;
         Image img;
+        std::string path;  // the file: effects in other folders have pictures of the same name
     };
     std::vector<Tex> tex;
     usize expected = 0;
@@ -229,7 +230,7 @@ bool StrEffect::upload(Prepared& p, u64& budget) {
         if (t.li >= tex_.size() || t.ti >= tex_[t.li].size()) continue;
         const u64 n = t.img.rgba.size();
         tex_[t.li][t.ti].createUp(static_cast<u16>(t.img.width), static_cast<u16>(t.img.height), std::move(t.img.rgba),
-                                  /*smooth=*/true, upscale::sourceId("fx:" + layers[t.li].textures[t.ti]),
+                                  /*smooth=*/true, upscale::sourceId("str:" + t.path),
                                   upscale::kPrioFx);
         budget = budget > n ? budget - n : 0;
     }
@@ -323,7 +324,7 @@ void prepareLayerImages(const Vfs& vfs, const Str& str, const std::string& dir, 
     work();
     for (auto& t : pool) t.join();
     for (Job& j : jobs)
-        if (j.img) out.tex.push_back({j.li, j.ti, std::move(*j.img)});
+        if (j.img) out.tex.push_back({j.li, j.ti, std::move(*j.img), std::move(j.path)});
 }
 }  // namespace
 

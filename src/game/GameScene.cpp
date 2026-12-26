@@ -13438,7 +13438,7 @@ void GameScene::pumpCodedFxTextures() {
                 bgfx::copy(dec->rgba.data(), static_cast<u32>(dec->rgba.size())));
             if (bgfx::isValid(h)) {
                 texup::adopt(h, dec->rgba.data(), static_cast<u16>(dec->width), static_cast<u16>(dec->height),
-                             texup::kClamp, upscale::kPrioFx, upscale::sourceId("fx:" + it->name));  // the lazy x2
+                             texup::kClamp, upscale::kPrioFx, upscale::sourceId("coded:" + it->name));  // the lazy x2
                 fxTextures_[i] = h;
                 fxTexState_[i] = FxTexState::Ready;
             }

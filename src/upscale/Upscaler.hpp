@@ -221,8 +221,10 @@ private:
 };
 
 // The x2 itself, on the calling thread (the service's thread and tests). `mayGo` is asked before every tile: false
-// aborts (returns false). Returns false without a usable engine.
-bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo);
+// aborts (returns false). Returns false without a usable engine. `rows`: in, how many source rows `out` holds already;
+// out, after an abort, how many it holds now (whole bands).
+bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo,
+                int* rows = nullptr);
 // Set up the engine on the calling thread (the one that will call upscaleNow); `why` says what failed.
 bool initEngine(std::string& why, std::string& device);
 void shutdownEngine();

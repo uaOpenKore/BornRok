@@ -10,12 +10,15 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "core/FrameProf.hpp"
 #include "core/Log.hpp"
 #include "core/SysMem.hpp"
 #include "core/thread/ThreadRole.hpp"
 #include "upscale/SourceIndex.hpp"
+#include "upscale/UpscalePart.hpp"
 
 #if defined(CLIENT_WITH_UPSCALE)
 #if defined(UARO_UPSCALE_NCNN)  // ncnn Vulkan (Windows x64 / Linux / macOS); Windows ARM64 = DirectML alone (S. 22.12)
@@ -513,15 +516,18 @@ static int tileNow() {
 #endif
 }
 
-bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo) {
+bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::function<bool()>& mayGo, int* rows) {
+    const int from = rows ? std::clamp(*rows, 0, std::max(h, 0)) : 0;  // rows done by an earlier run (in `out`)
 #if defined(CLIENT_WITH_UPSCALE)
 #if defined(UARO_UPSCALE_DML)
     if (g_dml && rgba && w > 0 && h > 0) {
         // DirectML: tiles of the two static shapes (a band takes the size of the moment), the image's edge pixels
         // repeated past it
         const int ow = w * kNet, oh = h * kNet;
-        out.assign(static_cast<usize>(ow) * oh * 4, 255);
-        for (int y0 = 0, band = 0; y0 < h; y0 += band) {
+        if (from == 0) out.clear();
+        out.resize(static_cast<usize>(ow) * oh * 4, 255);
+        for (int y0 = from, band = 0; y0 < h; y0 += band) {
+            if (rows) *rows = y0;
             Dml::Net& n = g_dml->net[g_tile.load(std::memory_order_relaxed) >= kDmlTiles[0] ? 0 : 1];
             const int side = n.tile + 2 * kPad;
             const usize plane = static_cast<usize>(side) * side;
@@ -564,15 +570,17 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
     }
 #endif
 #if !defined(UARO_UPSCALE_NCNN)
-    (void)mayGo;
+    (void)mayGo, (void)from;
     return false;
 #else
     if (!g_engine || !g_engine->ok || !rgba || w <= 0 || h <= 0) return false;
     const int ow = w * kNet, oh = h * kNet;
-    out.assign(static_cast<usize>(ow) * oh * 4, 255);
+    if (from == 0) out.clear();
+    out.resize(static_cast<usize>(ow) * oh * 4, 255);
     // Bands of the current tile size; each tile in a band takes the size of the moment as its width (S.'s 0.0.729 log:
     // a 96 tile took up to 82 ms next to the game's frame, so the size follows the time a tile takes).
-    for (int y0 = 0, band = 0; y0 < h; y0 += band) {
+    for (int y0 = from, band = 0; y0 < h; y0 += band) {
+        if (rows) *rows = y0;
         band = std::min(g_tile.load(std::memory_order_relaxed), h - y0);
         for (int x0 = 0, step = 0; x0 < w; x0 += step) {
             if (mayGo && !mayGo()) return false;
@@ -615,7 +623,7 @@ bool upscaleNow(const u8* rgba, int w, int h, std::vector<u8>& out, const std::f
     return true;
 #endif  // UARO_UPSCALE_NCNN
 #else
-    (void)rgba, (void)w, (void)h, (void)out, (void)mayGo;
+    (void)rgba, (void)w, (void)h, (void)out, (void)mayGo, (void)from;
     return false;
 #endif
 }
@@ -652,9 +660,28 @@ struct Service::Impl {
         std::function<void(texcache::Entry&)> finish;
         std::function<texcache::Entry(const texcache::Entry&)> relief;
         bool reliefOnly = false;  // the picture is on disk (key), read back for its relief
+        bool part = false;        // was taken up from a kept part: that one goes
+        int scale = 0;
     };
     std::deque<Keep> keep;
     std::condition_variable keepCv;
+    // The same picture asked again while it is being made (another map's job, the session history's) is read, not made
+    // twice: `made` = kept since the start, `keeping` = in keepRun's hands, `after` = the jobs waiting for those
+    std::unordered_set<u64> made, keeping;
+    std::vector<std::pair<u32, Job>> after;
+    void kept(u64 key, bool onDisk) {  // under mu
+        keeping.erase(key);
+        if (onDisk) made.insert(key);
+        for (auto it = after.begin(); it != after.end();) {
+            if (it->second.key != key) {
+                ++it;
+                continue;
+            }
+            probe.push_back(std::move(*it));
+            it = after.erase(it);
+        }
+        probeCv.notify_one();
+    }
     std::thread keepThread;
     bool stop = false;
     SourceIndex index;    // asset -> its result: the expiry (probe thread; main thread only before / after it)
@@ -867,12 +894,24 @@ void Service::keepRun() {
     configureCurrentThread(ThreadRole::Background, "upscale keep");  // lowest priority: the game keeps the cores
     for (;;) {
         Impl::Keep k;
+        bool closing = false;
         {
             Locked lk(m->mu);
             m->keepCv.wait(lk.lk, [&] { return m->stop || !m->keep.empty(); });
-            if (m->stop) break;
+            if (m->keep.empty() || (m->stop && m->atExit)) break;
+            closing = m->stop;
             k = std::move(m->keep.front());
             m->keep.pop_front();
+        }
+        if (closing) {  // the game closes: kept as it is, finished the next time (compressing takes seconds)
+            if (k.reliefOnly || k.key == 0 || k.scale == 0) continue;
+            const int w = k.d.e.w / k.scale, h = k.d.e.h / k.scale;
+            Part p;
+            p.whole = true;
+            p.factor = k.scale;
+            p.src = std::move(k.d.e.rgba);
+            if (static_cast<usize>(w) * h >= 256u * 256u) store_.put(partKey(k.key), packPart(std::move(p), w, h));
+            continue;
         }
         if (k.reliefOnly) {
             {
@@ -889,8 +928,11 @@ void Service::keepRun() {
         if (k.relief) k.d.relief = k.relief(k.d.e);
         if (k.finish) k.finish(k.d.e);
         if (k.key != 0) {
-            store_.put(k.key, k.d.e);
+            const bool kept = store_.put(k.key, k.d.e);
             if (k.d.relief.w > 0) store_.put(reliefKey(k.key), k.d.relief);
+            if (k.part) store_.remove(partKey(k.key));
+            Locked lk(m->mu);
+            m->kept(k.key, kept);
         }
         Locked lk(m->mu);
         m->tags[k.d.group].erase(k.d.tag);
@@ -926,8 +968,12 @@ void Service::probeRun() {
             if (const u64 old = m->index.replace(j.src, j.key)) {
                 store_.remove(old);
                 store_.remove(reliefKey(old));
+                store_.remove(partKey(old));
                 Locked lk(m->mu);
-                ++m->st.expired;
+                m->made.erase(old);
+                if (++m->st.expired <= 40)  // a picture that keeps coming with other pixels is made anew each time
+                    log::info("upscale: the kept result of '{}' ({}x{}, group {}) is of older pixels or another size: deleted",
+                              j.tag, j.w, j.h, j.group);
             }
         if (m->index.dirty() && !m->indexPath.empty() && msSince(m->indexSaved) > 30000.0) {
             m->index.save(m->indexPath);
@@ -1193,6 +1239,17 @@ void Service::run() {
             it->second.pop_front();
             if (it->second.empty()) m->jobs.erase(it);
             if (j.group == kHistory) m->historyGone(j);
+            const bool keeping = m->keeping.count(j.key) != 0;
+            if (keeping || m->made.erase(j.key)) {  // made since it was looked up
+                if (j.group == kHistory) {
+                    m->tags[kHistory].erase(j.tag);
+                } else if (m->epochs[j.group] == ep) {
+                    if (keeping) m->after.emplace_back(ep, std::move(j));
+                    else m->probe.emplace_back(ep, std::move(j));
+                    m->probeCv.notify_one();
+                }
+                continue;
+            }
         }
         auto stale = [&] {
             Locked lk(m->mu);
@@ -1270,15 +1327,27 @@ void Service::run() {
             return true;
         };
         const auto t0 = Clock::now();
-        std::vector<u8> up;
-        bool ok = upscaleNow(j.rgba.data(), j.w, j.h, up, mayGo);
+        // stopped halfway once: on from there (S. 26.12)
+        Part part;
+        bool resumed = false;
+        if (auto kept = store_.get(partKey(j.key)))
+            if (auto p = unpackPart(std::move(*kept), j.w, j.h, j.scale)) part = std::move(*p), resumed = true;
+        const int factor0 = part.factor, rows0 = part.rows;
+        bool ok = true;
         // x4 (S. 20.12): the x2 of the x2; x8 (S. 22.12): once more
-        for (int f = kNet; ok && f < j.scale; f *= kNet) {
-            std::vector<u8> up2;
-            ok = upscaleNow(up.data(), j.w * f, j.h * f, up2, mayGo);
-            up = std::move(up2);
+        while (ok && !part.whole && part.factor < j.scale) {
+            const u8* from = part.factor == 1 ? j.rgba.data() : part.src.data();
+            ok = upscaleNow(from, j.w * part.factor, j.h * part.factor, part.out, mayGo, &part.rows);
+            if (!ok) break;
+            part.src = std::move(part.out);
+            part.out.clear();
+            part.factor *= kNet;
+            part.rows = 0;
         }
         if (!ok) {
+            // a small one is quicker made again than kept
+            if ((part.factor != factor0 || part.rows != rows0) && static_cast<usize>(j.w) * j.h >= 256u * 256u)
+                store_.put(partKey(j.key), packPart(std::move(part), j.w, j.h));
             Locked lk(m->mu);
             m->tags[j.group].erase(j.tag);
             if (!m->stop && m->epochs[j.group] == ep && enabled_) ++m->st.failed;
@@ -1295,12 +1364,13 @@ void Service::run() {
         d.tag = j.tag;
         d.e.w = static_cast<u16>(std::min(j.w * j.scale, 65535));
         d.e.h = static_cast<u16>(std::min(j.h * j.scale, 65535));
-        d.e.rgba = std::move(up);
+        d.e.rgba = std::move(part.src);
         {
             Locked lk(m->mu);
             m->st.workMs += static_cast<u64>(msSince(t0));
             m->st.pixels += static_cast<u64>(j.w) * j.h;
-            m->keep.push_back(Impl::Keep{std::move(d), j.key, std::move(j.finish), std::move(j.relief), false});
+            if (j.key) m->keeping.insert(j.key);
+            m->keep.push_back(Impl::Keep{std::move(d), j.key, std::move(j.finish), std::move(j.relief), false, resumed, j.scale});
         }
         m->keepCv.notify_one();
     }

@@ -9,7 +9,7 @@ namespace uaro {
 // What the picture's parts cost the GPU here (/gputest, S. 26.12): Application leaves them out one after another, a few
 // seconds each, and logs the time saved.
 struct GpuTest {
-    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Depth = 16, Models = 32, Gloss = 64 };
+    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Depth = 16, Models = 32, Gloss = 64, NearFirst = 128, Solid = 256 };
     int off = 0;         // the parts left out now
     bool ask = false;    // the command was given
     bool on = false;     // under way

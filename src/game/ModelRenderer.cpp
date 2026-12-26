@@ -230,6 +230,8 @@ bool isTranslucent(const Image& img) {
 // The see-through textures met so far, by name (game thread only): a map that takes one resident for another map
 // marks its batches from here (S. 20.12).
 std::unordered_set<std::string> g_translucent;
+// The textures without one see-through texel, by name (game thread only): what bc::solid found at the last upload.
+std::unordered_set<std::string> g_solid;
 // Where the plants' textures are see-through (ClothSway splitLeaves), by name; made by prepareTextures on any thread. A node
 // stays where it is, so a mask once found may be read without the lock.
 std::mutex g_leafMutex;
@@ -498,6 +500,8 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
 bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep) {
     program_ = acquire_program(app.assetDir(), "vs_model", "fs_model");
     if (bgfxc::hasInstancing(bgfx::getCaps())) programInst_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_model");
+    programSolid_ = acquire_program(app.assetDir(), "vs_model", "fs_model_solid");
+    if (bgfx::isValid(programInst_)) programInstSolid_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_model_solid");
     if (!bgfx::isValid(program_)) {
         log::warn("ModelRenderer: model shader unavailable; objects not drawn");
         return false;
@@ -837,6 +841,11 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         M.boundCenter = {0.0f, -hy, 0.0f};
         M.boundRadius = std::sqrt(hx * hx + hy * hy + hz * hz);
         M.cullable = !verts.empty() && pending.empty();
+        // a placeholder may be clear: only the texture itself, resident for another map, counts
+        const auto residentSolid = [&](const std::string& name, bgfx::TextureHandle t) {
+            return g_solid.count(name) != 0 &&
+                   std::any_of(sharedRefs_.begin(), sharedRefs_.end(), [&](bgfx::TextureHandle s) { return s.idx == t.idx; });
+        };
         auto buildBatches = [&](const std::vector<RawBatch>& rr, std::vector<Batch>& out) {
             for (const RawBatch& rb : rr) {
                 bgfx::TextureHandle t = rb.tex.empty() ? white_ : getTexture(rb.tex);
@@ -844,7 +853,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 // ternary operand (MSVC C2059), so assign it plainly then overwrite.
                 bgfx::TextureHandle n = BGFX_INVALID_HANDLE;  // relief map: buildNormals() fills it in
                 out.push_back({bgfx::isValid(t) ? t : white_, n, rb.start, rb.count, rb.tex,
-                               g_translucent.count(rb.tex) != 0, rb.leaf, rb.inner});
+                               g_translucent.count(rb.tex) != 0, rb.leaf, residentSolid(rb.tex, t), rb.inner});
             }
         };
         if (!verts.empty() && !indices.empty()) {
@@ -1242,7 +1251,7 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
             if (auto t = texByName_.find(name); t != texByName_.end() && t->second.idx == old.idx) t->second = h;
             auto swap = [&](std::vector<Batch>& batches) {
                 for (Batch& b : batches)
-                    if (b.tex.idx == old.idx) b.tex = h;
+                    if (b.tex.idx == old.idx) b.tex = h, b.solid = g_solid.count(name) != 0;
             };
             for (Model& m : models_) {
                 swap(m.batches);
@@ -1309,6 +1318,10 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         if (!texNowUp_.active()) {
             p = std::move(pendingTex_.back());
             pendingTex_.pop_back();
+            if (!p.up) {  // the x2 of a solid one is solid
+                if (!p.cut && !p.translucent && p.mips && bc::solid(p.data, p.w, p.h, static_cast<bc::Format>(p.fmt))) g_solid.insert(p.name);
+                else g_solid.erase(p.name);
+            }
             const u64 flags = p.mips && !p.cut ? (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
                                                   BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC)
                                                : (BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | BGFX_SAMPLER_POINT);
@@ -1336,9 +1349,10 @@ void ModelRenderer::pumpUploads(u64& budgetBytes) {
         if (p.up) texUp_.insert(p.name);
         if (p.translucent) markTranslucent(p.name);
         const auto t3 = Clk::now();
+        const bool solid = g_solid.count(p.name) != 0;
         auto swap = [&](std::vector<Batch>& batches) {
             for (Batch& b : batches)
-                if (b.tex.idx == p.placeholder.idx) b.tex = shared;
+                if (b.tex.idx == p.placeholder.idx) b.tex = shared, b.solid = solid;
         };
         for (Model& m : models_) {
             swap(m.batches);
@@ -1573,6 +1587,10 @@ void ModelRenderer::destroy() {
     if (bgfx::isValid(program_)) release_program(program_);
     if (bgfx::isValid(programInst_)) release_program(programInst_);
     programInst_ = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(programSolid_)) release_program(programSolid_);
+    programSolid_ = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(programInstSolid_)) release_program(programInstSolid_);
+    programInstSolid_ = BGFX_INVALID_HANDLE;
     instScratch_.clear();
     instUsed_.clear();
     instFar_.clear();
@@ -1838,7 +1856,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             bgfx::setUniform(ambient_, ambientV_);
             bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
             bgfx::setState(b.blend ? fadeState : state);
-            bgfx::submit(0, program_);
+            bgfx::submit(0, faded ? program_ : programFor(b, false));
         }
 
         // Spinning sub-parts (e.g. airship propellers): each animated node draws with its own
@@ -1864,7 +1882,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 bgfx::setUniform(ambient_, ambientV_);
                 bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
                 bgfx::setState(b.blend ? fadeState : state);
-                bgfx::submit(0, program_);
+                bgfx::submit(0, faded ? program_ : programFor(b, false));
             }
         }
     };
@@ -1953,10 +1971,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     }
     if (instOn) {
         glassDefer_ = true;
-        flushInstanced(0, opaqueState, true, instScratch_, instUsed_);
-        flushInstanced(0, opaqueState, true, instCut_, instCutUsed_, true);
-        flushInstanced(0, opaqueState, true, instThin_, instThinUsed_, false, true);
-        flushInstanced(0, opaqueState, false, instFar_, instFarUsed_, false, true);
+        const Vec4 cam = offset ? *offset * Vec4{camPos.x, camPos.y, camPos.z, 1.0f} : Vec4{camPos.x, camPos.y, camPos.z, 1.0f};
+        flushNearFirst(opaqueState, {cam.x, cam.y, cam.z});
         glassDefer_ = false;
     }
     // The ground after the houses that hide it (S. 26.12): its relief is the dearest pixel there is, and in a town or a
@@ -1986,6 +2002,55 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         bgfx::submit(0, program_);
     }
     glass_.clear();
+}
+
+bgfx::ProgramHandle ModelRenderer::programFor(const Batch& b, bool inst) const {
+    const bgfx::ProgramHandle solid = inst ? programInstSolid_ : programSolid_;
+    if (b.solid && !b.blend && bgfx::isValid(solid) && !g_gpuTest.without(GpuTest::Solid)) return solid;
+    return inst ? programInst_ : program_;
+}
+
+// This frame's opaque placements, the nearest to the camera first (S. 26.12): what stands behind them is then hidden
+// already and not shaded. In steps of 8 cells and stable, so two models in one plane do not swap at every step.
+void ModelRenderer::flushNearFirst(u64 state, const Vec3& cam) const {
+    struct Set {
+        std::vector<std::vector<Mat4>>* mats;
+        std::vector<u32>* used;
+        bool relief, cut, thin;
+    };
+    const Set sets[] = {{&instScratch_, &instUsed_, true, false, false},
+                        {&instCut_, &instCutUsed_, true, true, false},
+                        {&instThin_, &instThinUsed_, true, false, true},
+                        {&instFar_, &instFarUsed_, false, false, true}};
+    if (g_gpuTest.without(GpuTest::NearFirst)) {
+        for (const Set& s : sets) flushInstanced(0, state, s.relief, *s.mats, *s.used, s.cut, s.thin);
+        return;
+    }
+    const auto step = [&](const Mat4& p) {
+        const f32 dx = p.m[12] - cam.x, dy = p.m[13] - cam.y, dz = p.m[14] - cam.z;
+        return static_cast<int>(std::sqrt(dx * dx + dy * dy + dz * dz) * 0.25f);
+    };
+    struct Group {
+        int step;
+        const Set* set;
+        u32 model;
+    };
+    std::vector<Group> groups;
+    for (const Set& s : sets) {
+        for (const u32 mi : *s.used) {
+            std::vector<Mat4>& mats = (*s.mats)[mi];
+            if (mats.size() > 1)
+                std::stable_sort(mats.begin(), mats.end(), [&](const Mat4& a, const Mat4& b) { return step(a) < step(b); });
+            groups.push_back({step(mats.front()), &s, mi});
+        }
+        s.used->clear();
+    }
+    std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return a.step < b.step; });
+    std::vector<u32> one;
+    for (const Group& g : groups) {
+        one.assign(1, g.model);
+        flushInstanced(0, state, g.set->relief, *g.set->mats, one, g.set->cut, g.set->thin);
+    }
 }
 
 // The placements collected in instScratch_, one draw per model and texture (vs_model_inst); a model met once draws
@@ -2032,7 +2097,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
                 bgfx::setUniform(ambient_, ambientV_);
                 bgfx::setUniform(fade_, opaque);
                 bgfx::setState(state);
-                bgfx::submit(view, inst ? programInst_ : program_);
+                bgfx::submit(view, programFor(b, inst));
             }
         }
         mats.clear();

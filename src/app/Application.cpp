@@ -111,7 +111,8 @@ void gpuTestStep(double gpuMs, bool alone) {
     static constexpr Phase kPhases[] = {{"all", 0}, {"grass", GpuTest::Grass}, {"inner leaves", GpuTest::InnerLeaves},
                                         {"all leaves", GpuTest::Leaves}, {"carved walls", GpuTest::Cuts},
                                         {"depth", GpuTest::Depth}, {"gloss", GpuTest::Gloss},
-                                        {"depth and gloss", GpuTest::Depth | GpuTest::Gloss}, {"models", GpuTest::Models}, {"all again", 0}};
+                                        {"depth and gloss", GpuTest::Depth | GpuTest::Gloss}, {"models", GpuTest::Models}, {"nearest first", GpuTest::NearFirst},
+                                        {"solid shader", GpuTest::Solid}, {"all again", 0}};
     constexpr int kCount = static_cast<int>(std::size(kPhases));
     static int phase = 0, n = 0;
     static double sum = 0.0, mean[kCount] = {}, fps[kCount] = {};

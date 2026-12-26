@@ -163,6 +163,7 @@ private:
         std::string texName;  // data/texture/ name of the diffuse (to build its relief map on demand)
         bool blend = false;   // a see-through texture (glass): drawn last, blended by its alpha (S. 20.12)
         bool leaf = false;    // a plant's leaves: in the wind, never cut (the wood is)
+        bool solid = false;   // no see-through texel: drawn without the discard (fs_model_solid)
         u32 inner = 0;        // how many of its last indices are the crown's inner leaves: drawn near the player only
     };
     // A node that carries rotation keyframes (rotKeys) — e.g. an airship propeller. Its geometry is
@@ -302,6 +303,10 @@ private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
     // Instanced draws (vs_model_inst): the opaque placements of one model in one draw per texture (S. 17.12)
     bgfx::ProgramHandle programInst_ = BGFX_INVALID_HANDLE;
+    // The same two without the discard, for the solid batches; the plain ones where they are missing
+    bgfx::ProgramHandle programSolid_ = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle programInstSolid_ = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle programFor(const Batch& b, bool inst) const;
     mutable std::vector<std::vector<Mat4>> instScratch_;  // per model: this frame's opaque placements
     mutable std::vector<u32> instUsed_;                   // the models with any (to clear them after)
     mutable std::vector<std::vector<Mat4>> instFar_;      // ... those past kNoReliefFar of the player (flat normal)
@@ -332,6 +337,7 @@ private:
     mutable f32 reliefX_ = 0.0f, reliefZ_ = 0.0f;  // the player, for the shader: relief 50 cells round
     mutable bool glassDefer_ = false;  // flushInstanced leaves the glass to render() (not in the water mirror)
     void markTranslucent(const std::string& name);
+    void flushNearFirst(u64 state, const Vec3& cam) const;
     void flushInstanced(bgfx::ViewId view, u64 state, bool relief, std::vector<std::vector<Mat4>>& scratch,
                         std::vector<u32>& used, bool cut = false, bool thin = false) const;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;

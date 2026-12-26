@@ -21,4 +21,8 @@ usize chainBytes(u32 w, u32 h, Format f);
 // blocks out. Only level 0 is required: missing levels are left out. w and h should be multiples of 4.
 std::vector<u8> encodeChain(const std::vector<u8>& rgbaChain, u32 w, u32 h, Format f);
 
+// No clear texel in level 0 of a compressed chain: BC1 only (pickFormat gives it to the solid and to the hard cut-outs, where
+// a clear texel is index 3 of a block with c0 <= c1); false for the other formats.
+bool solid(const std::vector<u8>& chain, u32 w, u32 h, Format f);
+
 }  // namespace uaro::bc

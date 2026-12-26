@@ -80,4 +80,18 @@ std::vector<u8> encodeChain(const std::vector<u8>& chain, u32 w, u32 h, Format f
     return out;
 }
 
+bool solid(const std::vector<u8>& chain, u32 w, u32 h, Format f) {
+    if (f != Format::BC1) return false;
+    const usize blocks = static_cast<usize>((w + 3) / 4) * ((h + 3) / 4);
+    if (blocks == 0 || chain.size() < blocks * 8) return false;
+    for (usize i = 0; i < blocks; ++i) {
+        const u8* const b = chain.data() + i * 8;
+        if ((b[0] | b[1] << 8) > (b[2] | b[3] << 8)) continue;  // four colours, none clear
+        u32 idx = 0;
+        std::memcpy(&idx, b + 4, 4);
+        if ((idx & (idx >> 1) & 0x55555555u) != 0) return false;
+    }
+    return true;
+}
+
 }  // namespace uaro::bc

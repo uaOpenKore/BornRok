@@ -629,6 +629,11 @@ int Application::run(const AppConfig& cfg) {
             // the frame with the neighbours drawn; S. 26.12 the relief's reach round the player too).
             if (gpuAvg >= 0.0 && !input_.minimized && !g_gpuTest.on) {
                 static DetailGovernor gov;
+                static std::string govMap;
+                if (govMap != session_.mapName) {
+                    govMap = session_.mapName;
+                    gov.mapChanged();
+                }
                 const double budget = std::max(period, 1000.0 / 60.0);
                 gov.step(static_cast<float>(gpuAvg / budget), static_cast<float>(frameDt));
                 g_neighborDetail = gov.beyond;

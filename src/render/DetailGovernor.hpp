@@ -12,14 +12,30 @@ namespace uaro {
 // old 55 % what was taken away never came back.
 struct DetailGovernor {
     static constexpr float kFarMin = 0.25f, kFarBusy = 0.80f, kNearBusy = 0.90f, kIdle = 0.72f;
+    static constexpr float kSettle = 8.0f, kSustained = 1.5f, kWait = 5.0f, kClimb = 0.1f;  // seconds; per second
     float nearby = 1.0f;  // 1 = full reach, 0 = none
     float beyond = 1.0f;  // the neighbour maps', kFarMin..1
 
+    // A map was entered: its textures go up and the card wakes from its low clock, 15-16 ms a frame for a second or two in
+    // fields that then take 8 (S.'s log of 0.0.986: every warp cut the detail and it stayed at a quarter).
+    void mapChanged() {
+        settle_ = kSettle;
+        hold_ = 0.0f;
+        wait_ = kWait;
+        busyFor_ = nearBusyFor_ = 0.0f;
+    }
+
     void step(float load, float dt) {
+        if (settle_ > 0.0f) {
+            settle_ -= dt;
+            return;
+        }
         hold_ = std::max(0.0f, hold_ - dt);
         sinceClimb_ += dt;
-        const bool cutFar = load > kFarBusy && beyond > kFarMin;
-        const bool cutNear = !cutFar && load > kNearBusy && nearby > 0.0f;
+        busyFor_ = load > kFarBusy ? busyFor_ + dt : 0.0f;  // a peak is not a load
+        nearBusyFor_ = load > kNearBusy ? nearBusyFor_ + dt : 0.0f;
+        const bool cutFar = busyFor_ > kSustained && beyond > kFarMin;
+        const bool cutNear = !cutFar && nearBusyFor_ > kSustained && nearby > 0.0f;
         if (cutFar || cutNear) {
             if (cutFar) beyond = std::max(kFarMin, beyond - 0.5f * dt);
             else nearby = std::max(0.0f, nearby - 0.25f * dt);
@@ -30,16 +46,17 @@ struct DetailGovernor {
         } else if (load > kFarBusy) {
             hold_ = wait_;  // the pause runs from the end of the load
         } else if (load < kIdle && hold_ <= 0.0f && (nearby < 1.0f || beyond < 1.0f)) {
-            if (nearby < 1.0f) nearby = std::min(1.0f, nearby + 0.05f * dt);
-            else beyond = std::min(1.0f, beyond + 0.05f * dt);
+            if (nearby < 1.0f) nearby = std::min(1.0f, nearby + kClimb * dt);
+            else beyond = std::min(1.0f, beyond + kClimb * dt);
             sinceClimb_ = 0.0f;
         } else if (nearby >= 1.0f && beyond >= 1.0f && sinceClimb_ > 60.0f) {
-            wait_ = 10.0f;
+            wait_ = kWait;
         }
     }
 
 private:
-    float hold_ = 0.0f, wait_ = 10.0f, sinceClimb_ = 1.0e6f;  // seconds
+    float hold_ = 0.0f, wait_ = kWait, sinceClimb_ = 1.0e6f;  // seconds
+    float settle_ = 0.0f, busyFor_ = 0.0f, nearBusyFor_ = 0.0f;
 };
 
 }  // namespace uaro

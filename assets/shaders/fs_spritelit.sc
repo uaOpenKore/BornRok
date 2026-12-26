@@ -25,10 +25,12 @@ void main()
     // in the normal map is texture -v, hence the y flip.
     vec3 n = texture2D(s_nrm, v_texcoord0).xyz * 2.0 - 1.0;
     n.y = -n.y;
+    n.xy *= 1.0 + 0.5 * u_spriteLight.w;
     n = normalize(n);
     float ndl = max(dot(n, u_spriteLight.xyz), 0.0);
-    // Ambient 0.6 + diffuse 0.7 * N.L (the figure has a volume since 0.0.951), blended by strength so 0 stays identity.
-    float lit = mix(1.0, 0.6 + 0.7 * ndl, u_spriteLight.w);
+    // A level place keeps its brightness, the shaded side and the outline turn dark (S. 26.12 «у мобов объём слабоват»);
+    // blended by strength so 0 stays identity.
+    float lit = mix(1.0, (0.47 + 0.97 * ndl) * (0.75 + 0.25 * n.z), u_spriteLight.w);
     vec3 lamps = max(vec3(dot(n, u_spritePoint[0].xyz) + u_spritePoint[0].w,
                           dot(n, u_spritePoint[1].xyz) + u_spritePoint[1].w,
                           dot(n, u_spritePoint[2].xyz) + u_spritePoint[2].w), vec3_splat(0.0));

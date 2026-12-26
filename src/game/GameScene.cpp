@@ -21329,10 +21329,12 @@ void GameScene::renderWorldSprites(Application& app, const WorldFrame& wf) {
             pass.nrmSampler = spriteNrmSampler_;
             pass.lightUniform = spriteLightU_;
             Vec3 lts{dot(sunW, pass.right), dot(sunW, pass.up), dot(sunW, fwd)};
-            lts = normalize(lts);
-            pass.lightTS[0] = lts.x;
-            pass.lightTS[1] = lts.y;
-            pass.lightTS[2] = lts.z;
+            // The usual sun shines from behind the camera, straight at the figures, and that shows no volume (S. 26.12
+            // «у мобов объём слабоват»): always from above and from the sun's side, however the camera is turned.
+            const Vec3 from = normalize(Vec3{0.6f * lts.x / std::sqrt(lts.x * lts.x + 0.05f), 0.6f, 0.53f});
+            pass.lightTS[0] = from.x;
+            pass.lightTS[1] = from.y;
+            pass.lightTS[2] = from.z;
             // Sprites follow the Normals toggle at DOUBLE the grade — S.: "когда x1 на
             // спрайтах x2, когда x1.5 на спрайтах x3" (ground/models keep the plain grade).
             pass.lightTS[3] = 0.35f * (g_normalsFactor * 2.0f) / 0.75f;

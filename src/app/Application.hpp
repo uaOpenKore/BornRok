@@ -202,7 +202,7 @@ public:
     void setUpscaleCacheGb(int gb);
     // x2 / x4 (S. 20.12: x4 for strong PCs). Until chosen in Settings: x4 on a 4K or larger display, else x2.
     // the default: x8 on a 4K or larger display (S. 23.12), x4 on the others (S. 22.12), x2 on a video card
-    // under 8 GB or with less than 12 GB of RAM (S. 26.12)
+    // under 11 GB or with less than 12 GB of RAM (S. 26.12)
     int upscaleScale() const { return upscaleScale_ ? upscaleScale_ : upscaleAuto_; }
     bool display4k() const;
     void setUpscaleScale(int s);

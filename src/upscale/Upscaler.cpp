@@ -963,17 +963,16 @@ void Service::probeRun() {
             m->probe.erase(m->probe.begin() + static_cast<std::ptrdiff_t>(at));
         }
         if (j.key == 0 && j.keyKind) j.key = texcache::keyOf(j.keyKind, j.rgba.data(), j.rgba.size(), j.keyVariant);
-        // the asset changed: its older result goes (S. 20.12). Each factor's results are kept apart: Upscale Size
-        // switched to x2 and back made everything anew (S. 26.12 log: 85 deleted within a minute)
+        // the asset changed or the factor did: its older result goes (S. 20.12)
         if (j.src && j.key)
-            if (const u64 old = m->index.replace(j.src ^ (static_cast<u64>(j.scale) * 0x9E3779B97F4A7C15ull), j.key)) {
+            if (const u64 old = m->index.replace(j.src, j.key)) {
                 store_.remove(old);
                 store_.remove(reliefKey(old));
                 store_.remove(partKey(old));
                 Locked lk(m->mu);
                 m->made.erase(old);
                 if (++m->st.expired <= 40)  // a picture that keeps coming with other pixels is made anew each time
-                    log::info("upscale: the kept result of '{}' ({}x{}, group {}) is of older pixels: deleted",
+                    log::info("upscale: the kept result of '{}' ({}x{}, group {}) is of older pixels or another size: deleted",
                               j.tag, j.w, j.h, j.group);
             }
         if (m->index.dirty() && !m->indexPath.empty() && msSince(m->indexSaved) > 30000.0) {

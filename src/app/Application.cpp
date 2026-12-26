@@ -44,6 +44,7 @@
 #include "game/OrigTextures.hpp"
 #include "patcher/ContentQuality.hpp"  // contentPlatformId / isBakedTokenPlatform (no-patcher decision)
 #include "platform/FileSystem.hpp"
+#include "render/DetailGovernor.hpp"
 #include "render/SamplerFilter.hpp"
 #include "render/SharedTextures.hpp"
 #include "resource/ExeNameTable.hpp"  // uaRO.exe name tables (class_tab / reality_tab: body + dye palette)
@@ -102,30 +103,36 @@ void loadExeClassTables(const Vfs& vfs) {
 }
 
 // /gputest: the frame's GPU time with everything, then with one part of the picture left out, 2.5 s each (the first
-// second not counted: the timers run behind and the card changes its clock), then with everything again.
+// second not counted: the timers run behind and the card changes its clock), then with everything again. No fps cap and no
+// vsync meanwhile (the loop below): under a cap an integrated card slows its clock until the frame takes two thirds of the
+// cap's time, 11.2 ms for nearly every scene in S.'s log of 26.12, and the parts seemed to cost nothing.
 void gpuTestStep(double gpuMs, bool alone) {
     struct Phase { const char* name; int off; };
     static constexpr Phase kPhases[] = {{"all", 0}, {"grass", GpuTest::Grass}, {"inner leaves", GpuTest::InnerLeaves},
                                         {"all leaves", GpuTest::Leaves}, {"carved walls", GpuTest::Cuts},
-                                        {"depth and gloss", GpuTest::Surface}, {"models", GpuTest::Models}, {"all again", 0}};
+                                        {"depth", GpuTest::Depth}, {"gloss", GpuTest::Gloss},
+                                        {"depth and gloss", GpuTest::Depth | GpuTest::Gloss}, {"models", GpuTest::Models}, {"all again", 0}};
     constexpr int kCount = static_cast<int>(std::size(kPhases));
     static int phase = 0, n = 0;
-    static double sum = 0.0, mean[kCount] = {};
+    static double sum = 0.0, mean[kCount] = {}, fps[kCount] = {};
+    static int frames = 0;
     static std::chrono::steady_clock::time_point since;
     const auto now = std::chrono::steady_clock::now();
     if (g_gpuTest.ask && !g_gpuTest.on) {
         g_gpuTest.on = true;
-        phase = n = 0;
+        phase = n = frames = 0;
         sum = 0.0;
         since = now;
     }
     g_gpuTest.ask = false;
     if (!g_gpuTest.on) return;
     const double t = std::chrono::duration<double>(now - since).count();
+    if (t > 1.0) ++frames;
     if (t > 1.0 && alone && gpuMs >= 0.0) sum += gpuMs, ++n;
     if (t < 2.5 || (n < 20 && t < 8.0)) return;  // longer while the x2 shares the card
     mean[phase] = n ? sum / n : -1.0;
-    n = 0;
+    fps[phase] = frames / (t - 1.0);
+    n = frames = 0;
     sum = 0.0;
     since = now;
     if (++phase < kCount) {
@@ -134,7 +141,8 @@ void gpuTestStep(double gpuMs, bool alone) {
     }
     g_gpuTest.on = false;
     g_gpuTest.off = 0;
-    std::string line = std::format("GPU test: a frame {:.1f} / {:.1f} ms; of it", mean[0], mean[kCount - 1]);
+    std::string line = std::format("GPU test: a frame {:.1f} / {:.1f} ms at {:.0f} / {:.0f} fps; of it", mean[0], mean[kCount - 1], fps[0],
+                                   fps[kCount - 1]);
     for (int i = 1; i + 1 < kCount; ++i)
         line += std::format("{} {} {:.1f}", i > 1 ? "," : "", kPhases[i].name, (mean[0] + mean[kCount - 1]) * 0.5 - mean[i]);
     log::info("{}", line);
@@ -611,21 +619,27 @@ int Application::run(const AppConfig& cfg) {
             if (gpuMs >= 0.0 && now >= fullClock && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
                 gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
             gpuTestStep(gpuMs, fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2 && now >= fullClock);
+            static bool uncapped = false;
+            if (uncapped != g_gpuTest.on) {
+                uncapped = g_gpuTest.on;
+                render_.setVsync(!uncapped && vsyncOn_);
+            }
             const double period = 1000.0 / cap;
-            // The neighbour maps' detail follows the game's own GPU time (S. 21.12 «да»: 276 of 442 freezes on a 780M were
-            // the main pass over the frame with the neighbours drawn): it sinks fast while the GPU work runs past 80 % of a
-            // 60 Hz frame and climbs back slowly under 55 %; the gap between keeps it from swinging.
+            // The detail follows the game's own GPU time (S. 21.12 «да»: 276 of 442 freezes on a 780M were the main pass over
+            // the frame with the neighbours drawn; S. 26.12 the relief's reach round the player too).
             if (gpuAvg >= 0.0 && !input_.minimized && !g_gpuTest.on) {
+                static DetailGovernor gov;
                 const double budget = std::max(period, 1000.0 / 60.0);
-                float& nd = g_neighborDetail;
-                const float before = nd;
-                if (gpuAvg > 0.80 * budget) nd = std::max(0.25f, nd - static_cast<float>(0.5 * frameDt));
-                else if (gpuAvg < 0.55 * budget) nd = std::min(1.0f, nd + static_cast<float>(0.05 * frameDt));
-                static int loggedStep = 4;  // quarters: 4 = full detail
-                const int step = static_cast<int>(std::ceil(nd * 4.0f - 0.001f));
-                if (step != loggedStep && (step < loggedStep ? nd < before : nd > before)) {
-                    loggedStep = step;
-                    log::info("render: neighbour maps' detail {:.0f}% (GPU {:.1f} ms a frame)", nd * 100.0f, gpuAvg);
+                gov.step(static_cast<float>(gpuAvg / budget), static_cast<float>(frameDt));
+                g_neighborDetail = gov.beyond;
+                g_nearDetail = gov.nearby;
+                static float loggedNear = 1.0f, loggedFar = 1.0f;
+                if (std::fabs(gov.nearby - loggedNear) >= 0.25f || std::fabs(gov.beyond - loggedFar) >= 0.25f ||
+                    (gov.nearby >= 1.0f && gov.beyond >= 1.0f && (loggedNear < 1.0f || loggedFar < 1.0f))) {
+                    loggedNear = gov.nearby;
+                    loggedFar = gov.beyond;
+                    log::info("render: detail round the player {:.0f}% (relief to {:.0f} cells), neighbour maps' {:.0f}% (GPU {:.1f} ms a frame)",
+                              gov.nearby * 100.0f, 50.0f * gov.nearby, gov.beyond * 100.0f, gpuAvg);
                 }
             }
             const double steps = gpuAvg < 0.0 ? 1.0 : std::max(1.0, std::ceil(gpuAvg / (0.95 * period)));
@@ -905,7 +919,7 @@ int Application::run(const AppConfig& cfg) {
         // FPS-lock (#104): with vsync off (or a strict cap), sleep to hold the target frame time. A
         // minimized window is held at 10 fps (game logic and the network keep running) so it stops
         // taking a core from whatever the player switched to - or from the game server on the same box.
-        const int fpsCap = input_.minimized ? (fpsLimit_ > 0 ? std::min(fpsLimit_, 10) : 10) : fpsLimit_;
+        const int fpsCap = input_.minimized ? (fpsLimit_ > 0 ? std::min(fpsLimit_, 10) : 10) : g_gpuTest.on ? 0 : fpsLimit_;
         const i64 pause = pacer.wait(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                          std::chrono::steady_clock::now().time_since_epoch()).count(),
                                      fpsCap > 0 ? 1000000000ll / fpsCap : 0);

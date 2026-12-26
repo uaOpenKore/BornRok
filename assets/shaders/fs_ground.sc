@@ -10,7 +10,7 @@ uniform vec4 u_ambient;   // rgb = RSW ambient light
 uniform vec4 u_diffuse;   // rgb = RSW diffuse (sun) light
 uniform vec4 u_fade;      // x = global ground opacity (1 = opaque; <1 in Camera Lock x-ray)
                           // zw = the player's x and z: the relief's own shade lies 50 cells round
-uniform vec4 u_nrmParams; // x = has normal map (1/0), y = bump strength (#107), z = surface depth (world units), w = gloss
+uniform vec4 u_nrmParams; // x = 0 no normal map, else how far from the player relief and gloss reach, y = bump strength (#107), z = surface depth (world units), w = gloss
 uniform vec4 u_lightDir;  // xyz = normalized direction TO the RSW sun (#107)
 uniform vec4 u_clip;      // x = enable below-water clip (water reflection), y = water plane world Y (#water)
 
@@ -37,7 +37,9 @@ void main()
     vec3 V = normalize(mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - v_wpos);
     vec3 plane = reliefPlane(px, py, v_wnormal);
     float deep = u_nrmParams.z * (abs(plane.y) < 0.4 ? 1.5 : 1.0);  // a town's walls as deep as its houses (S. 25.12)
-    if (u_nrmParams.x > 0.5 && deep > 0.0)
+    float around = 1.0 - smoothstep(u_nrmParams.x * 0.84, u_nrmParams.x, length(v_wpos.xz - u_fade.zw));  // a cell is half a unit
+    deep *= around;
+    if (u_nrmParams.x > 0.5 && deep > 0.001)
     {
         vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, plane, V, deep);
         vec4 m = texture2DGrad(s_tex, moved, uvx, uvy);
@@ -75,8 +77,7 @@ void main()
         // In the shadow of a house, and where the map's light is at its full, the sun shows no relief at all (S. 25.12
         // «не хватает объёма текстурам на земле»): the side of each stone towards the light is lighter, the other darker,
         // the seams deeper, and each throws a small shadow. Bounded, so that nothing turns black.
-        float around = 1.0 - smoothstep(21.0, 25.0, length(v_wpos.xz - u_fade.zw));  // a cell is half a unit
-        if (u_nrmParams.z > 0.0 && around > 0.0)
+        if (deep > 0.001)
         {
             vec3 from = normalize(u_lightDir.xyz);
             if (dot(flatN, from) < 0.1)
@@ -104,13 +105,14 @@ void main()
     lit = reliefTone(lit, shade);
 #endif
 #if HAS_RELIEF
-    if (u_nrmParams.x > 0.5 && u_nrmParams.w > 0.0)
+    float gloss = u_nrmParams.w * around;
+    if (u_nrmParams.x > 0.5 && gloss > 0.001)
     {
         vec3 soft = texture2DGrad(s_tex, uv, uvx * 4.0, uvy * 4.0).rgb;
         vec3 fwd = mul(u_invView, vec4(0.0, 0.0, 1.0, 0.0)).xyz;
         float rough = reliefRoughness(soft);
         vec3 Ns = normalize(N + normalize(v_wnormal));  // the glint lies over a whole stone, not on each speck of it
-        lit = reliefGlint(lit * (1.0 - 0.08 * (1.0 - rough) * u_nrmParams.w), mix(vec3_splat(1.0), soft, 0.8) * u_nrmParams.w *
+        lit = reliefGlint(lit * (1.0 - 0.08 * (1.0 - rough) * gloss), mix(vec3_splat(1.0), soft, 0.8) * gloss *
                (difC * (reliefSpecular(Ns, V, normalize(u_lightDir.xyz), rough) * lm.a) +
                 mult * (reliefSky(Ns, V, fwd, rough) * mix(0.3, 1.0, lm.a))));
     }

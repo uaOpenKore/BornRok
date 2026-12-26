@@ -1831,7 +1831,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             // otherwise a flat normal + hasMap=0 -> the classic unlit look is preserved exactly.
             const bool hasNrm = !noRelief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
             bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
-            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
+            const f32 np[4] = {hasNrm ? reliefReach() : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
             bgfx::setUniform(nrmParams_, np);
             bgfx::setUniform(lightDir_, lightCut);
             bgfx::setUniform(lightColor_, lightColorV_);
@@ -1857,7 +1857,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
                 const bool hasNrm = bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
                 bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
-                const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
+                const f32 np[4] = {hasNrm ? reliefReach() : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
                 bgfx::setUniform(nrmParams_, np);
                 bgfx::setUniform(lightDir_, lightDirV_);
                 bgfx::setUniform(lightColor_, lightColorV_);
@@ -1942,7 +1942,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         }
         // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn here)
         if (instOn) {
-            const bool thin = M.thick && (rx * rx + rz * rz > kThickFar * kThickFar || g_gpuTest.without(GpuTest::InnerLeaves));
+            const f32 thickFar = kThickFar * g_nearDetail;
+            const bool thin = M.thick && (rx * rx + rz * rz > thickFar * thickFar || g_gpuTest.without(GpuTest::InnerLeaves));
             auto& sc = cut ? instCut_ : noRelief ? instFar_ : thin ? instThin_ : instScratch_;
             auto& used = cut ? instCutUsed_ : noRelief ? instFarUsed_ : thin ? instThinUsed_ : instUsed_;
             if (sc[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
@@ -1969,7 +1970,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     for (const Glass& g : glass_) {
         const Batch& b = *g.b;
         const bool hasNrm = g.relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
-        const f32 np[4] = {hasNrm ? 1.0f : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
+        const f32 np[4] = {hasNrm ? reliefReach() : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
         const f32 fg[4] = {g.fade, 1.0f, reliefX_, reliefZ_};
         bgfx::setTransform(g.m.m);
         bgfx::setVertexBuffer(0, g.vbh);
@@ -2015,7 +2016,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
             const Cut* c = cut && !b.leaf ? &cuts_[mi] : nullptr;
             const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], c ? -c->amount : lightDirV_[3]};
             const bool hasNrm = relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
-            const f32 np[4] = {hasNrm ? 1.0f : 0.0f, relief ? g_normalsFactor : 0.0f, surfaceDepth(true), surfaceGloss(true)};
+            const f32 np[4] = {hasNrm ? reliefReach() : 0.0f, relief ? g_normalsFactor : 0.0f, surfaceDepth(true), surfaceGloss(true)};
             for (u32 k = 0; k < (inst ? 1u : n); ++k) {
                 if (inst) bgfx::setInstanceDataBuffer(&idb);
                 else bgfx::setTransform(mats[k].m);

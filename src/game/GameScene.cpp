@@ -13117,7 +13117,7 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
     }
     if (cmd == "/gputest") {  // what the grass, the leaves ... cost the GPU here (S. 26.12): Application runs it
         g_gpuTest.ask = true;
-        chatLog_.push_back({"GPU test: stand still for 20 seconds, parts of the picture will vanish for a moment.", kChatServer});
+        chatLog_.push_back({"GPU test: stand still for 30 seconds, parts of the picture will vanish for a moment.", kChatServer});
         if (chatLog_.size() > 300) chatLog_.erase(chatLog_.begin());
         return true;
     }
@@ -13132,7 +13132,7 @@ bool GameScene::handleChatCommand(Application& app, const std::string& msg) {
         chatLog_.push_back({"/sit /stand - sit or stand. /w <name> <text> - whisper a player.", kChatServer});
         chatLog_.push_back({"/where - show your current map and cell. /memo - save a Warp Portal point.", kChatServer});
         chatLog_.push_back({"/hunt - the Hunt panel: damage per second, exp and zeny per hour, kills.", kChatServer});
-        chatLog_.push_back({"/gputest - what the grass, leaves and relief cost your video card here (20 s).", kChatServer});
+        chatLog_.push_back({"/gputest - what the grass, leaves and relief cost your video card here (30 s).", kChatServer});
         chatLog_.push_back({"/q1 - right click casts F9. /q2 - mouse wheel casts F7/F8. /q3 - both.", kChatServer});
         chatLog_.push_back({"/invite <name> - invite a player to your party.", kChatServer});
         chatLog_.push_back({"Right-click a player: deal / 1:1 chat / add friend / reject whispers.", kChatServer});

@@ -776,7 +776,8 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
     // the outer fifth of the radius (at least 4 cells) is where tufts thin out one by one (vs_grass)
     const float gfade[4] = {playerX, playerZ, lodR, lodR > 0.5f ? std::max(4.0f, lodR * 0.2f) : 0.0f};
 
-    const float instU[4] = {builtHw_, 1.0f / static_cast<float>(kNumModels), kThreeSheets, kTwoSheets};
+    const float three = kThreeSheets * g_nearDetail, two = kTwoSheets * g_nearDetail;  // nearer on a busy GPU
+    const float instU[4] = {builtHw_, 1.0f / static_cast<float>(kNumModels), three, two};
     auto submitRange = [&](u32 start, u32 count, u32 sheets) {  // in tufts
         if (offset) bgfx::setTransform(offset);
         if (instanced_) {
@@ -810,7 +811,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
             continue;
         // The shader leaves sheets out tuft by tuft; a chunk wholly past a border does not even send them
         const float d = std::sqrt(dx * dx + dz * dz) - ch.radius;
-        submitRange(ch.idxStart, ch.idxCount, d < kThreeSheets + 1.0f ? 3u : d < kTwoSheets + 1.0f ? 2u : 1u);
+        submitRange(ch.idxStart, ch.idxCount, d < three + 1.0f ? 3u : d < two + 1.0f ? 2u : 1u);
     }
 }
 

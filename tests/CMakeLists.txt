@@ -16,6 +16,7 @@ add_executable(client_core_tests ${_tests_all}
   test_textfold.cpp
   test_upscalecachegrow.cpp
   test_drivermem.cpp
+  test_detailgovernor.cpp
   test_upscalesourceindex.cpp
   test_upscalepart.cpp
   test_sha512.cpp

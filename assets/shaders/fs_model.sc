@@ -9,7 +9,7 @@ SAMPLER2D(s_nrm, 1);  // normal map (texture_n.png); only sampled when u_nrmPara
 // building between the camera and the player goes semi-transparent (set per draw).
 // zw = the player's x and z: the relief is drawn 50 cells round (S. 25.12), 0 0 = everywhere.
 uniform vec4 u_fade;
-// Normal-mapping controls (#107): x = has-normal-map (1/0), y = bump strength; z = surface depth (world units, 0 off),
+// Normal-mapping controls (#107): x = 0 no normal map, else how far from the player relief and gloss reach, y = bump strength; z = surface depth (world units, 0 off),
 // w = gloss (0 off).
 uniform vec4 u_nrmParams;
 // RSW "sun": u_lightDir.xyz = normalized world direction TO the light; the others carry colours.
@@ -32,10 +32,11 @@ void main()
     vec2 uvx = dFdx(v_texcoord0), uvy = dFdy(v_texcoord0);
     vec3 px = dFdx(v_wpos), py = dFdy(v_wpos);
     vec3 V = normalize(mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz - v_wpos);
-    float depth = u_nrmParams.z;
+    float around = 1.0;
     vec3 plane = reliefPlane(px, py, v_wnormal);  // a tree's normals are its crown's, not its sheets'
     if (dot(abs(u_fade.zw), vec2_splat(1.0)) > 0.0)
-        depth *= 1.0 - smoothstep(21.0, 25.0, length(v_wpos.xz - u_fade.zw));  // a cell is half a unit
+        around = 1.0 - smoothstep(u_nrmParams.x * 0.84, u_nrmParams.x, length(v_wpos.xz - u_fade.zw));  // a cell is half a unit
+    float depth = u_nrmParams.z * around, gloss = u_nrmParams.w * around;
     if (u_nrmParams.x > 0.5 && depth > 0.001) {
         vec2 moved = uv + reliefShift(uv, uvx, uvy, px, py, plane, V, depth);
         vec4 m = texture2DGrad(s_tex, moved, uvx, uvy);
@@ -84,12 +85,12 @@ void main()
         rgb *= lit;
 #endif
 #if HAS_RELIEF
-        if (u_nrmParams.w > 0.0) {
+        if (gloss > 0.001) {
             vec3 soft = texture2DGrad(s_tex, uv, uvx * 4.0, uvy * 4.0).rgb;
             vec3 fwd = mul(u_invView, vec4(0.0, 0.0, 1.0, 0.0)).xyz;
             float rough = reliefRoughness(soft);
             vec3 Ns = normalize(Nw + N);  // the glint lies over a whole stone, not on each speck of it
-            rgb = reliefGlint(rgb * (1.0 - 0.08 * (1.0 - rough) * u_nrmParams.w), mix(vec3_splat(1.0), soft, 0.8) * u_nrmParams.w *
+            rgb = reliefGlint(rgb * (1.0 - 0.08 * (1.0 - rough) * gloss), mix(vec3_splat(1.0), soft, 0.8) * gloss *
                    (u_lightColor.rgb * reliefSpecular(Ns, V, normalize(u_lightDir.xyz), rough) +
                     min(lit, 1.0) * reliefSky(Ns, V, fwd, rough)));
         }

@@ -9,7 +9,7 @@ namespace uaro {
 // What the picture's parts cost the GPU here (/gputest, S. 26.12): Application leaves them out one after another, a few
 // seconds each, and logs the time saved.
 struct GpuTest {
-    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Surface = 16, Models = 32 };
+    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Depth = 16, Models = 32, Gloss = 64 };
     int off = 0;         // the parts left out now
     bool ask = false;    // the command was given
     bool on = false;     // under way
@@ -39,9 +39,9 @@ inline bool g_surfaceDepth = false;
 // The walls and roofs near the player really cut (world/ReliefCut, S. 25.12); needs Normals too. The default is Application's.
 inline bool g_carvedWalls = false;
 inline bool g_surfaceGloss = false;
-inline float surfaceDepth(bool model) { return !g_surfaceDepth || g_gpuTest.without(GpuTest::Surface) ? 0.0f : model ? 0.07f : 0.12f; }
+inline float surfaceDepth(bool model) { return !g_surfaceDepth || g_gpuTest.without(GpuTest::Depth) ? 0.0f : model ? 0.07f : 0.12f; }
 // The ground's weaker (S. 26.12: the glint on the paving «ярковат ... чуток послабить»).
-inline float surfaceGloss(bool model) { return !g_surfaceGloss || g_gpuTest.without(GpuTest::Surface) ? 0.0f : model ? 1.0f : 0.65f; }
+inline float surfaceGloss(bool model) { return !g_surfaceGloss || g_gpuTest.without(GpuTest::Gloss) ? 0.0f : model ? 1.0f : 0.65f; }
 
 // Grass (#grass, Settings -> Video). g_grassEnabled toggles the ground-grass billboards; the Normals
 // level drives their HEIGHT as a fraction of character height (S.: x1 = 20%, x1.5 = 30%, x2 = 40%).
@@ -104,6 +104,12 @@ inline float g_lodRadius = 0.0f;  // 0 off / 25 / 40 / 60 / 80
 // budget and climbs back while there is room. It shortens the distances past which a neighbour draws only its bigger
 // models and its grass; the current map is never touched. 1 = as before.
 inline float g_neighborDetail = 1.0f;
+// The same for the fine detail round the player: how far the relief, the gloss, the thick crowns and the full grass tufts
+// reach, 1 = all of it, 0 = none (S. 26.12). Both set by Application through render/DetailGovernor.
+inline float g_nearDetail = 1.0f;
+// u_nrmParams.x of a surface with a normal map: the relief's and the gloss's reach from the player, world units
+// (25 = 50 cells); never under 1, for 0 means no normal map.
+inline float reliefReach() { return g_nearDetail > 0.04f ? 25.0f * g_nearDetail : 1.0f; }
 // What of the neighbour maps is drawn (was the measuring switch /nbdbg, removed for the release; S. 21.12: 4 portal neighbours took GPU frames
 // to 40-85 ms with their models and grass already cut): 1 ground, 2 models, 4 grass, 8 water. Not saved.
 inline int g_neighborDrawMask = 15;

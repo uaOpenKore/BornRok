@@ -1443,7 +1443,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
             bgfx::isValid(normalTextures_[b.textureId]) && normalTextures_[b.textureId].idx != flatNrm_.idx)
             nrm = normalTextures_[b.textureId];
         if (far) nrm = flatNrm_;
-        const float nrmParams[4] = {(nrm.idx != flatNrm_.idx && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
+        const float nrmParams[4] = {(nrm.idx != flatNrm_.idx && g_normalsFactor > 0.001f) ? reliefReach() : 0.0f,
                                     g_normalsFactor, surfaceDepth(false), surfaceGloss(false)};
         bgfx::setTexture(2, nrmSampler_, nrm, wFlags);
         bgfx::setUniform(mapDim_, mapDim);
@@ -1533,7 +1533,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
                 nrm = normalTextures_[b.textureId];
                 hasNrm = true;
             }
-            const float nrmParams[4] = {(hasNrm && g_normalsFactor > 0.001f) ? 1.0f : 0.0f,
+            const float nrmParams[4] = {(hasNrm && g_normalsFactor > 0.001f) ? reliefReach() : 0.0f,
                                         g_normalsFactor, surfaceDepth(false), surfaceGloss(false)};  // y = live bump strength (Normals toggle)
 
             bgfx::setTexture(0, sampler_, tex, wFlags);

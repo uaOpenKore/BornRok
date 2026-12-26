@@ -1,0 +1,45 @@
+#pragma once
+#include <algorithm>
+
+namespace uaro {
+
+// How much of the fine detail is drawn, by how busy the GPU is (S. 26.12 «уменьшать или отключать … если нагрузка вырастает
+// больше 90 % гпу»). First the neighbour maps' small things give way (over 80 %, S. 21.12), then the reach of the relief, the
+// gloss, the thick crowns and the full grass tufts round the player (over 90 %). Both come back slowly, the player's first.
+//
+// load = the game's own GPU time over the frame's time. An integrated card under a fps cap slows its clock until a light
+// scene too takes some 67 % of the frame (S.'s log 26.12: 11.2 ms of 16.7 everywhere), so "idle" starts at 72 %: with the
+// old 55 % what was taken away never came back.
+struct DetailGovernor {
+    static constexpr float kFarMin = 0.25f, kFarBusy = 0.80f, kNearBusy = 0.90f, kIdle = 0.72f;
+    float nearby = 1.0f;  // 1 = full reach, 0 = none
+    float beyond = 1.0f;  // the neighbour maps', kFarMin..1
+
+    void step(float load, float dt) {
+        hold_ = std::max(0.0f, hold_ - dt);
+        sinceClimb_ += dt;
+        const bool cutFar = load > kFarBusy && beyond > kFarMin;
+        const bool cutNear = !cutFar && load > kNearBusy && nearby > 0.0f;
+        if (cutFar || cutNear) {
+            if (cutFar) beyond = std::max(kFarMin, beyond - 0.5f * dt);
+            else nearby = std::max(0.0f, nearby - 0.25f * dt);
+            // too much again right after some came back: wait longer before the next try, so it does not breathe
+            if (sinceClimb_ < 30.0f) wait_ = std::min(wait_ * 2.0f, 120.0f);
+            sinceClimb_ = 1.0e6f;
+            hold_ = wait_;
+        } else if (load > kFarBusy) {
+            hold_ = wait_;  // the pause runs from the end of the load
+        } else if (load < kIdle && hold_ <= 0.0f && (nearby < 1.0f || beyond < 1.0f)) {
+            if (nearby < 1.0f) nearby = std::min(1.0f, nearby + 0.05f * dt);
+            else beyond = std::min(1.0f, beyond + 0.05f * dt);
+            sinceClimb_ = 0.0f;
+        } else if (nearby >= 1.0f && beyond >= 1.0f && sinceClimb_ > 60.0f) {
+            wait_ = 10.0f;
+        }
+    }
+
+private:
+    float hold_ = 0.0f, wait_ = 10.0f, sinceClimb_ = 1.0e6f;  // seconds
+};
+
+}  // namespace uaro

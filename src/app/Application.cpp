@@ -1879,10 +1879,10 @@ void Application::applyUpscale() {
     if (!upscale::available()) return;
     auto& svc = upscale::Service::get();
     svc.setLimit(static_cast<u64>(upscaleCacheGb_) << 30);
-    // S. 26.12: x2 on a video card under 8 GB, whatever the display. The driver tells what it grants, not what the card
-    // has: a 12 GB one says 11.1, so an 8 GB one about 7.2 and a 6 GB one about 5.4. Known once upscaleEligible() is.
+    // S. 26.12: x2 on a video card under 11 GB (was 8), whatever the display. The driver tells what it grants, not what
+    // the card has: a 12 GB one says 11.1, a Radeon 780M with 32 GB of RAM 10.06. Known once upscaleEligible() is.
     // The same with less than 12 GB of RAM (a 12 GB PC reports ~11.7).
-    const bool smallPc = upscaleEligible() && (upscaleVramGb_ < 6.5 || upscaleRamGb_ < 11.5);
+    const bool smallPc = upscaleEligible() && (upscaleVramGb_ < 10.5 || upscaleRamGb_ < 11.5);
     upscaleAuto_ = smallPc ? 2 : display4k() ? 8 : 4;
     upscale::g_scale = upscaleScale();  // read when each image is queued
     if (const bgfx::Caps* caps = bgfx::getCaps())
@@ -1892,7 +1892,7 @@ void Application::applyUpscale() {
     log::info("upscale: sprites / effects / UI kept as {}",
               upscale::g_upFmt == 7 ? "BC7" : upscale::g_upFmt == 3 ? "BC3 (no BC7 on this GPU)" : "RGBA8 (no BC7 / BC3)");
     log::info("upscale: x{} ({})", upscaleScale(), upscaleScale_ ? "chosen in Settings" : upscaleAuto_ == 8 ? "the default of a 4K display"
-              : smallPc ? "the default under 8 GB of video memory or 12 GB of RAM" : "the default");
+              : smallPc ? "the default under 11 GB of video memory or 12 GB of RAM" : "the default");
     g_upscaleSprites = upscaleSprites();
     g_upscaleTextures = upscaleTextures();
     // effects / icons / UI art are data/texture files: they go with the texture quality -- never from the 1k originals

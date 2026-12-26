@@ -251,6 +251,7 @@ TEST_CASE(clothsway_crown_is_thickened_and_dark_inside) {
     thickenCrown(v, ix, runs);
     CHECK(runs[0].count == 3 && runs[1].start == 3 && runs[1].count == 48);
     CHECK(ix.size() == 51 && v.size() == 21);
+    CHECK(runs[0].inner == 0 && runs[1].inner == 24);  // left out far off
     CHECK(std::equal(before.begin(), before.end(), ix.begin()));  // the outer sheets as they were, and first
     bool inside = true;
     for (usize i = 12; i < v.size(); ++i) inside = inside && std::hypot(v[i].x, v[i].z) < 20.0f && std::fabs(v[i].y + 40.0f) < 20.0f;
@@ -266,5 +267,5 @@ TEST_CASE(clothsway_crown_is_thickened_and_dark_inside) {
     std::vector<u32> lx{0, 1, 2};
     std::vector<PlantRun> lr{{0, 3, nullptr, true, 0}};
     thickenCrown(low, lx, lr);
-    CHECK(lx.size() == 3 && low.size() == 3);
+    CHECK(lx.size() == 3 && low.size() == 3 && lr[0].inner == 0);
 }

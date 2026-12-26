@@ -163,6 +163,7 @@ private:
         std::string texName;  // data/texture/ name of the diffuse (to build its relief map on demand)
         bool blend = false;   // a see-through texture (glass): drawn last, blended by its alpha (S. 20.12)
         bool leaf = false;    // a plant's leaves: in the wind, never cut (the wood is)
+        u32 inner = 0;        // how many of its last indices are the crown's inner leaves: drawn near the player only
     };
     // A node that carries rotation keyframes (rotKeys) — e.g. an airship propeller. Its geometry is
     // baked in the node's REST space (scale/offset/mat3 only, NOT the animated rotation) into its own
@@ -186,6 +187,7 @@ private:
         Vec3 boundCenter{};   // model-space bounding sphere of the static geometry (frustum culling)
         f32 boundRadius = 0.0f;
         bool cullable = false;  // false when spinning parts reach outside the sphere
+        bool thick = false;  // a crown with inner leaves (Batch::inner)
         bool ok = false;
         // a fountain's water and its upper bowls': the triangles, the texture's batch, height and extent (model space)
         struct Water {
@@ -304,6 +306,8 @@ private:
     mutable std::vector<u32> instUsed_;                   // the models with any (to clear them after)
     mutable std::vector<std::vector<Mat4>> instFar_;      // ... those past kNoReliefFar of the player (flat normal)
     mutable std::vector<u32> instFarUsed_;
+    mutable std::vector<std::vector<Mat4>> instThin_;     // ... trees past kThickFar: without the crown's inner leaves
+    mutable std::vector<u32> instThinUsed_;
     // This frame's see-through batches (glass, S. 20.12): drawn after everything opaque, farthest first.
     struct Glass {
         Mat4 m;
@@ -329,7 +333,7 @@ private:
     mutable bool glassDefer_ = false;  // flushInstanced leaves the glass to render() (not in the water mirror)
     void markTranslucent(const std::string& name);
     void flushInstanced(bgfx::ViewId view, u64 state, bool relief, std::vector<std::vector<Mat4>>& scratch,
-                        std::vector<u32>& used, bool cut = false) const;
+                        std::vector<u32>& used, bool cut = false, bool thin = false) const;
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     // the fountains' mirror: the water's program and its uniforms (only on a map that has one)
     bgfx::ProgramHandle pondProgram_ = BGFX_INVALID_HANDLE;

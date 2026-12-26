@@ -403,6 +403,7 @@ void thickenCrown(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::v
                 out.push_back(it->second);
             }
         r.start = start;
+        r.inner = r.leaf ? r.count : 0;
         r.count = static_cast<u32>(out.size()) - start;
     }
     idx = std::move(out);

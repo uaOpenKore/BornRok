@@ -759,11 +759,11 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
     const float gfade[4] = {playerX, playerZ, lodR, lodR > 0.5f ? std::max(4.0f, lodR * 0.2f) : 0.0f};
 
     const float instU[4] = {builtHw_, 1.0f / static_cast<float>(kNumModels), 0.0f, 0.0f};
-    auto submitRange = [&](u32 start, u32 count) {  // in tufts
+    auto submitRange = [&](u32 start, u32 count, u32 sheets) {  // in tufts
         if (offset) bgfx::setTransform(offset);
         if (instanced_) {
             bgfx::setVertexBuffer(0, unitVb_);
-            bgfx::setIndexBuffer(unitIb_);
+            bgfx::setIndexBuffer(unitIb_, 0, sheets * 6u);
             bgfx::setInstanceDataBuffer(vbh_, start, count);
             bgfx::setUniform(inst_, instU);
         } else {
@@ -780,7 +780,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
     };
 
     if ((lodR <= 0.5f && !fr && maxDist <= 0.0f) || chunks_.empty()) {
-        submitRange(0, quadCount_);  // LOD off: draw the whole grass in one call
+        submitRange(0, quadCount_, 3);  // LOD off: draw the whole grass in one call
         return;
     }
     // Only the chunks within the LOD radius of the player (LOD on) and inside the camera (S. 15.12).
@@ -790,7 +790,9 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
         if (maxDist > 0.0f && std::sqrt(dx * dx + dz * dz) - ch.radius > maxDist) continue;  // a neighbour's far part
         if (fr && !fr->sphereVisible(Vec3{ch.cx, ch.cy, ch.cz}, std::sqrt(ch.radius * ch.radius + ch.halfY * ch.halfY)))
             continue;
-        submitRange(ch.idxStart, ch.idxCount);
+        // Three sheets a tuft up to 60 cells from the player, two up to 120, one past that (S. 26.12)
+        const float d = std::sqrt(dx * dx + dz * dz) - ch.radius;
+        submitRange(ch.idxStart, ch.idxCount, d < 30.0f ? 3u : d < 60.0f ? 2u : 1u);
     }
 }
 

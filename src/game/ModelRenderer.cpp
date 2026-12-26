@@ -678,7 +678,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         // Flatten node meshes into one model-space buffer.
         std::vector<GpuVertex> verts;
         std::vector<u32> indices;
-        struct RawBatch { std::string tex; u32 start, count; bool leaf = false; };
+        struct RawBatch { std::string tex; u32 start, count; bool leaf = false; u32 inner = 0; };
         std::vector<RawBatch> raw;
 
         // Transform a node mesh by `m` and append its verts/indices/batches to (vv,ii,rr).
@@ -803,7 +803,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             thickenCrown(verts, indices, runs);
             swayPlant(verts, indices, runs, yDown);
             std::vector<RawBatch> parts;
-            for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf});
+            for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf, r.inner});
             raw = std::move(parts);
             // bark for the relief: a stem that holds leaves, or a bare tree; low grass bends whole
             plantWood = std::none_of(verts.begin(), verts.end(), [&](const GpuVertex& v) { return v.abgr != 0; }) ||
@@ -844,7 +844,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 // ternary operand (MSVC C2059), so assign it plainly then overwrite.
                 bgfx::TextureHandle n = BGFX_INVALID_HANDLE;  // relief map: buildNormals() fills it in
                 out.push_back({bgfx::isValid(t) ? t : white_, n, rb.start, rb.count, rb.tex,
-                               g_translucent.count(rb.tex) != 0, rb.leaf});
+                               g_translucent.count(rb.tex) != 0, rb.leaf, rb.inner});
             }
         };
         if (!verts.empty() && !indices.empty()) {
@@ -900,6 +900,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             buildBatches(pa.r, an.batches);
             M.animNodes.push_back(std::move(an));
         }
+        M.thick = std::any_of(M.batches.begin(), M.batches.end(), [](const Batch& b) { return b.inner != 0; });
         M.ok = true;
         // Kept for the relief cut near the player: nothing that sways (its colours are the wind's), not a huge one
         if (!M.batches.empty() && (!sways || plantWood || canvasFrame) && indices.size() <= 18000) {
@@ -1575,6 +1576,8 @@ void ModelRenderer::destroy() {
     instUsed_.clear();
     instFar_.clear();
     instFarUsed_.clear();
+    instThin_.clear();
+    instThinUsed_.clear();
     white_ = BGFX_INVALID_HANDLE;
     flatNrm_ = BGFX_INVALID_HANDLE;
     sampler_ = BGFX_INVALID_HANDLE;
@@ -1588,6 +1591,7 @@ constexpr f32 kNeighborSmallFar = 50.0f;  // world units (ground cells) = 100 ma
 constexpr f32 kNeighborSmallW = 1.5f;     // world units = 3 map cells across
 constexpr f32 kNeighborFar = 200.0f;      // world units = 400 map cells (S. 17.12: simplified past that)
 constexpr f32 kNeighborFarW = 4.0f;       // world units = 8 map cells across
+constexpr f32 kThickFar = 30.0f;          // world units = 60 map cells: past it a crown without its inner leaves (S. 26.12)
 constexpr f32 kNoReliefFar = 100.0f;      // world units = 200 map cells: no normal map past it
 }  // namespace
 
@@ -1798,6 +1802,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     glassCam_ = camPos;
     if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
     if (instOn && instFar_.size() != models_.size()) instFar_.assign(models_.size(), {});
+    if (instOn && instThin_.size() != models_.size()) instThin_.assign(models_.size(), {});
     if (instOn && instCut_.size() != models_.size()) instCut_.assign(models_.size(), {});
     // One placement's own draws: its batches (`body`) and its spinning parts.
     const auto drawOne = [&](const Placed& P, const Mat4& place, f32 fadeVal, bool faded, bool noRelief, const Cut* cut,
@@ -1935,8 +1940,9 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         }
         // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn here)
         if (instOn) {
-            auto& sc = cut ? instCut_ : noRelief ? instFar_ : instScratch_;
-            auto& used = cut ? instCutUsed_ : noRelief ? instFarUsed_ : instUsed_;
+            const bool thin = M.thick && rx * rx + rz * rz > kThickFar * kThickFar;
+            auto& sc = cut ? instCut_ : noRelief ? instFar_ : thin ? instThin_ : instScratch_;
+            auto& used = cut ? instCutUsed_ : noRelief ? instFarUsed_ : thin ? instThinUsed_ : instUsed_;
             if (sc[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
             sc[P.mi].push_back(place);
         }
@@ -1946,7 +1952,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         glassDefer_ = true;
         flushInstanced(0, opaqueState, true, instScratch_, instUsed_);
         flushInstanced(0, opaqueState, true, instCut_, instCutUsed_, true);
-        flushInstanced(0, opaqueState, false, instFar_, instFarUsed_);
+        flushInstanced(0, opaqueState, true, instThin_, instThinUsed_, false, true);
+        flushInstanced(0, opaqueState, false, instFar_, instFarUsed_, false, true);
         glassDefer_ = false;
     }
     // The ground after the houses that hide it (S. 26.12): its relief is the dearest pixel there is, and in a town or a
@@ -1981,7 +1988,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
 // The placements collected in instScratch_, one draw per model and texture (vs_model_inst); a model met once draws
 // with its own transform. `relief` false: the flat normal (the water mirror keeps it cheap).
 void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
-                                   std::vector<std::vector<Mat4>>& scratch, std::vector<u32>& used, bool cut) const {
+                                   std::vector<std::vector<Mat4>>& scratch, std::vector<u32>& used, bool cut,
+                                   bool thin) const {
     const f32 opaque[4] = {1.0f, 0.0f, reliefX_, reliefZ_};
     for (u32 mi : used) {
         std::vector<Mat4>& mats = scratch[mi];
@@ -2009,7 +2017,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
                 if (inst) bgfx::setInstanceDataBuffer(&idb);
                 else bgfx::setTransform(mats[k].m);
                 const std::pair<u32, u32> run = c ? c->runs[static_cast<usize>(&b - M.batches.data())]
-                                                  : std::pair<u32, u32>{b.indexStart, b.indexCount};
+                                                  : std::pair<u32, u32>{b.indexStart, b.indexCount - (thin ? b.inner : 0u)};
                 bgfx::setVertexBuffer(0, c ? c->vbh : M.vbh);
                 bgfx::setIndexBuffer(c ? c->ibh : M.ibh, run.first, run.second);
                 bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
@@ -2182,7 +2190,7 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
             }
         }
     }
-    if (instOn) flushInstanced(view, state, false, instScratch_, instUsed_);
+    if (instOn) flushInstanced(view, state, false, instScratch_, instUsed_, false, true);
     return draws;
 }
 

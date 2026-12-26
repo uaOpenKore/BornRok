@@ -61,6 +61,7 @@ struct PlantRun {
     const std::vector<u8>* clear = nullptr;  // kLeafMask * kLeafMask: 1 where its texture is see-through; null = nowhere
     bool leaf = false;
     usize from = 0;                          // the run it was part of
+    u32 inner = 0;                           // how many of its last indices are thickenCrown's: not needed far off
 };
 inline constexpr int kLeafMask = 64;
 

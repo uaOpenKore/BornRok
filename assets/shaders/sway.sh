@@ -18,7 +18,7 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
                               sin(_time * 2.6 + dot(_pos, vec3(1.8, 1.5, 2.2))));
                 _pos += s * (_color.r * 8.0 * size * gust);
             } else {
-                float w = o.x * 1.9 + o.z * 2.3;
+                float w = o.x * 1.9 + o.z * 2.3 + _color.r * 25.0;  // r: which of the lamps of one tree
                 vec2 way = vec2(0.10 * sin(_time * 1.3 + w) + 0.04 * sin(_time * 2.1 + w * 1.7), 0.08 * sin(_time * 1.6 + w * 0.8));
                 _pos.xz += way * (_color.a * 32.0 * size);
             }

@@ -802,10 +802,12 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             for (usize b = 0; b < raw.size(); ++b) raw[b].start = runs[b].first, raw[b].count = runs[b].second;
         } else if (isPlantModel(file)) {
             std::vector<PlantRun> runs;
-            for (const RawBatch& b : raw) runs.push_back({b.start, b.count, leafMask(b.tex)});
+            std::vector<std::string> tex;
+            for (const RawBatch& b : raw) runs.push_back({b.start, b.count, leafMask(b.tex)}), tex.push_back(b.tex);
             splitLeaves(verts, indices, runs);
             thickenCrown(verts, indices, runs);
-            swayPlant(verts, indices, runs, yDown);
+            swayPlant(verts, indices, runs, yDown, isParasolModel(file) ? kParasolSoft : 0.0f);
+            swayLamps(verts, indices, runs, tex, yDown);
             std::vector<RawBatch> parts;
             for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf, r.inner});
             raw = std::move(parts);

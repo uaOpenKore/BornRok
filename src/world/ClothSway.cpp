@@ -49,9 +49,19 @@ bool isFlagModel(const std::string& file) {
     return false;
 }
 
+// 해변가_파라솔, Comodo's table under palm leaves (S. 27.12).
+bool isParasolModel(const std::string& file) {
+    const std::string n = bareName(file);
+    for (const char* w : {"\xc7\xd8\xba\xaf\xb0\xa1_\xc6\xc4\xb6\xf3\xbc\xd6",
+                          "\xed\x95\xb4\xeb\xb3\x80\xea\xb0\x80_\xed\x8c\x8c\xeb\x9d\xbc\xec\x86\x94"})
+        if (n.rfind(w, 0) == 0) return true;
+    return false;
+}
+
 // A plant that stands on the ground, by its file's name (the folder does not count: 나무잡초꽃 holds rocks too).
 bool isPlantModel(const std::string& file) {
     const std::string n = bareName(file);
+    if (isParasolModel(file)) return true;
     static const char* const kNot[] = {
         "\xb1\xd7\xb8\xa9", "\xea\xb7\xb8\xeb\xa6\x87",  // 그릇, a bowl
         "\xc0\xfc\xb8\xc1\xb4\xeb", "\xec\xa0\x84\xeb\xa7\x9d\xeb\x8c\x80",  // 전망대, a lookout
@@ -409,7 +419,8 @@ void thickenCrown(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::v
     idx = std::move(out);
 }
 
-void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<PlantRun>& runs, f32 down) {
+void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<PlantRun>& runs, f32 down,
+               f32 ownSoft) {
     if (verts.empty()) return;
     f32 lo = 1e30f, hi = -1e30f;
     for (const ClothVertex& v : verts) lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
@@ -428,7 +439,7 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
             else wood.push_back(idx[i]);
         }
     // a tree's leaves go 1.5 % of its height aside, a tuft of grass 6 %
-    const f32 soft = 0.06f - 0.045f * std::clamp((tall - 15.0f) / 45.0f, 0.0f, 1.0f);
+    const f32 soft = ownSoft > 0.0f ? ownSoft : 0.06f - 0.045f * std::clamp((tall - 15.0f) / 45.0f, 0.0f, 1.0f);
     const auto mark = [](ClothVertex& v, f32 bend, f32 shake) {
         const u32 a = byteOf(bend / kSwayReach), r = byteOf(shake / kSwayReach);
         v.abgr = r | (std::max(a, r ? 1u : 0u) << 24);
@@ -488,6 +499,105 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         const f32 l = std::hypot(n[0], n[1], n[2]);
         if (l > 0.05f) v.nx = n[0] / l, v.ny = n[1] / l, v.nz = n[2] / l;
     }
+}
+
+int swayLamps(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs,
+              const std::vector<std::string>& tex, f32 down) {
+    using Place = std::tuple<i64, i64, i64>;
+    const auto placeOf = [&verts](u32 i) {
+        const ClothVertex& v = verts[i];
+        return Place(std::llround(static_cast<f64>(v.x) * 50.0), std::llround(static_cast<f64>(v.y) * 50.0),
+                     std::llround(static_cast<f64>(v.z) * 50.0));
+    };
+    struct Lamp {
+        f32 x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f, top = -1e30f, hook = -1e30f;
+    };
+    // the pieces of the lamps' texture: triangles that share a corner
+    std::vector<usize> tris;
+    for (const PlantRun& r : runs)
+        if (r.from < tex.size() && bareName(tex[r.from]) == "tree4_3")
+            for (u32 t = r.start; t + 2 < r.start + r.count; t += 3) tris.push_back(t);
+    if (tris.empty()) return 0;
+    std::vector<usize> parent(tris.size());
+    std::iota(parent.begin(), parent.end(), usize{0});
+    const auto find = [&parent](usize i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    std::map<Place, usize> at;
+    for (usize i = 0; i < tris.size(); ++i)
+        for (usize k = 0; k < 3; ++k) {
+            const auto [it, fresh] = at.emplace(placeOf(idx[tris[i] + k]), i);
+            if (!fresh) parent[find(i)] = find(it->second);
+        }
+    std::map<usize, usize> number;
+    std::vector<Lamp> lamps;
+    std::map<usize, usize> lampOf;  // a triangle's place in idx -> its lamp
+    for (usize i = 0; i < tris.size(); ++i) {
+        const auto [it, fresh] = number.emplace(find(i), lamps.size());
+        if (fresh) lamps.emplace_back();
+        lampOf[tris[i]] = it->second;
+        Lamp& l = lamps[it->second];
+        for (usize k = 0; k < 3; ++k) {
+            const ClothVertex& v = verts[idx[tris[i] + k]];
+            l.x0 = std::min(l.x0, v.x), l.x1 = std::max(l.x1, v.x), l.z0 = std::min(l.z0, v.z), l.z1 = std::max(l.z1, v.z);
+            l.top = std::max(l.top, -v.y * down);
+        }
+    }
+    // the rope over a lamp: what stands upright in its middle and ends at its top
+    for (Lamp& l : lamps) l.hook = l.top;
+    for (const PlantRun& r : runs) {
+        if (r.leaf) continue;
+        for (u32 t = r.start; t + 2 < r.start + r.count; t += 3) {
+            if (lampOf.count(t)) continue;
+            for (usize n = 0; n < lamps.size(); ++n) {
+                Lamp& l = lamps[n];
+                const f32 cx = (l.x0 + l.x1) * 0.5f, cz = (l.z0 + l.z1) * 0.5f;
+                f32 lo = 1e30f, hi = -1e30f, off = 0.0f;
+                for (u32 k = 0; k < 3; ++k) {
+                    const ClothVertex& v = verts[idx[t + k]];
+                    off = std::max(off, std::hypot(v.x - cx, v.z - cz));
+                    lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
+                }
+                if (off > 0.25f * (l.x1 - l.x0) || std::fabs(lo - l.top) > 0.4f * (hi - lo) || hi < l.top + 1.0f) continue;
+                l.hook = std::max(l.hook, hi);
+                lampOf[t] = n;
+                break;
+            }
+        }
+    }
+    // each on a run of its own, with its own corners
+    std::vector<u32> laid;
+    laid.reserve(idx.size());
+    std::vector<PlantRun> cut;
+    for (const PlantRun& r : runs) {
+        PlantRun rest = r, hung{0, 0, r.clear, true, r.from};
+        std::vector<u32> lampIdx;
+        rest.start = static_cast<u32>(laid.size());
+        for (u32 t = r.start; t + 2 < r.start + r.count; t += 3) {
+            const auto it = lampOf.find(t);
+            if (it == lampOf.end()) {
+                laid.insert(laid.end(), idx.begin() + t, idx.begin() + t + 3);
+                continue;
+            }
+            const Lamp& l = lamps[it->second];
+            for (u32 k = 0; k < 3; ++k) {
+                ClothVertex v = verts[idx[t + k]];
+                const f32 deep = std::max(l.hook + v.y * down, 0.0f);
+                v.abgr = static_cast<u32>(it->second * 37u & 0xffu) | 0x0000ff00u | (byteOf(deep / (4.0f * kSwayReach)) << 24);
+                lampIdx.push_back(static_cast<u32>(verts.size()));
+                verts.push_back(v);
+            }
+        }
+        rest.count = static_cast<u32>(laid.size()) - rest.start;
+        if (rest.count) cut.push_back(rest);
+        hung.start = static_cast<u32>(laid.size()), hung.count = static_cast<u32>(lampIdx.size());
+        laid.insert(laid.end(), lampIdx.begin(), lampIdx.end());
+        if (hung.count) cut.push_back(hung);
+    }
+    idx = std::move(laid);
+    runs = std::move(cut);
+    return static_cast<int>(lamps.size());
 }
 
 void swayHanging(std::vector<ClothVertex>& verts, f32 down) {

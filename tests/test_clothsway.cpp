@@ -127,6 +127,31 @@ TEST_CASE(cloth_lantern_hangs_from_its_top) {
     for (const ClothVertex& q : v) CHECK((q.abgr >> 24) == (q.y < -5.0f ? 0u : 48u));
 }
 
+TEST_CASE(cloth_lamps_of_a_palm_swing_on_their_ropes) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, -2, -60, 2, 0, 0);        // the trunk
+    quad(v, i, 9.8f, -48, 10.2f, -40, 0);  // a rope off the middle of nothing but the first lamp
+    quad(v, i, 6, -40, 14, -30, 0);      // the lamps
+    quad(v, i, -20, -45, -12, -35, 0);
+    std::vector<PlantRun> runs{{0, 12, nullptr, false, 0}, {12, 12, nullptr, false, 1}};
+    CHECK_EQ(swayLamps(v, i, runs, {"a/bark.bmp", "a/TREE4_3.bmp"}, 1.0f), 2);
+    CHECK_EQ(i.size(), usize{24});
+    CHECK_EQ(runs.size(), usize{3});  // trunk, rope, lamps
+    CHECK(!runs[0].leaf && runs[0].count == 6 && runs[1].leaf && runs[1].count == 6 && runs[2].leaf);
+    for (const PlantRun& r : runs)
+        for (u32 k = r.start; k < r.start + r.count; ++k) {
+            const ClothVertex& q = v[i[k]];
+            const f32 hook = q.x > 5.0f ? 48.0f : 45.0f, deep = r.leaf ? (hook + q.y) / 32.0f * 255.0f : 0.0f;
+            CHECK(std::fabs(static_cast<f32>(q.abgr >> 24) - deep) < 1.0f);
+            CHECK_EQ(q.abgr >> 8 & 0xffu, r.leaf ? 0xffu : 0u);
+        }
+    std::vector<PlantRun> none{{0, 6}};
+    CHECK_EQ(swayLamps(v, i, none, {"a/bark.bmp"}, 1.0f), 0);
+    CHECK(isPlantModel("\xed\x95\xb4\xeb\xb3\x80\xea\xb0\x80_\xed\x8c\x8c\xeb\x9d\xbc\xec\x86\x94" "1.rsm"));
+    CHECK(!isPlantModel("\xed\x8c\x8c\xeb\x9d\xbc\xec\x86\x94" "1.rsm"));  // Al De Baran's is cloth
+}
+
 TEST_CASE(cloth_sail_bellies_between_its_rims) {
     std::vector<ClothVertex> v;
     std::vector<u32> i;

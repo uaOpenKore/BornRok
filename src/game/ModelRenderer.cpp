@@ -793,7 +793,13 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         const bool sails = std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isSailTexture(b.tex); });
         bool sways = false;  // its vertex colours are the wind's
         bool plantWood = false, canvasFrame = false;
-        if (isFlagModel(file) || sails) {
+        std::vector<std::pair<u32, u32>> vineRuns;
+        if (isVineModel(file))
+            for (const RawBatch& b : raw) vineRuns.emplace_back(b.start, b.count);
+        if (!vineRuns.empty() && swayVines(verts, indices, vineRuns, yDown)) {
+            for (usize b = 0; b < raw.size(); ++b) raw[b].start = vineRuns[b].first, raw[b].count = vineRuns[b].second;
+            sways = true;
+        } else if (isFlagModel(file) || sails) {
             std::vector<std::pair<u32, u32>> runs;
             std::vector<std::string> tex;
             for (const RawBatch& b : raw) runs.emplace_back(b.start, b.count), tex.push_back(b.tex);
@@ -805,8 +811,9 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             std::vector<std::string> tex;
             for (const RawBatch& b : raw) runs.push_back({b.start, b.count, leafMask(b.tex)}), tex.push_back(b.tex);
             splitLeaves(verts, indices, runs);
-            thickenCrown(verts, indices, runs);
-            swayPlant(verts, indices, runs, yDown, isParasolModel(file) ? kParasolSoft : 0.0f);
+            const LeafRule own = leafRule(file);
+            if (own.soft <= 0.0f) thickenCrown(verts, indices, runs);
+            swayPlant(verts, indices, runs, yDown, own);
             swayLamps(verts, indices, runs, tex, yDown);
             std::vector<RawBatch> parts;
             for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf, r.inner});

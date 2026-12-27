@@ -37,10 +37,15 @@ struct ClothSheet {
 bool isFlagModel(const std::string& file);
 
 bool isPlantModel(const std::string& file);
-// Comodo's table under palm leaves: a plant too. It is 4 units high and placed 11 times larger, so its leaves need a
-// softness of their own to go as far as the palms'.
-bool isParasolModel(const std::string& file);
-inline constexpr f32 kParasolSoft = 0.028f;
+// What has leaves but is no plant by its name (S. 27.12): Comodo's table under palm leaves (4 units high, placed 11 times
+// larger), the face at Umbala's dungeon with leaves for hair and beard, flower pots. Its crown is not thickened nor lit as one.
+struct LeafRule {
+    f32 soft = 0.0f;   // how far the leaves go, a part of the height; 0 = a plant like any other: by the height
+    f32 still = 0.0f;  // they move from this part of the height up
+    f32 hang = 0.0f;   // so much of it the lowest ones move, however near to the wood
+};
+LeafRule leafRule(const std::string& file);
+bool isVineModel(const std::string& file);
 bool isHangingModel(const std::string& file);
 // A ship's canvas is on it (S. 25.12 «паруса не колышатся»).
 bool isSailTexture(const std::string& tex);
@@ -79,15 +84,19 @@ void thickenCrown(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::v
 
 // A leaf is held where it is nearest to the wood and moves the more the farther from it, on every tier alike; the wood
 // stands. What has no wood (grass, reeds), and a low plant without leaves of its own, bends from the ground up. The crown
-// is lit as one round body. `ownSoft` = how far the leaves go, a part of the height; 0 = by the height.
+// is lit as one round body.
 void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<PlantRun>& runs, f32 down,
-               f32 ownSoft = 0.0f);
+               const LeafRule& own = {});
 
 // The straw lamps under Comodo's palms (S. 27.12): opaque, so splitLeaves takes them for wood. Each swings on its rope (or
 // on the branch it hangs from) in its own time. After swayPlant, which lays the runs `tex` names (PlantRun::from). Returns
 // how many lamps.
 int swayLamps(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs,
               const std::vector<std::string>& tex, f32 down);
+
+// Vines (S. 27.12 «лианы на деревьях не качаются»): every upright sheet is cut finer, held by its upper edge and swings to
+// the sides, never off its sheet. `batches` as in swayModel. Returns how many sheets; 0 = not that kind, nothing changed.
+int swayVines(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches, f32 down);
 
 // Swings about its highest point, all of it together (S. 25.12: Comodo's lanterns).
 void swayHanging(std::vector<ClothVertex>& verts, f32 down);

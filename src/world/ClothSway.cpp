@@ -49,19 +49,42 @@ bool isFlagModel(const std::string& file) {
     return false;
 }
 
-// 해변가_파라솔, Comodo's table under palm leaves (S. 27.12).
-bool isParasolModel(const std::string& file) {
+// What is no plant by its name but has leaves (S. 27.12).
+LeafRule leafRule(const std::string& file) {
     const std::string n = bareName(file);
-    for (const char* w : {"\xc7\xd8\xba\xaf\xb0\xa1_\xc6\xc4\xb6\xf3\xbc\xd6",
-                          "\xed\x95\xb4\xeb\xb3\x80\xea\xb0\x80_\xed\x8c\x8c\xeb\x9d\xbc\xec\x86\x94"})
-        if (n.rfind(w, 0) == 0) return true;
+    struct Own {
+        const char* name[2];
+        LeafRule rule;
+    };
+    static const Own kOwn[] = {
+        {{"\xc7\xd8\xba\xaf\xb0\xa1_\xc6\xc4\xb6\xf3\xbc\xd6", "\xed\x95\xb4\xeb\xb3\x80\xea\xb0\x80_\xed\x8c\x8c\xeb\x9d\xbc\xec\x86\x94"}, {0.028f, 0.0f, 0.0f}},  // 해변가_파라솔, Comodo's tables
+        {{"\xbf\xf2\xb9\xdf\xb6\xf3-\xb4\xf8\xc0\xfc\xc0\xd4\xb1\xb8", "\xec\x9b\x80\xeb\xb0\x9c\xeb\x9d\xbc-\xeb\x8d\x98\xec\xa0\x84\xec\x9e\x85\xea\xb5\xac"}, {0.02f, 0.0f, 0.6f}},  // 움발라-던전입구, the face with leaves for hair
+    };
+    for (const Own& o : kOwn)
+        for (const char* w : o.name)
+            if (n.rfind(w, 0) == 0) return o.rule;
+    for (const char* w : {"\xc8\xad\xba\xd0", "\xed\x99\x94\xeb\xb6\x84"})  // 화분, a flower pot (S. 27.12, Juno's)
+        if (n.find(w) != std::string::npos) return {0.04f, 0.35f, 0.0f};  // its feet stand
+    return {};
+}
+
+bool isVineModel(const std::string& file) {
+    const std::string n = bareName(file);
+    for (const char* w : {"\xb1\xe2\xb5\xd5", "\xea\xb8\xb0\xeb\x91\xa5",   // 기둥, a pillar
+                          "\xc0\xcc\xb5\xbf", "\xec\x9d\xb4\xeb\x8f\x99"})  // 이동, walked upon
+        if (n.find(w) != std::string::npos) return false;
+    for (const char* w : {"\xb3\xd5\xc4\xf0", "\xeb\x84\x9d\xec\xbf\xa8",   // 넝쿨, a vine, and how else they spelt it
+                          "\xb3\xd5\xb1\xbc", "\xeb\x84\x9d\xea\xb5\xb4",
+                          "\xb5\xa2\xc4\xf0", "\xeb\x8d\xa9\xec\xbf\xa8",
+                          "\xb5\xa2\xb1\xbc", "\xeb\x8d\xa9\xea\xb5\xb4"})
+        if (n.find(w) != std::string::npos) return true;
     return false;
 }
 
 // A plant that stands on the ground, by its file's name (the folder does not count: 나무잡초꽃 holds rocks too).
 bool isPlantModel(const std::string& file) {
     const std::string n = bareName(file);
-    if (isParasolModel(file)) return true;
+    if (leafRule(file).soft > 0.0f) return true;
     static const char* const kNot[] = {
         "\xb1\xd7\xb8\xa9", "\xea\xb7\xb8\xeb\xa6\x87",  // 그릇, a bowl
         "\xc0\xfc\xb8\xc1\xb4\xeb", "\xec\xa0\x84\xeb\xa7\x9d\xeb\x8c\x80",  // 전망대, a lookout
@@ -100,6 +123,7 @@ bool isPlantModel(const std::string& file) {
         if (n.find(w) != std::string::npos) return false;
     static const char* const kPlants[] = {
         "\xb4\xfd\xba\xd2", "\xeb\x8d\xa4\xeb\xb6\x88",  // 덤불, a bush
+        "\xb4\xfd\xba\xed", "\xeb\x8d\xa4\xeb\xb8\x94",  // 덤블, the same, misspelt (Juno, Eclage)
         "\xc7\xae", "\xed\x92\x80",  // 풀, grass
         "\xb0\xa5\xb4\xeb", "\xea\xb0\x88\xeb\x8c\x80",  // 갈대, reeds
         "\xb3\xaa\xb9\xb5\xc0\xd9", "\xeb\x82\x98\xeb\xad\x87\xec\x9e\x8e",  // 나뭇잎, leaves
@@ -420,7 +444,7 @@ void thickenCrown(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::v
 }
 
 void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<PlantRun>& runs, f32 down,
-               f32 ownSoft) {
+               const LeafRule& own) {
     if (verts.empty()) return;
     f32 lo = 1e30f, hi = -1e30f;
     for (const ClothVertex& v : verts) lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
@@ -439,7 +463,7 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
             else wood.push_back(idx[i]);
         }
     // a tree's leaves go 1.5 % of its height aside, a tuft of grass 6 %
-    const f32 soft = ownSoft > 0.0f ? ownSoft : 0.06f - 0.045f * std::clamp((tall - 15.0f) / 45.0f, 0.0f, 1.0f);
+    const f32 soft = own.soft > 0.0f ? own.soft : 0.06f - 0.045f * std::clamp((tall - 15.0f) / 45.0f, 0.0f, 1.0f);
     const auto mark = [](ClothVertex& v, f32 bend, f32 shake) {
         const u32 a = byteOf(bend / kSwayReach), r = byteOf(shake / kSwayReach);
         v.abgr = r | (std::max(a, r ? 1u : 0u) << 24);
@@ -479,15 +503,27 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         if (kind[i] == Leaf)
             wide = std::max(wide, std::hypot(verts[i].x - c[0], verts[i].z - c[2])),
             high = std::max(high, std::fabs(verts[i].y - c[1]));
+    std::vector<f32> deep(own.hang > 0.0f ? verts.size() : 0, 0.0f);  // how far below the top of its run, 1 = the lowest
+    if (own.hang > 0.0f)
+        for (const PlantRun& r : runs) {
+            if (!r.leaf) continue;
+            f32 rl = 1e30f, rh = -1e30f;
+            for (u32 i = r.start; i < r.start + r.count; ++i)
+                rl = std::min(rl, -verts[idx[i]].y * down), rh = std::max(rh, -verts[idx[i]].y * down);
+            for (u32 i = r.start; i < r.start + r.count; ++i)
+                deep[idx[i]] = (rh + verts[idx[i]].y * down) / std::max(rh - rl, 0.01f);
+        }
     const f32 whole = std::max(std::min(0.6f * farthest, 0.2f * tall), 0.1f);
     for (usize i = 0; i < verts.size(); ++i) {
         if (kind[i] != Leaf) continue;
         ClothVertex& v = verts[i];
-        const f32 k = std::min(away[i] / whole, 1.0f);
+        const f32 h = (-v.y * down - lo) / tall;
+        f32 k = std::max(std::min(away[i] / whole, 1.0f), own.hang > 0.0f ? own.hang * deep[i] : 0.0f);
+        if (own.still > 0.0f) k *= smooth(own.still - 0.2f, own.still, h);
         mark(v, std::min(soft * tall, 4.0f) * k, std::min(0.6f * soft * tall, 1.2f) * k);
         // The crown is lit as one round body, not as the flat sheets it is made of (S. 25.12 «деревьям тоже не хватает
         // объёма»): light on the sun's side and above, dark beneath.
-        if (tall < 20.0f) continue;
+        if (tall < 20.0f || own.soft > 0.0f) continue;
         // and no light gets into its middle or under it (S. 26.12 «и листве на деревьях и кустах»)
         const f32 up = -(v.y - c[1]) * down / high, out = std::hypot((v.x - c[0]) / wide, (v.z - c[2]) / wide, up);
         dim(v, (1.0f - smooth(0.15f, 0.85f, out)) * 0.75f + 0.45f * smooth(0.1f, -0.9f, up));
@@ -499,6 +535,36 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         const f32 l = std::hypot(n[0], n[1], n[2]);
         if (l > 0.05f) v.nx = n[0] / l, v.ny = n[1] / l, v.nz = n[2] / l;
     }
+}
+
+int swayVines(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches, f32 down) {
+    const std::vector<ClothSheet> sheets = findCloth(verts, idx, down);
+    usize tris = 0;
+    for (const ClothSheet& s : sheets) tris += s.tris.size();
+    if (sheets.empty() || tris * 3 != idx.size() || tris > 64) return 0;  // it creeps on the ground, or is a whole thicket
+    std::vector<u32> out;
+    for (auto& [start, count] : batches) {
+        std::vector<u32> part(idx.begin() + start, idx.begin() + start + count);
+        for (const ClothSheet& s : sheets) {
+            std::vector<usize> here;
+            for (const usize t : s.tris)
+                if (t * 3 >= start && t * 3 < static_cast<usize>(start) + count) here.push_back(t - start / 3);
+            if (here.empty()) continue;
+            const usize first = verts.size();
+            cutCloth(verts, part, here, usize{8});
+            // along its own sheet: there may be a rock right behind it
+            const u32 way = byteOf(s.dirZ * 0.5f + 0.5f) | (0xa0u << 8) | (byteOf(-s.dirX * 0.5f + 0.5f) << 16);
+            for (usize i = first; i < verts.size(); ++i) {
+                const f32 k = std::clamp((verts[i].y - s.top) * down / std::max(s.height, 0.01f), 0.0f, 1.0f);
+                verts[i].abgr = way | (byteOf(0.05f * s.height * k * std::sqrt(std::sqrt(k)) / (4.0f * kSwayReach)) << 24);
+            }
+        }
+        start = static_cast<u32>(out.size());
+        count = static_cast<u32>(part.size());
+        out.insert(out.end(), part.begin(), part.end());
+    }
+    idx = std::move(out);
+    return static_cast<int>(sheets.size());
 }
 
 int swayLamps(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs,

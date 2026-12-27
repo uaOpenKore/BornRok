@@ -152,6 +152,45 @@ TEST_CASE(cloth_lamps_of_a_palm_swing_on_their_ropes) {
     CHECK(!isPlantModel("\xed\x8c\x8c\xeb\x9d\xbc\xec\x86\x94" "1.rsm"));  // Al De Baran's is cloth
 }
 
+TEST_CASE(cloth_vine_is_held_above_and_stays_in_its_sheet) {
+    for (const f32 down : {1.0f, -1.0f}) {
+        std::vector<ClothVertex> v;
+        std::vector<u32> i;
+        quad(v, i, -20, down > 0.0f ? -80.0f : 0.0f, 20, down > 0.0f ? 0.0f : 80.0f, 0);
+        std::vector<std::pair<u32, u32>> runs{{0, 6}};
+        CHECK_EQ(swayVines(v, i, runs, down), 1);
+        CHECK(runs[0].second == i.size() && i.size() == 6 * 64);
+        const f32 top = -80.0f * std::max(down, 0.0f) + 80.0f * std::max(-down, 0.0f);
+        for (const u32 k : i) {
+            const f32 low = std::fabs(v[k].y - top) / 80.0f, a = static_cast<f32>(v[k].abgr >> 24) / 255.0f * 32.0f;
+            CHECK(std::fabs(a - 4.0f * std::pow(low, 1.25f)) < 0.07f);
+            CHECK_EQ(v[k].abgr >> 8 & 0xffu, 0xa0u);
+            CHECK(std::abs(static_cast<int>(v[k].abgr >> 16 & 0xffu) - 128) < 2);  // the sheet faces z: it goes along x
+        }
+    }
+    std::vector<ClothVertex> v;  // a creeper on the ground
+    std::vector<u32> i;
+    quad(v, i, -20, -1, 20, 0, 0);
+    for (ClothVertex& q : v) std::swap(q.y, q.z);
+    std::vector<std::pair<u32, u32>> runs{{0, 6}};
+    CHECK_EQ(swayVines(v, i, runs, 1.0f), 0);
+    CHECK(isVineModel("a/\xeb\x84\x9d\xec\xbf\xa8" "01.rsm") && !isVineModel("a/\xec\x9d\xb4\xeb\x8f\x99\xeb\x8d\xa9\xea\xb5\xb4" "01.rsm"));
+}
+
+TEST_CASE(cloth_leaves_of_what_is_no_plant) {
+    CHECK(isPlantModel("\xec\x9c\xa0\xeb\x85\xb8_\xeb\x8d\xa4\xeb\xb8\x94" "1.rsm") && leafRule("\xec\x9c\xa0\xeb\x85\xb8_\xeb\x8d\xa4\xeb\xb8\x94" "1.rsm").soft == 0.0f);  // a bush, misspelt
+    const LeafRule pot = leafRule("\xec\x9c\xa0\xeb\x85\xb8_\xed\x99\x94\xeb\xb6\x84.rsm"), face = leafRule("\xec\x9b\x80\xeb\xb0\x9c\xeb\x9d\xbc-\xeb\x8d\x98\xec\xa0\x84\xec\x9e\x85\xea\xb5\xac.rsm");
+    CHECK(pot.soft > 0.0f && isPlantModel("\xec\x9c\xa0\xeb\x85\xb8_\xed\x99\x94\xeb\xb6\x84.rsm") && face.hang > 0.0f);
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, -2, -10, 2, 0, 0);     // the pot
+    quad(v, i, -6, -20, 6, -10, 0);   // its leaves
+    quad(v, i, 2, -1, 4, 0, 0);       // its foot
+    const std::vector<PlantRun> runs{{0, 6}, {6, 12, nullptr, true}};
+    swayPlant(v, i, runs, 1.0f, pot);
+    for (usize k = 0; k < v.size(); ++k) CHECK((v[k].abgr >> 24 != 0u) == (k >= 4 && k < 8 && (v[k].y < -15.0f || std::fabs(v[k].x) > 3.0f)));
+}
+
 TEST_CASE(cloth_sail_bellies_between_its_rims) {
     std::vector<ClothVertex> v;
     std::vector<u32> i;

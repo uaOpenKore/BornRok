@@ -1048,6 +1048,9 @@ constexpr CanvasRule kCanvas[] = {
     {"whi_jap1 copy", 0.505f, 0.98f, -0.01f, 1.01f},
     {"sage_entrance01", 0.68f, 1.01f, 0.66f, 1.0f, CanvasRule::Hang},  // the flags on Juno's gate (S. 27.12)
     {"sage_entrance03", 0.50f, 0.84f, 0.66f, 1.0f, CanvasRule::Hang},
+    {"des_min08", -0.01f, 0.71f, -0.01f, 0.25f},     // Veins: the awnings of its houses (S. 27.12)
+    {"des_min207", 0.49f, 1.01f, -0.01f, 0.51f},
+    {"des_inn00", -0.01f, 0.51f, -0.01f, 0.51f},
     {"sage_shp01", 0.09f, 0.90f, 0.44f, 0.83f},      // Juno
     {"sage_house03", -0.01f, 1.01f, -0.01f, 0.29f, CanvasRule::Hang},  // and all else that hangs in Juno (S. 27.12)
     {"sage_tool03", -0.01f, 0.525f, -0.01f, 1.01f, CanvasRule::Hang},

@@ -61,12 +61,18 @@ LeafRule leafRule(const std::string& file) {
         {{"\xbf\xf2\xb9\xdf\xb6\xf3-\xb4\xf8\xc0\xfc\xc0\xd4\xb1\xb8", "\xec\x9b\x80\xeb\xb0\x9c\xeb\x9d\xbc-\xeb\x8d\x98\xec\xa0\x84\xec\x9e\x85\xea\xb5\xac"}, {0.02f, 0.0f, 0.6f}},  // 움발라-던전입구, the face with leaves for hair
         {{"\xbf\xa9\xb0\xfc\xb3\xaa\xb9\xb5\xc0\xd9", "\xec\x97\xac\xea\xb4\x80\xeb\x82\x98\xeb\xad\x87\xec\x9e\x8e"}, {0.12f, 0.0f, 0.6f}},  // 여관나뭇잎, the crowns laid on bare trees at Rachel's temple: they go whole
         {{"\xc8\xd6\xb0\xd6_\xbf\xfe\xb5\xf9" "02", "\xed\x9c\x98\xea\xb2\x94_\xec\x9b\xa8\xeb\x94\xa9" "02"}, {0.05f, 0.0f, 0.6f}},  // 휘겔_웨딩02, flowers and ribbons on a column
+        {{"\xc0\xcf\xba\xbb_\xba\xd0\xc0\xe7", "\xec\x9d\xbc\xeb\xb3\xb8_\xeb\xb6\x84\xec\x9e\xac"}, {0.03f, 0.2f, 0.0f}},  // 일본_분재, a bonsai
+        {{"\xc0\xe5\xbd\xc4\xb2\xc9", "\xec\x9e\xa5\xec\x8b\x9d\xea\xbd\x83"}, {0.10f, 0.0f, 0.6f}},  // 장식꽃, a great flower set on another's leaves
     };
     for (const Own& o : kOwn)
         for (const char* w : o.name)
             if (n.rfind(w, 0) == 0) return o.rule;
     for (const char* w : {"\xc8\xad\xba\xd0", "\xed\x99\x94\xeb\xb6\x84"})  // 화분, a flower pot (S. 27.12, Juno's)
         if (n.find(w) != std::string::npos) return {0.04f, 0.35f, 0.0f};  // its feet stand
+    // low grass and flowers have no wood: a blade without see-through texture bends as well (S. 27.12, Rachel's white ones)
+    if (n.find("\xb9\xe7") == std::string::npos && n.find("\xeb\xb0\xad") == std::string::npos)
+        for (const char* w : {"\xc7\xae", "\xed\x92\x80", "\xb2\xc9", "\xea\xbd\x83"})  // 풀, 꽃; not 밭, a bed with its fence
+            if (n.find(w) != std::string::npos) return {0.0f, 0.0f, 0.0f, true};
     if (isVineModel(file)) return {0.04f, 0.0f, 0.0f};  // a creeper on the ground (S. 27.12, Rachel's): none of it hangs
     return {};
 }
@@ -475,7 +481,7 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
     const auto dim = [](ClothVertex& v, f32 k) {
         v.abgr |= static_cast<u32>(std::clamp(k, 0.0f, 1.0f) * 255.0f + 0.5f) << 16;
     };
-    if (wood.empty() || (!leaves && tall < 20.0f)) {  // no stem to hold on to: from the ground up
+    if (wood.empty() || ((!leaves || own.whole) && tall < 20.0f)) {  // no stem to hold on to: from the ground up
         f32 reach = 0.0f;
         for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x, v.z));
         for (ClothVertex& v : verts) {
@@ -551,6 +557,8 @@ struct SignRule {
 };
 constexpr SignRule kSigns[] = {
     {{"\xb5\xd5\xb1\xd9\xb5\xee", "\xeb\x91\xa5\xea\xb7\xbc\xeb\x93\xb1"}, "rc_wall005", 0.940f, false, false},  // 둥근등, Rachel's lanterns on a wall
+    {{"\xb0\xa1\xb7\xce\xb5\xee" "02", "\xea\xb0\x80\xeb\xa1\x9c\xeb\x93\xb1" "02"}, "rachel_light01", 0.785f, false, false},  // 가로등02, the ones on her street lamps
+    {{"\xbf\xdc\xba\xce\xb5\xee", "\xec\x99\xb8\xeb\xb6\x80\xeb\x93\xb1"}, "rachel_light01", 1.0f, false, false},  // 외부등, and those alone
     {{"\xc0\xaf\xb3\xeb_\xb9\xab\xb1\xe2\xc1\xa1\xb0\xa3\xc6\xc7", "\xec\x9c\xa0\xeb\x85\xb8_\xeb\xac\xb4\xea\xb8\xb0\xec\xa0\x90\xea\xb0\x84\xed\x8c\x90"}, "w_signboard", 0.900f, false, false},  // 유노_무기점간판, Juno's weapon shop
     {{"\xb0\xa3\xc6\xc7" "2", "\xea\xb0\x84\xed\x8c\x90" "2"}, "ja_wtj2", 0.800f, false, false},  // 간판2, Jawaii
     {{"\xbb\xf3\xc1\xa1\xb0\xa3\xc6\xc7" "02", "\xec\x83\x81\xec\xa0\x90\xea\xb0\x84\xed\x8c\x90" "02"}, "rc_st002", 0.800f, true, false},  // 상점간판02, Rachel
@@ -629,6 +637,17 @@ int swaySign(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector
         idx.insert(idx.end(), parts[b].begin(), parts[b].end());
     }
     return found;
+}
+
+bool isSpinningModel(const std::string& file) {
+    const std::string n = bareName(file);
+    for (const char* w : {"\xbc\xf6\xc1\xa4\xc3\xbc\xba\xed\xb7\xe7" "03", "\xec\x88\x98\xec\xa0\x95\xec\xb2\xb4\xeb\xb8\x94\xeb\xa3\xa8" "03", "\xbc\xf6\xc1\xa4\xc3\xbc\xbf\xbb\xb7\xce" "03", "\xec\x88\x98\xec\xa0\x95\xec\xb2\xb4\xec\x98\x90\xeb\xa1\x9c" "03", "\xbc\xf6\xc1\xa4\xc3\xbc\xc7\xce\xc5\xa9" "03", "\xec\x88\x98\xec\xa0\x95\xec\xb2\xb4\xed\x95\x91\xed\x81\xac" "03"})  // 수정체 블루, 옐로, 핑크
+        if (n == w) return true;
+    return false;
+}
+
+void spinModel(std::vector<ClothVertex>& verts) {
+    for (ClothVertex& v : verts) v.abgr = 0xff00f000u;
 }
 
 int swayVines(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches, f32 down) {
@@ -932,6 +951,13 @@ constexpr CanvasRule kCanvas[] = {
     {"pay_gan copy", 0.79f, 1.01f, 0.07f, 0.31f, CanvasRule::Hang},
     {"pe_j_01", -0.01f, 1.01f, -0.01f, 1.01f, CanvasRule::LineU},  // its ropes with rags
     {"al-hou-w4", -0.01f, 0.80f, -0.01f, 0.23f},     // the blue awning on Prontera's houses
+    {"rct_012", -0.01f, 1.01f, -0.01f, 0.505f},      // Rachel's tool shop: the carpets for a roof
+    {"rc_st007", 0.475f, 1.01f, -0.01f, 0.37f},      // a shop's awning
+    {"rc_ob001", -0.01f, 1.01f, -0.01f, 1.01f, CanvasRule::LineU},
+    {"tru_mo6 copy", 0.45f, 0.82f, 0.76f, 0.98f},    // the inn's awning and its two signs
+    {"tru_mo6 copy", -0.01f, 0.38f, 0.69f, 0.99f, CanvasRule::Stiff},
+    {"tru_mo7 copy", -0.01f, 0.48f, 0.45f, 0.82f, CanvasRule::Stiff},
+    {"aru_boardws", 0.39f, 0.53f, 0.35f, 0.74f, CanvasRule::Stiff},  // the chain in the eagle's beak
     {"rc_sr005", -0.01f, 0.86f, 0.35f, 1.01f},       // Rachel's stalls, in Morroc's ruins and Veins too
     {"rc_sr055", -0.01f, 0.86f, 0.35f, 1.01f},
     {"rc_st003", -0.01f, 0.925f, 0.30f, 1.01f},

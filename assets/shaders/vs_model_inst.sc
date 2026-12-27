@@ -21,5 +21,6 @@ void main()
     v_color0 = vec4_splat(plantLight(a_color0, u_lightDir.w));
     v_wnormal  = n;
     v_wtangent = mul(model, vec4(a_tangent, 0.0)).xyz;
+    if (spins(a_color0, u_lightDir.w, model)) v_wtangent = spun(v_wtangent, u_lightDir.w, model);
     v_wpos = worldPos.xyz;
 }

@@ -389,3 +389,25 @@ TEST_CASE(cloth_crown_laid_on_a_tree_goes_whole) {
     swayPlant(v, i, one, 1.0f, rule);
     for (const ClothVertex& q : v) CHECK((q.abgr >> 24) >= 17u && (q.abgr >> 16 & 0xffu) == 0u);
 }
+
+TEST_CASE(cloth_low_flowers_bend_whole) {
+    const LeafRule rule = leafRule("\xed\x92\x80" "04.rsm");
+    CHECK(rule.whole && rule.soft == 0.0f && !leafRule("\xeb\x91\xa5\xea\xb7\xbc\xea\xbd\x83\xeb\xb0\xad.rsm").whole);  // not a bed with its fence
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, -4, -8, 4, 0, 0);   // a blade
+    quad(v, i, -1, -6, 1, -4, 1);  // its flowers
+    std::vector<PlantRun> runs(2);
+    runs[0].count = 6, runs[1].start = 6, runs[1].count = 6, runs[1].leaf = true;
+    swayPlant(v, i, runs, 1.0f);
+    CHECK_EQ(v[0].abgr >> 24, 0u);
+    swayPlant(v, i, runs, 1.0f, rule);
+    CHECK(v[0].abgr >> 24 > 5u && v[4].abgr >> 24 > 0u);
+}
+
+TEST_CASE(cloth_crystals_spin) {
+    CHECK(isSpinningModel("a\\" "\xec\x88\x98\xec\xa0\x95\xec\xb2\xb4\xeb\xb8\x94\xeb\xa3\xa8" "03.rsm") && !isSpinningModel("\xec\x88\x98\xec\xa0\x95\xec\xb2\xb4\xeb\xb8\x94\xeb\xa3\xa8" "01.rsm"));
+    std::vector<ClothVertex> v(1);
+    spinModel(v);
+    CHECK((v[0].abgr >> 8 & 0xffu) == 0xf0u && v[0].abgr >> 24 == 0xffu);
+}

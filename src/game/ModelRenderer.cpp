@@ -835,6 +835,9 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 raw = std::move(parts);
                 sways = canvasFrame = true;  // the frame keeps its relief
             }
+        } else if (isSpinningModel(file)) {
+            spinModel(verts);
+            sways = true;
         } else if (isHangingModel(file)) {
             swayHanging(verts, yDown);
             sways = true;

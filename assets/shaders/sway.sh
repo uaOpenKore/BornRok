@@ -1,3 +1,17 @@
+// A crystal that turns about itself, once in ten seconds, unless it is tilted: `_v` is a way in the world.
+bool spins(vec4 _color, float _time, mat4 _model)
+{
+    vec3 up = mul(_model, vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+    return _time > 0.0 && _color.a > 0.0 && _color.g > 0.91 && _color.g < 0.97 && abs(up.y) > 0.98 * length(up);
+}
+vec3 spun(vec3 _v, float _time, mat4 _model)
+{
+    vec3 o = mul(_model, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float a = _time * 0.6 + o.x * 1.9 + o.z * 2.3;
+    float s = sin(a), c = cos(a);
+    return vec3(_v.x * c + _v.z * s, _v.y, _v.z * c - _v.x * s);
+}
+
 // A flag, a sail, a tent, a plant or a lantern in the wind (world/ClothSway.hpp): moves the point and turns its normal with the wave. _color: rgb = the way the
 // cloth swings (0.5 = none), a = how far; _time 0 = still. The wave depends on the place alone, so both sides of a cloth
 // and all its triangles move as one; it runs down the cloth and never swings behind its place (a wall may be there).
@@ -17,6 +31,11 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
                 vec3 s = vec3(sin(_time * 2.3 + dot(_pos, vec3(2.1, 1.3, 1.7))), 0.6 * sin(_time * 2.9 + dot(_pos, vec3(1.4, 2.3, 1.1))),
                               sin(_time * 2.6 + dot(_pos, vec3(1.8, 1.5, 2.2))));
                 _pos += s * (_color.r * 8.0 * size * gust);
+            } else if (_color.g > 0.91 && _color.g < 0.97) {
+                if (spins(_color, _time, _model)) {
+                    _pos = o + spun(_pos - o, _time, _model);
+                    _normal = spun(_normal, _time, _model);
+                }
             } else if (_color.g < 0.9) {  // a stiff sign: off its face, and a little along it
                 float w = o.x * 1.9 + o.z * 2.3;
                 vec2 way = _color.rb * 2.0 - 1.0;

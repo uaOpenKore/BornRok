@@ -14,7 +14,7 @@ namespace uaro {
 // way is level: 0x80 a flag, 0xa0 a sail (4 times the reach, a broad slow belly), 0xb4 a tent (its way also goes up: what
 // is missing to a length of 1), 0 a plant (a = how far the wind bends
 // it, red = how far its leaves shake), 0xff a thing that hangs (a = how deep below its hook, 4 times the reach),
-// 0xd0 a stiff sign (the same, rgb = the way it swings), 0xe0 a large one (16 times the reach).
+// 0xd0 a stiff sign (the same, rgb = the way it swings), 0xe0 a large one (16 times the reach), 0xf0 it turns about itself.
 struct ClothVertex {  // the model renderers' vertex
     f32 x, y, z;
     f32 u, v;
@@ -44,6 +44,7 @@ struct LeafRule {
     f32 soft = 0.0f;   // how far the leaves go, a part of the height; 0 = a plant like any other: by the height
     f32 still = 0.0f;  // they move from this part of the height up
     f32 hang = 0.0f;   // so much of it the lowest ones move, however near to the wood or the ground
+    bool whole = false;  // it has no stem: all of it bends, if it is low
 };
 LeafRule leafRule(const std::string& file);
 bool isVineModel(const std::string& file);
@@ -99,6 +100,11 @@ int swayLamps(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vecto
 // the hook, off the board's face; the bracket stands. `batches` as in swayModel. Returns how many triangles; 0 = no such sign.
 int swaySign(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
              const std::vector<std::string>& tex, const std::string& file, f32 down);
+
+// The crystals that hover over Rachel's pillars turn round and round (S. 27.12); the shader leaves the tilted ones, which
+// grow out of a rock, as they are.
+bool isSpinningModel(const std::string& file);
+void spinModel(std::vector<ClothVertex>& verts);
 
 // Vines (S. 27.12 «лианы на деревьях не качаются»): every upright sheet is cut finer, held by its upper edge and swings to
 // the sides, never off its sheet. `batches` as in swayModel. Returns how many sheets; 0 = not that kind, nothing changed.

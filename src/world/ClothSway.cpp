@@ -871,6 +871,8 @@ bool isSailTexture(const std::string& tex) {
     return std::any_of(std::begin(kSails), std::end(kSails), [&](const SailRule& r) { return n == r.tex; });
 }
 
+bool isRailTexture(const std::string& tex) { return bareName(tex) == "pron-flo-bloc"; }
+
 int swaySails(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
               const std::vector<std::string>& tex) {
     int sails = 0;

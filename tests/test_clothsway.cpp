@@ -72,6 +72,7 @@ TEST_CASE(cloth_names_of_plants_and_lanterns) {
     CHECK(isPlantModel("\xb3\xaa\xb9\xab\xc0\xe2\xc3\xca\xb2\xc9\\\xb3\xaa\xb9\xab" "05.rsm"));  // 나무잡초꽃\나무05, a tree
     CHECK(isPlantModel("a/\xeb\x82\x98\xeb\xac\xb4" "07.rsm"));                                    // the same in UTF-8
     CHECK(isPlantModel("hyper/tree_e_01.rsm2"));
+    CHECK(isRailTexture("a\\Pron-flo-bloc.bmp") && !isRailTexture("a\\pron-flo-f.bmp"));
     CHECK(!isPlantModel("\xb3\xaa\xb9\xab\xc0\xe2\xc3\xca\xb2\xc9\\\xb9\xd9\xc0\xa7" "01.rsm"));   // 바위01, a rock there
     CHECK(!isPlantModel("a\\\xb3\xaa\xb9\xab\xbb\xf3\xc0\xda" "01.rsm"));                          // 나무상자, a wooden box
     CHECK(!isPlantModel("prt/streetlight_e_01.rsm2"));

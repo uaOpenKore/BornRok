@@ -810,7 +810,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         } else if (isPlantModel(file)) {
             std::vector<PlantRun> runs;
             std::vector<std::string> tex;
-            for (const RawBatch& b : raw) runs.push_back({b.start, b.count, leafMask(b.tex)}), tex.push_back(b.tex);
+            for (const RawBatch& b : raw) runs.push_back({b.start, b.count, isRailTexture(b.tex) ? nullptr : leafMask(b.tex)}), tex.push_back(b.tex);
             splitLeaves(verts, indices, runs);
             const LeafRule own = leafRule(file);
             if (own.soft <= 0.0f) thickenCrown(verts, indices, runs);

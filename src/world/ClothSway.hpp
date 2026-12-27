@@ -51,6 +51,8 @@ bool isVineModel(const std::string& file);
 bool isHangingModel(const std::string& file);
 // A ship's canvas is on it (S. 25.12 «паруса не колышатся»).
 bool isSailTexture(const std::string& tex);
+// See-through and no leaf: the iron rail round the flower beds of Alberta and Al De Baran stands (S. 27.12).
+bool isRailTexture(const std::string& tex);
 
 // Every vertex still: before the sheets are marked, for a model without any too.
 void stillCloth(std::vector<ClothVertex>& verts);

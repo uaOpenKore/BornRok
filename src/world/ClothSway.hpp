@@ -13,7 +13,8 @@ namespace uaro {
 // rgb = the way (model space, 0.5 = none), a = how far (kSwayReach at 1). 0 = still. The green says what it is, for the
 // way is level: 0x80 a flag, 0xa0 a sail (4 times the reach, a broad slow belly), 0xb4 a tent (its way also goes up: what
 // is missing to a length of 1), 0 a plant (a = how far the wind bends
-// it, red = how far its leaves shake), 0xff a thing that hangs (a = how deep below its hook, 4 times the reach).
+// it, red = how far its leaves shake), 0xff a thing that hangs (a = how deep below its hook, 4 times the reach),
+// 0xd0 a stiff sign (the same, rgb = the way it swings), 0xe0 a large one (16 times the reach).
 struct ClothVertex {  // the model renderers' vertex
     f32 x, y, z;
     f32 u, v;
@@ -42,7 +43,7 @@ bool isPlantModel(const std::string& file);
 struct LeafRule {
     f32 soft = 0.0f;   // how far the leaves go, a part of the height; 0 = a plant like any other: by the height
     f32 still = 0.0f;  // they move from this part of the height up
-    f32 hang = 0.0f;   // so much of it the lowest ones move, however near to the wood
+    f32 hang = 0.0f;   // so much of it the lowest ones move, however near to the wood or the ground
 };
 LeafRule leafRule(const std::string& file);
 bool isVineModel(const std::string& file);
@@ -93,6 +94,11 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
 // how many lamps.
 int swayLamps(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<PlantRun>& runs,
               const std::vector<std::string>& tex, f32 down);
+
+// A sign on its bracket, known by the file's name and its texture: the board and its chains swing as one stiff thing about
+// the hook, off the board's face; the bracket stands. `batches` as in swayModel. Returns how many triangles; 0 = no such sign.
+int swaySign(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
+             const std::vector<std::string>& tex, const std::string& file, f32 down);
 
 // Vines (S. 27.12 «лианы на деревьях не качаются»): every upright sheet is cut finer, held by its upper edge and swings to
 // the sides, never off its sheet. `batches` as in swayModel. Returns how many sheets; 0 = not that kind, nothing changed.

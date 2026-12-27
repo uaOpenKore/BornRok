@@ -59,12 +59,15 @@ LeafRule leafRule(const std::string& file) {
     static const Own kOwn[] = {
         {{"\xc7\xd8\xba\xaf\xb0\xa1_\xc6\xc4\xb6\xf3\xbc\xd6", "\xed\x95\xb4\xeb\xb3\x80\xea\xb0\x80_\xed\x8c\x8c\xeb\x9d\xbc\xec\x86\x94"}, {0.028f, 0.0f, 0.0f}},  // 해변가_파라솔, Comodo's tables
         {{"\xbf\xf2\xb9\xdf\xb6\xf3-\xb4\xf8\xc0\xfc\xc0\xd4\xb1\xb8", "\xec\x9b\x80\xeb\xb0\x9c\xeb\x9d\xbc-\xeb\x8d\x98\xec\xa0\x84\xec\x9e\x85\xea\xb5\xac"}, {0.02f, 0.0f, 0.6f}},  // 움발라-던전입구, the face with leaves for hair
+        {{"\xbf\xa9\xb0\xfc\xb3\xaa\xb9\xb5\xc0\xd9", "\xec\x97\xac\xea\xb4\x80\xeb\x82\x98\xeb\xad\x87\xec\x9e\x8e"}, {0.12f, 0.0f, 0.6f}},  // 여관나뭇잎, the crowns laid on bare trees at Rachel's temple: they go whole
+        {{"\xc8\xd6\xb0\xd6_\xbf\xfe\xb5\xf9" "02", "\xed\x9c\x98\xea\xb2\x94_\xec\x9b\xa8\xeb\x94\xa9" "02"}, {0.05f, 0.0f, 0.6f}},  // 휘겔_웨딩02, flowers and ribbons on a column
     };
     for (const Own& o : kOwn)
         for (const char* w : o.name)
             if (n.rfind(w, 0) == 0) return o.rule;
     for (const char* w : {"\xc8\xad\xba\xd0", "\xed\x99\x94\xeb\xb6\x84"})  // 화분, a flower pot (S. 27.12, Juno's)
         if (n.find(w) != std::string::npos) return {0.04f, 0.35f, 0.0f};  // its feet stand
+    if (isVineModel(file)) return {0.04f, 0.0f, 0.0f};  // a creeper on the ground (S. 27.12, Rachel's): none of it hangs
     return {};
 }
 
@@ -477,10 +480,10 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x, v.z));
         for (ClothVertex& v : verts) {
             const f32 h = (-v.y * down - lo) / tall;
-            mark(v, std::min(soft * tall, 6.0f) * h * std::sqrt(h),
+            mark(v, std::min(soft * tall, 6.0f) * std::max(h * std::sqrt(h), own.hang),
                  std::min(0.4f * soft * tall, 1.0f) * smooth(0.15f, 0.6f, std::hypot(v.x, v.z) / std::max(reach, 0.01f)) *
-                     smooth(0.1f, 0.4f, h));
-            dim(v, 0.9f * (1.0f - smooth(0.0f, 0.75f, h)));  // dark at the root, among its own leaves
+                     std::max(smooth(0.1f, 0.4f, h), own.hang));
+            if (own.hang <= 0.0f) dim(v, 0.9f * (1.0f - smooth(0.0f, 0.75f, h)));  // dark at the root, among its own leaves
         }
         return;
     }
@@ -535,6 +538,97 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         const f32 l = std::hypot(n[0], n[1], n[2]);
         if (l > 0.05f) v.nx = n[0] / l, v.ny = n[1] / l, v.nz = n[2] / l;
     }
+}
+
+namespace {
+// A sign that hangs from a bracket (S. 27.12 «вывески должны болтаться от ветра, но не извиваться как листва»).
+struct SignRule {
+    const char* name[2];  // the file's (cp949, UTF-8)
+    const char* tex;      // and a texture it has: other folders have files of the same name
+    f32 hook;             // the hook's place, a part of the model's height: what lies wholly below it swings
+    bool cut;             // the bracket and the board are on one sheet
+    bool only;            // nothing but the triangles of that texture
+};
+constexpr SignRule kSigns[] = {
+    {{"\xb5\xd5\xb1\xd9\xb5\xee", "\xeb\x91\xa5\xea\xb7\xbc\xeb\x93\xb1"}, "rc_wall005", 0.940f, false, false},  // 둥근등, Rachel's lanterns on a wall
+    {{"\xc0\xaf\xb3\xeb_\xb9\xab\xb1\xe2\xc1\xa1\xb0\xa3\xc6\xc7", "\xec\x9c\xa0\xeb\x85\xb8_\xeb\xac\xb4\xea\xb8\xb0\xec\xa0\x90\xea\xb0\x84\xed\x8c\x90"}, "w_signboard", 0.900f, false, false},  // 유노_무기점간판, Juno's weapon shop
+    {{"\xb0\xa3\xc6\xc7" "2", "\xea\xb0\x84\xed\x8c\x90" "2"}, "ja_wtj2", 0.800f, false, false},  // 간판2, Jawaii
+    {{"\xbb\xf3\xc1\xa1\xb0\xa3\xc6\xc7" "02", "\xec\x83\x81\xec\xa0\x90\xea\xb0\x84\xed\x8c\x90" "02"}, "rc_st002", 0.800f, true, false},  // 상점간판02, Rachel
+    {{"\xbf\xa9\xb0\xfc\xb0\xa3\xc6\xc7", "\xec\x97\xac\xea\xb4\x80\xea\xb0\x84\xed\x8c\x90"}, "bif_p35", 0.800f, true, false},  // 여관간판, Mora's inn
+    {{"xmas_\xbb\xea\xc5\xb8\xb0\xa3\xc6\xc7", "xmas_\xec\x82\xb0\xed\x83\x80\xea\xb0\x84\xed\x8c\x90"}, "santasign_02", 0.730f, false, true},  // xmas_산타간판, Lutie: the plank
+    {{"\xb0\xa3\xc6\xc7_\xb5\xb5\xb1\xb8\xc1\xa1", "\xea\xb0\x84\xed\x8c\x90_\xeb\x8f\x84\xea\xb5\xac\xec\xa0\x90"}, "be_tosign", 0.745f, false, false},  // 간판_도구점, Comodo's
+    {{"\xb0\xa3\xc6\xc7_\xb9\xab\xb1\xe2\xc1\xa1", "\xea\xb0\x84\xed\x8c\x90_\xeb\xac\xb4\xea\xb8\xb0\xec\xa0\x90"}, "be_wesign", 0.856f, false, false},  // 간판_무기점
+    {{"\xb0\xa3\xc6\xc7_\xbb\xf3\xc1\xa1", "\xea\xb0\x84\xed\x8c\x90_\xec\x83\x81\xec\xa0\x90"}, "be_stsign", 0.440f, false, false},  // 간판_상점
+    {{"\xb0\xa3\xc6\xc7_\xc1\xd6\xc1\xa1", "\xea\xb0\x84\xed\x8c\x90_\xec\xa3\xbc\xec\xa0\x90"}, "be_basign", 0.737f, false, false},  // 간판_주점
+    {{"\xb0\xa3\xc6\xc7_\xc4\xab\xc1\xf6\xb3\xeb", "\xea\xb0\x84\xed\x8c\x90_\xec\xb9\xb4\xec\xa7\x80\xeb\x85\xb8"}, "be_casign", 0.868f, false, false},  // 간판_카지노
+    {{"\xb0\xa3\xc6\xc7_\xc4\xab\xc7\xc1\xb6\xf3", "\xea\xb0\x84\xed\x8c\x90_\xec\xb9\xb4\xed\x94\x84\xeb\x9d\xbc"}, "be_kasign", 0.866f, false, false},  // 간판_카프라
+    {{"\xb0\xa3\xc6\xc7_\xc8\xc7\xb6\xf3\xb4\xed\xbd\xba", "\xea\xb0\x84\xed\x8c\x90_\xed\x9b\x8c\xeb\x9d\xbc\xeb\x8c\x84\xec\x8a\xa4"}, "be_husign", 0.592f, false, false},  // 간판_훌라댄스
+};
+}  // namespace
+
+int swaySign(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
+             const std::vector<std::string>& tex, const std::string& file, f32 down) {
+    const std::string n = bareName(file);
+    const SignRule* rule = nullptr;
+    for (const SignRule& r : kSigns)
+        if ((n == r.name[0] || n == r.name[1]) &&
+            std::any_of(tex.begin(), tex.end(), [&r](const std::string& t) { return bareName(t) == r.tex; }))
+            rule = &r;
+    if (!rule || verts.empty()) return 0;
+    f32 lo = 1e30f, hi = -1e30f;
+    for (const ClothVertex& v : verts) lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
+    const f32 hook = lo + (hi - lo) * rule->hook, slack = (hi - lo) * 0.004f;
+    // It swings off its board: the largest upright triangle's face.
+    f32 best = 0.0f, fx = 0.0f, fz = 1.0f;
+    std::vector<std::vector<u32>> parts;
+    std::vector<std::vector<usize>> swing(batches.size());
+    int found = 0;
+    for (usize b = 0; b < batches.size(); ++b) {
+        parts.emplace_back(idx.begin() + batches[b].first, idx.begin() + batches[b].first + batches[b].second);
+        if (rule->only && (b >= tex.size() || bareName(tex[b]) != rule->tex)) continue;
+        const std::vector<u32>& p = parts.back();
+        // the highest point of each piece (triangles that share a corner): a bar lies partly below the hook
+        std::vector<usize> parent(p.size() / 3);
+        std::iota(parent.begin(), parent.end(), usize{0});
+        const auto find = [&parent](usize i) {
+            while (parent[i] != i) i = parent[i] = parent[parent[i]];
+            return i;
+        };
+        std::map<std::tuple<i64, i64, i64>, usize> at;
+        for (usize i = 0; i < parent.size() * 3; ++i) {
+            const ClothVertex& v = verts[p[i]];
+            const auto [it, fresh] = at.emplace(std::make_tuple(std::llround(static_cast<f64>(v.x) * 200.0),
+                                                                std::llround(static_cast<f64>(v.y) * 200.0),
+                                                                std::llround(static_cast<f64>(v.z) * 200.0)), i / 3);
+            if (!fresh) parent[find(i / 3)] = find(it->second);
+        }
+        std::vector<f32> top(parent.size(), -1e30f);
+        for (usize i = 0; i < parent.size() * 3; ++i) top[find(i / 3)] = std::max(top[find(i / 3)], -verts[p[i]].y * down);
+        for (usize t = 0; t + 2 < p.size(); t += 3) {
+            const ClothVertex &q = verts[p[t]], &r = verts[p[t + 1]], &s = verts[p[t + 2]];
+            if (!rule->cut && top[find(t / 3)] > hook + slack) continue;
+            const P3 e = sub({r.x, r.y, r.z}, {q.x, q.y, q.z}), g = sub({s.x, s.y, s.z}, {q.x, q.y, q.z});
+            const f32 nx = e.y * g.z - e.z * g.y, nz = e.x * g.y - e.y * g.x, level = std::hypot(nx, nz);
+            if (level > best) best = level, fx = nx / level, fz = nz / level;
+            swing[b].push_back(t / 3);
+            ++found;
+        }
+    }
+    if (!found) return 0;
+    if (fx + 0.01f * fz < 0.0f) fx = -fx, fz = -fz;
+    const bool large = hook - lo > 4.0f * kSwayReach;  // too deep for the fine measure
+    const f32 full = (large ? 16.0f : 4.0f) * kSwayReach;
+    const u32 way = byteOf(fx * 0.5f + 0.5f) | ((large ? 0xe0u : 0xd0u) << 8) | (byteOf(fz * 0.5f + 0.5f) << 16);
+    idx.clear();
+    for (usize b = 0; b < parts.size(); ++b) {
+        const usize first = verts.size();
+        cutCloth(verts, parts[b], swing[b], rule->cut ? usize{8} : usize{1});  // 1: only corners of its own
+        for (usize i = first; i < verts.size(); ++i)
+            verts[i].abgr = way | (byteOf(std::max(hook + verts[i].y * down, 0.0f) / full) << 24);
+        batches[b] = {static_cast<u32>(idx.size()), static_cast<u32>(parts[b].size())};
+        idx.insert(idx.end(), parts[b].begin(), parts[b].end());
+    }
+    return found;
 }
 
 int swayVines(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches, f32 down) {
@@ -810,8 +904,9 @@ namespace {
 struct CanvasRule {
     const char* tex;            // the file's name
     f32 u0, u1, v0, v1;         // the triangles that lie in here
-    // a line of flags runs along u or v (held at both ends); a pennant is held at u0; what hangs, at v0; solid: not cloth
-    enum : char { Tent, LineU, LineV, Pennant, Hang, Solid } kind = Tent;
+    // a line of flags runs along u or v (held at both ends); a pennant is held at u0 (which may be the right one); what
+    // hangs, at v0; stiff: hangs so too, but swings as a board; solid: not cloth
+    enum : char { Tent, LineU, LineV, Pennant, Hang, Stiff, Solid } kind = Tent;
 };
 constexpr CanvasRule kCanvas[] = {
     {"pron-frm2", -0.01f, 1.01f, 0.61f, 1.01f},    // the stalls of Prontera, Izlude, Alberta: fruit
@@ -850,7 +945,22 @@ constexpr CanvasRule kCanvas[] = {
     {"hu_piz", -0.01f, 0.57f, 0.49f, 0.94f},
     {"hu_pala", -0.01f, 1.01f, -0.01f, 0.90f},
     {"whi_jap1 copy", 0.505f, 0.98f, -0.01f, 1.01f},
+    {"sage_entrance01", 0.68f, 1.01f, 0.66f, 1.0f, CanvasRule::Hang},  // the flags on Juno's gate (S. 27.12)
+    {"sage_entrance03", 0.50f, 0.84f, 0.66f, 1.0f, CanvasRule::Hang},
     {"sage_shp01", 0.09f, 0.90f, 0.44f, 0.83f},      // Juno
+    {"sage_house03", -0.01f, 1.01f, -0.01f, 0.29f, CanvasRule::Hang},  // and all else that hangs in Juno (S. 27.12)
+    {"sage_tool03", -0.01f, 0.525f, -0.01f, 1.01f, CanvasRule::Hang},
+    {"sage_tool03", 0.515f, 1.01f, -0.01f, 1.01f, CanvasRule::Hang},
+    {"sage_weapon5", -0.01f, 1.01f, 0.21f, 1.01f},
+    {"sage_magic_6", 0.33f, -0.01f, 0.47f, 0.70f, CanvasRule::Pennant},
+    {"sage_magic_6", -0.02f, 0.48f, -0.02f, 0.34f, CanvasRule::Pennant},
+    {"sage_bar05", 0.20f, 0.50f, 0.50f, 0.89f, CanvasRule::Hang},
+    {"sage_bar05", 0.02f, 0.49f, -0.01f, 0.49f, CanvasRule::Stiff},   // the whale
+    {"sage_shp04", 0.42f, 0.70f, 0.64f, 1.01f, CanvasRule::Stiff},   // the cow's head, the basket
+    {"sage_shp04", 0.68f, 1.01f, 0.58f, 1.01f, CanvasRule::Stiff},
+    {"sage_shp07", 0.29f, 0.49f, 0.56f, 1.01f, CanvasRule::Stiff},   // the scales, the garlic
+    {"sage_shp07", -0.01f, 0.38f, -0.01f, 0.48f, CanvasRule::Stiff},
+    {"sage_shp07", 0.60f, 1.01f, 0.20f, 1.01f, CanvasRule::LineU},
     {"sage_shp03", -0.01f, 0.545f, -0.01f, 0.32f},
     {"sage_shp04", -0.01f, 0.545f, -0.01f, 0.32f},
     {"sage_bar02", 0.52f, 1.01f, 0.61f, 0.87f},
@@ -922,7 +1032,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                 bool in = true;
                 for (u32 k = 0; k < 3; ++k) {
                     const ClothVertex& v = verts[idx[t + k]];
-                    in = in && v.u >= rule.u0 && v.u <= rule.u1 && v.v >= rule.v0 && v.v <= rule.v1;
+                    in = in && v.u >= std::min(rule.u0, rule.u1) && v.u <= std::max(rule.u0, rule.u1) && v.v >= rule.v0 && v.v <= rule.v1;
                 }
                 if (in) is = rule.kind == CanvasRule::Solid ? nullptr : &rule;
             }
@@ -984,7 +1094,26 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
     std::vector<PlantRun> cut;
     for (Part& p : parts) {
         const usize first = verts.size();
-        if (p.rule) {
+        if (p.rule && p.rule->kind == CanvasRule::Stiff) {
+            for (usize t = 0; t + 2 < p.idx.size(); t += 3) {
+                ClothVertex q[3] = {verts[p.idx[t]], verts[p.idx[t + 1]], verts[p.idx[t + 2]]};
+                const P3 e = sub({q[1].x, q[1].y, q[1].z}, {q[0].x, q[0].y, q[0].z});
+                const P3 g = sub({q[2].x, q[2].y, q[2].z}, {q[0].x, q[0].y, q[0].z});
+                f32 nx = e.y * g.z - e.z * g.y, nz = e.x * g.y - e.y * g.x;
+                const f32 s = (nx + 0.01f * nz < 0.0f ? -1.0f : 1.0f) / std::max(std::hypot(nx, nz), 1e-6f);
+                nx *= s, nz *= s;
+                // how deep a corner hangs: the texture runs straight down from the hook
+                const f32 rise = std::max({q[0].y, q[1].y, q[2].y}) - std::min({q[0].y, q[1].y, q[2].y});
+                const f32 run = std::max({q[0].v, q[1].v, q[2].v}) - std::min({q[0].v, q[1].v, q[2].v});
+                for (usize k = 0; k < 3; ++k) {
+                    const f32 deep = std::max(q[k].v - std::max(p.rule->v0, 0.0f), 0.0f) * rise / std::max(run, 1e-4f);
+                    q[k].abgr = byteOf(nx * 0.5f + 0.5f) | (0xd0u << 8) | (byteOf(nz * 0.5f + 0.5f) << 16) |
+                                (byteOf(deep / (4.0f * kSwayReach)) << 24);
+                    p.idx[t + k] = static_cast<u32>(verts.size());
+                    verts.push_back(q[k]);
+                }
+            }
+        } else if (p.rule) {
             // the way rides through the cutting in the tangent's place, which is put back after
             std::vector<usize> tris(p.idx.size() / 3);
             std::iota(tris.begin(), tris.end(), usize{0});

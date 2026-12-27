@@ -794,9 +794,10 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         bool sways = false;  // its vertex colours are the wind's
         bool plantWood = false, canvasFrame = false;
         std::vector<std::pair<u32, u32>> vineRuns;
-        if (isVineModel(file))
-            for (const RawBatch& b : raw) vineRuns.emplace_back(b.start, b.count);
-        if (!vineRuns.empty() && swayVines(verts, indices, vineRuns, yDown)) {
+        std::vector<std::string> signTex;
+        for (const RawBatch& b : raw) vineRuns.emplace_back(b.start, b.count), signTex.push_back(b.tex);
+        if (swaySign(verts, indices, vineRuns, signTex, file, yDown) ||
+            (isVineModel(file) && swayVines(verts, indices, vineRuns, yDown))) {
             for (usize b = 0; b < raw.size(); ++b) raw[b].start = vineRuns[b].first, raw[b].count = vineRuns[b].second;
             sways = true;
         } else if (isFlagModel(file) || sails) {

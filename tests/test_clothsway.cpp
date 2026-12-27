@@ -344,3 +344,48 @@ TEST_CASE(fountain_ring_without_its_stone_edges) {
     const FountainRule* r = fountainRule("\xbf\xdc\xba\xce\xbc\xd2\xc7\xb0/\xb5\xbf\xbb\xf3""01.rsm");  // prt_gld
     CHECK(r && r->up[0].tex && fountainTexture(*r, r->tex[0], 1) && r->rim[0].out > 0.1f && r->rim[1].out > 0.1f);
 }
+
+TEST_CASE(cloth_sign_swings_stiff_on_its_hook) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, -6, -30, 6, -24, 0);  // the bracket
+    quad(v, i, -3, -27, 3, 0, 1);    // the board on its chains
+    std::vector<std::pair<u32, u32>> runs{{0, 12}};
+    const std::string sign = "\xec\x9c\xa0\xeb\x85\xb8_\xeb\xac\xb4\xea\xb8\xb0\xec\xa0\x90\xea\xb0\x84\xed\x8c\x90" ".rsm";
+    CHECK_EQ(swaySign(v, i, runs, {"a/other.bmp"}, sign, 1.0f), 0);  // a namesake
+    CHECK_EQ(swaySign(v, i, runs, {"a/w_signboard.bmp"}, "door.rsm", 1.0f), 0);
+    CHECK_EQ(swaySign(v, i, runs, {"a/w_signboard.bmp"}, sign, 1.0f), 2);
+    CHECK(runs[0].first == 0 && runs[0].second == 12 && i.size() == 12);
+    for (const u32 k : i) {
+        const u32 c = v[k].abgr;
+        if (v[k].z < 0.5f) {
+            CHECK_EQ(c >> 24, 0u);
+            continue;
+        }
+        CHECK_EQ(c >> 8 & 0xffu, 0xd0u);
+        CHECK(std::abs(static_cast<int>(c & 0xffu) - 128) < 2 && (c >> 16 & 0xffu) > 250u);  // off its face, along z
+        const f32 deep = static_cast<f32>(c >> 24) / 255.0f * 32.0f;
+        CHECK(std::fabs(deep - (v[k].y < -1.0f ? 0.0f : 27.0f)) < 0.2f);
+    }
+    std::vector<ClothVertex> w;  // a great one: the coarse measure
+    std::vector<u32> j;
+    quad(w, j, -20, -200, 20, -190, 0);
+    quad(w, j, -10, -180, 10, 0, 1);
+    runs = {{0, 12}};
+    CHECK_EQ(swaySign(w, j, runs, {"a/w_signboard.bmp"}, sign, 1.0f), 2);
+    CHECK_EQ(w[j.back()].abgr >> 8 & 0xffu, 0xe0u);
+}
+
+TEST_CASE(cloth_crown_laid_on_a_tree_goes_whole) {
+    const std::string crown = "\xec\x97\xac\xea\xb4\x80\xeb\x82\x98\xeb\xad\x87\xec\x9e\x8e" "01.rsm";
+    const LeafRule rule = leafRule(crown);
+    CHECK(isPlantModel(crown) && rule.hang > 0.0f);
+    CHECK(isPlantModel("\xeb\x8d\xa9\xec\xbf\xa8" "02.rsm") && isVineModel("\xeb\x8d\xa9\xec\xbf\xa8" "02.rsm"));  // Rachel's creepers
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, -10, -8, 10, 0, 0);
+    std::vector<PlantRun> one(1);
+    one[0].count = 6, one[0].leaf = true;
+    swayPlant(v, i, one, 1.0f, rule);
+    for (const ClothVertex& q : v) CHECK((q.abgr >> 24) >= 17u && (q.abgr >> 16 & 0xffu) == 0u);
+}

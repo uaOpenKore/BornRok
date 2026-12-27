@@ -6,7 +6,7 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
 {
     if (_time > 0.0 && _color.a > 0.0) {
         if (_color.g < 0.25 || _color.g > 0.75) {
-            // a plant or a lantern: each to its own time, by the place it stands at
+            // a plant, a sign or a lantern: each to its own time, by the place it stands at
             vec3 o = mul(_model, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
             float size = length(mul(_model, vec4(0.0, 1.0, 0.0, 0.0)).xyz);
             if (_color.g < 0.25) {
@@ -17,6 +17,12 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
                 vec3 s = vec3(sin(_time * 2.3 + dot(_pos, vec3(2.1, 1.3, 1.7))), 0.6 * sin(_time * 2.9 + dot(_pos, vec3(1.4, 2.3, 1.1))),
                               sin(_time * 2.6 + dot(_pos, vec3(1.8, 1.5, 2.2))));
                 _pos += s * (_color.r * 8.0 * size * gust);
+            } else if (_color.g < 0.9) {  // a stiff sign: off its face, and a little along it
+                float w = o.x * 1.9 + o.z * 2.3;
+                vec2 way = _color.rb * 2.0 - 1.0;
+                vec3 d = mul(_model, vec4(way.x, 0.0, way.y, 0.0)).xyz * (_color.a * (_color.g < 0.85 ? 32.0 : 128.0));
+                _pos += d * (0.11 * sin(_time * 1.4 + w) + 0.05 * sin(_time * 2.3 + w * 1.7));
+                _pos.xz += vec2(-d.z, d.x) * (0.03 * sin(_time * 1.7 + w * 0.8));
             } else {
                 float w = o.x * 1.9 + o.z * 2.3 + _color.r * 25.0;  // r: which of the lamps of one tree
                 vec2 way = vec2(0.10 * sin(_time * 1.3 + w) + 0.04 * sin(_time * 2.1 + w * 1.7), 0.08 * sin(_time * 1.6 + w * 0.8));

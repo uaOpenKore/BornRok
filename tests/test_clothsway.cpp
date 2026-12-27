@@ -411,3 +411,33 @@ TEST_CASE(cloth_crystals_spin) {
     spinModel(v);
     CHECK((v[0].abgr >> 8 & 0xffu) == 0xf0u && v[0].abgr >> 24 == 0xffu);
 }
+
+TEST_CASE(cloth_balloons_go_whole_on_their_strings) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, -2, -6, 2, 0, 0);   // the pot
+    quad(v, i, -1, -20, 0, -4, 0);  // a string
+    for (int k = 0; k < 16; ++k) quad(v, i, -3, -26, 3, -20, 0.1f);  // its balloon
+    const std::string bunch = "\xed\x9c\x98\xea\xb2\x94_" "\xed\x92\x8d\xec\x84\xa0" "01.rsm";
+    CHECK_EQ(swayBalloons(v, i, "pot.rsm", 1.0f), 0);
+    CHECK_EQ(swayBalloons(v, i, bunch, 1.0f), 1);
+    CHECK_EQ(v[0].abgr, 0u);
+    for (usize k = 8; k < v.size(); ++k) CHECK_EQ(v[k].abgr, v[4].abgr);  // as the top of the string
+    CHECK_EQ(v[4].abgr >> 24, static_cast<u32>(16.0f / 32.0f * 255.0f + 0.5f));
+    CHECK_EQ(v[6].abgr >> 24, 0u);  // where it is held
+}
+
+TEST_CASE(cloth_goods_hang_stiff_under_an_awning) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, -3, -20, 3, -8, 0);
+    for (usize k = 0; k < 4; ++k) v[k].u = k & 1 ? 0.3f : 0.0f, v[k].v = k & 2 ? 0.45f : 0.0f;
+    std::vector<PlantRun> runs(1);
+    runs[0].count = 6;
+    CHECK_EQ(swayCanvas(v, i, runs, {"a/hu_fru03.bmp"}, 1.0f), 2);
+    CHECK_EQ(i.size(), usize{6});
+    for (const u32 k : i) {
+        CHECK_EQ(v[k].abgr >> 8 & 0xffu, 0xd0u);
+        CHECK_EQ(v[k].abgr >> 24, v[k].y < -9.0f ? 0u : static_cast<u32>(12.0f / 32.0f * 255.0f + 0.5f));
+    }
+}

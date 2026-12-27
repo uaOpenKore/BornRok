@@ -101,6 +101,9 @@ int swayLamps(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vecto
 int swaySign(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
              const std::vector<std::string>& tex, const std::string& file, f32 down);
 
+// Balloons on strings (S. 27.12, Hugel's): each swings about where its string is held. How many; 0 = no such model.
+int swayBalloons(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::string& file, f32 down);
+
 // The crystals that hover over Rachel's pillars turn round and round (S. 27.12); the shader leaves the tilted ones, which
 // grow out of a rock, as they are.
 bool isSpinningModel(const std::string& file);

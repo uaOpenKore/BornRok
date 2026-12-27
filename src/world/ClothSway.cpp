@@ -62,6 +62,7 @@ LeafRule leafRule(const std::string& file) {
         {{"\xbf\xa9\xb0\xfc\xb3\xaa\xb9\xb5\xc0\xd9", "\xec\x97\xac\xea\xb4\x80\xeb\x82\x98\xeb\xad\x87\xec\x9e\x8e"}, {0.12f, 0.0f, 0.6f}},  // 여관나뭇잎, the crowns laid on bare trees at Rachel's temple: they go whole
         {{"\xc8\xd6\xb0\xd6_\xbf\xfe\xb5\xf9" "02", "\xed\x9c\x98\xea\xb2\x94_\xec\x9b\xa8\xeb\x94\xa9" "02"}, {0.05f, 0.0f, 0.6f}},  // 휘겔_웨딩02, flowers and ribbons on a column
         {{"\xc0\xcf\xba\xbb_\xba\xd0\xc0\xe7", "\xec\x9d\xbc\xeb\xb3\xb8_\xeb\xb6\x84\xec\x9e\xac"}, {0.03f, 0.2f, 0.0f}},  // 일본_분재, a bonsai
+        {{"\xc8\xd6\xb0\xd6_\xba\xd0\xbc\xf6" "01", "\xed\x9c\x98\xea\xb2\x94_\xeb\xb6\x84\xec\x88\x98" "01"}, {0.03f, 0.65f, 0.0f}},  // 휘겔_분수01, the flowers on Hugel's fountain
         {{"\xc0\xe5\xbd\xc4\xb2\xc9", "\xec\x9e\xa5\xec\x8b\x9d\xea\xbd\x83"}, {0.10f, 0.0f, 0.6f}},  // 장식꽃, a great flower set on another's leaves
     };
     for (const Own& o : kOwn)
@@ -650,6 +651,66 @@ void spinModel(std::vector<ClothVertex>& verts) {
     for (ClothVertex& v : verts) v.abgr = 0xff00f000u;
 }
 
+int swayBalloons(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::string& file, f32 down) {
+    const std::string n = bareName(file);
+    if (n.find("\xc7\xb3\xbc\xb1") == std::string::npos && n.find("\xed\x92\x8d\xec\x84\xa0") == std::string::npos) return 0;  // 풍선
+    const usize tris = idx.size() / 3;
+    std::vector<usize> parent(tris);
+    std::iota(parent.begin(), parent.end(), usize{0});
+    const auto find = [&parent](usize i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    std::map<std::tuple<i64, i64, i64>, usize> at;
+    for (usize i = 0; i < tris * 3; ++i) {
+        const ClothVertex& v = verts[idx[i]];
+        const auto [it, fresh] = at.emplace(std::make_tuple(std::llround(static_cast<f64>(v.x) * 200.0),
+                                                            std::llround(static_cast<f64>(v.y) * 200.0),
+                                                            std::llround(static_cast<f64>(v.z) * 200.0)), i / 3);
+        if (!fresh) parent[find(i / 3)] = find(it->second);
+    }
+    struct Piece {
+        usize tris = 0;
+        f32 lo = 1e30f, hi = -1e30f, x = 0.0f, z = 0.0f;
+        f32 topX = 0.0f, topZ = 0.0f;  // over its highest corner
+    };
+    std::map<usize, Piece> pieces;
+    f32 lo = 1e30f, hi = -1e30f;
+    for (usize i = 0; i < tris * 3; ++i) {
+        const ClothVertex& v = verts[idx[i]];
+        const f32 h = -v.y * down;
+        Piece& p = pieces[find(i / 3)];
+        if (h > p.hi) p.hi = h, p.topX = v.x, p.topZ = v.z;
+        p.lo = std::min(p.lo, h), p.x += v.x, p.z += v.z;
+        if (i % 3 == 0) ++p.tris;
+        lo = std::min(lo, h), hi = std::max(hi, h);
+    }
+    for (ClothVertex& v : verts) v.abgr = 0;
+    int found = 0;
+    for (const auto& [ball, b] : pieces) {
+        if (b.tris < 32 || b.lo < lo + 0.3f * (hi - lo)) continue;  // the pot
+        const f32 bx = b.x / static_cast<f32>(b.tris * 3), bz = b.z / static_cast<f32>(b.tris * 3);
+        usize string = ball;
+        f32 near2 = 1e30f;
+        for (const auto& [k, s] : pieces) {
+            if (s.tris > 4) continue;
+            const f32 d2 = (s.topX - bx) * (s.topX - bx) + (s.topZ - bz) * (s.topZ - bz) + (s.hi - b.lo) * (s.hi - b.lo);
+            if (d2 < near2) near2 = d2, string = k;
+        }
+        const f32 held = string == ball ? lo : pieces[string].lo;
+        const u32 own = static_cast<u32>(found * 47 % 256) | 0xff00u;  // each to its own time
+        for (usize i = 0; i < tris * 3; ++i) {
+            const usize of = find(i / 3);
+            if (of != ball && of != string) continue;
+            ClothVertex& v = verts[idx[i]];
+            const f32 h = of == ball ? b.lo : std::min(-v.y * down, b.lo);  // a balloon goes whole
+            v.abgr = own | (byteOf((h - held) / (4.0f * kSwayReach)) << 24);
+        }
+        ++found;
+    }
+    return found;
+}
+
 int swayVines(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches, f32 down) {
     const std::vector<ClothSheet> sheets = findCloth(verts, idx, down);
     usize tris = 0;
@@ -962,6 +1023,20 @@ constexpr CanvasRule kCanvas[] = {
     {"rc_sr055", -0.01f, 0.86f, 0.35f, 1.01f},
     {"rc_st003", -0.01f, 0.925f, 0.30f, 1.01f},
     {"rc_st033", -0.01f, 0.925f, 0.30f, 1.01f},
+    {"hg_hunter04", 0.03f, 0.64f, 0.27f, 0.52f, CanvasRule::Stiff},  // Hugel (S. 27.12): what hangs there
+    {"hg_misc04", 0.60f, 1.01f, 0.33f, 1.01f, CanvasRule::Stiff},
+    {"hg_gate03", 0.38f, 1.0f, 0.40f, 0.68f, CanvasRule::Pennant},
+    {"hu_fru03", -0.01f, 0.91f, -0.01f, 0.46f, CanvasRule::Stiff},
+    {"hu_bak", 0.59f, 0.83f, 0.39f, 0.61f, CanvasRule::Stiff},
+    {"whi_ming10 copy", 0.33f, 0.55f, 0.51f, 0.69f, CanvasRule::Stiff},  // the tavern's mug in its ring
+    {"whi_ming10 copy", 0.04f, 0.33f, 0.46f, 0.72f, CanvasRule::Stiff},
+    {"whi_jap3 copy", 0.15f, 0.37f, 0.42f, 0.73f, CanvasRule::Stiff},
+    {"whi_jap7 copy", 0.02f, 1.01f, 0.13f, 0.33f, CanvasRule::Hang},
+    {"whi_jap1 copy", 0.12f, 0.26f, 0.02f, 0.24f, CanvasRule::Hang},
+    {"pron-bak1", 0.60f, 0.955f, 0.17f, 0.58f, CanvasRule::Stiff},  // the stalls of Prontera as well
+    {"pron-meatm1", 0.68f, 0.98f, 0.42f, 0.69f, CanvasRule::Stiff},
+    {"pron-meatm1", 0.78f, 1.01f, -0.01f, 0.35f, CanvasRule::Stiff},
+    {"pron-meatm1", -0.01f, 0.46f, 0.25f, 0.44f, CanvasRule::Stiff},
     {"hg_misc09", -0.01f, 1.0f, -0.01f, 0.47f},      // Hugel
     {"hu_bak", -0.01f, 1.01f, -0.01f, 0.38f},
     {"hu_bak", -0.01f, 0.51f, 0.36f, 0.745f},
@@ -1046,7 +1121,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
     };
     std::vector<Part> parts;
     std::vector<P3> frame;
-    usize canvas = 0;
+    usize canvas = 0, boards = 0;  // of the canvas, what is not cut
     for (usize r = 0; r < runs.size(); ++r) {
         std::vector<Part> mine(1);
         mine[0].from = r;
@@ -1072,6 +1147,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                 if (!is) frame.push_back({v.x, v.y, v.z});
             }
             if (is) ++canvas;
+            if (is && is->kind == CanvasRule::Stiff) ++boards;
         }
         for (Part& m : mine)
             if (!m.idx.empty()) parts.push_back(std::move(m));
@@ -1097,7 +1173,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
     std::map<Place, P3> way;
     f32 top = -1e30f, hem = 1e30f;  // of the tents' cloth
     for (const Part& p : parts) {
-        if (!p.rule) continue;
+        if (!p.rule || p.rule->kind == CanvasRule::Stiff) continue;
         for (usize t = 0; t + 2 < p.idx.size(); t += 3) {
             const ClothVertex &a = verts[p.idx[t]], &b = verts[p.idx[t + 1]], &d = verts[p.idx[t + 2]];
             const P3 e = sub({b.x, b.y, b.z}, {a.x, a.y, a.z}), f = sub({d.x, d.y, d.z}, {a.x, a.y, a.z});
@@ -1113,7 +1189,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
         }
     }
     int cuts = 0;
-    while (cuts < 3 && (canvas << (2 * (cuts + 1))) <= 2000) ++cuts;
+    while (cuts < 3 && ((canvas - boards) << (2 * (cuts + 1))) <= 2000) ++cuts;
     // the stall's height, but on a house the awning's own: it would be a hem's breadth of it, and stand still
     const f32 tall = std::max(std::min(hi - lo, 3.0f * std::max(top - hem, 0.0f)), 0.1f);
     std::vector<u32> laid;
@@ -1128,11 +1204,10 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                 f32 nx = e.y * g.z - e.z * g.y, nz = e.x * g.y - e.y * g.x;
                 const f32 s = (nx + 0.01f * nz < 0.0f ? -1.0f : 1.0f) / std::max(std::hypot(nx, nz), 1e-6f);
                 nx *= s, nz *= s;
-                // how deep a corner hangs: the texture runs straight down from the hook
-                const f32 rise = std::max({q[0].y, q[1].y, q[2].y}) - std::min({q[0].y, q[1].y, q[2].y});
-                const f32 run = std::max({q[0].v, q[1].v, q[2].v}) - std::min({q[0].v, q[1].v, q[2].v});
+                // it is a plain sheet: each half has a corner on the hook's height
+                const f32 hook = std::max({-q[0].y * down, -q[1].y * down, -q[2].y * down});
                 for (usize k = 0; k < 3; ++k) {
-                    const f32 deep = std::max(q[k].v - std::max(p.rule->v0, 0.0f), 0.0f) * rise / std::max(run, 1e-4f);
+                    const f32 deep = hook + q[k].y * down;
                     q[k].abgr = byteOf(nx * 0.5f + 0.5f) | (0xd0u << 8) | (byteOf(nz * 0.5f + 0.5f) << 16) |
                                 (byteOf(deep / (4.0f * kSwayReach)) << 24);
                     p.idx[t + k] = static_cast<u32>(verts.size());

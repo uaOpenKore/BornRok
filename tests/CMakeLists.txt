@@ -40,6 +40,7 @@ add_executable(client_core_tests ${_tests_all}
   test_groundmesh.cpp
   test_pointlights.cpp
   test_clothsway.cpp
+  test_skyclouds.cpp
   test_effectlights.cpp
   test_reliefcut.cpp
   test_modelmesh.cpp

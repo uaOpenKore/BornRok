@@ -24,6 +24,7 @@
 #include "game/ClientFx.hpp"
 #include "game/HomunAi.hpp"
 #include "game/Particles.hpp"
+#include "world/SkyClouds.hpp"
 #include "game/Gr2Models.hpp"
 #include "game/ShadowRenderer.hpp"
 #include "game/LightGlowRenderer.hpp"
@@ -1118,15 +1119,11 @@ private:
         bool seen = false;   // touched this pass (entries of units gone are dropped)
     };
     std::unordered_map<u32, FootTrack> footTracks_;  // per walking unit (0 = me): prints by distance walked
-    // Airship sky clouds (ported from roBrowser Renderer/Effects/Sky.js): the airship maps
-    // (airplane/airplane_01) and a few "sky" maps render a field of slowly drifting cloud billboards
-    // around the player. Purely client-side, keyed on the map name (same list as skyColorForMap).
-    // Alpha-blended (not additive) so a white puff reads over the blue sky. The real cloud1..7 textures
-    // are broken in this content pack (webp flattened to solid white), so clouds use the soft-glow blob.
-    ParticleSystem cloudFx_{192};
-    bool cloudsOn_ = false;
-    int cloudSeed_ = 0;
-    void updateClouds(Application& app, float dt);  // maintain the drifting cloud field on sky maps
+    // The clouds, fog or stars round the player on the maps that have them (world/SkyClouds).
+    SkyClouds skyClouds_;
+    int skyCloudsNext_ = kNoClouds;  // to start with the next frame: the player is put on the map after its effects
+    void updateSkyClouds(double dt);
+    void drawSkyClouds(Application& app, const WorldSpritePass& pass);
     // Quick-slot / hotkey bar: 5 rows x 12 slots, drawn as 3 groups of 4. Default mode = 1 row;
     // the expand button cycles 1->2->3->4->5. Row r is bound to F1-F12 / QWERTY top / home / bottom
     // / number row (platform -> in.hotkeyRow/Col). Slots are filled by dragging a skill (skill

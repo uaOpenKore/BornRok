@@ -2506,18 +2506,6 @@ u32 skyColorForMap(const std::string& base, float bright) {
     return bright > 2.6f ? 0xa6c2e0ffu : 0x0c0c12ffu;
 }
 
-// Which maps show the drifting cloud field, and the cloud tint (roBrowser WeatherEffect.sky /
-// Renderer/Effects/Sky.js). The airship maps + a few open "sky" maps get white clouds on a blue sky;
-// the two boss skies get tinted clouds. Fills `col` (RGB 0..1) and returns true when clouds apply.
-bool cloudSkyMap(const std::string& base, float col[3]) {
-    auto set = [&](float r, float g, float b) { col[0] = r; col[1] = g; col[2] = b; };
-    if (base == "airplane" || base == "airplane_01" || base == "gonryun" || base == "gon_dun02" ||
-        base == "himinn" || base == "ra_temsky" || base == "rwc01" || base == "sch_gld" ||
-        base == "valkyrie" || base == "yuno") { set(1.0f, 1.0f, 1.0f); return true; }  // white clouds
-    if (base == "5@tower")    { set(1.0f, 0.7f, 0.7f); return true; }
-    if (base == "thana_boss") { set(0.37f, 0.0f, 0.0f); return true; }
-    return false;
-}
 } // namespace
 
 // Enumerate the effect-ids the client actually maps to a .str (for the --view2d "used" tab). Brute-forces
@@ -10454,6 +10442,12 @@ void GameScene::pumpStream(Application& app) {
                         }
                         break;
                     }
+                    // The clouds and fog of a map flag or a GM command: one at a time, as the client does.
+                    if (const int kind = skyCloudKindOfEffect(static_cast<int>(effectId)); kind != kNoClouds) {
+                        if (gid == app.session().accountId && !skyClouds_.active() && skyCloudsNext_ == kNoClouds)
+                            skyCloudsNext_ = kind;
+                        break;
+                    }
                     // EF_WIND (224): the client's wind arcs (roBrowserLegacy Rag/StormKick.js 'wind' burst,
                     // cfx::WindArcs) on the unit, with _heal_effect.wav -- in playClientEffect below (it replaces
                     // the earlier nostalre WindEffect port).
@@ -14046,8 +14040,7 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
     const auto cb = [](float f) -> u32 {
         return static_cast<u32>(std::clamp(f, 0.0f, 1.0f) * 255.0f + 0.5f);
     };
-    // skills + map ambience (#32) + airship clouds. Clouds MUST draw before the additive glows so their
-    // alpha blend composites onto the sky/terrain, not on top of skill flashes.
+    // skills + map ambience (#32)
     // Batched: consecutive particles with the same texture and blend mode go out as ONE draw. They used to
     // be one transient buffer + one submit each (the 2048-slot ambient pool alone - chimney smoke in
     // Prontera - meant hundreds of draws a frame). Same order, same state, same per-draw uniforms
@@ -14092,9 +14085,7 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
                 bgfx::setUniform(pass.fade, fadeVec);  // shader alpha = fade * vertex.a
             }
             if (runAlpha) {
-                // Airship clouds: normal alpha blend (white over blue sky) with depth TEST (LEQUAL) but no
-                // Z write, so the deck/terrain occlude clouds behind the hull while clouds never write depth
-                // over each other or the actors.
+                // Normal alpha blend with depth TEST (LEQUAL) but no Z write.
                 bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA);
             } else {
                 // Additive glow: SRC_ALPHA, ONE. Depth-TEST (no Z write) so walls occlude it. LESS (strict),
@@ -14110,7 +14101,7 @@ void GameScene::drawSkillParticles(const WorldSpritePass& pass) {
         }
         verts.clear();
     };
-    const ParticleSystem* systems[3] = {&cloudFx_, &skillParticles_, &ambientFx_};
+    const ParticleSystem* systems[2] = {&skillParticles_, &ambientFx_};
     for (const ParticleSystem* sys : systems)
     for (const Particle& p : sys->particles()) {
         if (!p.alive) continue;
@@ -17564,11 +17555,8 @@ void GameScene::spawnMapEffects(Application& app) {
     ambientFx_.clear();
     footTracks_.clear();
     weather_.clear();  // the server re-sends the map's weather (0x1f3) after every map load
-    {
-        float dummy[3];
-        cloudsOn_ = cloudSkyMap(mapBase_, dummy);  // airship/sky maps get the drifting cloud field
-        cloudFx_.clear();
-    }
+    skyClouds_.clear();
+    skyCloudsNext_ = skyCloudKind(mapBase_);
     for (const auto& e : md.rsw.effects()) {
         // Coded ambient emitters (#32): ids verified against the EF_ enum (47 = Torch matches our
         // working torches; korangar/rAthena numbering). 44 = EF_SMOKE (chimney smoke — Prontera has
@@ -17577,7 +17565,7 @@ void GameScene::spawnMapEffects(Application& app) {
             AmbientEmitter em;
             em.pos = {hw - e.pos[0] * 0.1f, -e.pos[1] * 0.1f, e.pos[2] * 0.1f + hh};
             em.id = e.id;
-            em.period = e.id == 44 ? 0.9f : e.id == 45 ? 1.1f : 0.6f;
+            em.period = e.id == 44 ? static_cast<float>(50 * cfx::kTickSec) : e.id == 45 ? 1.1f : 0.6f;
             em.seed = static_cast<int>(ambientEmitters_.size()) * 97;
             // Stagger the first spawn so a town of chimneys doesn't puff in unison.
             em.acc = em.period * (static_cast<float>(em.seed % 89) / 89.0f);
@@ -17884,6 +17872,7 @@ void GameScene::updateAmbientFx(float dt) {
             std::erase_if(footTracks_, [](const auto& kv) { return !kv.second.seen; });
     }
     if (ambientEmitters_.empty()) return;
+    constexpr float kSmokeDist = 45.0f;
     constexpr float kCullDist = 80.0f;  // emit only near the player; far chimneys are invisible anyway
     for (AmbientEmitter& em : ambientEmitters_) {
         const float dx = em.pos.x - playerPos_.x, dz = em.pos.z - playerPos_.z;
@@ -17896,16 +17885,14 @@ void GameScene::updateAmbientFx(float dt) {
         while (em.acc >= em.period) {
             em.acc -= em.period;
             const int s = em.seed++;
+            if (em.id == 44) {  // chimney smoke: the client's puffs of the sprite (rbl MapSmoke.js), drawn one by one: near ones
+                if (dx * dx + dz * dz < kSmokeDist * kSmokeDist)
+                    chimneyPuffs_.push_back({cfx::ChimneyPuffs(time_, static_cast<u32>(s) * 2654435761u), 0, em.pos});
+                continue;
+            }
             ambientFx_.setEmitter(em.pos);
             Particle p;
-            if (em.id == 44) {  // chimney smoke: soft grey puff drifting up, expanding, fading
-                p.vel = {(h(s) - 0.5f) * 0.4f, 0.8f + h(s + 1) * 0.5f, (h(s + 2) - 0.5f) * 0.4f};
-                p.r = p.g = 0.42f; p.b = 0.45f;      // cool grey (additive, so it reads as haze)
-                p.a = 0.30f; p.da = -0.09f;
-                p.size = 0.45f + h(s + 3) * 0.25f;
-                p.growth = 0.5f;                      // puff expands as it rises
-                p.life = 3.0f + h(s + 4) * 1.2f;
-            } else if (em.id == 45) {  // firefly: small warm dot on a slow wandering drift, fading out
+            if (em.id == 45) {  // firefly: small warm dot on a slow wandering drift, fading out
                 p.vel = {(h(s) - 0.5f) * 1.1f, (h(s + 1) - 0.4f) * 0.5f, (h(s + 2) - 0.5f) * 1.1f};
                 p.r = 0.8f; p.g = 1.0f; p.b = 0.45f;
                 p.a = 0.75f; p.da = -0.25f;
@@ -17928,53 +17915,43 @@ void GameScene::updateAmbientFx(float dt) {
 // around the player on the airship / "sky" maps. Each cloud fades out over its life and is respawned
 // elsewhere, so the field stays populated but individual puffs come and go. Alpha-blended (not additive)
 // so a white cloud reads over the blue sky instead of blowing out.
-void GameScene::updateClouds(Application& app, float dt) {
-    (void)app;
-    cloudFx_.update(dt);
-    if (!cloudsOn_) return;
-    // NOTE: the real cloud textures (data/texture/effect/cloud1..7) are BROKEN in this content pack --
-    // the .webp conversion flattened every one to a solid opaque white 1024^2 square (no shape, no
-    // alpha), the same regression as alpha_center.webp. So we render each cloud with the renderer's
-    // built-in soft radial glow (fxTex = -1) instead: a big alpha-blended white gradient blob, and a
-    // field of overlapping blobs reads as fluffy clouds. If real cloud PNGs with alpha are re-exported,
-    // swap fxTex back to codedFxTexId(app, "cloudN.tga").
-    float col[3] = {1, 1, 1};
-    cloudSkyMap(mapBase_, col);
-    auto h = [](int i) {
-        const float s = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f;
-        return s - std::floor(s);
-    };
-    // Keep the field topped up. roBrowser holds ~150; we target fewer, larger, soft-edged blobs (the
-    // soft glow already fades to transparent at the rim, so heavy overlap would white out the sky).
-    constexpr int kTarget = 80;
-    int alive = static_cast<int>(cloudFx_.aliveCount());
-    // On a fresh map (empty pool) spawn the whole field at once with staggered ages so they don't all
-    // fade together; afterwards refill a few per frame as older puffs die.
-    int spawn = (alive == 0) ? kTarget : std::min(kTarget - alive, 4);
-    for (int n = 0; n < spawn && n < kTarget; ++n) {
-        const int s = cloudSeed_++;
-        // Ring around the player, out at the periphery (12..34 cells) and mostly around/just below deck
-        // level, so clouds frame the ship rather than cover the play area. Terrain/deck depth occludes
-        // the ones behind the hull.
-        const float ang = h(s) * 6.2831853f;
-        const float rad = 12.0f + h(s + 1) * 22.0f;
-        const float hgt = -5.0f + h(s + 2) * 8.0f;  // -5..+3 units relative to the player's feet
-        cloudFx_.setEmitter({playerPos_.x + std::cos(ang) * rad, playerPos_.y + hgt,
-                             playerPos_.z + std::sin(ang) * rad});
-        Particle p;
-        p.alphaBlend = true;
-        p.fxTex = -1;  // soft radial glow (cloud webp is broken; see note above)
-        p.r = col[0]; p.g = col[1]; p.b = col[2];
-        const float life = 10.0f + h(s + 3) * 8.0f;   // 10..18s
-        p.life = (alive == 0) ? h(s + 6) * life : life;  // stagger initial ages on the first fill
-        const float peak = 0.30f + h(s + 4) * 0.18f;  // per-cloud opacity 0.30..0.48 (soft, translucent)
-        p.a = peak;
-        p.da = -peak / life;                          // fade to 0 over its life (respawn refills)
-        p.size = 3.0f + h(s + 5) * 4.0f;              // soft puffs, 3..7 world units half-extent
-        // Very slow drift, mostly horizontal (the ship "moves through" them).
-        p.vel = {(h(s + 7) - 0.5f) * 0.6f, (h(s + 8) - 0.5f) * 0.12f, (h(s + 9) - 0.5f) * 0.6f};
-        cloudFx_.emit(p);
+static f32 skyGround(const void* map, f32 x, f32 z) { return static_cast<const MapRenderer*>(map)->heightAt(x, z); }
+
+void GameScene::updateSkyClouds(double dt) {
+    if (skyCloudsNext_ != kNoClouds)
+        skyClouds_.start(skyCloudsNext_, playerPos_, static_cast<u32>(time_ * 1000.0) + 1u, mapBase_ == "ecl_fild01",
+                         skyGround, &renderer_);
+    skyCloudsNext_ = kNoClouds;
+    skyClouds_.advance(dt, playerPos_, skyGround, &renderer_);
+}
+
+// The clouds, fog or stars of the map round the player (world/SkyClouds, roBrowserLegacy SkyCloud.js), blended through
+// fs_sprite: the particles' shader cuts a soft alpha off.
+void GameScene::drawSkyClouds(Application& app, const WorldSpritePass& pass) {
+    if (!skyClouds_.active()) return;
+    static std::vector<SkyClouds::Puff> seen;  // main thread only; reused across frames
+    skyClouds_.visible(seen);
+    const auto names = skyClouds_.textures();
+    const std::array<u8, 3> rgb = skyClouds_.colour();
+    const Texture* tex[6] = {};
+    for (usize i = 0; i < names.size(); ++i)
+        if (names[i]) tex[i] = fxTexture(app, names[i]);
+    for (const SkyClouds::Puff& p : seen) {
+        cfx::Quad q;
+        q.tex = tex[p.picture];
+        if (!q.tex) continue;
+        const Vec3 r = pass.right * p.half, u = pass.up * p.half;
+        q.p[0] = p.at - r + u, q.p[1] = p.at + r + u, q.p[2] = p.at - r - u, q.p[3] = p.at + r - u;
+        q.u[0] = 0, q.u[1] = 1, q.u[2] = 0, q.u[3] = 1;
+        q.v[0] = 0, q.v[1] = 0, q.v[2] = 1, q.v[3] = 1;
+        q.abgr = cfx::packColor(rgb[0], rgb[1], rgb[2], p.alpha);
+        q.src = cfx::kSrcAlpha, q.dst = skyClouds_.added() ? cfx::kOne : cfx::kInvSrcAlpha;
+        q.clamp = true;
+        cfxBatch_.add(q);
     }
+    WorldSpritePass dark = pass;
+    dark.glow = nullptr;  // stars light nothing
+    cfxBatch_.flush(dark);
 }
 
 void GameScene::pushChatToast(const std::string& text, u32 color) {
@@ -18185,7 +18162,7 @@ void GameScene::update(Application& app, double dt) {
     skillParticles_.update(static_cast<float>(dt));  // advance coded skill-effect particles
     footprintsOn_ = app.footprints();
     updateAmbientFx(static_cast<float>(dt));         // map smoke/fireflies/sparkles (#32)
-    updateClouds(app, static_cast<float>(dt));       // airship/sky-map drifting clouds (roBrowser Sky.js)
+    updateSkyClouds(dt);
     prof::where("game: ambient sounds");
     app.audio().updateListener(playerPos_);  // keep BGM looping + fade map ambients by distance (#103)
     flatPick_ = app.cameraLockActive();  // x-ray: pick cells off the flat floor plane (#104)
@@ -21378,6 +21355,7 @@ void GameScene::renderWorldSprites(Application& app, const WorldFrame& wf) {
         // forever ("анимация зацикливается и постоянно работает" -- S.). Removed; the cast flash
         // remains, the buff just shows its timer like other buffs.
         // Coded skill bursts (magnum fire, grimtooth spikes) -- additive billboards in the same pass.
+        drawSkyClouds(app, pass);  // before the glows: they blend onto the sky, not over a skill's flash
         drawSkillParticles(pass);
         drawMagnumDomes(pass);  // Magnum Break's translucent 3D hemisphere dome (real geometry)
         // Release occlusion queries for actors that have left (vanish / death / map change);

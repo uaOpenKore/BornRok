@@ -136,6 +136,7 @@ std::string asciiLower(std::string s) {
     return s;
 }
 // Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
+constexpr float kMapSmokePace = 0.5f;  // chimney smoke of the maps: half the speed of the client's (S. 2026-12-28)
 constexpr int kPrefetchCells = 64;
 constexpr int kUrgentCells = 40;  // a portal this near to a map not loaded: it is loaded whatever the memory limit
 constexpr double kDiagonalRoom = 0.75;  // a diagonal neighbour is loaded below this share of the memory limit only
@@ -17565,7 +17566,7 @@ void GameScene::spawnMapEffects(Application& app) {
             AmbientEmitter em;
             em.pos = {hw - e.pos[0] * 0.1f, -e.pos[1] * 0.1f, e.pos[2] * 0.1f + hh};
             em.id = e.id;
-            em.period = e.id == 44 ? static_cast<float>(50 * cfx::kTickSec) : e.id == 45 ? 1.1f : 0.6f;
+            em.period = e.id == 44 ? static_cast<float>(50 * cfx::kTickSec) / kMapSmokePace : e.id == 45 ? 1.1f : 0.6f;
             em.seed = static_cast<int>(ambientEmitters_.size()) * 97;
             // Stagger the first spawn so a town of chimneys doesn't puff in unison.
             em.acc = em.period * (static_cast<float>(em.seed % 89) / 89.0f);
@@ -17887,7 +17888,7 @@ void GameScene::updateAmbientFx(float dt) {
             const int s = em.seed++;
             if (em.id == 44) {  // chimney smoke: the client's puffs of the sprite (rbl MapSmoke.js), drawn one by one: near ones
                 if (dx * dx + dz * dz < kSmokeDist * kSmokeDist)
-                    chimneyPuffs_.push_back({cfx::ChimneyPuffs(time_, static_cast<u32>(s) * 2654435761u), 0, em.pos});
+                    chimneyPuffs_.push_back({cfx::ChimneyPuffs(time_, static_cast<u32>(s) * 2654435761u, kMapSmokePace), 0, em.pos});
                 continue;
             }
             ambientFx_.setEmitter(em.pos);
@@ -22747,7 +22748,7 @@ void GameScene::renderArrowsAndAuras(Application& app, const WorldFrame&, WorldS
             if (chimneySprite_.ready())
                 c.eff.eachPuff(c.pos, [&](const Vec3& p, float size, float alpha, float roll) {
                     chimneySprite_.setFrameInterp(app.fxInterp());
-                    chimneySprite_.renderWorld(pass, p, 0, Anim::Effect, time_, c.eff.born(), 0.0f, alpha, size,
+                    chimneySprite_.renderWorld(pass, p, 0, Anim::Effect, c.eff.paced(time_), c.eff.born(), 0.0f, alpha, size,
                                                true, false, false, false, roll);
                 });
         }

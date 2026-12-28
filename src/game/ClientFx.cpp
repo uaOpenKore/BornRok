@@ -1323,7 +1323,7 @@ void TwinkleRing::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
 
 // ---- Chimney smoke --------------------------------------------------------------------------------------------------
 
-ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed) : born_(born) {
+ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed, float pace) : born_(born), pace_(pace) {
     ClientRand rnd{seed};
     const int count = rnd.range(4) + 1;
     for (int i = 0; i < count; ++i) {
@@ -1336,16 +1336,9 @@ ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed) : born_(born) {
 }
 
 void ChimneyPuffs::advance(double now) {
-    const long due = static_cast<long>(std::floor((now - born_) / kTickSec)) + 1;
-    while (ticks_ < due && ticks_ < 50) {
-        for (Puff& p : puffs_) {
-            p.moved.x += p.dir.x * p.speed, p.moved.y += p.dir.y * p.speed, p.moved.z += p.dir.z * p.speed;
-            p.roll += 0.75f;
-        }
-        if (ticks_ == 50 - 50 / 3) alphaSpeed_ = -alpha_ / static_cast<float>(50 / 3);
-        alpha_ = std::clamp(alpha_ + alphaSpeed_, 0.0f, 254.0f);
-        ++ticks_;
-    }
+    constexpr float kLife = 50.0f, kFadeTicks = 16.0f;  // the client's 50 / 3
+    ticks_ = std::clamp(static_cast<float>((paced(now) - born_) / kTickSec) + 1.0f, 0.0f, kLife);
+    alpha_ = 254.0f * std::clamp((kLife - ticks_) / kFadeTicks, 0.0f, 1.0f);
 }
 
 // ---- Motes rising round a character ---------------------------------------------------------------------------------

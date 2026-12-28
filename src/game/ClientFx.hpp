@@ -1414,28 +1414,32 @@ private:
 
 // Chimney smoke (EF_SMOKE, roBrowserLegacy Rag/DriftParticle.js chimneyPuff), 50 ticks, following the unit: 1 to 4
 // puffs of the sprite 굴뚝연기, 1.5 big, 9 above it, each rising its own way (75 to 104 degrees from flat, any way
-// round) at 0.3 to 0.5 a tick, rolling 0.75 degrees a tick, fading out over the last third.
+// round) at 0.3 to 0.5 a tick, rolling 0.75 degrees a tick, fading out over the last third. pace: 1 = the client's speed;
+// 0.5 = the same path in twice the time.
 class ChimneyPuffs {
 public:
-    ChimneyPuffs(double born, std::uint32_t seed);
+    ChimneyPuffs(double born, std::uint32_t seed, float pace = 1.0f);
     void advance(double now);
-    bool finished(double now) const { return now >= born_ && ticks_ >= 50; }
+    bool finished(double now) const { return paced(now) >= born_ + 50 * kTickSec; }
     double born() const { return born_; }
+    double paced(double now) const { return born_ + (now - born_) * pace_; }  // the time its sprite plays by
     // each puff: its world place, size, alpha (0..1) and roll (degrees)
     template <class Fn>
     void eachPuff(const Vec3& base, Fn&& fn) const {
-        if (ticks_ < 1) return;
+        if (ticks_ <= 0.0f) return;
         for (const Puff& p : puffs_) {
-            const Vec3 w = toWorld(Vec3{p.moved.x, p.moved.y - 9.0f, p.moved.z});
-            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, 1.5f, alpha_ / 255.0f, p.roll);
+            const float way = p.speed * ticks_;
+            const Vec3 w = toWorld(Vec3{p.dir.x * way, p.dir.y * way - 9.0f, p.dir.z * way});
+            fn(Vec3{base.x + w.x, base.y + w.y, base.z + w.z}, 1.5f, alpha_ / 255.0f, 0.75f * ticks_);
         }
     }
 
 private:
-    struct Puff { Vec3 dir, moved; float speed = 0, roll = 0; };
+    struct Puff { Vec3 dir; float speed = 0; };
     double born_ = 0.0;
-    long ticks_ = 0;
-    float alpha_ = 254, alphaSpeed_ = 0;
+    float pace_ = 1.0f;
+    float ticks_ = 0;  // with the part of a tick, so that a slow puff does not move in steps
+    float alpha_ = 254;
     std::vector<Puff> puffs_;
 };
 

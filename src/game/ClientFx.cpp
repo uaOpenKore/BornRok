@@ -1323,7 +1323,7 @@ void TwinkleRing::draw(QuadBatch& out, const Texture* tex, const Vec3& base) con
 
 // ---- Chimney smoke --------------------------------------------------------------------------------------------------
 
-ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed, float pace) : born_(born), pace_(pace) {
+ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed) : born_(born) {
     ClientRand rnd{seed};
     const int count = rnd.range(4) + 1;
     for (int i = 0; i < count; ++i) {
@@ -1337,7 +1337,7 @@ ChimneyPuffs::ChimneyPuffs(double born, std::uint32_t seed, float pace) : born_(
 
 void ChimneyPuffs::advance(double now) {
     constexpr float kLife = 50.0f, kFadeTicks = 16.0f;  // the client's 50 / 3
-    ticks_ = std::clamp(static_cast<float>((paced(now) - born_) / kTickSec) + 1.0f, 0.0f, kLife);
+    ticks_ = std::clamp(static_cast<float>((now - born_) / kTickSec) + 1.0f, 0.0f, kLife);
     alpha_ = 254.0f * std::clamp((kLife - ticks_) / kFadeTicks, 0.0f, 1.0f);
 }
 

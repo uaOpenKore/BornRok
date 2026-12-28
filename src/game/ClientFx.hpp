@@ -1414,15 +1414,13 @@ private:
 
 // Chimney smoke (EF_SMOKE, roBrowserLegacy Rag/DriftParticle.js chimneyPuff), 50 ticks, following the unit: 1 to 4
 // puffs of the sprite 굴뚝연기, 1.5 big, 9 above it, each rising its own way (75 to 104 degrees from flat, any way
-// round) at 0.3 to 0.5 a tick, rolling 0.75 degrees a tick, fading out over the last third. pace: 1 = the client's speed;
-// 0.5 = the same path in twice the time.
+// round) at 0.3 to 0.5 a tick, rolling 0.75 degrees a tick, fading out over the last third.
 class ChimneyPuffs {
 public:
-    ChimneyPuffs(double born, std::uint32_t seed, float pace = 1.0f);
+    ChimneyPuffs(double born, std::uint32_t seed);
     void advance(double now);
-    bool finished(double now) const { return paced(now) >= born_ + 50 * kTickSec; }
+    bool finished(double now) const { return now >= born_ + 50 * kTickSec; }
     double born() const { return born_; }
-    double paced(double now) const { return born_ + (now - born_) * pace_; }  // the time its sprite plays by
     // each puff: its world place, size, alpha (0..1) and roll (degrees)
     template <class Fn>
     void eachPuff(const Vec3& base, Fn&& fn) const {
@@ -1437,7 +1435,6 @@ public:
 private:
     struct Puff { Vec3 dir; float speed = 0; };
     double born_ = 0.0;
-    float pace_ = 1.0f;
     float ticks_ = 0;  // with the part of a tick, so that a slow puff does not move in steps
     float alpha_ = 254;
     std::vector<Puff> puffs_;

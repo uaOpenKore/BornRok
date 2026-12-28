@@ -1124,6 +1124,7 @@ private:
     int skyCloudsNext_ = kNoClouds;  // to start with the next frame: the player is put on the map after its effects
     void updateSkyClouds(double dt);
     void drawSkyClouds(Application& app, const WorldSpritePass& pass);
+    void drawMapSmoke(Application& app, const WorldSpritePass& pass);
     // Quick-slot / hotkey bar: 5 rows x 12 slots, drawn as 3 groups of 4. Default mode = 1 row;
     // the expand button cycles 1->2->3->4->5. Row r is bound to F1-F12 / QWERTY top / home / bottom
     // / number row (platform -> in.hotkeyRow/Col). Slots are filled by dragging a skill (skill

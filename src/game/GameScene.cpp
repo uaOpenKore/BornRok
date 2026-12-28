@@ -136,7 +136,6 @@ std::string asciiLower(std::string s) {
     return s;
 }
 // Seamless warps (S. 2026-12-15): a portal this close (cells, either axis) gets its map prepared (S.: 50-80).
-constexpr float kMapSmokePace = 0.5f;  // chimney smoke of the maps: half the speed of the client's (S. 2026-12-28)
 constexpr int kPrefetchCells = 64;
 constexpr int kUrgentCells = 40;  // a portal this near to a map not loaded: it is loaded whatever the memory limit
 constexpr double kDiagonalRoom = 0.75;  // a diagonal neighbour is loaded below this share of the memory limit only
@@ -17569,7 +17568,7 @@ void GameScene::spawnMapEffects(Application& app) {
             AmbientEmitter em;
             em.pos = {hw - e.pos[0] * 0.1f, -e.pos[1] * 0.1f, e.pos[2] * 0.1f + hh};
             em.id = e.id;
-            em.period = e.id == 44 ? static_cast<float>(50 * cfx::kTickSec) / kMapSmokePace : e.id == 45 ? 1.1f : 0.6f;
+            em.period = e.id == 44 ? 0.75f : e.id == 45 ? 1.1f : 0.6f;
             em.seed = static_cast<int>(ambientEmitters_.size()) * 97;
             // Stagger the first spawn so a town of chimneys doesn't puff in unison.
             em.acc = em.period * (static_cast<float>(em.seed % 89) / 89.0f);
@@ -17876,24 +17875,19 @@ void GameScene::updateAmbientFx(float dt) {
             std::erase_if(footTracks_, [](const auto& kv) { return !kv.second.seen; });
     }
     if (ambientEmitters_.empty()) return;
-    constexpr float kSmokeDist = 45.0f;
     constexpr float kCullDist = 80.0f;  // emit only near the player; far chimneys are invisible anyway
     for (AmbientEmitter& em : ambientEmitters_) {
+        if (em.id == 44) continue;  // chimney smoke: drawMapSmoke
         const float dx = em.pos.x - playerPos_.x, dz = em.pos.z - playerPos_.z;
         if (dx * dx + dz * dz > kCullDist * kCullDist) continue;
         // Per-family toggle (Settings -> Video): skip (and don't accumulate, so it won't burst when
         // re-enabled) while this ambient family is off.
-        const bool famOn = em.id == 44 ? g_fxSmoke : em.id == 45 ? g_fxFireflies : g_fxSparkle;
+        const bool famOn = em.id == 45 ? g_fxFireflies : g_fxSparkle;
         if (!famOn) continue;
         em.acc += dt;
         while (em.acc >= em.period) {
             em.acc -= em.period;
             const int s = em.seed++;
-            if (em.id == 44) {  // chimney smoke: the client's puffs of the sprite (rbl MapSmoke.js), drawn one by one: near ones
-                if (dx * dx + dz * dz < kSmokeDist * kSmokeDist)
-                    chimneyPuffs_.push_back({cfx::ChimneyPuffs(time_, static_cast<u32>(s) * 2654435761u, kMapSmokePace), 0, em.pos});
-                continue;
-            }
             ambientFx_.setEmitter(em.pos);
             Particle p;
             if (em.id == 45) {  // firefly: small warm dot on a slow wandering drift, fading out
@@ -17956,6 +17950,56 @@ void GameScene::drawSkyClouds(Application& app, const WorldSpritePass& pass) {
     WorldSpritePass dark = pass;
     dark.glow = nullptr;  // stars light nothing
     cfxBatch_.flush(dark);
+}
+
+// The smoke of the maps' chimneys (RSW effect 44) out of Yuno's cloud pictures (S. 2026-12-28: the client's small rolling
+// puffs look bad, those clouds look real): soft puffs that grow as they rise, lean with the wind and thin out. A puff does
+// not roll; half of them are mirrored. Where each one is follows from the time alone, nothing is kept.
+void GameScene::drawMapSmoke(Application& app, const WorldSpritePass& pass) {
+    if (!g_fxSmoke || ambientEmitters_.empty()) return;
+    constexpr float kLife = 6.5f, kDist = 60.0f, kFadeDist = 15.0f;
+    constexpr float kWindX = 0.9578f, kWindZ = 0.2873f;  // the wind of the grass
+    const auto rnd = [](u32 n) {
+        n *= 2654435761u, n ^= n >> 15, n *= 2246822519u, n ^= n >> 13;
+        return static_cast<float>(n & 0xffffu) / 65535.0f;
+    };
+    const Texture* tex[3] = {fxTexture(app, "cloud4.tga"), fxTexture(app, "cloud1.tga"), fxTexture(app, "cloud2.tga")};
+    for (u32 picture = 0; picture < 3; ++picture) {  // one draw a picture
+        if (!tex[picture]) continue;
+        for (const AmbientEmitter& em : ambientEmitters_) {
+            if (em.id != 44) continue;
+            const float dx = em.pos.x - playerPos_.x, dz = em.pos.z - playerPos_.z, away = std::sqrt(dx * dx + dz * dz);
+            if (away >= kDist) continue;
+            const float seen = std::min(1.0f, (kDist - away) / kFadeDist);
+            const double t = time_ + static_cast<double>(em.acc);  // acc: the chimneys do not puff in step
+            for (i64 k = static_cast<i64>(std::floor(t / em.period));; --k) {  // the youngest first
+                const float age = static_cast<float>(t - static_cast<double>(k) * em.period);
+                if (age >= kLife) break;
+                const u32 n = (static_cast<u32>(em.seed) << 16) + static_cast<u32>(k) * 5u;
+                if (std::min(2u, static_cast<u32>(rnd(n) * 3.0f)) != picture) continue;
+                const float f = age / kLife;
+                const float blown = 0.10f * age + 0.036f * age * age, aside = (rnd(n + 1) - 0.5f) * 0.5f * f;
+                const float half = 0.26f + 0.74f * std::sqrt(f);
+                const float alpha = 0.95f * std::min(1.0f, age * 2.0f) * std::pow(1.0f - f, 0.8f) * seen;
+                const Vec3 at{em.pos.x + kWindX * blown - kWindZ * aside,
+                              em.pos.y + 0.3f + 0.62f * age * (1.0f - 0.25f * f) + (rnd(n + 2) - 0.5f) * 0.3f * f,
+                              em.pos.z + kWindZ * blown + kWindX * aside};
+                const Vec3 r = pass.right * half, u = pass.up * half;
+                cfx::Quad q;
+                q.tex = tex[picture];
+                q.p[0] = at - r + u, q.p[1] = at + r + u, q.p[2] = at - r - u, q.p[3] = at + r - u;
+                const float left = rnd(n + 3) < 0.5f ? 1.0f : 0.0f;
+                q.u[0] = left, q.u[1] = 1.0f - left, q.u[2] = left, q.u[3] = 1.0f - left;
+                q.v[0] = 0, q.v[1] = 0, q.v[2] = 1, q.v[3] = 1;
+                const int grey = 205 + static_cast<int>(45.0f * f);
+                q.abgr = cfx::packColor(grey, grey, grey + 3, static_cast<int>(alpha * 255.0f));
+                q.src = cfx::kSrcAlpha, q.dst = cfx::kInvSrcAlpha;
+                q.clamp = true;
+                cfxBatch_.add(q);
+            }
+        }
+    }
+    cfxBatch_.flush(pass);
 }
 
 void GameScene::pushChatToast(const std::string& text, u32 color) {
@@ -21359,6 +21403,7 @@ void GameScene::renderWorldSprites(Application& app, const WorldFrame& wf) {
         // forever ("анимация зацикливается и постоянно работает" -- S.). Removed; the cast flash
         // remains, the buff just shows its timer like other buffs.
         // Coded skill bursts (magnum fire, grimtooth spikes) -- additive billboards in the same pass.
+        drawMapSmoke(app, pass);
         drawSkyClouds(app, pass);  // before the glows: they blend onto the sky, not over a skill's flash
         drawSkillParticles(pass);
         drawMagnumDomes(pass);  // Magnum Break's translucent 3D hemisphere dome (real geometry)
@@ -22751,7 +22796,7 @@ void GameScene::renderArrowsAndAuras(Application& app, const WorldFrame&, WorldS
             if (chimneySprite_.ready())
                 c.eff.eachPuff(c.pos, [&](const Vec3& p, float size, float alpha, float roll) {
                     chimneySprite_.setFrameInterp(app.fxInterp());
-                    chimneySprite_.renderWorld(pass, p, 0, Anim::Effect, c.eff.paced(time_), c.eff.born(), 0.0f, alpha, size,
+                    chimneySprite_.renderWorld(pass, p, 0, Anim::Effect, time_, c.eff.born(), 0.0f, alpha, size,
                                                true, false, false, false, roll);
                 });
         }

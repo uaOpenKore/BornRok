@@ -42,8 +42,9 @@ struct GroundMesh {
     // a wall of its own ground texture down to the map's lowest ground (S. 16.12: «текстурами земли нужно также как и
     // водой закрывать края, а то горы пустые получаются»).
     // rocky: the corners a cliff may be pushed at (rockyCorners); none = the ground as the makers left it.
+    // floating: islands in the sky (floating_map): no walls of ours from their edges down to the lowest ground.
     static GroundMesh build(const Gnd& gnd, const std::vector<GndCube>* loaded = nullptr,
-                            const std::vector<u8>* rocky = nullptr);
+                            const std::vector<u8>* rocky = nullptr, bool floating = false);
 
     // Which corners of the grid, (width + 1) x (height + 1), may leave their place: not those of a cell one can walk on,
     // nor by the water line (the shore is worked out from the GND), nor the map's edge (another map may join there), nor

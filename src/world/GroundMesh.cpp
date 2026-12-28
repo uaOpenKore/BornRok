@@ -308,7 +308,8 @@ std::vector<u8> GroundMesh::rockyCorners(const Gnd& gnd, const Gat* gat, f32 wat
     return out;
 }
 
-GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded, const std::vector<u8>* rocky) {
+GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded, const std::vector<u8>* rocky,
+                             bool floating) {
     const u32 W = gnd.width(), H = gnd.height();
     const auto& cubes = gnd.cubes();
     const auto& surfs = gnd.surfaces();
@@ -423,6 +424,11 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded,
     // GND has no front/right wall tile, get a wall between the two edges in the higher cell's top texture.
     {
         constexpr f32 kStep = 0.5f;  // GND height units (one cube = 10): less is the same edge
+        // sch_gld's islands stand 30-110 over a ring of cells left at 0 round them: a wall down to it is a mountain in the
+        // sky (S. 28.12)
+        const auto leftover = [&](const GndCube& c) {
+            return floating && std::min({c.height[0], c.height[1], c.height[2], c.height[3]}) > -kStep;
+        };
         const auto stepWall = [&](const GndCube& hi, f32 ax, f32 ha, f32 az, f32 bx, f32 hb, f32 bz, f32 la, f32 lb) {
             const GndSurface& s = surfs[hi.tileUp];
             const u32 col = packColor(s.color);
@@ -438,12 +444,12 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded,
         for (u32 y = 0; y < H; ++y)
             for (u32 x = 0; x < W; ++x) {
                 const GndCube& c = cubeAt(x, y);
-                if (!surfaceOk(c.tileUp)) continue;
+                if (!surfaceOk(c.tileUp) || leftover(c)) continue;
                 const f32 xm = static_cast<f32>(W - x), xm1 = static_cast<f32>(W - (x + 1));
                 const f32 fy = static_cast<f32>(y);
                 if (y + 1 < H && !surfaceOk(c.tileFront)) {  // the edge at y+1: ours [2],[3], theirs [0],[1]
                     const GndCube& n = cubeAt(x, y + 1);
-                    if (surfaceOk(n.tileUp) &&
+                    if (surfaceOk(n.tileUp) && !leftover(n) &&
                         (std::fabs(c.height[2] - n.height[0]) > kStep || std::fabs(c.height[3] - n.height[1]) > kStep)) {
                         const bool oursUp = c.height[2] + c.height[3] < n.height[0] + n.height[1];  // up = smaller
                         stepWall(oursUp ? c : n, xm, c.height[2], fy + 1, xm1, c.height[3], fy + 1, n.height[0], n.height[1]);
@@ -451,7 +457,7 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded,
                 }
                 if (x + 1 < W && !surfaceOk(c.tileRight)) {  // the edge at x+1: ours [1],[3], theirs [0],[2]
                     const GndCube& n = cubeAt(x + 1, y);
-                    if (surfaceOk(n.tileUp) &&
+                    if (surfaceOk(n.tileUp) && !leftover(n) &&
                         (std::fabs(c.height[1] - n.height[0]) > kStep || std::fabs(c.height[3] - n.height[2]) > kStep)) {
                         const bool oursUp = c.height[1] + c.height[3] < n.height[0] + n.height[2];
                         stepWall(oursUp ? c : n, xm1, c.height[1], fy, xm1, c.height[3], fy + 1, n.height[0], n.height[2]);
@@ -465,7 +471,7 @@ GroundMesh GroundMesh::build(const Gnd& gnd, const std::vector<GndCube>* loaded,
     // mountain cut through shows a face, not its hollow inside.
     // Also the map's own edges and the cells with no ground (S. 16.12: «на локациях край земли должен опускаться до
     // низу, а то горы пустотой светят»): every ground cell beside the map's end or a cell without ground.
-    {
+    if (!floating) {
         const std::vector<GndCube>& all = (loaded && loaded->size() == cubes.size()) ? *loaded : cubes;
         f32 low = -1e30f;  // RO heights grow downward: the lowest ground is the largest
         for (const GndCube& lc : all)

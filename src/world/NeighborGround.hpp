@@ -22,6 +22,10 @@ bool gnd_filler_texture(const std::string& name);
 constexpr int kOpenEdge = 8;
 usize heal_gnd_filler(Gnd& g, int openEdge = 0);
 
+// A map of islands in the sky (S. 28.12, sch_gld): nothing lies beside it. The world map's sheet puts fields next to it
+// that no portal leads to, and docked by its empty margin they lay 7-8 thousand cells over the islands.
+bool floating_map(const std::string& name);
+
 // How far (world y) to raise `theirs` to sit level with `ours`: the median of their dry tops' corners (filler left
 // out; over water only the corners above it, unless fewer than a tenth are); two water maps with `theirs` mostly
 // under its water (a sea map): their water levels matched instead.

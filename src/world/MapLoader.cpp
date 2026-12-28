@@ -168,7 +168,7 @@ std::optional<MapData> MapLoader::load(Vfs& vfs, const std::string& mapName, boo
         keepUnderModels(corners, m.gnd, m.placements, m.rsmCache);
         m.rocky = std::make_shared<const std::vector<u8>>(std::move(corners));
     }
-    m.ground = GroundMesh::build(m.gnd, nullptr, m.rocky.get());
+    m.ground = GroundMesh::build(m.gnd, nullptr, m.rocky.get(), floating_map(mapName));
     msMesh = lap();
 
     log::info("map {}: ground {} verts, {} textures, {} placements ({} unique models)",

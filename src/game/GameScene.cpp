@@ -187,7 +187,7 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
     };
     std::vector<std::string> out;
     const ref::WorldTile* o = tileOf(srv);
-    if (!o) return out;
+    if (!o || floating_map(srv)) return out;
     const std::vector<std::string> direct = warp_neighbors(srv);
     auto touch = [](int a0, int a1, int b0, int b1, int tol) { return a0 <= b1 + tol && b0 <= a1 + tol; };
     // every map whose world-map tile touches ours (S. 15.12: north of Prontera stayed empty -- no portal chain to
@@ -197,6 +197,7 @@ std::vector<std::string> sheet_touching_neighbors(const std::string& srv) {
         const ref::WorldTile& t = tiles[i];
         if (t.w <= 0 || t.h <= 0 || srv == t.map) continue;
         const std::string n = t.map;
+        if (floating_map(n)) continue;
         if (std::find(direct.begin(), direct.end(), n) != direct.end() || std::find(out.begin(), out.end(), n) != out.end())
             continue;
         if (!touch(o->l, o->l + o->w, t.l, t.l + t.w, tol) || !touch(o->t, o->t + o->h, t.t, t.t + t.h, tol)) continue;
@@ -11776,6 +11777,7 @@ void GameScene::placeNeighbors(Application& app) {
         return nullptr;
     };
     const std::string srv = asciiLower(stripExt(app.session().mapName));
+    if (floating_map(srv)) return;  // in the sky: its portals' maps are kept ready, none is drawn beside it
     const ref::WorldTile* ot = tileOf(srv);
     const MapData& od = renderer_.data();
     std::vector<worldplace::Map> places;
@@ -11850,7 +11852,7 @@ void GameScene::placeNeighbors(Application& app) {
         for (std::size_t i = 0; i < standby_.size(); ++i) {
             const StandbyMap& sm = standby_[i];
             const ref::WorldTile* t = tileOf(sm.srv);
-            if (!t || !sm.r->ready() || !sm.r->data().gat || t->w <= 0 || t->h <= 0) continue;
+            if (!t || !sm.r->ready() || !sm.r->data().gat || t->w <= 0 || t->h <= 0 || floating_map(sm.srv)) continue;
             if (!kDeepNeighbours && !beside.count(sm.srv)) continue;
             worldplace::Map m;
             m.map = sm.srv;
@@ -12199,7 +12201,8 @@ void GameScene::startSeams() {
                     g.skip = true;
                     continue;
                 }
-                g.mesh = GroundMesh::build(jobs[i].gnd, &jobs[i].base->cubes(), jobs[i].rocky.get());
+                g.mesh = GroundMesh::build(jobs[i].gnd, &jobs[i].base->cubes(), jobs[i].rocky.get(),
+                                          floating_map(jobs[i].name));
                 g.lightmap = MapRenderer::lightmapChain(jobs[i].gnd, g.lmW, g.lmH);
                 if (jobs[i].grass) {
                     GrassRenderer::regroundPrepared(*jobs[i].grass, jobs[i].gnd);

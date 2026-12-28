@@ -10,6 +10,8 @@
 
 namespace uaro {
 
+bool floating_map(const std::string& name) { return name == "sch_gld"; }
+
 bool gnd_filler_texture(const std::string& name) {
     const std::size_t cut = name.find_last_of("\\/");
     std::string file = cut == std::string::npos ? name : name.substr(cut + 1);

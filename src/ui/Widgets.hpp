@@ -201,6 +201,7 @@ struct TextField {
     // nearest letter in the next update() (S. 15.12).
     mutable const Font* hitFont = nullptr;
     mutable float hitX = 0, hitY = 0, hitW = 0, hitH = 0, hitScale = 1.0f;
+    mutable float hitSkip = 0;  // how far the text is scrolled to the left (px)
 };
 
 // Set true by any focused TextField's update() each frame; Application polls + resets it to raise or

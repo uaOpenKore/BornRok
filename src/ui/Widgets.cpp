@@ -449,7 +449,7 @@ bool TextField::update(const InputState& in, bool focused) {
         if (mx >= hitX - 6.0f && mx < hitX + hitW && my >= hitY && my < hitY + hitH) {
             allSelected = false;  // a click on the text places the caret
             const std::string shown = password ? std::string(value.size(), '*') : value;
-            caret = caretNearestX(shown, mx - hitX,
+            caret = caretNearestX(shown, mx - hitX + hitSkip,
                                   [&](usize i) { return caretOffsetX(*hitFont, shown, i, hitScale); });
         }
     }
@@ -467,7 +467,9 @@ bool TextField::update(const InputState& in, bool focused) {
         // multi-byte UTF-8 too since every continuation byte is >= 0x80.
         if (alnumOnly && !((uc >= 'A' && uc <= 'Z') || (uc >= 'a' && uc <= 'z') || (uc >= '0' && uc <= '9')))
             continue;
-        if (value.size() >= maxLen) break;
+        // A letter goes in whole or not at all: half of a 2-byte one at the limit showed as garbage (S. 28.12).
+        const usize need = uc >= 0xF0 ? 4 : uc >= 0xE0 ? 3 : uc >= 0xC0 ? 2 : 1;
+        if (value.size() + need > maxLen) break;
         value.insert(value.begin() + caret, ch);
         ++caret;
     }
@@ -527,19 +529,43 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
     const float ty = y + (h - 8.0f * scale) * 0.5f;
 
     std::string shown = password ? std::string(value.size(), '*') : value;
-    hitFont = &font; hitX = x + pad; hitY = y; hitW = w - pad; hitH = h; hitScale = scale;
+    // A text wider than the field slides left so that the caret stays in sight.
+    usize from = 0, to = shown.size();
+    float skip = 0.0f;
+    const float room = w - pad * 2.0f;
+    const auto nextLetter = [&](usize i) {
+        ++i;
+        while (i < shown.size() && (static_cast<unsigned char>(shown[i]) & 0xC0) == 0x80) ++i;
+        return i;
+    };
+    if (room > 0.0f && !bidi::hasRtl(shown) && font.width(shown, scale) > room) {
+        const usize at = focused ? std::min(caret, shown.size()) : 0;
+        const float cw = caretOffsetX(font, shown, at, scale);
+        while (from < at && cw - skip > room - 2.0f) {
+            from = nextLetter(from);
+            skip = caretOffsetX(font, shown, from, scale);
+        }
+        to = from;
+        while (to < shown.size()) {
+            const usize e = nextLetter(to);
+            if (caretOffsetX(font, shown, e, scale) - skip > room) break;
+            to = e;
+        }
+    }
+    const std::string seen = shown.substr(from, to - from);
+    hitFont = &font; hitX = x + pad; hitSkip = skip; hitY = y; hitW = w - pad; hitH = h; hitScale = scale;
     if (value.empty() && !placeholder.empty()) {
         font.draw(sb, x + pad, ty, scale, color::kWinTextDim, placeholder);
     } else {
         if (focused && allSelected && !shown.empty())  // selection highlight behind the text
-            sb.draw(x + pad - 1.0f, ty - 2.0f, font.width(shown, scale) + 2.0f, 8.0f * scale + 4.0f,
+            sb.draw(x + pad - 1.0f, ty - 2.0f, font.width(seen, scale) + 2.0f, 8.0f * scale + 4.0f,
                     rgba(0x67, 0x8B, 0xD4, 110));
-        font.draw(sb, x + pad, ty, scale, color::kFieldText, shown);
+        font.draw(sb, x + pad, ty, scale, color::kFieldText, seen);
     }
 
     if (focused && std::fmod(time, 1.0) < 0.5) {  // blinking caret
         const usize c = caret < shown.size() ? caret : shown.size();
-        const float cx = x + pad + caretOffsetX(font, shown, c, scale);
+        const float cx = x + pad - skip + caretOffsetX(font, shown, c, scale);
         sb.draw(cx, ty, 2.0f, 8.0f * scale, color::kFieldText);
     }
 }
@@ -552,7 +578,7 @@ void TextField::drawInField(SpriteBatch& sb, const Font& font, float x, float y,
     const float ty = y + (h - 8.0f * scale) * 0.5f - 4.0f;
     const std::string shown = password ? std::string(value.size(), '*') : value;
     // The box is drawn by the caller, its width unknown here: the text plus a margin takes clicks.
-    hitFont = &font; hitX = x; hitY = y; hitW = font.width(shown, scale) + 40.0f; hitH = h; hitScale = scale;
+    hitFont = &font; hitX = x; hitSkip = 0; hitY = y; hitW = font.width(shown, scale) + 40.0f; hitH = h; hitScale = scale;
     if (focused && allSelected && !shown.empty())  // selection highlight behind the text
         sb.draw(x - 1.0f, ty - 2.0f, font.width(shown, scale) + 2.0f, 8.0f * scale + 4.0f, rgba(0x67, 0x8B, 0xD4, 110));
     font.draw(sb, x, ty, scale, textColor, shown);

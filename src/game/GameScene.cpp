@@ -2724,6 +2724,8 @@ void GameScene::onEnter(Application& app) {
     zoom_ = s.camZoom;     // relogin keeps the view the player set (S.: "зум и угол остаются")
     status_ = tr("st.connecting_map");
     chatInput_.maxLen = 100;  // chat lines are longer than the 23-char account fields
+    roomInput_.maxLen = chatInput_.maxLen;  // a chat room is chat too
+    chatRoomTitle_.maxLen = 36;  // CHATROOM_TITLE_SIZE-1 of the server
     chatWhisperField_.maxLen = 23;  // whisper-target name field (NAME_LENGTH-1)
     // Smaller text in the chat input fields (S.: "в полях ввода уменьшить шрифт на 4 размера"):
     // 8px*2.0 = 16px -> 8px*1.5 = 12px (-4px). Other TextFields keep the default 2.0.
@@ -30944,11 +30946,23 @@ void GameScene::renderChatRooms(Application& app, const RenderFrame& rf) {
         ui::panel(sb, chatX, listTop, chatW, listH, ui::color::kWinField);
         ui::border(sb, chatX, listTop, chatW, listH, ui::rgba(120, 120, 130, 255), 1.0f);
         const int lines = static_cast<int>(listH / 14.0f);
-        const int total = static_cast<int>(roomChat_.size());
-        for (int i = 0; i < lines && i < total; ++i) {
-            const auto& cl = roomChat_[static_cast<usize>(total - 1 - i)];
-            font.draw(sb, chatX + 4.0f, listTop + listH - 14.0f - static_cast<float>(i) * 14.0f, 0.85f,
-                      cl.color, cl.text);
+        // Newest at the bottom; a long line is wrapped by words, as in the main chat.
+        int row = 0;
+        for (usize li = roomChat_.size(); li-- > 0 && row < lines;) {
+            const ChatLine& cl = roomChat_[li];
+            std::vector<std::string> parts(1);
+            for (usize p = 0; p < cl.text.size();) {
+                const usize e = std::min(cl.text.find(' ', p), cl.text.size());
+                const std::string word = cl.text.substr(p, e - p);
+                p = e + 1;
+                if (word.empty()) continue;
+                const std::string joined = parts.back().empty() ? word : parts.back() + " " + word;
+                if (!parts.back().empty() && font.width(joined, 0.85f) > chatW - 8.0f) parts.push_back(word);
+                else parts.back() = joined;
+            }
+            for (usize k = parts.size(); k-- > 0 && row < lines; ++row)
+                font.draw(sb, chatX + 4.0f, listTop + listH - 14.0f - static_cast<float>(row) * 14.0f, 0.85f,
+                          cl.color, parts[k]);
         }
         // Member list (right).
         const float memX = chatX + chatW + 6.0f;

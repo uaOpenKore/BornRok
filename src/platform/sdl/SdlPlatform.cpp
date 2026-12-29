@@ -42,15 +42,16 @@ std::string base_dir() {
     return p ? std::string(p) : std::string("./");
 }
 
-std::string system_language() {
-    // The user's preferred OS UI language as a 2-letter ISO code ("ru", "en", ...), or "" if
-    // unknown. Cross-platform via SDL (Windows: GetUserPreferredUILanguages; Linux: $LANG/$LC_*).
+std::string system_locale() {
+    // The user's preferred OS UI language and country ("ru-RU", "en"), or "" if unknown. Cross-platform via SDL (Windows: GetUserPreferredUILanguages; Linux: $LANG/$LC_*).
     // Works before SDL_Init, like SDL_GetBasePath above. (S.: "автоопределение языка не работает".)
     int count = 0;
     SDL_Locale** locales = SDL_GetPreferredLocales(&count);
     std::string code;
-    if (locales && count > 0 && locales[0] && locales[0]->language)
+    if (locales && count > 0 && locales[0] && locales[0]->language) {
         code = locales[0]->language;
+        if (locales[0]->country) code += std::string("-") + locales[0]->country;
+    }
     if (locales) SDL_free(locales);
     return code;
 }

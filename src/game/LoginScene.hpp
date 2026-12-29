@@ -4,6 +4,7 @@
 
 #include "app/Scene.hpp"
 #include "core/Types.hpp"
+#include "game/LoginView.hpp"
 #include "game/SettingsMenu.hpp"
 #include "net/Connection.hpp"
 #include "ui/Widgets.hpp"
@@ -64,6 +65,16 @@ private:
     bool elsewhere_ = false;
     double elsewhereT_ = -10.0;
     void drawElsewhere(Application& app, float x, float y);
+    // The start-up question "the client is in another language than the system" (S. 29.12): modal, its texts are in
+    // the system's language. "" = not open.
+    std::string langOffer_;
+    loginview::LanguageAsk langText_;
+    bool langList_ = false;  // the list of all the languages is shown
+    int langFocus_ = 0;
+    bool langNever_ = false;  // the box "do not ask again"
+    void askLanguage(Application& app);
+    void languagePicked(Application& app, int choice);
+    void updateLanguageAsk(Application& app, const InputState& in);
     SettingsMenu settings_;  // gear-button settings overlay (Sound/Video/General) (#104)
     bool howtoOpen_ = false;  // "How to create an account" popup (S.): rules from login.howto
     float howtoScroll_ = 0.0f;  // scroll offset (px) for the howto popup body

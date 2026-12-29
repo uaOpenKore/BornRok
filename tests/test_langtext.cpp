@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Languages.hpp"
 #include "resource/ItemDb.hpp"
 #include "resource/LangText.hpp"
 #include "microtest.hpp"
@@ -19,6 +20,29 @@ TEST_CASE(langtext_folders) {
     CHECK_EQ(langFolderName("zh_TW"), std::string("chinese_tw"));
     CHECK_EQ(langFolderName("en"), std::string());
     CHECK_EQ(langFolderName("xx"), std::string());
+}
+
+TEST_CASE(ui_language_of_the_system) {
+    CHECK_EQ(uiLanguageFor("uk-UA"), std::string("uk"));
+    CHECK_EQ(uiLanguageFor("ru_RU.UTF-8"), std::string("ru"));
+    CHECK_EQ(uiLanguageFor("PT-br"), std::string("pt"));
+    CHECK_EQ(uiLanguageFor("zh-CN"), std::string("zh"));
+    CHECK_EQ(uiLanguageFor("zh"), std::string("zh"));
+    CHECK_EQ(uiLanguageFor("zh-Hans-HK"), std::string("zh"));
+    CHECK_EQ(uiLanguageFor("zh-TW"), std::string("zh_TW"));
+    CHECK_EQ(uiLanguageFor("zh-Hant"), std::string("zh_TW"));
+    CHECK_EQ(uiLanguageFor("nn-NO"), std::string("nb"));
+    CHECK_EQ(uiLanguageFor("fil-PH"), std::string("fil"));
+    CHECK_EQ(uiLanguageFor("be-BY"), std::string());  // no such translation
+    CHECK_EQ(uiLanguageFor("C"), std::string());
+    CHECK_EQ(uiLanguageFor(""), std::string());
+}
+
+TEST_CASE(ui_language_offer) {
+    CHECK_EQ(languageToOffer("uk-UA", "en"), std::string("uk"));
+    CHECK_EQ(languageToOffer("uk-UA", "uk"), std::string());
+    CHECK_EQ(languageToOffer("zh-TW", "zh"), std::string("zh_TW"));
+    CHECK_EQ(languageToOffer("be-BY", "en"), std::string());  // nothing to switch to
 }
 
 TEST_CASE(langtext_code_pages) {

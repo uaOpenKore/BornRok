@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <string>
@@ -9,6 +10,7 @@
 #include <bgfx/bgfx.h>
 #include "core/SysMem.hpp"  // readMemInfo: the RAM limit row shows GB
 #include "core/Lang.hpp"
+#include "core/Languages.hpp"
 #include "core/TextFold.hpp"  // the search: case-insensitive in every script
 #include "patcher/ContentQuality.hpp"  // contentPlatformId / resolveQuality / isBakedTokenPlatform (#71)
 #include "platform/FileSystem.hpp"     // fs::is_packaged_install() -> hide quality UI on MSIX/Flatpak
@@ -479,24 +481,12 @@ public:
         static const char* const kVs[2] = {"set.enabled", "set.disabled"};
         static const char* const kFpsL[11] = {"24", "25", "30", "45", "50", "60", "75", "90", "120", "144", "set.no_limit"};
         static const char* const kFilt[3] = {"set.disabled", "set.bilinear", "set.trilinear"};
-        // Language: ISO code == texts/<code>.cfg base name (stored in game.cfg); the dropdown shows the
-        // native name. Keep kLangCode and kLangName in lock-step. (S.: full multi-language list.)
-        static const char* const kLangCode[35] = {
-            "en", "ru", "uk", "de", "fr", "es", "pt", "it", "pl", "nl", "cs", "sk", "sr", "ro", "el",
-            "hu", "fi", "sv", "da", "nb", "tr", "id", "vi", "th", "hi", "ar", "he", "ja", "ko", "zh", "zh_TW",
-            "ms", "hr", "fa", "fil"};
-        // Native name where the current font atlas can render it (ASCII + Cyrillic only today), else an
-        // ASCII endonym so the dropdown stays legible until the glyph atlas is expanded (font task).
-        static const char* const kLangName[35] = {
-            "English", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9",
-            "\xD0\xA3\xD0\xBA\xD1\x80\xD0\xB0\xD1\x97\xD0\xBD\xD1\x81\xD1\x8C\xD0\xBA\xD0\xB0",
-            "Deutsch", "Francais", "Espanol", "Portugues", "Italiano", "Polski", "Nederlands",
-            "Cestina", "Slovencina", "\xD0\xA1\xD1\x80\xD0\xBF\xD1\x81\xD0\xBA\xD0\xB8", "Romana",
-            "Greek", "Magyar", "Suomi", "Svenska", "Dansk", "Norsk", "Turkce", "Indonesia",
-            "Vietnamese", "Thai", "Hindi", "Arabic", "Hebrew", "Japanese", "Korean", "Chinese",
-            "Chinese (TW)", "Melayu", "Hrvatski", "Farsi", "Filipino"};
-        constexpr int kLangCount = 35;
-        (void)kLangCount;
+        // Language: the names of core/Languages.hpp; its code goes to game.cfg.
+        static const auto kLangName = [] {
+            std::array<const char*, kUiLanguageCount> n{};
+            for (int li = 0; li < kUiLanguageCount; ++li) n[static_cast<usize>(li)] = kUiLanguages[li].name;
+            return n;
+        }();
         static const char* const kGm[3] = {"set.kbd_mouse", "set.touchscreen", "set.gamepad"};
         static const char* const kOnOff[2] = {"set.disabled", "set.enabled"};
         struct Sel { const char* label; const char* const* opts; int n; int cur; };
@@ -511,9 +501,9 @@ public:
             nSel = 5;
         } else {
             int langIdx = 0;
-            for (int li = 0; li < kLangCount; ++li)
-                if (app.language() == kLangCode[li]) { langIdx = li; break; }
-            sels[0] = {"set.language", kLangName, kLangCount, langIdx};
+            for (int li = 0; li < kUiLanguageCount; ++li)
+                if (app.language() == kUiLanguages[li].code) { langIdx = li; break; }
+            sels[0] = {"set.language", kLangName.data(), kUiLanguageCount, langIdx};
             sels[1] = {"set.game_mode", kGm, 3, std::clamp(app.gameMode(), 0, 2)};
             sels[2] = {"set.camera_lock", kOnOff, 2, app.cameraLock() ? 1 : 0};
             nSel = 3;
@@ -1260,7 +1250,7 @@ public:
                 app.setVideo(newSel[0] == 1, newSel[1] == 0, kFps[std::clamp(newSel[2], 0, 10)], newSel[3],
                              newSel[4]);
             else
-                app.setGeneral(kLangCode[newSel[0]], newSel[1], newSel[2] == 1);
+                app.setGeneral(kUiLanguages[newSel[0]].code, newSel[1], newSel[2] == 1);
             app.saveConfig();
         }
         return open;

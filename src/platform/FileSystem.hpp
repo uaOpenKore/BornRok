@@ -53,8 +53,8 @@ inline bool is_packaged_install() {
 // Writable per-user directory for config/saves.
 std::string pref_dir(const std::string& org, const std::string& app);
 
-// The user's preferred OS UI language as a 2-letter ISO code ("ru", "en", ...), or "" if unknown.
-// Used to auto-pick the UI language on first run (no saved language in settings/game.cfg).
-std::string system_language();
+// The user's preferred OS UI language with its country or script ("ru-RU", "zh-Hant-TW", "en"), or "" if unknown.
+// uiLanguageFor() (core/Languages.hpp) says which of the client's languages that is.
+std::string system_locale();
 
 } // namespace uaro::fs

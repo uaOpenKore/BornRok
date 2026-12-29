@@ -22,4 +22,17 @@ void login(SpriteBatch& sb, const Font& font, const InputState& in, float x, flo
            const ui::TextField& pass, int focus, double time, const std::string& title, const std::string& userLabel,
            const std::string& passLabel, const std::string& ok, const std::string& back);
 
+// The start-up question "the client is in another language than the system" (S. 29.12), in the middle of a W x H canvas,
+// or its list of all the languages. `focus` = the choice under the keys / the gamepad, `current` = the client's language
+// in kUiLanguages, `never` = the box "do not ask again" is ticked. Returns the clicked choice or -1: AskSwitch.. of the question, an index into kUiLanguages of the
+// list, kUiLanguageCount = the list's "back".
+struct LanguageAsk {
+    std::string title, body, bodyNow;            // bodyNow: the same question in the client's present language
+    std::string doSwitch, list, cancel, never, back;
+};
+enum { AskSwitch = 0, AskList, AskCancel, AskNever, AskChoices };
+constexpr int kLangCols = 3;
+int language(SpriteBatch& sb, const Font& font, const InputState& in, float W, float H, const LanguageAsk& t,
+             bool listOpen, int focus, int current, bool never);
+
 }  // namespace uaro::loginview

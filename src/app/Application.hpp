@@ -457,6 +457,10 @@ public:
 
     // General settings (#104). gameMode: 0 = Kbd+Mouse, 1 = TouchScreen, 2 = GamePad (UI layout).
     const std::string& language() const { return language_; }
+    // The start-up question (S. 29.12): the system's language when the client has it but shows another one, else "".
+    std::string languageOffer() const;
+    void answerLanguageOffer(const std::string& code, bool never);  // "" = no change; never = do not ask any more
+    static std::string languageText(const std::string& code);  // texts/<code>.cfg as a whole, disk before embedded
     int gameMode() const { return gameMode_; }
     bool touchMode() const { return gameMode_ == 1; }  // touchscreen control scheme (#102/#114)
     bool cameraLock() const { return cameraLock_; }
@@ -526,6 +530,7 @@ private:
     // fps cap: 60 on PC / Mac (S. 20.12), 30 elsewhere (S. 2026-11-24); world trilinear, objects bilinear
     int fpsLimit_ = kPcMacDefaults ? 60 : 30, worldFilter_ = 2, objFilter_ = kPcMacDefaults ? 2 : 1;
     std::string language_ = "en";  // UI language ISO code; loads texts/<code>.cfg (#104 i18n)
+    bool langAsk_ = true;          // the start-up question about the language (its box "do not ask again" = false)
     int gameMode_ = 0;                   // 0 = Kbd+Mouse, 1 = TouchScreen, 2 = GamePad
     bool cameraLock_ = false;            // behind-the-character follow-cam (Settings) (#104)
     bool cameraLockUser_ = false;        // set by hand: pad mode no longer forces it on (S. 19.12)

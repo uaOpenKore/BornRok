@@ -37,7 +37,7 @@
 #include <winrt/Windows.Graphics.Display.h>
 #include <winrt/Windows.Storage.h>  // ApplicationData::LocalFolder (pref_dir)
 #include <winrt/Windows.System.h>
-#include <winrt/Windows.System.UserProfile.h>  // GlobalizationPreferences (system_language)
+#include <winrt/Windows.System.UserProfile.h>  // GlobalizationPreferences (system_locale)
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Input.h>  // IPointerPoint::Properties/Position consume (PointerEventArgs)
 #include <winrt/Windows.UI.ViewManagement.h>
@@ -329,15 +329,11 @@ std::string base_dir() {
     }
 }
 
-std::string system_language() {
-    // First preferred UI language ("en-US" -> "en"), matching SDL_GetPreferredLocales.
+std::string system_locale() {
+    // First preferred UI language ("en-US", "zh-Hant-TW").
     try {
         auto langs = Windows::System::UserProfile::GlobalizationPreferences::Languages();
-        if (langs.Size() > 0) {
-            std::string tag = winrt::to_string(langs.GetAt(0));
-            const auto dash = tag.find_first_of("-_");
-            return dash == std::string::npos ? tag : tag.substr(0, dash);
-        }
+        if (langs.Size() > 0) return winrt::to_string(langs.GetAt(0));
     } catch (...) {
     }
     return {};

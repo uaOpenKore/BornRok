@@ -9,6 +9,7 @@
 
 #include "app/Application.hpp"
 #include "core/Lang.hpp"
+#include "core/Languages.hpp"
 #include "core/Log.hpp"
 #include "core/FrameProf.hpp"
 #include "core/thread/ThreadRole.hpp"
@@ -41,6 +42,7 @@ void LoginScene::onEnter(Application& app) {
     status_.clear();
     if (app.clientInfo().connections.empty())
         log::warn("LoginScene: no clientinfo connections to offer");
+    askLanguage(app);
     // Title/login/char-select share new_zone01's theme (S.). Resolve it via mp3nametable; idempotent
     // playBgm means it keeps going unbroken into char-select and back. (#103)
     app.audio().playBgm(app.vfs(), titleBgmPath(app.vfs()));
@@ -61,6 +63,67 @@ void LoginScene::onEnter(Application& app) {
                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         });
     }
+}
+
+void LoginScene::askLanguage(Application& app) {
+    langOffer_ = app.languageOffer();
+    if (langOffer_.empty()) return;
+    Lang sys;
+    sys.load(Application::languageText(langOffer_));
+    langText_ = {sys.tr("langask.title"), sys.tr("langask.body"),   tr("langask.other"), sys.tr("langask.switch"),
+                 sys.tr("langask.list"),  sys.tr("common.cancel"), sys.tr("langask.never"),
+                 sys.tr("menu.back")};
+    langList_ = false;
+    langFocus_ = loginview::AskSwitch;
+}
+
+void LoginScene::languagePicked(Application& app, int choice) {
+    std::string code;  // "" = no change
+    if (langList_) {
+        if (choice >= kUiLanguageCount) {  // back to the question
+            langList_ = false;
+            langFocus_ = loginview::AskList;
+            return;
+        }
+        code = kUiLanguages[choice].code;
+    } else if (choice == loginview::AskList) {
+        langList_ = true;
+        langFocus_ = 0;
+        for (int i = 0; i < kUiLanguageCount; ++i)
+            if (langOffer_ == kUiLanguages[i].code) langFocus_ = i;
+        return;
+    } else if (choice == loginview::AskNever) {
+        langNever_ = !langNever_;
+        langFocus_ = loginview::AskNever;
+        return;
+    } else if (choice == loginview::AskSwitch) {
+        code = langOffer_;
+    }
+    app.answerLanguageOffer(code, langNever_);
+    langOffer_.clear();
+}
+
+void LoginScene::updateLanguageAsk(Application& app, const InputState& in) {
+    const bool pad = app.gamepadMode();
+    if (in.escape || in.closeRequested || (pad && in.pad.east)) {
+        languagePicked(app, langList_ ? kUiLanguageCount : static_cast<int>(loginview::AskCancel));
+        return;
+    }
+    if (in.keyEnter || (pad && (in.pad.south || in.pad.start))) {
+        languagePicked(app, langFocus_);
+        return;
+    }
+    const int last = langList_ ? kUiLanguageCount : loginview::AskChoices - 1;
+    const int row = langList_ ? loginview::kLangCols : 1;
+    int step = 0;
+    if (in.keyUp || (pad && in.pad.dpadUp)) step = -row;
+    if (in.keyDown || (pad && in.pad.dpadDown)) step = row;
+    if (langList_ && (in.keyLeft || (pad && in.pad.dpadLeft))) step = -1;
+    if ((langList_ && (in.keyRight || (pad && in.pad.dpadRight))) || in.keyTab) step = 1;
+    if (step == 0) return;
+    if (langFocus_ == last && step > 0) langFocus_ = 0;                // round from the last to the first
+    else if (langFocus_ + step < 0) langFocus_ = last;                 // and back
+    else langFocus_ = std::min(langFocus_ + step, last);
 }
 
 void LoginScene::onResume(Application& app) {
@@ -217,6 +280,10 @@ void LoginScene::update(Application& app, double dt) {
     if (app.uiScale() > 1.001f) {  // and login has no 3D world-pick, so nothing needs physical coords
         in.mouseX = static_cast<int>(in.mouseX / app.uiScale());
         in.mouseY = static_cast<int>(in.mouseY / app.uiScale());
+    }
+    if (!langOffer_.empty()) {  // modal; before the menu below takes its words in the present language
+        updateLanguageAsk(app, in);
+        return;
     }
     // The shared ESC menu (same component as in-game). Close returns to the login screen
     // (S.: "в menu нужна кнопка Закрыть" — there was only Exit, which quit the client). Exit
@@ -453,6 +520,11 @@ void LoginScene::render(Application& app) {
         uin.mouseX = static_cast<int>(uin.mouseX / uis);
         uin.mouseY = static_cast<int>(uin.mouseY / uis);
     }
+    const InputState askIn = uin;
+    if (!langOffer_.empty()) {  // modal: what is below gets no mouse
+        uin.mouseX = uin.mouseY = -10000;
+        uin.mousePressed = uin.mouseDown = false;
+    }
     const float gw = 64.0f, gh = 28.0f, gx = L.W - gw - 8.0f, gy = 8.0f;
     if (ui::button(sb, app.font(), uin, gx, gy, gw, gh, tr("login.menu"), 1.3f) && !settings_.open)
         settings_.open = true;
@@ -530,6 +602,14 @@ void LoginScene::render(Application& app) {
     }
 
     settings_.draw(app, sb, app.font(), uin, L.W, L.H);
+    if (!langOffer_.empty()) {
+        int current = -1;
+        for (int i = 0; i < kUiLanguageCount; ++i)
+            if (app.language() == kUiLanguages[i].code) current = i;
+        const int picked = loginview::language(sb, app.font(), askIn, L.W, L.H, langText_, langList_, langFocus_, current,
+                                              langNever_);
+        if (picked >= 0) languagePicked(app, picked);
+    }
     if (ui::osk().active) ui::oskRender(sb, app.font(), L.W, L.H);  // gamepad on-screen keyboard, on top
     sb.end();
 }

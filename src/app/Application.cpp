@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "core/Lang.hpp"
+#include "core/Languages.hpp"
 #include "core/FrameProf.hpp"
 #include <bgfx/bgfx.h>
 
@@ -1285,6 +1286,7 @@ void Application::loadConfig() {
             float v = 0.0f;
             if (!(in >> v)) break;
             if (key == "master") masterVol_ = std::clamp(v, 0.0f, 1.0f);
+            else if (key == "langask") langAsk_ = (v != 0.0f);
             else if (key == "bgm") bgmVol_ = std::clamp(v, 0.0f, 1.0f);
             else if (key == "sfx") sfxVol_ = std::clamp(v, 0.0f, 1.0f);
             else if (key == "fullscreen") fullscreen_ = (v != 0.0f);
@@ -1425,11 +1427,9 @@ void Application::loadConfig() {
     // Russian Windows starts in Russian without the user touching Settings (S.). The chosen code is
     // persisted on the next saveConfig, so this only runs once; the Settings menu still overrides it.
     if (!langInCfg) {
-        const std::string sys = fs::system_language();  // "ru", "en", ... or ""
-        if (!sys.empty()) {
-            language_ = sys;
-            log::info("i18n: no saved language -> auto-detected OS locale '{}'", sys);
-        }
+        const std::string loc = fs::system_locale(), sys = uiLanguageFor(loc);  // "" = no translation: English stays
+        if (!sys.empty()) language_ = sys;
+        log::info("i18n: no saved language, OS locale '{}' -> '{}'", loc, language_);
     }
 #if defined(__ANDROID__)
     // First run (no gamemode saved): default to Touch on Android -- it's always a touchscreen, so the
@@ -1527,6 +1527,35 @@ void Application::loadLanguage() {
     log::warn("i18n: no table for '{}' on disk or embedded (UI falls back to keys)", language_);
 }
 
+std::string Application::languageOffer() const {
+    if (!langAsk_) return {};
+    const std::string loc = fs::system_locale(), sys = languageToOffer(loc, language_);
+    if (!sys.empty()) log::info("i18n: the client is in '{}', the OS locale is '{}' -> asking", language_, loc);
+    return sys;
+}
+
+std::string Application::languageText(const std::string& code) {
+    std::ifstream in(std::filesystem::path(fs::data_dir()) / "texts" / (code + ".cfg"));
+    if (in) {
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    }
+    std::size_t sz = 0;
+    const char* emb = embedded_text(code, sz);
+    return emb ? std::string(emb, sz) : std::string();
+}
+
+void Application::answerLanguageOffer(const std::string& code, bool never) {
+    if (!code.empty() && code != language_) {
+        language_ = code;
+        loadLanguage();
+    }
+    if (never) langAsk_ = false;
+    log::info("i18n: answered, the client is in '{}'{}", language_, never ? ", not to be asked again" : "");
+    saveConfig();
+}
+
 void Application::setGeneral(const std::string& language, int gameMode, bool cameraLock) {
     gameMode_ = std::clamp(gameMode, 0, 2);
     if (cameraLock != cameraLock_) cameraLockUser_ = true;  // a hand-made choice (S. 19.12)
@@ -1620,6 +1649,7 @@ void Application::saveConfig() const {
         << "ao " << ao_ << "\n"
         << "fsr " << fsr_ << "\n"
         << "language " << language_ << "\n";
+    if (!langAsk_) out << "langask 0\n";
     if (normalsMode_ >= 0.0f) out << "normals " << normalsMode_ << "\n";  // -1 = auto (unsaved)
     if (carvedWalls_ >= 0) out << "carvedwalls " << carvedWalls_ << "\n";
     if (rockyCliffs_ >= 0) out << "rockycliffs " << rockyCliffs_ << "\n";

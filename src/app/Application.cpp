@@ -1928,8 +1928,12 @@ int Application::pickAutoRenderer() {
     static const int kOrder[] = {3, 1, 4, 2};
 #elif defined(__APPLE__)
     static const int kOrder[] = {5};           // Metal
+#elif defined(__ANDROID__)
+    // OpenGL ES, then Vulkan (S. 29.12; the other way round before): Adreno 506, prt_fild08, 2025x979: 22-24 fps
+    // against 17-18
+    static const int kOrder[] = {4, 3};
 #else
-    // Vulkan, OpenGL (Android: Vulkan, then OpenGL ES -- S. 19.12; a phone whose Vulkan crashed once stays on GLES)
+    // Vulkan, OpenGL
     static const int kOrder[] = {3, 4};
 #endif
     int pick = 0;

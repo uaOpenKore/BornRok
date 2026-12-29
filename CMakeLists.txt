@@ -8,8 +8,10 @@ cmake_policy(SET CMP0091 NEW)  # MSVC runtime selection via CMAKE_MSVC_RUNTIME_L
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" UARO_VERSION)
 string(STRIP "${UARO_VERSION}" UARO_VERSION)  # -> "0.0.11.0"
 project(UaRO LANGUAGES C CXX VERSION ${UARO_VERSION})  # C for vendored Lua 5.1 (third_party/lua51)
-# Baked into every C++ TU so the window title (main.cpp) shows the version from this one place.
-add_compile_definitions(UARO_VERSION_STR="${UARO_VERSION}")
+# Configure again when VERSION changes: gradle and an IDE do not do it by themselves, and an Android build went on
+# telling an old version (S.'s log, 29.12). src/CMakeLists.txt gives UARO_VERSION_STR to the files that use it only, so
+# a new version does not rebuild everything.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 
 # Client source root. Equals CMAKE_SOURCE_DIR on desktop, but NOT on Android where this Client tree is
 # add_subdirectory'd under android/jni (so CMAKE_SOURCE_DIR = android/jni). Use this for all Client

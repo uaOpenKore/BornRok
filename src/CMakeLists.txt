@@ -11,6 +11,10 @@ if(CLIENT_CONSOLE_BACKEND)
   message(STATUS "Console backend: ${CLIENT_CONSOLE_BACKEND} (CLIENT_CONSOLE defined -- user data via ConsoleServices)")
 endif()
 
+# The version string (VERSION, read in the root CMakeLists.txt): a file that starts to use it goes into this list.
+set_property(SOURCE main.cpp net/Protocol.cpp game/LoginScene.cpp game/GameScene.cpp
+  APPEND PROPERTY COMPILE_DEFINITIONS UARO_VERSION_STR="${UARO_VERSION}")
+
 # ---------------------------------------------------------------------------
 # core: dependency-free foundation (math, io, log, time, events).
 # Always built; safe to compile with nothing but a C++20 compiler.
@@ -398,6 +402,9 @@ target_include_directories(client_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # bgfx is PUBLIC: render's public headers (SpriteBatch.hpp/Texture.hpp) expose
 # bgfx types, so consumers (client_app) need bgfx's include directories too.
 target_link_libraries(client_render PUBLIC uaro::core bgfx::bgfx bgfx::bx bgfx::bimg)
+if(ANDROID)
+  target_link_libraries(client_render PUBLIC android)  # ANativeWindow_acquire / _release
+endif()
 add_library(uaro::render ALIAS client_render)
 
 # upscale: the lazy neural x2 (S. 20.12, docs/specs/2026-12-20-lazy-upscale-design.md) -- waifu2x cunet on ncnn's own

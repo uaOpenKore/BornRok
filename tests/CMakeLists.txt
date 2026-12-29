@@ -74,6 +74,7 @@ target_include_directories(client_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
 target_sources(client_core_tests PRIVATE ${UARO_CLIENT_ROOT}/third_party/bc7enc/bc7decomp.cpp)
 target_include_directories(client_core_tests PRIVATE ${UARO_CLIENT_ROOT}/third_party/bc7enc)
 target_link_libraries(client_core_tests PRIVATE uaro::core uaro::formats uaro::world uaro::net uaro::patcher)
+target_compile_definitions(client_core_tests PRIVATE UARO_VERSION_STR="${UARO_VERSION}")
 
 # Resource-layer tests (GRF/VFS) build a synthetic GRF with zlib, so they need
 # both the resource library and zlib. Added only when resource/ was built.

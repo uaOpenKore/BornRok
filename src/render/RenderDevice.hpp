@@ -210,6 +210,10 @@ private:
     void destroyComposeTargets();
     void recomputeRenderSize();  // sceneW_/sceneH_ = round(native * fsrScale_) for the 3D view
     u32 resetFlags() const;      // bgfx::reset flags: MSAA + V-Sync
+    // Android: keep the native window's memory while bgfx has it. The system drops it as the app goes to the
+    // background, and Vulkan, still at the last frame, made a surface of freed memory (crash, S.'s log 29.12); of a
+    // dead but held window it gets an error, which bgfx takes.
+    void holdWindow(void* nwh);
     bool upscaling() const { return fsrScale_ < 0.999f; }     // FSR1 (render below native)
     bool supersampling() const { return fsrScale_ > 1.001f; }  // SSAA (render above native)
     // One bilinear blit takes the off-screen scene to the screen: averaging a supersampled one, and enlarging on a
@@ -248,6 +252,7 @@ private:
     }
     bool composeActive() const { return composeWanted() && bgfx::isValid(composeFb_); }
 
+    void* heldWindow_[2] = {};  // holdWindow: the present one, the one before
     int width_ = 0;   // native window / backbuffer size (what everything renders + hit-tests at)
     int height_ = 0;
     int sceneW_ = 0, sceneH_ = 0;  // off-screen 3D-view size (= native * fsrScale_); <native = FSR, >native = SSAA

@@ -6,6 +6,10 @@
 #include <bgfx/platform.h>  // bgfx::setPlatformData (surface re-acquire on Android resume)
 #endif
 
+#if defined(__ANDROID__)
+#include <android/native_window.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -229,6 +233,7 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
 #endif
 #endif
     glNoMsaa_ = init.type == bgfx::RendererType::OpenGL;
+    holdWindow(nw.nwh);
     bgfxc::initWindow(init, nw.nwh, nw.ndt, static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
     init.callback = &g_bgfxCallback;  // route bgfx's own trace/fatal into our console log
 
@@ -329,8 +334,23 @@ void RenderDevice::recomputeRenderSize() {
     sceneH_ = std::max(1, static_cast<int>(std::lround(height_ * fsrScale_)));
 }
 
+void RenderDevice::holdWindow(void* nwh) {
+#if defined(__ANDROID__)
+    if (nwh == heldWindow_[0]) return;
+    if (nwh) ANativeWindow_acquire(static_cast<ANativeWindow*>(nwh));
+    // bgfx's render thread may still use the last one: it goes at the next change
+    if (heldWindow_[1]) ANativeWindow_release(static_cast<ANativeWindow*>(heldWindow_[1]));
+    heldWindow_[1] = heldWindow_[0];
+    heldWindow_[0] = nwh;
+#else
+    (void)nwh;
+#endif
+}
+
 void RenderDevice::reacquire(const NativeWindow& nw) {
 #if defined(__ANDROID__)
+    if (!nw.nwh) return;  // gone again already: the next resume brings one
+    holdWindow(nw.nwh);
     // Android returns from background with a NEW ANativeWindow; the one bgfx's EGL context was bound to
     // was destroyed while backgrounded. Re-point bgfx at the fresh handle and reset -- this rebuilds the
     // swap chain (and the offscreen HDR/FSR/grade targets), fixing the permanent black screen after

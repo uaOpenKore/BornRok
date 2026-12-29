@@ -324,7 +324,12 @@ int Application::run(const AppConfig& cfg) {
     // backend is likewise light. The plain backbuffer path is used; the settings rows are hidden too.
     // (S.: mobile-GPU render-glitch audit; LOD for Switch/Android)
     hdr_ = false;
+#if defined(__ANDROID__)
+    render_.setFsr(fsr_);  // the one pass that pays there: the scene at a part of the size (S. 29.12)
+    fsr_ = render_.fsr();
+#else
     fsr_ = 1.0f;
+#endif
     godrayMode_ = 0;
     bloom_ = 0;  // bloom off on Android (post-process disabled there)
     ao_ = 0;     // AO off on Android (post-process disabled there)
@@ -1210,8 +1215,7 @@ void Application::applyLowSpecPrefetchDefault() {
 void Application::loadConfig() {
     bool langInCfg = false;      // did the file pin a language? if not, auto-detect from the OS locale
     bool gamemodeInCfg = false;  // did the file pin a control mode? if not, auto-pick (touch on Android)
-    bool fsrInCfg = false;       // did the file pin a render scale? if not, power-saver default on Android
-    bool fps30Seen = false;      // saved since the phones' default cap went from 25 to 30
+    [[maybe_unused]] bool mobilePerfSeen = false;  // saved since Android's defaults are 25 fps and Performance
     [[maybe_unused]] bool mobileFxSeen = false;  // saved since the phones' relief and effects went off by default
     bool fpslimitInCfg = false;  // did the file pin an fps cap? if not, a lower default on Android
     // Конфиг собирается СЛИЯНИЕМ, по-ключу (S. 2026-09-10: "брать из контента, если НЕТ определения
@@ -1300,7 +1304,7 @@ void Application::loadConfig() {
                 render_.setFrameLatency(frameLatency_);
             }
             else if (key == "fpslimit") { fpsLimit_ = std::clamp(static_cast<int>(v), 0, 240); fpslimitInCfg = true; }
-            else if (key == "fps30") fps30Seen = true;
+            else if (key == "mobileperf") mobilePerfSeen = true;
             else if (key == "mobilefx") mobileFxSeen = true;
             else if (key == "worldfilter") worldFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "objfilter") objFilter_ = std::clamp(static_cast<int>(v), 0, 2);
@@ -1313,7 +1317,7 @@ void Application::loadConfig() {
             else if (key == "hdr") hdr_ = (v != 0.0f);
             else if (key == "godray")  // volumetric light mode 0/1/2 (back-compat: old bool 1 -> glow) (#117)
                 godrayMode_ = v < 0.5f ? 0 : (v > 2.5f ? 2 : static_cast<int>(v + 0.5f));
-            else if (key == "fsr") { fsr_ = std::clamp(v, 0.5f, 2.0f); fsrInCfg = true; }  // <1 upscale, >1 SSAA (#111)
+            else if (key == "fsr") { fsr_ = std::clamp(v, 0.5f, 2.0f); }  // <1 upscale, >1 SSAA (#111)
             else if (key == "bloom") bloom_ = (v != 0.0f) ? 1 : 0;  // soft glow (#bloom)
             else if (key == "ao") ao_ = (v != 0.0f) ? 1 : 0;        // ambient occlusion (#ao)
             else if (key == "carvedwalls") carvedWalls_ = (v != 0.0f) ? 1 : 0;
@@ -1444,18 +1448,14 @@ void Application::loadConfig() {
         gameMode_ = 1;
         log::info("input: first run on Android -> defaulting to Touch mode");
     }
-    // Power-saver default on Android (S.: "давай авто дефолтом"): render the 3D scene at 70% resolution
-    // (FSR upscales it) to cut GPU load/heat on phones. HDR/volumetric/godrays are already off by
-    // default. The UI is drawn at native res so it stays crisp. Video settings can override. Persisted.
-    if (!fsrInCfg) {
-        fsr_ = 0.77f;  // "Quality" render-scale preset (S. 25.12; "Performance" before). Not applied: see setFsr
-        log::info("video: first run on Android -> Quality render scale {}", fsr_);
-    }
-    // A lower fps cap on Android to cut heat/battery: 30 (S. 25.12: "поднимем фпс с 25 до 30"). A saved 25 is the old
-    // default and goes up once; picked again in Settings it stays (the file then has the fps30 key).
-    if (!fpslimitInCfg || (fpsLimit_ == 25 && !fps30Seen)) {
-        fpsLimit_ = 30;
-        log::info("video: Android default fps cap {}", fpsLimit_);
+    // Android: 25 fps and the 3D scene at the "Performance" render scale (S. 29.12: a Mi A2 Lite waited for its GPU
+    // ~40 ms a frame at 2025x979); the UI stays at the screen's size. An older file has the old defaults, 30 fps and a
+    // scale that was not applied: both go over once, another fps cap picked by the player stays, and so does whatever
+    // is picked from now on (the file then has the mobileperf key).
+    if (!mobilePerfSeen) {
+        fsr_ = 0.5f;
+        if (!fpslimitInCfg || fpsLimit_ == 30) fpsLimit_ = 25;
+        log::info("video: Android defaults -> render scale {}, fps cap {}", fsr_, fpsLimit_);
     }
 #endif
 #if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
@@ -1654,7 +1654,9 @@ void Application::saveConfig() const {
         << "refresh " << refreshHz_ << "\n"
         << "latency " << frameLatency_ << "\n"
         << "fpslimit " << fpsLimit_ << "\n"
-        << "fps30 1\n"
+#if defined(__ANDROID__)
+        << "mobileperf 1\n"
+#endif
 #if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
         << "mobilefx 1\n"
 #endif

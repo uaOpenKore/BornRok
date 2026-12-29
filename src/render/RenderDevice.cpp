@@ -530,6 +530,23 @@ void RenderDevice::createFsrTargets() {
         bgfx::createTexture2D(static_cast<u16>(sceneW_), static_cast<u16>(sceneH_), false, 1,
                               rtDepthFormat(), BGFX_TEXTURE_RT_WRITE_ONLY);
     bgfx::TextureHandle a0[2] = {c0, d0};
+    if (kPlainUpscale) {  // a phone: ask first, and its GPU needs no EASU target
+        bgfx::Attachment at[2];
+        at[0].init(c0);
+        at[1].init(d0);
+        if (!bgfx::isFrameBufferValid(2, at)) {
+            log::warn("render: the GPU takes no {}x{} scene target -> render scale off", sceneW_, sceneH_);
+            bgfx::destroy(c0);
+            bgfx::destroy(d0);
+            fsrScale_ = 1.0f;
+            recomputeRenderSize();
+            return;
+        }
+        fsrFb_ = bgfx::createFrameBuffer(2, a0, true);
+        fsrW_ = sceneW_;
+        fsrH_ = sceneH_;
+        return;
+    }
     fsrFb_ = bgfx::createFrameBuffer(2, a0, true);
     // Native intermediate (EASU output for the upscale path; unused by the SSAA path). No depth.
     bgfx::TextureHandle c1 =
@@ -548,10 +565,8 @@ void RenderDevice::destroyFsrTargets() {
 }
 
 void RenderDevice::setFsr(float scale) {
-#if defined(__ANDROID__)
-    (void)scale; return;  // FSR/SSAA offscreen RTs off on Android (fragile mobile GLES FBs)
-#endif
-    scale = std::clamp(scale, 0.5f, 2.0f);
+    // A phone: below native only, over a plain RGBA8 + depth target (the other post passes stay off there)
+    scale = std::clamp(scale, 0.5f, kPlainUpscale ? 1.0f : 2.0f);
     if (scale == fsrScale_) return;
     const bool wasActive = fsrActive();
     fsrScale_ = scale;
@@ -560,7 +575,7 @@ void RenderDevice::setFsr(float scale) {
     if (wantScale) {
         // The upscale path needs EASU+RCAS; the SSAA (supersample) path only needs the grade shader
         // as a bilinear resolve blit. Require whatever the chosen direction uses.
-        const bool haveShaders = supersampling()
+        const bool haveShaders = plainResolve()
                                      ? bgfx::isValid(gradeProg_)
                                      : (bgfx::isValid(easuProg_) && bgfx::isValid(rcasProg_));
         if (!postReady_ || !haveShaders) {
@@ -570,6 +585,7 @@ void RenderDevice::setFsr(float scale) {
             return;
         }
         createFsrTargets();
+        if (!bgfx::isValid(fsrFb_)) return;  // said there
     } else {
         destroyFsrTargets();
         for (bgfx::ViewId v = 0; v <= 2; ++v) bgfx::setViewFrameBuffer(v, BGFX_INVALID_HANDLE);
@@ -577,7 +593,7 @@ void RenderDevice::setFsr(float scale) {
     }
     if (wasActive != fsrActive() || !wantScale)
         log::info("render: render-scale {} ({}x -> {}x{} scene {}x{})",
-                  !wantScale ? "OFF" : (supersampling() ? "SSAA" : "FSR"), fsrScale_, width_, height_,
+                  !wantScale ? "OFF" : (supersampling() ? "SSAA" : kPlainUpscale ? "bilinear" : "FSR"), fsrScale_, width_, height_,
                   sceneW_, sceneH_);
 }
 
@@ -1169,10 +1185,10 @@ void RenderDevice::endFrame() {
         bgfx::submit(view, prog);
     };
     const float grade[4] = {gradeB_, gradeC_, 0.0f, 0.0f};
-    if (fsrActive() && supersampling()) {
+    if (fsrActive() && plainResolve()) {
         // SSAA "top quality": the scene was rendered ABOVE native into fsrFb; a single bilinear
         // resolve blit averages it down onto the backbuffer at native (and applies the grade). No
-        // EASU/RCAS -- those are for upscaling, and would soften a supersampled image.
+        // EASU/RCAS -- those are for upscaling, and would soften a supersampled image. A phone enlarges the same way.
         blit(2, BGFX_INVALID_HANDLE, bgfx::getTexture(fsrFb_, 0), width_, height_, gradeProg_,
              uGrade_, grade);
     } else if (fsrActive()) {

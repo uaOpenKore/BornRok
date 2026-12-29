@@ -212,10 +212,18 @@ private:
     u32 resetFlags() const;      // bgfx::reset flags: MSAA + V-Sync
     bool upscaling() const { return fsrScale_ < 0.999f; }     // FSR1 (render below native)
     bool supersampling() const { return fsrScale_ > 1.001f; }  // SSAA (render above native)
+    // One bilinear blit takes the off-screen scene to the screen: averaging a supersampled one, and enlarging on a
+    // phone, whose GPU has no time for EASU + RCAS over the whole screen (S. 29.12, Adreno 506).
+#if defined(__ANDROID__)
+    static constexpr bool kPlainUpscale = true;
+#else
+    static constexpr bool kPlainUpscale = false;
+#endif
+    bool plainResolve() const { return kPlainUpscale || supersampling(); }
     bool hdrActive() const { return hdrOn_ && !fsrActive() && postReady_ && bgfx::isValid(hdrFb_); }
     bool fsrActive() const {
         return worldScene_ && (upscaling() || supersampling()) && postReady_ && bgfx::isValid(fsrFb_) &&
-               bgfx::isValid(easuFb_);
+               (kPlainUpscale || bgfx::isValid(easuFb_));
     }
     bool gradeNonNeutral() const { return gradeB_ != 0.5f || gradeC_ != 0.5f; }
     bool godrayActive() const {  // the shaft composite (sun always, local lights in mode 2)

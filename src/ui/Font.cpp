@@ -10,6 +10,7 @@
 #include "core/text/Bidi.hpp"
 #include "render/SpriteBatch.hpp"
 #include "third_party/stb_truetype.h"
+#include "ui/GlyphFit.hpp"  // after stb: it only includes the header when nobody has
 
 #ifdef CLIENT_WITH_HARFBUZZ
 #if defined(__has_include)
@@ -294,16 +295,24 @@ const Font::Glyph* Font::glyphForSize(int cp, int px) const {
     stbtt_GetCodepointHMetrics(info, cp, &adv, &lsb);
     g.xadv = adv * sc;
     int w = 0, h = 0, xoff = 0, yoff = 0;
-    unsigned char* bmp = stbtt_GetCodepointBitmap(info, sc, sc, cp, &w, &h, &xoff, &yoff);
-    if (bmp && w > 0 && h > 0) {
+    // The primary face: strokes of whole pixels on the pixel grid (GlyphFit). Everything else, and a glyph the Thin
+    // face does not match: stb's plain bitmap, sharpened.
+    glyphfit::Bitmap fit;
+    const bool fitted = fi == 0 && thinInfo_ &&
+                        glyphfit::raster(info, static_cast<stbtt_fontinfo*>(thinInfo_), stbtt_FindGlyphIndex(info, cp), sc, fit);
+    unsigned char* bmp = nullptr;
+    if (fitted) { w = fit.w; h = fit.h; xoff = fit.xoff; yoff = fit.yoff; }
+    else bmp = stbtt_GetCodepointBitmap(info, sc, sc, cp, &w, &h, &xoff, &yoff);
+    const unsigned char* cover = fitted ? fit.a.data() : bmp;
+    if (cover && w > 0 && h > 0) {
         if (packX_ + w + 1 > kAtlasW) { packX_ = 1; packY_ += packRowH_ + 1; packRowH_ = 0; }
         if (packY_ + h + 1 <= kAtlasH) {
             const int ox = packX_, oy = packY_;
             std::vector<u8> sub(static_cast<std::size_t>(w) * h * 4);
             for (int yy = 0; yy < h; ++yy)
                 for (int xx = 0; xx < w; ++xx) {
-                    float c = static_cast<float>(bmp[yy * w + xx]) / 255.0f;
-                    c = std::clamp((c - 0.12f) / 0.70f, 0.0f, 1.0f);  // cut the faint fringe, full core
+                    float c = static_cast<float>(cover[yy * w + xx]) / 255.0f;
+                    if (!fitted) c = std::clamp((c - 0.12f) / 0.70f, 0.0f, 1.0f);  // cut the faint fringe, full core
                     const u8 a = static_cast<u8>(255.0f * c + 0.5f);
                     const std::size_t si = (static_cast<std::size_t>(yy) * w + xx) * 4;
                     sub[si + 0] = 255; sub[si + 1] = 255; sub[si + 2] = 255; sub[si + 3] = a;
@@ -691,6 +700,8 @@ extern const unsigned char kEmbeddedFontTtf[];
 extern const std::size_t kEmbeddedFontTtfSize;
 extern const unsigned char kEmbeddedSansTtf[];  // EmbeddedFontSans.cpp: Noto Sans Regular, Latin/Greek/Cyrillic
 extern const std::size_t kEmbeddedSansTtfSize;
+extern const unsigned char kEmbeddedSansThinTtf[];  // the same subset, weight 100: GlyphFit mixes the two
+extern const std::size_t kEmbeddedSansThinTtfSize;
 extern const unsigned char kEmbeddedThaiTtf[];
 extern const std::size_t kEmbeddedThaiTtfSize;
 extern const unsigned char kEmbeddedArabicTtf[];
@@ -721,6 +732,11 @@ bool Font::init(const std::string& assetDir) {
     bool primary = initTtf(assetDir + "/fonts/NotoSansUI.ttf") ||
                    initEmbedded();  // no external font -> use the baked-in one
     if (primary && ttf_) {
+        if (!thinInfo_) {
+            auto* thin = new stbtt_fontinfo;
+            if (stbtt_InitFont(thin, kEmbeddedSansThinTtf, 0)) thinInfo_ = thin;
+            else delete thin;
+        }
         // DejaVu Sans Mono (the old primary) is the first fallback: every symbol Noto's subset lacks.
         addFace(kEmbeddedFontTtf, kEmbeddedFontTtfSize);
         // Per-script fallback faces for codepoints the primary lacks. All baked into the exe so every
@@ -751,6 +767,8 @@ bool Font::init(const std::string& assetDir) {
 
 void Font::shutdown() {
     atlas_.destroy();
+    delete static_cast<stbtt_fontinfo*>(thinInfo_);
+    thinInfo_ = nullptr;
     for (auto* p : faceInfo_) delete static_cast<stbtt_fontinfo*>(p);
 #ifdef CLIENT_WITH_HARFBUZZ
     for (auto* p : faceHb_) if (p) hb_font_destroy(static_cast<hb_font_t*>(p));

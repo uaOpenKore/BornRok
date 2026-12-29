@@ -97,6 +97,7 @@ private:
     // glyphs and uploads them as sub-rects. Parallel vectors avoid an incomplete-type member here.
     std::vector<std::vector<unsigned char>> faceData_;  // persistent TTF bytes per face (info points in)
     std::vector<void*> faceInfo_;                        // stbtt_fontinfo* per face (owned; freed in shutdown)
+    void* thinInfo_ = nullptr;  // stbtt_fontinfo* of the primary face's Thin weight (owned; baked in), for GlyphFit
     std::vector<float> faceScale_;                       // stbtt scale per face for kBakePx
     std::vector<void*> faceHb_;                          // hb_font_t* per face (owned; null if no HarfBuzz)
     mutable std::unordered_map<u32, Glyph> idxGlyphs_;   // shaped glyphs keyed by (faceIdx<<24 | glyphId)

@@ -12,6 +12,8 @@ add_executable(client_core_tests ${_tests_all}
   test_io.cpp
   test_math.cpp
   test_droptarget.cpp
+  test_glyphfit.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/../src/ui/EmbeddedFontSans.cpp  # the two faces test_glyphfit measures
   test_textcaret.cpp
   test_textfold.cpp
   test_upscalecachegrow.cpp

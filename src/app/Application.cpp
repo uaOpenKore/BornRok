@@ -1212,7 +1212,7 @@ void Application::loadConfig() {
     bool gamemodeInCfg = false;  // did the file pin a control mode? if not, auto-pick (touch on Android)
     bool fsrInCfg = false;       // did the file pin a render scale? if not, power-saver default on Android
     bool fps30Seen = false;      // saved since the phones' default cap went from 25 to 30
-    [[maybe_unused]] bool androidFxSeen = false;  // saved since the phones' relief and effects went off by default
+    [[maybe_unused]] bool mobileFxSeen = false;  // saved since the phones' relief and effects went off by default
     bool fpslimitInCfg = false;  // did the file pin an fps cap? if not, a lower default on Android
     // Конфиг собирается СЛИЯНИЕМ, по-ключу (S. 2026-09-10: "брать из контента, если НЕТ определения
     // в settings/game.cfg"). БАЗА — game.cfg, упакованный в контент (VFS data/game.cfg: внутри пака-zip
@@ -1301,7 +1301,7 @@ void Application::loadConfig() {
             }
             else if (key == "fpslimit") { fpsLimit_ = std::clamp(static_cast<int>(v), 0, 240); fpslimitInCfg = true; }
             else if (key == "fps30") fps30Seen = true;
-            else if (key == "androidfx") androidFxSeen = true;
+            else if (key == "mobilefx") mobileFxSeen = true;
             else if (key == "worldfilter") worldFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "objfilter") objFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "gamemode") { gameMode_ = std::clamp(static_cast<int>(v), 0, 2); gamemodeInCfg = true; }
@@ -1457,17 +1457,21 @@ void Application::loadConfig() {
         fpsLimit_ = 30;
         log::info("video: Android default fps cap {}", fpsLimit_);
     }
+#endif
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
     // The relief and every ambient effect off on a phone (S. 29.12: «на андроиде нормали и все спецэффекты нужно
-    // выключить»). An older file has them saved as on, by default and not by choice: off once there too; switched on
-    // again in Settings they stay on (the file then has the androidfx key).
-    if (!androidFxSeen) {
+    // выключить», iOS the same). An older file has them saved as on, by default and not by choice: off once there
+    // too; switched on again in Settings they stay on (the file then has the mobilefx key).
+    if (!mobileFxSeen) {
         normalsMode_ = 0.0f;
         surfDepth_ = surfGloss_ = carvedWalls_ = rockyCliffs_ = 0;
+        hdr_ = false;
+        bloom_ = ao_ = godrayMode_ = 0;
         waterReflect_ = waterRipples_ = fxWaterTrail_ = 0;
         grassEnabled_ = 0;
         fxWeather_ = fxFireflies_ = fxSmoke_ = fxSparkle_ = fxButterflies_ = fxMotes_ = 0;
         footprints_ = false;
-        log::info("video: Android -> normals, water effects, grass, ambient effects and footprints off");
+        log::info("video: a phone / tablet -> normals, glow, water effects, grass, ambient effects and footprints off");
     }
 #endif
     // Switch under L4T and other ARM64 Linux boards (S. 2026-11-19): 4 slow cores and ~4 GB of memory
@@ -1651,8 +1655,8 @@ void Application::saveConfig() const {
         << "latency " << frameLatency_ << "\n"
         << "fpslimit " << fpsLimit_ << "\n"
         << "fps30 1\n"
-#if defined(__ANDROID__)
-        << "androidfx 1\n"
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+        << "mobilefx 1\n"
 #endif
         << "worldfilter " << worldFilter_ << "\n"
         << "objfilter " << objFilter_ << "\n"

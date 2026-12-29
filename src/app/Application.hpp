@@ -603,6 +603,7 @@ private:
     float uiScale_ = 1.0f;                       // in-game UI magnification (#134)
     bool uiScaleAuto_ = true;                     // derive uiScale from screen height (S.: default Auto)
     bool gamepadMode_ = false;                   // pad-driven control mode active (#102/#115)
+    bool keyboardTapped_ = false;                // the focused field was tapped: the OS keyboard is up in gamepad mode too
     bool padInvertLX_ = false, padInvertLY_ = false;  // stick-axis inversion (GamePad Setup, #102/#115)
     bool padInvertRX_ = false, padInvertRY_ = false;
     bool mouseInvertX_ = false, mouseInvertY_ = false, mouseLockY_ = false;

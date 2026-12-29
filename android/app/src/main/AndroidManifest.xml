@@ -31,6 +31,7 @@
             android:label="BornRok"
             android:screenOrientation="sensorLandscape"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|navigation"
+            android:windowSoftInputMode="adjustPan"
             android:preferMinimalPostProcessing="true"
             android:exported="true">
             <intent-filter>

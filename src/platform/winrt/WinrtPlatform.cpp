@@ -412,8 +412,10 @@ void Window::setFullscreen(bool /*on*/, int /*refreshHz*/) { /* UWP apps are alw
 std::vector<int> Window::refreshRates() const { return {}; }
 int Window::askChoice(const char*, const char*, const std::vector<std::string>&, int) { return -1; }
 
-void Window::setTextInput(bool on) {
-    if (on == textInputOn_) return;
+bool Window::screenKeyboard() const { return false; }
+
+void Window::setTextInput(bool on, const TextArea& /*area*/, bool tapped) {
+    if (on == textInputOn_ && !(on && tapped)) return;  // a tap brings back a pane the player has closed
     textInputOn_ = on;
     try {
         auto pane = Windows::UI::ViewManagement::InputPane::GetForCurrentView();

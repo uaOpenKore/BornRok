@@ -663,19 +663,21 @@ int Application::run(const AppConfig& cfg) {
         upscale::load().minimized.store(input_.minimized, std::memory_order_relaxed);  // ... unless minimized
         const auto tDone = std::chrono::steady_clock::now();
 
-        // Native OS keyboard on touch devices (#102): raise it only while a text field is focused
-        // (any focused TextField::update set the flag this frame). Desktop keeps text input always on,
-        // so we only drive it in touch mode -- no behaviour change for keyboard+mouse.
-        const bool wantKbd = ui::text_input_wanted();
-        ui::text_input_wanted() = false;  // reset for next frame
-#if defined(__ANDROID__)
-        // Android has no physical keyboard: raise the soft keyboard whenever a text field is focused,
-        // regardless of game mode. Gating on gameMode_==1 left the login/password fields with no way to
-        // summon it in Standard mode. (S.: "в поле ввода не вызывается клавиатура".)
-        platform_.window().setTextInput(wantKbd);
-#else
-        if (gameMode_ == 1) platform_.window().setTextInput(wantKbd);
-#endif
+        // The OS's on-screen keyboard (#102): up while a text field is focused (a focused TextField's update / draw
+        // filled this in during the frame). On a phone, a tablet and the Steam Deck in any game mode, elsewhere only
+        // in touch mode: a desktop keeps its text input always on. The gamepad's own keyboard types by itself, the
+        // OS one joins it only when the player touches the field.
+        {
+            ui::TextInputWanted& t = ui::text_input_wanted();
+            keyboardTapped_ = t.wanted && (t.tapped || keyboardTapped_);
+            const bool want = t.wanted && (!ui::osk().active || keyboardTapped_);
+            const float k = uiScale();
+            const Window::TextArea area{static_cast<int>(t.x * k), static_cast<int>(t.y * k), static_cast<int>(t.w * k),
+                                        static_cast<int>(t.h * k)};
+            Window& w = platform_.window();
+            if (w.screenKeyboard() || gameMode_ == 1) w.setTextInput(want, area, t.tapped);
+            t = {};
+        }
 
         if (scenes_.empty() || quitRequested_) break;
 

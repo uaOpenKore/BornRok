@@ -332,15 +332,22 @@ void oskInput(InputState& in) {
     }
 }
 
+namespace {
+constexpr float kOskKeyH = 30.0f, kOskGap = 4.0f, kOskPad = 8.0f, kOskMargin = 12.0f;
+constexpr float kOskBoardH = 5 * kOskKeyH + 4 * kOskGap + kOskPad * 2.0f + 18.0f;  // +header strip
+}  // namespace
+
+float oskHeight() { return kOskBoardH + kOskMargin; }
+
 void oskRender(SpriteBatch& sb, const Font& font, float screenW, float screenH) {
     Osk& k = osk();
     // Render bottom-centre. Fixed metrics so the layout is stable across resolutions.
-    const float kw = 34.0f, kh = 30.0f, gap = 4.0f, pad = 8.0f;
+    const float kw = 34.0f, kh = kOskKeyH, gap = kOskGap, pad = kOskPad;
     const float gridW = 11 * kw + 10 * gap;
     const float boardW = gridW + pad * 2.0f;
-    const float boardH = 5 * kh + 4 * gap + pad * 2.0f + 18.0f;  // +header strip
+    const float boardH = kOskBoardH;
     const float bx = (screenW - boardW) * 0.5f;
-    const float by = screenH - boardH - 12.0f;
+    const float by = screenH - oskHeight();
     panel(sb, bx, by, boardW, boardH, rgba(18, 20, 28, 240));
     border(sb, bx, by, boardW, boardH, rgba(120, 128, 150, 220));
     font.draw(sb, bx + pad, by + 4.0f, 1.0f, rgba(180, 186, 205, 255),
@@ -414,12 +421,17 @@ bool imageButton(SpriteBatch& sb, const InputState& in, float x, float y, const 
     return clicked;
 }
 
-bool& text_input_wanted() {
-    static bool v = false;
+TextInputWanted& text_input_wanted() {
+    static TextInputWanted v;
     return v;
 }
 
 namespace {
+void placeTextInput(float x, float y, float w, float h) {
+    TextInputWanted& t = text_input_wanted();
+    t.x = x; t.y = y; t.w = w; t.h = h;
+}
+
 // x of the caret at byte offset c of the shown text, from its left end: bidi-aware for right-to-left text.
 float caretOffsetX(const Font& font, const std::string& shown, usize c, float scale) {
     if (!bidi::hasRtl(shown)) return font.width(shown.substr(0, c), scale);
@@ -429,7 +441,7 @@ float caretOffsetX(const Font& font, const std::string& shown, usize c, float sc
 
 bool TextField::update(const InputState& in, bool focused) {
     if (!focused) return false;
-    text_input_wanted() = true;  // a field is being edited -> raise the OS keyboard on touch devices
+    text_input_wanted().wanted = true;  // a field is being edited -> raise the OS keyboard on touch devices
     if (caret > value.size()) caret = value.size();
     if (allSelected) {
         const bool typed = std::any_of(in.text.begin(), in.text.end(),
@@ -448,6 +460,7 @@ bool TextField::update(const InputState& in, bool focused) {
         const float mx = static_cast<float>(in.mouseX), my = static_cast<float>(in.mouseY);
         if (mx >= hitX - 6.0f && mx < hitX + hitW && my >= hitY && my < hitY + hitH) {
             allSelected = false;  // a click on the text places the caret
+            text_input_wanted().tapped = true;
             const std::string shown = password ? std::string(value.size(), '*') : value;
             caret = caretNearestX(shown, mx - hitX + hitSkip,
                                   [&](usize i) { return caretOffsetX(*hitFont, shown, i, hitScale); });
@@ -554,6 +567,7 @@ void TextField::draw(SpriteBatch& sb, const Font& font, float x, float y, float 
     }
     const std::string seen = shown.substr(from, to - from);
     hitFont = &font; hitX = x + pad; hitSkip = skip; hitY = y; hitW = w - pad; hitH = h; hitScale = scale;
+    if (focused) placeTextInput(x, y, w, h);
     if (value.empty() && !placeholder.empty()) {
         font.draw(sb, x + pad, ty, scale, color::kWinTextDim, placeholder);
     } else {
@@ -579,6 +593,7 @@ void TextField::drawInField(SpriteBatch& sb, const Font& font, float x, float y,
     const std::string shown = password ? std::string(value.size(), '*') : value;
     // The box is drawn by the caller, its width unknown here: the text plus a margin takes clicks.
     hitFont = &font; hitX = x; hitSkip = 0; hitY = y; hitW = font.width(shown, scale) + 40.0f; hitH = h; hitScale = scale;
+    if (focused) placeTextInput(x, y, hitW, h);
     if (focused && allSelected && !shown.empty())  // selection highlight behind the text
         sb.draw(x - 1.0f, ty - 2.0f, font.width(shown, scale) + 2.0f, 8.0f * scale + 4.0f, rgba(0x67, 0x8B, 0xD4, 110));
     font.draw(sb, x, ty, scale, textColor, shown);

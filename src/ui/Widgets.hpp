@@ -204,10 +204,16 @@ struct TextField {
     mutable float hitSkip = 0;  // how far the text is scrolled to the left (px)
 };
 
-// Set true by any focused TextField's update() each frame; Application polls + resets it to raise or
-// hide the native OS keyboard on touch devices (Window::setTextInput). Harmless on desktop, where
-// text input is always on. (#102 native-keyboard refinement.)
-bool& text_input_wanted();
+// Filled by the focused TextField each frame, read and reset by Application at the end of the frame: the OS's
+// on-screen keyboard is raised for it (Window::setTextInput). (#102 native-keyboard refinement.)
+struct TextInputWanted {
+    bool wanted = false;                   // a field is being edited
+    bool tapped = false;                   // ... and was clicked / touched in this frame
+    float x = 0, y = 0, w = 0, h = 0;      // where it is, in UI units: must stay above the keyboard
+};
+TextInputWanted& text_input_wanted();
+// The height the gamepad's own keyboard takes at the bottom of the screen (oskRender).
+float oskHeight();
 
 } // namespace ui
 } // namespace uaro

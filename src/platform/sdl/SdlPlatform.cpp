@@ -6,6 +6,10 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>  // SDL_SetMainReady (declared here, not in SDL.h)
 
+#if defined(__ANDROID__)
+#include <jni.h>
+#endif
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -193,6 +197,23 @@ void setWindowIcon(SDL_Window* win) {
 // ---------------------------------------------------------------------------
 // Window
 // ---------------------------------------------------------------------------
+namespace {
+#if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+constexpr bool kMobile = true;
+#else
+constexpr bool kMobile = false;
+#endif
+
+bool steamDeck() {
+#if defined(__linux__) && !defined(__ANDROID__)
+    static const bool deck = SDL_GetHintBoolean("SteamDeck", false);  // the variable Steam sets on the Deck
+    return deck;
+#else
+    return false;
+#endif
+}
+}  // namespace
+
 Window::~Window() { close(); }
 
 bool Window::open(const WindowConfig& cfg) {
@@ -209,21 +230,72 @@ bool Window::open(const WindowConfig& cfg) {
     setWindowIcon(win);  // Windows takes it from the exe's resources
 #endif
     sysinfo::logWindow(win);
-#if !defined(__ANDROID__)
-    // Desktop: text input is always on (text events flow; hotkeys use keydown). On Android we leave it
-    // OFF and let the focused text field raise the OS keyboard (Application drives setTextInput).
-    SDL_StartTextInput(win);
-    textInputOn_ = true;
-#endif
+    // Desktop: text input is always on (text events flow; hotkeys use keydown). On a phone / tablet it stays off
+    // until a focused text field raises the OS keyboard (Application drives setTextInput).
+    if (steamDeck()) {
+        SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");  // else SDL opens Steam's keyboard once, right here
+        SDL_StartTextInput(win);
+    } else if (!kMobile) {
+        SDL_StartTextInput(win);
+        textInputOn_ = true;
+    }
     return true;
 }
 
-void Window::setTextInput(bool on) {
-    if (!handle_ || on == textInputOn_) return;  // no-op if unchanged (don't re-trigger the keyboard)
+bool Window::screenKeyboard() const { return kMobile || steamDeck(); }
+
+void Window::setTextInput(bool on, const TextArea& area, bool tapped) {
+    if (!handle_) return;
+    const bool turned = on != textInputOn_;
+    const bool moved = on && !turned && area != textArea_;  // another field, or its window moved
+    if (!turned && !moved && !(on && tapped)) return;
     SDL_Window* win = static_cast<SDL_Window*>(handle_);
-    if (on) SDL_StartTextInput(win);
-    else SDL_StopTextInput(win);
     textInputOn_ = on;
+    if (!on) {
+        if (steamDeck()) SDL_OpenURL("steam://close/keyboard");
+        else SDL_StopTextInput(win);
+        return;
+    }
+    textArea_ = area;
+    int ww = 0, wh = 0, pw = 0, ph = 0;
+    SDL_GetWindowSize(win, &ww, &wh);
+    SDL_GetWindowSizeInPixels(win, &pw, &ph);
+    const float sx = pw > 0 ? static_cast<float>(ww) / static_cast<float>(pw) : 1.0f;
+    const float sy = ph > 0 ? static_cast<float>(wh) / static_cast<float>(ph) : 1.0f;
+    const SDL_Rect r{static_cast<int>(static_cast<float>(area.x) * sx), static_cast<int>(static_cast<float>(area.y) * sy),
+                     static_cast<int>(static_cast<float>(area.w) * sx), static_cast<int>(static_cast<float>(area.h) * sy)};
+    SDL_SetTextInputArea(win, &r, 0);
+    if (steamDeck()) {
+        // Steam does not tell when the player closes its keyboard, so SDL would think it is still there: ask Steam.
+        if (turned || tapped) {
+            const std::string url = "steam://open/keyboard?XPosition=" + std::to_string(r.x) + "&YPosition=" +
+                                    std::to_string(r.y) + "&Width=" + std::to_string(r.w) + "&Height=" +
+                                    std::to_string(r.h) + "&Mode=0";
+            SDL_OpenURL(url.c_str());
+        }
+        return;
+    }
+    const bool shown = SDL_ScreenKeyboardShown(win);
+#if defined(__ANDROID__)
+    if (moved && !tapped && !shown) return;  // closed by the player: only a tap brings it back
+    SDL_StartTextInput(win);  // Back on Android stops SDL's text input itself
+    // SDL skips the call below when it takes the keyboard for shown, which can be wrong; it also is the only way to
+    // give Android the new place of the field. Asking for a keyboard that is up changes nothing on the screen.
+    JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (env && activity) {
+        jclass cls = env->GetObjectClass(activity);
+        const jmethodID show = env->GetStaticMethodID(cls, "showTextInput", "(IIIII)Z");
+        constexpr jint kTypeText = 1;  // InputType.TYPE_CLASS_TEXT, what SDL asks for
+        if (show) env->CallStaticBooleanMethod(cls, show, kTypeText, r.x, r.y, r.w, r.h);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(cls);
+        env->DeleteLocalRef(activity);
+    }
+#else
+    if (tapped && !turned && !shown) SDL_StopTextInput(win);  // closed by the player: start over
+    if (turned || tapped) SDL_StartTextInput(win);
+#endif
 }
 
 void Window::close() {

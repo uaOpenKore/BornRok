@@ -161,6 +161,8 @@ LoginScene::Layout LoginScene::layout(Application& app) const {
 
     L.lx = L.cx - L.winW * 0.5f;
     L.ly = L.H * 0.5f - L.winH * 0.5f;
+    if (app.gamepadMode() && uiState_ == UiState::Login)  // clear of the gamepad's keyboard, its status line too
+        L.ly = std::max(8.0f, std::min(L.ly, L.H - ui::oskHeight() - L.winH - 28.0f));
     L.idX = L.lx + lv::kFieldX; L.idY = L.ly + lv::kIdY; L.idW = lv::kFieldW; L.idH = lv::kFieldH;
     L.pwX = L.idX; L.pwY = L.ly + lv::kPassY; L.pwW = lv::kFieldW; L.pwH = lv::kFieldH;
     L.loginBtnX = L.cx - lv::kBtnGap * 0.5f - L.btnW; L.loginBtnY = L.ly + lv::kBtnY;
@@ -359,8 +361,10 @@ void LoginScene::update(Application& app, double dt) {
         if (in.mousePressed) {
             // Clicking a field focuses it AND drops the caret at the END of the existing text
             // (RO behaviour: click the pre-filled login -> caret after the name, not at the start). (S.)
-            if (in.hit(L.idX, L.idY, L.idW, L.idH)) { focus_ = 0; user_.caret = user_.value.size(); }
-            else if (in.hit(L.pwX, L.pwY, L.pwW, L.pwH)) { focus_ = 1; pass_.caret = pass_.value.size(); }
+            bool tap = false;
+            if (in.hit(L.idX, L.idY, L.idW, L.idH)) { focus_ = 0; user_.caret = user_.value.size(); tap = true; }
+            else if (in.hit(L.pwX, L.pwY, L.pwW, L.pwH)) { focus_ = 1; pass_.caret = pass_.value.size(); tap = true; }
+            if (tap) ui::text_input_wanted().tapped = true;  // the whole field brings the OS keyboard back (S. 29.12)
             if (in.hit(L.backBtnX, L.backBtnY, L.btnW, L.btnH)) {
                 conn_.disconnect();
                 uiState_ = UiState::Service;
@@ -435,6 +439,10 @@ void LoginScene::renderWindows(Application& app, const Layout& L) {
     loginview::login(sb, font, in, L.lx, L.ly, user_, pass_, focus_, time_,
                      activeServer_ < names.size() ? names[activeServer_] : tr("login.login"), "ID", tr("login.pass"),
                      tr("login.login"), tr("menu.back"));
+    {  // both fields stay above the OS keyboard, so that either can be read and tapped
+        ui::TextInputWanted& t = ui::text_input_wanted();
+        t.x = L.idX; t.y = L.idY; t.w = L.idW; t.h = L.pwY + L.pwH - L.idY;
+    }
     if (!status_.empty()) {
         const u32 col = (phase_ == Phase::Failed) ? ui::rgba(180, 30, 30, 255) : ui::color::kWinText;
         font.draw(sb, L.lx, L.statusY, 1.0f, col, status_);

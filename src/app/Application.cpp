@@ -1215,7 +1215,7 @@ void Application::applyLowSpecPrefetchDefault() {
 void Application::loadConfig() {
     bool langInCfg = false;      // did the file pin a language? if not, auto-detect from the OS locale
     bool gamemodeInCfg = false;  // did the file pin a control mode? if not, auto-pick (touch on Android)
-    [[maybe_unused]] bool mobilePerfSeen = false;  // saved since Android's defaults are 25 fps and Performance
+    [[maybe_unused]] int mobilePerfSeen = 0;  // saved since Android's defaults are 25 fps and Performance
     [[maybe_unused]] bool mobileFxSeen = false;  // saved since the phones' relief and effects went off by default
     bool fpslimitInCfg = false;  // did the file pin an fps cap? if not, a lower default on Android
     // Конфиг собирается СЛИЯНИЕМ, по-ключу (S. 2026-09-10: "брать из контента, если НЕТ определения
@@ -1304,7 +1304,7 @@ void Application::loadConfig() {
                 render_.setFrameLatency(frameLatency_);
             }
             else if (key == "fpslimit") { fpsLimit_ = std::clamp(static_cast<int>(v), 0, 240); fpslimitInCfg = true; }
-            else if (key == "mobileperf") mobilePerfSeen = true;
+            else if (key == "mobileperf") mobilePerfSeen = static_cast<int>(v);
             else if (key == "mobilefx") mobileFxSeen = true;
             else if (key == "worldfilter") worldFilter_ = std::clamp(static_cast<int>(v), 0, 2);
             else if (key == "objfilter") objFilter_ = std::clamp(static_cast<int>(v), 0, 2);
@@ -1452,9 +1452,10 @@ void Application::loadConfig() {
     // ~40 ms a frame at 2025x979); the UI stays at the screen's size. An older file has the old defaults, 30 fps and a
     // scale that was not applied: both go over once, another fps cap picked by the player stays, and so does whatever
     // is picked from now on (the file then has the mobileperf key).
-    if (!mobilePerfSeen) {
+    // 1 = saved by 0.0.1018-1019, where the scale always fell back to Off: once more, the scale only.
+    if (mobilePerfSeen < 2) {
         fsr_ = 0.5f;
-        if (!fpslimitInCfg || fpsLimit_ == 30) fpsLimit_ = 25;
+        if (!fpslimitInCfg || (mobilePerfSeen == 0 && fpsLimit_ == 30)) fpsLimit_ = 25;
         log::info("video: Android defaults -> render scale {}, fps cap {}", fsr_, fpsLimit_);
     }
 #endif
@@ -1655,7 +1656,7 @@ void Application::saveConfig() const {
         << "latency " << frameLatency_ << "\n"
         << "fpslimit " << fpsLimit_ << "\n"
 #if defined(__ANDROID__)
-        << "mobileperf 1\n"
+        << "mobileperf 2\n"
 #endif
 #if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
         << "mobilefx 1\n"

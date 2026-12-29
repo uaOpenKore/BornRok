@@ -533,7 +533,8 @@ void RenderDevice::createFsrTargets() {
     if (kPlainUpscale) {  // a phone: ask first, and its GPU needs no EASU target
         bgfx::Attachment at[2];
         at[0].init(c0);
-        at[1].init(d0);
+        // no flags: init's default (mips on resolve) makes bgfx refuse any depth attachment, and the scale stayed off
+        at[1].init(d0, bgfx::Access::Write, 0, 1, 0, 0);
         if (!bgfx::isFrameBufferValid(2, at)) {
             log::warn("render: the GPU takes no {}x{} scene target -> render scale off", sceneW_, sceneH_);
             bgfx::destroy(c0);

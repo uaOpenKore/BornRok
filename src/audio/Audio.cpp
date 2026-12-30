@@ -247,6 +247,12 @@ struct Audio::Impl {
 
 #if defined(CLIENT_WITH_AUDIO)
     SDL_AudioDeviceID dev = 0;     // one logical playback device; SDL mixes every stream bound to it
+    // No device at the start (S. 30.12, from uaRO-HD): what was asked for meanwhile, played when one is plugged in.
+    const Vfs* wantVfs = nullptr;
+    std::string wantBgm;
+    std::vector<AmbientSound> wantAmbients;
+    double nextTry = 0.0;
+    bool openDevice();
     SDL_AudioSpec devSpec{};       // the device's actual format (stream dst spec)
 
     std::unordered_map<std::string, Pcm> sfxCache;  // name -> decoded SFX (cache misses too)
@@ -661,32 +667,51 @@ void Audio::setBgmOn(bool) {}
 // ---- SDL3 core-audio backend ---------------------------------------------------------------
 bool Audio::init() {
     if (impl_->ready) return true;
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    if (!SDL_WasInit(SDL_INIT_AUDIO) && !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
         log::warn("audio: SDL_INIT_AUDIO failed: {}", SDL_GetError());
         return false;
     }
+    if (impl_->openDevice()) return true;
+    log::warn("audio: no playback device: {}; the sound starts when one is plugged in", SDL_GetError());
+    return false;  // the subsystem stays: update() watches for a device
+}
+
+bool Audio::Impl::openDevice() {
     // a device buffer of ~40 ms (S. 20.12, the sound jerked under load): room for the audio thread to be late a little
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "2048");
-    impl_->dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
-    if (impl_->dev == 0) {
-        log::warn("audio: SDL_OpenAudioDevice failed: {}", SDL_GetError());
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        return false;
-    }
+    dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+    if (dev == 0) return false;
     int period = 0;  // frames the device takes at a time
-    if (!SDL_GetAudioDeviceFormat(impl_->dev, &impl_->devSpec, &period)) {
+    if (!SDL_GetAudioDeviceFormat(dev, &devSpec, &period)) {
         // Fall back to a sane default the converter can target.
-        impl_->devSpec.format = SDL_AUDIO_F32;
-        impl_->devSpec.channels = 2;
-        impl_->devSpec.freq = 48000;
+        devSpec.format = SDL_AUDIO_F32;
+        devSpec.channels = 2;
+        devSpec.freq = 48000;
     }
-    impl_->ready = true;
-    log::info("audio: SDL3 ready ({} ch @ {} Hz, {} frames at a time)", impl_->devSpec.channels, impl_->devSpec.freq, period);
+    ready = true;
+    log::info("audio: SDL3 ready ({} ch @ {} Hz, {} frames at a time)", devSpec.channels, devSpec.freq, period);
     return true;
 }
 
 void Audio::update() {
-    if (!impl_->ready) return;
+    if (!impl_->ready) {
+        // SDL keeps its list of devices current by itself, so a look at it every 2 s costs nothing.
+        const double now = Impl::nowSec();
+        if (now < impl_->nextTry || !SDL_WasInit(SDL_INIT_AUDIO)) return;
+        impl_->nextTry = now + 2.0;
+        int n = 0;
+        SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&n);
+        SDL_free(ids);
+        if (!ids || n <= 0 || !impl_->openDevice()) return;
+        if (const Vfs* v = impl_->wantVfs) {
+            const std::string bgm = std::move(impl_->wantBgm);
+            const std::vector<AmbientSound> amb = std::move(impl_->wantAmbients);
+            if (!bgm.empty()) playBgm(*v, bgm);
+            if (!amb.empty()) setAmbients(*v, amb);
+        }
+        impl_->wantBgm.clear();
+        impl_->wantAmbients.clear();
+    }
     // Keep the looping BGM topped up so it never runs dry (works in every scene, incl. login).
     impl_->startPendingBgm();  // the loop itself is fed from the audio thread (feedLoop)
     std::erase_if(impl_->bgmAbandoned, [](std::future<BgmDecoded>& f) {
@@ -706,7 +731,11 @@ void Audio::clearSfxCache() {
 }
 
 void Audio::shutdown() {
-    if (!impl_ || !impl_->ready) return;
+    if (!impl_) return;
+    if (!impl_->ready) {
+        if (SDL_WasInit(SDL_INIT_AUDIO)) SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return;
+    }
     stopBgm();
     clearAmbients();
     for (SDL_AudioStream* s : impl_->voices) SDL_DestroyAudioStream(s);
@@ -786,7 +815,11 @@ BgmDecoded decodeBgm(const Vfs& vfs, const std::string& path) {
 }  // namespace
 
 void Audio::playBgm(const Vfs& vfs, const std::string& path) {
-    if (!impl_->ready) return;
+    if (!impl_->ready) {
+        impl_->wantVfs = &vfs;
+        impl_->wantBgm = path;
+        return;
+    }
     // Already playing (or decoding) this exact track? Keep it going (don't restart on a scene change that
     // shares the same BGM, e.g. login -> char-select both on new_zone01's theme).
     if (path == impl_->bgmPath && (impl_->bgmStream || impl_->bgmPending.valid())) return;
@@ -811,6 +844,7 @@ void Audio::Impl::startPendingBgm() {
 }
 
 void Audio::stopBgm() {
+    impl_->wantBgm.clear();
     if (!impl_->ready) return;
     if (impl_->bgmStream) {
         SDL_DestroyAudioStream(impl_->bgmStream);  // unbinds
@@ -822,6 +856,7 @@ void Audio::stopBgm() {
 }
 
 void Audio::clearAmbients() {
+    impl_->wantAmbients.clear();
     if (!impl_->ready) return;
     for (auto& a : impl_->ambients)
         if (a.stream) SDL_DestroyAudioStream(a.stream);
@@ -829,7 +864,11 @@ void Audio::clearAmbients() {
 }
 
 void Audio::setAmbients(const Vfs& vfs, const std::vector<AmbientSound>& list) {
-    if (!impl_->ready) return;
+    if (!impl_->ready) {
+        impl_->wantVfs = &vfs;
+        impl_->wantAmbients = list;
+        return;
+    }
     clearAmbients();
     for (const AmbientSound& s : list) {
         Impl::Amb a;

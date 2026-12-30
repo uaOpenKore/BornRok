@@ -10480,8 +10480,14 @@ void GameScene::pumpStream(Application& app) {
                         case net::SP_SP: playerSp_ = v; break;
                         case net::SP_MAXSP: playerMaxSp_ = v; break;
                         // The rest feed the status window (level/job/zeny/weight + live stats).
-                        case net::SP_BASELEVEL: baseLevel_ = v; break;
-                        case net::SP_JOBLEVEL: jobLevel_ = v; break;
+                        case net::SP_BASELEVEL:
+                            if (baseLevel_ > 0 && v > baseLevel_) lvlStat_ = true;
+                            baseLevel_ = v;
+                            break;
+                        case net::SP_JOBLEVEL:
+                            if (jobLevel_ > 0 && v > jobLevel_) lvlSkill_ = true;
+                            jobLevel_ = v;
+                            break;
                         case net::SP_BASEEXP:
                             if (huntOpen_)  // a drop below = a level-up: the rest of the old level + the new value
                                 huntExp_ += value >= baseExp_ ? static_cast<double>(value - baseExp_)
@@ -15851,6 +15857,33 @@ void GameScene::drawMinimap(Application& app) {
     }
 }
 
+// After a level: a gold button with the points to spend, beside Basic Info. A click opens the window, the right button
+// puts it away; it goes by itself once that window is open.
+void GameScene::drawLevelPoints(Application& app, float px, float py, float winW, float scrW) {
+    if (statusOpen_) lvlStat_ = false;
+    if (skillsOpen_) lvlSkill_ = false;
+    if (dead_ || menuOpen_ || dialogOpen_ || shopMode_ != ShopMode::None) return;
+    SpriteBatch& sb = app.sprites();
+    Font& font = app.font();
+    const InputState& in = app.input();
+    float y = py;
+    auto one = [&](bool& on, u16 points, const char* key, bool& window) {
+        if (!on || points == 0) return;
+        const std::string s = tr(key) + " +" + std::to_string(points);
+        const float w = font.width(s, 0.9f) + 16.0f, h = 20.0f;
+        const float x = px + winW + 4.0f + w <= scrW ? px + winW + 4.0f : std::max(0.0f, px - 4.0f - w);
+        if (ui::button(sb, font, in, x, y, w, h, "", 0.9f)) window = true, on = false;
+        const bool over = in.hit(x, y, w, h);
+        ui::style::roundedFill(sb, x, y, w, h, 4.0f, over ? ui::style::kGold2 : ui::style::kGold);
+        font.draw(sb, x + 8.0f, y + (h - 8.0f * 0.9f) * 0.5f, 0.9f, ui::style::kOnGold, s);
+        uiBlockRects_.push_back({x, y, w, h});
+        if (over && in.rightDown) on = false;
+        y += h + 4.0f;
+    };
+    one(lvlStat_, cstat_.statusPoint, "win.stats", statusOpen_);
+    one(lvlSkill_, skillPoint_, "win.skill", skillsOpen_);
+}
+
 void GameScene::drawBasicInfo(Application& app) {
     // Top-left character panel, like roBrowser's BasicInfo. Alt+V cycles three states: full
     // (name/job/HP/SP/EXP/weight/zeny), short (one compact line) and collapsed (a name bar).
@@ -15874,6 +15907,7 @@ void GameScene::drawBasicInfo(Application& app) {
         dragGrabX_ = static_cast<float>(app.input().mouseX) - px;
         dragGrabY_ = static_cast<float>(app.input().mouseY) - py;
     }
+    drawLevelPoints(app, px, py, winW, scrW);
     const std::string name = app.session().charName;
     const std::string job = net::jobName(app.session().charClass);
 

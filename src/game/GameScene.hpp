@@ -1516,6 +1516,9 @@ private:
     i32 baseLevel_ = 0, jobLevel_ = 0;  // from ZC_PAR_CHANGE SP_BASELEVEL / SP_JOBLEVEL
     u32 baseExp_ = 0, jobExp_ = 0;        // current base/job EXP (ZC_PAR_CHANGE) -> BasicInfo bars
     u32 nextBaseExp_ = 0, nextJobExp_ = 0;  // EXP needed for the next base/job level
+    // A level gained in this session: gold buttons beside the panel until the points are looked at (S. 30.12, uaRO-HD)
+    bool lvlStat_ = false, lvlSkill_ = false;
+    void drawLevelPoints(Application& app, float px, float py, float winW, float scrW);
     int basicInfoState_ = 2;              // BasicInfo panel: 0 collapsed, 1 short, 2 full (Alt+V)
     i32 weight_ = 0, maxWeight_ = 0;    // current / max carry weight (×10 from the server)
     u32 zeny_ = 0;                       // money

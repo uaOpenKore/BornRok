@@ -639,7 +639,18 @@ public:
             // Volumetric light (#117): Off / Glow (soft light halos) / Rays (halos + light shafts from
             // the sun and each local light). Shafts are post-only (best with HDR/render-scale off);
             // Glow's halos work in any mode. Cycles on click. setGodrayMode persists.
-            const float gry = fy + 34.0f;
+            float scaleEnd = fy;
+            if (Application::kSceneLook) {  // smaller by itself when the card can't keep up (S. 30.12): on = what is drawn now
+                const float asy = fy + 34.0f;
+                rowLabel(font, sb, cx, asy, 1.1f, ui::color::kWinText, tr("set.auto_scale"));
+                std::string al = tr("set.off");
+                if (app.autoScale())
+                    al = app.scaleNow() < f - 0.01f ? std::to_string(static_cast<int>(app.scaleNow() * 100.0f + 0.5f)) + "%" : tr("set.on");
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, asy - 4.0f, 90.0f, 26.0f, al, 1.2f))
+                    app.setAutoScale(!app.autoScale());
+                scaleEnd = asy;
+            }
+            const float gry = scaleEnd + 34.0f;
             const int gm = app.godrayMode();
             const std::string gml = gm == 2 ? tr("set.rays") : gm == 1 ? tr("set.glow") : tr("set.off");
             rowLabel(font, sb, cx, gry, 1.1f, ui::color::kWinText, tr("set.volum_light"));
@@ -1349,7 +1360,7 @@ private:
                               "set.grass_flowers"})
             e.push_back({2, tr(k), enText(k)});
         if (Application::kSceneLook)
-            for (const char* k : {"set.sun_shadows", "set.wall_lamps", "set.sun_edge", "set.far_haze", "set.far_blur"})
+            for (const char* k : {"set.auto_scale", "set.sun_shadows", "set.wall_lamps", "set.sun_edge", "set.far_haze", "set.far_blur"})
                 e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "LOD"});
         for (const char* k : {"set.weather_fx", "set.fireflies", "set.smoke", "set.sparkle", "set.butterflies",

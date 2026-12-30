@@ -114,7 +114,7 @@ public:
     //   scale  < 1.0  -> FSR1 upscale: render cheap, EASU+RCAS upscale to native (performance)
     //   scale  > 1.0  -> SSAA supersample: render at e.g. 2x, bilinear-downsample to native ("top
     //                    quality", S.: "рендер в 2 раза выше разрешении и потом ловскейл на нативный")
-    void setFsr(float scale);
+    void setFsr(float scale, bool keepTarget = false);  // keepTarget: at 1 the scene still goes through its own target
     float fsr() const { return fsrScale_; }
     float renderToOutputScale() const { return 1.0f; }  // 3D-only scale: mouse/UI are never scaled
 
@@ -234,7 +234,7 @@ private:
     // dead but held window it gets an error, which bgfx takes.
     void holdWindow(void* nwh);
     bool upscaling() const { return fsrScale_ < 0.999f; }     // FSR1 (render below native)
-    bool supersampling() const { return fsrScale_ > 1.001f; }  // SSAA (render above native)
+    bool supersampling() const { return fsrScale_ > 1.001f || nativeScene_; }  // SSAA (render above native)
     // One bilinear blit takes the off-screen scene to the screen: averaging a supersampled one, and enlarging on a
     // phone, whose GPU has no time for EASU + RCAS over the whole screen (S. 29.12, Adreno 506).
 #if defined(__ANDROID__)
@@ -296,6 +296,7 @@ private:
     bool postReady_ = false;  // programs + fullscreen geometry loaded
     bool hdrOn_ = false;      // user toggle
     float fsrScale_ = 1.0f;   // 1 = off
+    bool nativeScene_ = false;  // at 1: still through the scene target, so that the look stays that of SSAA
     bgfx::FrameBufferHandle hdrFb_ = BGFX_INVALID_HANDLE;
     bgfx::FrameBufferHandle fsrFb_ = BGFX_INVALID_HANDLE;   // low-res scene target (RGBA8 + depth)
     bgfx::FrameBufferHandle easuFb_ = BGFX_INVALID_HANDLE;  // native EASU output (RGBA8)

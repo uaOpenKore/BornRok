@@ -624,6 +624,27 @@ int Application::run(const AppConfig& cfg) {
                 }
                 g_sunShadows = sunShadows_ < 0 ? gov.on : sunShadows_ != 0;
             }
+            if (kPcMacDefaults && !render_.isSoftwareRenderer() && !g_gpuTest.on) {  // the render scale by the load
+                static ScaleGovernor gov;
+                static std::string govMap;
+                static bool wasOn = false;
+                if (gov.chosen() != fsr_ || wasOn != autoScale_) gov.start(fsr_);
+                wasOn = autoScale_;
+                if (govMap != session_.mapName) {
+                    govMap = session_.mapName;
+                    gov.mapChanged();
+                }
+                if (autoScale_ && gpuAvg >= 0.0 && !input_.minimized && !session_.mapName.empty()) {
+                    const bool gone = g_nearDetail <= 0.0f && (!g_sunShadows || sunShadows_ >= 0);
+                    gov.step(static_cast<float>(gpuAvg / std::max(1000.0 / cap, 1000.0 / 60.0)), static_cast<float>(frameDt), gone,
+                             g_nearDetail >= 1.0f && g_neighborDetail >= 1.0f);
+                }
+                if (std::fabs(render_.fsr() - gov.scale) > 0.001f) {
+                    log::info("render: scale {} -> {} by the load (GPU {:.1f} ms a frame, chosen {})", render_.fsr(), gov.scale, gpuAvg, fsr_);
+                    render_.setFsr(gov.scale, fsr_ > 1.001f);
+                    gpuAvg = -1.0;  // the old size's
+                }
+            }
             render_.setSunShadows(g_sunShadows && !g_gpuTest.without(GpuTest::Shadows));
             render_.setFarLook(g_farHaze && !g_gpuTest.without(GpuTest::Far), g_farBlur && !g_gpuTest.without(GpuTest::Far));
             render_.setAnisotropy(g_anisotropic && !g_gpuTest.without(GpuTest::Aniso));
@@ -1329,6 +1350,7 @@ void Application::loadConfig() {
             else if (key == "bloom") bloom_ = (v != 0.0f) ? 1 : 0;  // soft glow (#bloom)
             else if (key == "ao") ao_ = (v != 0.0f) ? 1 : 0;        // ambient occlusion (#ao)
             else if (key == "carvedwalls") carvedWalls_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "autoscale") autoScale_ = v != 0.0f;
             else if (key == "sunshadows") sunShadows_ = v < 0.0f ? -1 : (v != 0.0f) ? 1 : 0;
             else if (key == "walllamps") wallLamps_ = (v != 0.0f) ? 1 : 0;
             else if (key == "sunrim") sunRim_ = (v != 0.0f) ? 1 : 0;
@@ -1692,6 +1714,7 @@ void Application::saveConfig() const {
     if (!langAsk_) out << "langask 0\n";
     if (normalsMode_ >= 0.0f) out << "normals " << normalsMode_ << "\n";  // -1 = auto (unsaved)
     if (carvedWalls_ >= 0) out << "carvedwalls " << carvedWalls_ << "\n";
+    if (autoScale_ != kPcMacDefaults) out << "autoscale " << (autoScale_ ? 1 : 0) << "\n";
     if (sunShadows_ >= 0) out << "sunshadows " << sunShadows_ << "\n";
     if (wallLamps_ >= 0) out << "walllamps " << wallLamps_ << "\n";
     if (sunRim_ >= 0) out << "sunrim " << sunRim_ << "\n";
@@ -1860,6 +1883,11 @@ void Application::setHdr(bool on) {
 void Application::setFsr(float scale) {
     render_.setFsr(scale);
     fsr_ = render_.fsr();  // reconcile (shaders may be missing -> stays 1.0)
+    saveConfig();
+}
+
+void Application::setAutoScale(bool on) {
+    autoScale_ = on;  // the loop does the rest
     saveConfig();
 }
 

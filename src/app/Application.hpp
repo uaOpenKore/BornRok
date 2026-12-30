@@ -213,6 +213,10 @@ public:
     void setTexMaxDim(int px);
     // FSR1 upscale factor (#111): 1.0 = off; <1 renders lower-res + EASU/RCAS upscales. Persisted.
     float fsr() const { return fsr_; }
+    // The 3D view smaller by itself on a card that can't hold the frame rate (S. 30.12, from uaRO-HD). PC / Mac.
+    bool autoScale() const { return autoScale_; }
+    void setAutoScale(bool on);
+    float scaleNow() const { return render_.fsr(); }  // what is drawn, `fsr()` or less
     void setFsr(float scale);
     // Per-category content source (Settings -> General -> Use content): where SFX/BGM/effects/
     // statuses/skills/mobs/NPC/chars load from — GRO.grf / UaRO archives, with the
@@ -543,6 +547,7 @@ private:
     float normalsMode_ = -1.0f;                  // Normals toggle; -1 = auto default
     int surfDepth_ = -1, surfGloss_ = -1;        // surface depth / gloss: 0 / 1, -1 = auto (on for a PC with a real GPU)
     int carvedWalls_ = -1;                       // Carved Walls: 0 / 1, -1 = auto (as surface depth)
+    bool autoScale_ = kPcMacDefaults;
     int sunShadows_ = -1;                        // the sun's live shadows: 0 / 1, -1 = auto (on until the GPU is busy)
     int wallLamps_ = -1, sunRim_ = -1;           // lamps on the houses, the figures' bright edge: 0 / 1, -1 = auto (as surface depth)
     int farHaze_ = 0, farBlur_ = 0;              // the haze and the soft background far off

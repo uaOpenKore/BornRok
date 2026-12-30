@@ -90,4 +90,61 @@ private:
     float settle_ = 0.0f, freeFor_ = 0.0f, busyFor_ = 0.0f, pause_ = 0.0f, wait_ = 60.0f;  // seconds
 };
 
+// The last step for a card that still can't hold the frame rate with the fine detail and the shadows gone (S. 30.12, from
+// uaRO-HD): the 3D view is drawn smaller, the interface stays sharp. It goes down from the player's own render scale by one
+// step at a time, never under half, and comes back when the larger picture would fit the frame.
+struct ScaleGovernor {
+    static constexpr float kSteps[] = {2.0f, 1.5f, 1.0f, 0.75f, 0.5f};
+    static constexpr float kBusy = 0.95f, kFits = 0.80f, kIdle = 0.72f, kBusyFor = 3.0f, kFitsFor = 5.0f, kIdleFor = 10.0f, kSettle = 8.0f;
+    float scale = 1.0f;  // drawn now
+
+    void start(float chosen) {
+        chosen_ = scale = chosen;
+        settle_ = 2.0f;
+        busyFor_ = fitsFor_ = idleFor_ = pause_ = 0.0f;
+        wait_ = 60.0f;
+    }
+    float chosen() const { return chosen_; }
+    void mapChanged() { settle_ = kSettle, busyFor_ = fitsFor_ = idleFor_ = 0.0f; }
+
+    // load as for DetailGovernor; detailGone: nothing cheaper is left to take away; detailFull: all of it is back
+    void step(float load, float dt, bool detailGone, bool detailFull) {
+        if (settle_ > 0.0f) {
+            settle_ -= dt;
+            return;
+        }
+        pause_ = std::max(0.0f, pause_ - dt);
+        busyFor_ = load > kBusy && detailGone ? busyFor_ + dt : 0.0f;
+        const float up = above();
+        const float ratio = up / scale;
+        fitsFor_ = scale < chosen_ && detailFull && load * ratio * ratio < kFits ? fitsFor_ + dt : 0.0f;
+        // An integrated card slows its clock and shows some 67 % under any scene: there a larger picture is only tried.
+        idleFor_ = scale < chosen_ && detailFull && load < kIdle ? idleFor_ + dt : 0.0f;
+        if (busyFor_ > kBusyFor && scale > kSteps[4]) {
+            for (const float s : kSteps)
+                if (s < scale - 0.01f) {
+                    scale = s;
+                    break;
+                }
+            pause_ = wait_;
+            wait_ = std::min(wait_ * 2.0f, 960.0f);
+            again();
+        } else if (pause_ <= 0.0f && (fitsFor_ > kFitsFor || idleFor_ > kIdleFor)) {
+            scale = up;
+            again();
+        }
+    }
+
+private:
+    float above() const {  // the next larger step, the player's own at most
+        float up = chosen_;
+        for (const float s : kSteps)
+            if (s > scale + 0.01f && s < up) up = s;
+        return up;
+    }
+    void again() { settle_ = 2.0f, busyFor_ = fitsFor_ = idleFor_ = 0.0f; }  // the GPU time of the new size first
+    float chosen_ = 1.0f;
+    float settle_ = 0.0f, busyFor_ = 0.0f, fitsFor_ = 0.0f, idleFor_ = 0.0f, pause_ = 0.0f, wait_ = 60.0f;  // seconds
+};
+
 }  // namespace uaro

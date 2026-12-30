@@ -105,3 +105,66 @@ TEST_CASE(sun_shadows_do_not_judge_a_map_that_loads) {
     run(g, 1.5f, 7.0f);
     CHECK(g.on);
 }
+
+namespace {
+// load follows the size, as on a card whose whole time goes to the picture
+void draw(uaro::ScaleGovernor& g, float loadAtOne, float seconds, bool gone = true, bool full = false) {
+    for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) g.step(loadAtOne * g.scale * g.scale, 1.0f / 60.0f, gone, full);
+}
+}  // namespace
+
+TEST_CASE(scale_goes_down_only_when_nothing_else_is_left) {
+    uaro::ScaleGovernor g;
+    g.start(1.0f);
+    draw(g, 1.5f, 30.0f, false);
+    CHECK(g.scale == 1.0f);
+    draw(g, 1.5f, 5.0f);
+    CHECK(g.scale == 0.75f);
+    draw(g, 1.5f, 60.0f);
+    CHECK(g.scale == 0.75f);  // 84 %: it holds
+}
+
+TEST_CASE(scale_steps_from_a_supersampled_picture_and_stops_at_half) {
+    uaro::ScaleGovernor g;
+    g.start(2.0f);
+    draw(g, 0.5f, 6.0f);
+    CHECK(g.scale == 1.5f);
+    draw(g, 0.5f, 6.0f);
+    CHECK(g.scale == 1.0f);
+    draw(g, 9.0f, 60.0f);
+    CHECK(g.scale == 0.5f);
+}
+
+TEST_CASE(scale_comes_back_to_the_players_own_and_no_further) {
+    uaro::ScaleGovernor g;
+    g.start(1.5f);
+    draw(g, 1.0f, 6.0f);
+    CHECK(g.scale == 1.0f);
+    draw(g, 0.2f, 40.0f, false, true);
+    CHECK(g.scale == 1.0f);  // not right away
+    draw(g, 0.2f, 60.0f, false, true);
+    CHECK(g.scale == 1.5f);
+    draw(g, 0.1f, 200.0f, false, true);
+    CHECK(g.scale == 1.5f);
+}
+
+TEST_CASE(scale_does_not_breathe) {
+    uaro::ScaleGovernor g;
+    g.start(1.0f);
+    int changes = 0;
+    float was = g.scale;
+    for (int i = 0; i < 1800 * 60; ++i) {  // half an hour, the card at 67 % when it is small and too slow when it is not
+        const bool small = g.scale < 1.0f;
+        g.step(small ? 0.67f : 1.2f, 1.0f / 60.0f, !small, small);
+        if (g.scale != was) ++changes, was = g.scale;
+    }
+    CHECK(changes <= 10);
+}
+
+TEST_CASE(scale_does_not_judge_a_map_that_loads) {
+    uaro::ScaleGovernor g;
+    g.start(1.0f);
+    g.mapChanged();
+    draw(g, 2.0f, 7.0f);
+    CHECK(g.scale == 1.0f);
+}

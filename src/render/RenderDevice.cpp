@@ -697,12 +697,14 @@ void RenderDevice::destroyFsrTargets() {
     fsrW_ = fsrH_ = 0;
 }
 
-void RenderDevice::setFsr(float scale) {
+void RenderDevice::setFsr(float scale, bool keepTarget) {
     // A phone: below native only, over a plain RGBA8 + depth target (the other post passes stay off there)
     scale = std::clamp(scale, 0.5f, kPlainUpscale ? 1.0f : 2.0f);
-    if (scale == fsrScale_) return;
+    const bool native = keepTarget && !kPlainUpscale && std::fabs(scale - 1.0f) <= 0.001f;
+    if (scale == fsrScale_ && native == nativeScene_) return;
     const bool wasActive = fsrActive();
     fsrScale_ = scale;
+    nativeScene_ = native;
     recomputeRenderSize();
     const bool wantScale = upscaling() || supersampling();
     if (wantScale) {
@@ -714,6 +716,7 @@ void RenderDevice::setFsr(float scale) {
         if (!postReady_ || !haveShaders) {
             log::warn("render: render-scale requested but its shaders are unavailable, staying off");
             fsrScale_ = 1.0f;
+            nativeScene_ = false;
             recomputeRenderSize();
             return;
         }

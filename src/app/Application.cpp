@@ -1362,7 +1362,8 @@ void Application::loadConfig() {
             else if (key == "surfgloss") surfGloss_ = (v != 0.0f) ? 1 : 0;
             else if (key == "normals")  // Normals toggle: 0 off, 1/1.5/2 relief scale (#107+)
                 normalsMode_ = v < 0.5f ? 0.0f : (v < 1.25f ? 1.0f : (v < 1.75f ? 1.5f : 2.0f));
-            else if (key == "waterreflect")  // water reflections: 0 off / 1 light / 2 ssr / 3 planar (#water)
+            // a new chain: MSVC allows 128 nested blocks (C1061), and each "else if" is one; keys do not repeat
+            if (key == "waterreflect")  // water reflections: 0 off / 1 light / 2 ssr / 3 planar (#water)
                 waterReflect_ = std::clamp(static_cast<int>(v + 0.5f), 0, 3);
             else if (key == "grass") grassEnabled_ = (v != 0.0f) ? 1 : 0;  // ground grass on/off (#grass)
             else if (key == "chardye") charDye_ = (v != 0.0f) ? 1 : 0;  // character dyes on/off
@@ -1407,7 +1408,8 @@ void Application::loadConfig() {
             else if (key == "padinvly") padInvertLY_ = (v != 0.0f);
             else if (key == "padinvrx") padInvertRX_ = (v != 0.0f);
             else if (key == "padinvry") padInvertRY_ = (v != 0.0f);
-            else if (key == "mouseinvx") mouseInvertX_ = (v != 0.0f);
+            // a new chain: MSVC allows 128 nested blocks (C1061), and each "else if" is one; keys do not repeat
+            if (key == "mouseinvx") mouseInvertX_ = (v != 0.0f);
             else if (key == "mousesmooth") mouseSmooth_ = (v != 0.0f);  // RMB camera-orbit options (ESC>General)
             else if (key == "quickspell") quickSpell_ = (v != 0.0f);    // RMB casts F9 (/q1)
             else if (key == "quickspell2") quickSpell2_ = (v != 0.0f);  // wheel casts F7/F8 (/q2)
@@ -1441,7 +1443,8 @@ void Application::loadConfig() {
             else if (key == "maxvram") maxVramPct_ = v <= 27.0f ? 20 : v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
             else if (key == "nextafterkill") nextAfterKill_ = (v != 0.0f);
             else if (key == "tabmvpfirst") tabMvpFirst_ = (v != 0.0f);
-            else if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);
+            // a new chain: MSVC allows 128 nested blocks (C1061), and each "else if" is one; keys do not repeat
+            if (key == "dmgnomiss") dmgNoMiss_ = (v != 0.0f);
             else if (key == "dmgalpha") dmgAlpha_ = std::clamp(static_cast<int>(v + 0.5f), 30, 100);
             else if (key == "dmgmotion") dmgMotion_ = std::clamp(static_cast<int>(v + 0.5f), 0, 3);
             else if (key == "dmgstyle") dmgStyle_ = std::clamp(static_cast<int>(v + 0.5f), 0, 2);  // damage numbers

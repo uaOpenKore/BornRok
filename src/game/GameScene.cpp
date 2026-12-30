@@ -4497,7 +4497,7 @@ void GameScene::drawTouchModePanel(Application& app) {
         ui::panel(sb, x, y, bw, bh, active ? ui::rgba(150, 220, 150, 235) : ui::rgba(150, 150, 150, 205));
         ui::border(sb, x, y, bw, bh, ui::rgba(60, 60, 70, 255));
         const std::string lbl = tr(md.key);
-        font.draw(sb, x + (bw - font.width(lbl, 1.1f)) * 0.5f, y + 7.0f, 1.1f, ui::rgba(20, 20, 30, 255), lbl);
+        font.draw(sb, x + (bw - font.width(lbl, 1.1f)) * 0.5f, y + 7.0f, 1.1f, ui::rgba(0, 0, 0, 255), lbl);
         if (in.mousePressed && in.hit(x, y, bw, bh)) {
             touchMode_ = md.m;
             if (md.m == TouchMode::Camera) app.setCameraLock(false);  // Camera = free cam -> auto-off CamLock (S.)
@@ -4514,7 +4514,7 @@ void GameScene::drawTouchModePanel(Application& app) {
     ui::panel(sb, clX, clY, bw, bh, clOn ? ui::rgba(150, 220, 150, 235) : ui::rgba(150, 150, 150, 205));
     ui::border(sb, clX, clY, bw, bh, ui::rgba(60, 60, 70, 255));
     const char* cll = "CamLock";
-    font.draw(sb, clX + (bw - font.width(cll, 1.1f)) * 0.5f, clY + 7.0f, 1.1f, ui::rgba(20, 20, 30, 255), cll);
+    font.draw(sb, clX + (bw - font.width(cll, 1.1f)) * 0.5f, clY + 7.0f, 1.1f, ui::rgba(0, 0, 0, 255), cll);
     if (in.mousePressed && in.hit(clX, clY, bw, bh)) app.setCameraLock(!app.cameraLock());
     uiBlockRects_.push_back({clX, clY, bw, bh});
 
@@ -4529,7 +4529,7 @@ void GameScene::drawTouchModePanel(Application& app) {
         ui::panel(sb, hbx, hby, hbw, hbh, ui::rgba(210, 150, 150, 235));
         ui::border(sb, hbx, hby, hbw, hbh, ui::rgba(60, 60, 70, 255));
         const char* hl = "Homun Atk";  // literal label (avoids the EmbeddedTexts regen gotcha)
-        font.draw(sb, hbx + (hbw - font.width(hl, 1.1f)) * 0.5f, hby + 7.0f, 1.1f, ui::rgba(20, 20, 30, 255), hl);
+        font.draw(sb, hbx + (hbw - font.width(hl, 1.1f)) * 0.5f, hby + 7.0f, 1.1f, ui::rgba(0, 0, 0, 255), hl);
         if (in.mousePressed && in.hit(hbx, hby, hbw, hbh)) {
             u32 tgt = (attackTarget_ && isMobActor(attackTarget_)) ? attackTarget_ : 0;
             if (!tgt) {  // no picked target -> nearest living monster (same search as the pad South attack)
@@ -17231,7 +17231,7 @@ void GameScene::drawHotbar(Application& app) {
                 const char* fg = faceGlyph(face);
                 font.draw(sb, sx + kSlot - 2.0f - font.width(fg, 0.8f), ry + kSlot - 11.0f, 0.8f, gcol, fg);
             } else if (!compact && kKeys[r][c][0]) {  // keyboard F-key labels; none for touch/pad
-                font.draw(sb, sx + 2.0f, ry + 1.0f, 0.7f, ui::rgba(40, 40, 55, 230), kKeys[r][c]);
+                font.draw(sb, sx + 2.0f, ry + 1.0f, 0.7f, ui::rgba(0, 0, 0, 255), kKeys[r][c]);
             }
         }
     }
@@ -24752,7 +24752,7 @@ void GameScene::renderUnitMarkers(Application& app, const RenderFrame& rf) {
             ui::border(sb, v.bx0, v.by0, v.bw0, v.bh0, ui::rgba(70, 60, 45, 235));  // dark frame (reads on white)
             for (usize li = 0; li < v.lines.size(); ++li)
                 font.draw(sb, v.ax - font.width(v.lines[li], v.vsc) * 0.5f,
-                          v.ay + static_cast<float>(li) * v.lineStep, v.vsc, ui::rgba(40, 30, 15, 255),
+                          v.ay + static_cast<float>(li) * v.lineStep, v.vsc, ui::rgba(0, 0, 0, 255),
                           v.lines[li]);  // dark text, centered per line
             // The подложка is the click hotspot: it swallows the world click and, when clicked, opens the
             // vendor's shop (CZ_REQ_BUY_FROMMC) — gid is the vendor AID. Not when a window lies over it.

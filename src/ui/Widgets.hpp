@@ -55,6 +55,7 @@ constexpr u32 kWinRowHover = rgba(0x67, 0x8B, 0xD4, 28);   // hovered list row (
 constexpr u32 kWinSelect = rgba(205, 224, 255, 255);       // #cde0ff menu selection
 constexpr u32 kWinSelectStrong = rgba(115, 156, 238, 255); // #739cee list selection
 constexpr u32 kWinAccent = rgba(88, 112, 158, 255);        // #58709e titles/values accent
+constexpr u32 kWinOk = rgba(40, 150, 60, 255);             // "yes" / online on a light window
 constexpr u32 kZeny = rgba(36, 88, 214, 255);              // vivid blue for zeny amounts (S.: броский)
 constexpr u32 kWinButton = rgba(0xEC, 0xEC, 0xEC, 255);    // button face (RO mesbtn light grey)
 constexpr u32 kWinButtonHi = rgba(0xD3, 0xEB, 0xF8, 255);  // hovered button face (RO sys_close_on light blue)
@@ -172,6 +173,12 @@ bool imageButton(SpriteBatch& sb, const InputState& in, float x, float y, const 
 // for the shrunk login / char-select windows (S.: подложку и кнопки в 2 раза). Same hover/press/nav.
 bool imageButtonScaled(SpriteBatch& sb, const InputState& in, float x, float y, float w, float h,
                        const UiImage* normal, const UiImage* hover, const UiImage* press);
+
+// Drops the last letter of a UTF-8 text, all its bytes.
+inline void popUtf8(std::string& s) {
+    while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) s.pop_back();
+    if (!s.empty()) s.pop_back();
+}
 
 // Single-line editable text field with a caret and optional password masking.
 struct TextField {

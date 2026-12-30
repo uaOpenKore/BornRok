@@ -17259,7 +17259,7 @@ void GameScene::drawHotbar(Application& app) {
 
     // Activate a slot by its bound key. All 4 rows' binds work regardless of how many rows are
     // shown (the mode is just visual); ignored while typing in chat.
-    if (!chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && !botTyping() && !in.ctrl && !(inventoryOpen_ && invFilterFocus_) && !(storageOpen_ && storageFilterFocus_) &&
+    if (!chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && !botTyping() && !guildTyping() && !in.ctrl && !(inventoryOpen_ && invFilterFocus_) && !(storageOpen_ && storageFilterFocus_) &&
         bindEditIndex_ < 0 && in.hotkeyRow >= 0 && in.hotkeyRow < 5 && in.hotkeyCol >= 0 &&
         in.hotkeyCol < 12 &&
         !(dialogOpen_ && dialogMode_ == DialogMode::Menu && in.hotkeyRow == 4) &&  // 1..9 pick an NPC menu entry
@@ -18288,6 +18288,13 @@ void GameScene::update(Application& app, double dt) {
                         conn_.send(net::buildGlobalMessage(app.session().charName, line));
                 }
             }
+        } else if (guildTyping()) {  // the guild window's fields read the keys when they are drawn; Esc leaves them
+            chatConsumedKey = true;
+            if (in.escape) {
+                guildPosEdit_ = -1;
+                guildPosPickCid_ = 0;
+                guildNoticeEdit_ = false;
+            }
         } else if (botTyping()) {  // the windows read the keys when they are drawn; Esc closes them below
             chatConsumedKey = !in.escape;
         } else if (refSearchFocused_ && refOpen_) {  // typing the Reference search
@@ -18715,7 +18722,7 @@ void GameScene::update(Application& app, double dt) {
     }
     // Alt+1..9/0 OR numpad 1..9/0 fires that bind-panel slot -- not while typing or editing a bind.
     // Typing includes the inventory/storage name-filter boxes (S.): a keystroke there must not cast.
-    const bool typingInUi = chatFocused_ || botTyping() || chatWhisperFocused_ || homunRenameOpen_ ||
+    const bool typingInUi = chatFocused_ || botTyping() || guildTyping() || chatWhisperFocused_ || homunRenameOpen_ ||
                             (inventoryOpen_ && invFilterFocus_) || (storageOpen_ && storageFilterFocus_);
     if (in.altDigit >= 0 && !typingInUi && bindEditIndex_ < 0)
         fireBind(app, in.altDigit == 0 ? 9 : in.altDigit - 1);
@@ -18859,13 +18866,13 @@ void GameScene::update(Application& app, double dt) {
     // of worldOctant, then stepped out in world space until it lands in the next cell (scale-agnostic).
     // Walk mode (S. 2026-11-23, after uaRO HD): ` / ё toggles it outside the chat (typing there types the
     // letter); while on, W A S D lead the character relative to the screen and are not hotbar keys.
-    if (in.keyGrave && !botTyping() && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && haveAuth_) {
+    if (in.keyGrave && !botTyping() && !guildTyping() && !chatFocused_ && !chatSearchFocused_ && !refSearchFocused_ && haveAuth_) {
         app.session().walkMode = !app.session().walkMode;
         chatLog_.push_back({app.session().walkMode ? "Walk mode ON: W A S D move, Space attacks, Tab picks a target, G (Shift+G back) picks one of us for support skills (` to turn off)"
                                                    : "Walk mode OFF: W A S D are hotbar keys again, Tab toggles the minimap",
                             kChatServer});
     }
-    if (worldInput && !chatFocused_ && !botTyping() && !dead_ && !dialogOpen_ && haveAuth_) {
+    if (worldInput && !chatFocused_ && !botTyping() && !guildTyping() && !dead_ && !dialogOpen_ && haveAuth_) {
         // Gamepad Standard-mode movement (#102/#115, Phase 2) folds into this tank-nav so all the tested
         // glide/moonwalk/turn-throttle logic is reused: right stick X turns 45deg, left stick = fwd/back
         // (Y) + true strafe (X). Gated on pad.connected -> keyboard players untouched. Camera mode (R3)
@@ -19188,7 +19195,7 @@ void GameScene::update(Application& app, double dt) {
         // server ignores the target id for these and echoes ZC_NOTIFY_ACT, which reconciles
         // sitting_ authoritatively (here we toggle optimistically for instant feedback; the
         // /sit and /stand chat commands and the walk-stand-up path do the same).
-        if (in.keyInsert && !botTyping() && !dialogOpen_ && !dead_ && !chatFocused_ &&
+        if (in.keyInsert && !botTyping() && !guildTyping() && !dialogOpen_ && !dead_ && !chatFocused_ &&
             shopMode_ == ShopMode::None) {
             sitting_ = !sitting_;
             conn_.send(net::buildAttack(0, sitting_ ? net::ACT_SIT : net::ACT_STAND));
@@ -31371,6 +31378,14 @@ void GameScene::renderCompanionWindows(Application& app, const RenderFrame& rf) 
     }
 }
 
+// We are the master: the server said so (0x14e) or our name is the one in the guild's info. Not "the first in the member
+// list": the server sorts that by position, and anybody may have been given position 0 (S. 30.12: nothing in the guild
+// window could be edited).
+bool GameScene::weLeadGuild(Application& app) const {
+    if (guildId_ == 0) return false;
+    return guildInfo_.master.empty() ? guildMaster_ : guildInfo_.master == app.session().charName;
+}
+
 void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
     SpriteBatch& sb = rf.sb;
     Font& font = rf.font;
@@ -31421,18 +31436,18 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
         const float panelY = tabY + tabH + 2.0f;
         const float panelH = gh - (panelY - by) - 36.0f;
         ui::panel(sb, cx, panelY, gw - 16.0f, panelH, ui::color::kWinField);
-        ui::border(sb, cx, panelY, gw - 16.0f, panelH, ui::rgba(110, 110, 125, 255), 1.0f);
+        ui::border(sb, cx, panelY, gw - 16.0f, panelH, ui::color::kWinBorder, 1.0f);
         const float px = cx + 8.0f;
         // Vertical scrollbar on the panel's right edge for a scrollable tab (S.: "нужен скролл бар").
         auto vscroll = [&](int total, int visible) {
             if (total <= visible) return;
             const float sbx = cx + (gw - 16.0f) - 7.0f, sby = panelY + 2.0f, sbh = panelH - 4.0f;
-            ui::panel(sb, sbx, sby, 6.0f, sbh, ui::rgba(210, 210, 218, 255));
+            ui::panel(sb, sbx, sby, 6.0f, sbh, ui::color::kWinContent);
             const float th = std::max(14.0f, sbh * static_cast<float>(visible) / static_cast<float>(total));
             const float maxOff = static_cast<float>(total - visible);
             const float ty = sby + (sbh - th) *
                                        (maxOff > 0 ? static_cast<float>(guildScroll_) / maxOff : 0.0f);
-            ui::panel(sb, sbx, ty, 6.0f, th, ui::rgba(120, 130, 160, 255));
+            ui::panel(sb, sbx, ty, 6.0f, th, ui::color::kWinSelectStrong);
         };
         auto posName = [&](u32 id) -> std::string {
             for (const auto& gp : guildPositions_)
@@ -31486,8 +31501,7 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                 ui::image(sb, eit->second, cx + (gw - 16.0f) - static_cast<float>(eit->second.w) - 8.0f,
                           panelY + 6.0f);
             // Master: Edit the emblem from a .bmp in the game's Emblem/ folder (uploads via 0x153). (S.)
-            const bool infMaster = !guildMembers_.empty() &&
-                                   guildMembers_[0].accountId == app.session().accountId;
+            const bool infMaster = weLeadGuild(app);
             if (infMaster) {
                 const float ebx = cx + (gw - 16.0f) - 36.0f;
                 if (ui::button(sb, font, uin, ebx - 56.0f, panelY + 30.0f, 50.0f, 18.0f, tr("common.edit"), 1.0f)) {
@@ -31506,7 +31520,7 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                     const float dx = ebx - 150.0f, dy = panelY + 50.0f, dwid = 170.0f;
                     const int nf = std::max(1, static_cast<int>(emblemFiles_.size()));
                     ui::panel(sb, dx, dy, dwid, static_cast<float>(nf) * 18.0f, ui::color::kWinField);
-                    ui::border(sb, dx, dy, dwid, static_cast<float>(nf) * 18.0f, ui::rgba(110, 110, 125, 255), 1.0f);
+                    ui::border(sb, dx, dy, dwid, static_cast<float>(nf) * 18.0f, ui::color::kWinBorder, 1.0f);
                     if (emblemFiles_.empty()) {
                         font.draw(sb, dx + 4.0f, dy + 4.0f, 0.8f, ui::color::kWinTextDim, "(no .bmp in Emblem/)");
                     } else {
@@ -31541,13 +31555,13 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                 const float ly = panelY + 6.0f + static_cast<float>(i) * 16.0f;
                 const int rel = li < relOf.size() ? relOf[li] : -1;
                 if (rel >= 0 && rel == guildRelSel_)
-                    ui::panel(sb, px - 2.0f, ly - 1.0f, 200.0f, 15.0f, ui::rgba(95, 140, 215, 90));
+                    ui::panel(sb, px - 2.0f, ly - 1.0f, 200.0f, 15.0f, ui::color::kWinSelect);
                 // Master: pick an alliance / antagonist to break / end it (0x183).
                 if (infMaster && rel >= 0 && uin.mousePressed && uin.hit(px - 2.0f, ly - 1.0f, 200.0f, 15.0f)) {
                     guildRelSel_ = guildRelSel_ == rel ? -1 : rel;
                     guildRelConfirm_ = false;
                 }
-                font.draw(sb, px, ly, 0.95f, rel >= 0 && infMaster ? ui::rgba(40, 90, 180, 255) : ui::color::kWinText,
+                font.draw(sb, px, ly, 0.95f, rel >= 0 && infMaster ? ui::color::kZeny : ui::color::kWinText,
                           info[li]);
             }
             if (infMaster && guildRelSel_ >= 0) {
@@ -31576,38 +31590,45 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
             if (uin.wheel != 0.0f && uin.hit(cx, panelY, gw - 16.0f, panelH))
                 guildScroll_ -= static_cast<int>(uin.wheel);
             guildScroll_ = std::clamp(guildScroll_, 0, std::max(0, n - rows));
-            const bool memMaster = !guildMembers_.empty() &&
-                                   guildMembers_[0].accountId == app.session().accountId;  // member[0] = master
+            const bool memMaster = weLeadGuild(app);
             for (int i = 0; i < rows; ++i) {
                 const int idx = guildScroll_ + i;
                 if (idx >= n) break;
                 const net::GuildMember& m = guildMembers_[static_cast<usize>(idx)];
                 const float ry = panelY + 22.0f + static_cast<float>(i) * 16.0f;
                 if (idx == guildMemberSel_)
-                    ui::panel(sb, px + 8.0f, ry - 1.0f, 118.0f, 15.0f, ui::rgba(95, 140, 215, 90));
+                    ui::panel(sb, px + 8.0f, ry - 1.0f, 118.0f, 15.0f, ui::color::kWinSelect);
                 // Pick a member (its name) -> the action bar below (S. 2026-12-15, after uaRO-HD 3.0.27).
                 if (uin.mousePressed && uin.hit(px + 8.0f, ry - 1.0f, 118.0f, 15.0f)) {
                     guildMemberSel_ = guildMemberSel_ == idx ? -1 : idx;
                     guildExpelConfirm_ = false;
                 }
                 ui::panel(sb, px - 2.0f, ry + 3.0f, 7.0f, 7.0f,
-                          m.online ? ui::rgba(60, 200, 80, 255) : ui::rgba(155, 155, 160, 255));
+                          m.online ? ui::color::kWinOk : ui::color::kWinBorder);
                 font.draw(sb, px + 10.0f, ry, 0.85f, ui::color::kWinText, m.name);
-                font.draw(sb, px + 130.0f, ry, 0.85f,
-                          memMaster ? ui::rgba(40, 90, 180, 255) : ui::color::kWinTextDim,
-                          posName(m.position));
-                // Master: click a member's position to cycle them to the next guild position (0x155).
-                if (memMaster && !guildPositions_.empty() && uin.mousePressed &&
-                    uin.hit(px + 128.0f, ry - 1.0f, 96.0f, 14.0f)) {
-                    usize pi = 0;
-                    for (usize k = 0; k < guildPositions_.size(); ++k)
-                        if (guildPositions_[k].id == m.position) {
-                            pi = k;
-                            break;
-                        }
-                    const u32 nextPos = guildPositions_[(pi + 1) % guildPositions_.size()].id;
-                    conn_.send(net::buildGuildChangeMemberPosition(m.accountId, m.charId, nextPos));
-                    // the server broadcasts 0x156 to the guild -> the row updates live
+                // Master: a click on a member's position opens the list of them all (S. 30.12). Not on the master's own
+                // row: position 0 changes hands only with the guild.
+                const bool canPick = memMaster && m.name != app.session().charName && !guildPositions_.empty();
+                if (canPick) {
+                    const bool over = uin.hit(px + 127.0f, ry - 1.0f, 99.0f, 15.0f);
+                    ui::panel(sb, px + 127.0f, ry - 1.0f, 99.0f, 15.0f, over ? ui::color::kWinSelect : ui::color::kWinButton);
+                    for (int k = 0; k < 4; ++k)  // the arrow of a drop-down
+                        sb.draw(px + 215.0f + static_cast<float>(k), ry + 5.0f + static_cast<float>(k),
+                                8.0f - 2.0f * static_cast<float>(k), 1.0f, ui::color::kWinText);
+                    if (uin.mousePressed && over) {
+                        guildPosPickCid_ = guildPosPickCid_ == m.charId ? 0 : m.charId;
+                        guildPosPickX_ = px + 127.0f;
+                        guildPosPickY_ = ry + 14.0f;
+                        guildPosPickOpened_ = true;
+                    }
+                }
+                {
+                    std::string pn = posName(m.position);
+                    const float maxW = canPick ? 82.0f : 96.0f;
+                    while (pn.size() > 1 && font.width(pn, 0.85f) > maxW) {  // a long title stays in its column
+                        ui::popUtf8(pn);
+                    }
+                    font.draw(sb, px + 130.0f, ry, 0.85f, canPick ? ui::color::kWinText : ui::color::kWinTextDim, pn);
                 }
                 font.draw(sb, px + 230.0f, ry, 0.85f, ui::color::kWinTextDim, net::jobName(m.job));
                 font.draw(sb, px + 345.0f, ry, 0.85f, ui::color::kWinText, std::to_string(m.level));
@@ -31661,41 +31682,64 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
         } else if (guildTab_ == 2) {  // Position: title + invite/punish perms + tax (master edits)
             font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim,
                       tr("gld.hdr_positions"));
-            const bool isMaster = !guildMembers_.empty() &&
-                                  guildMembers_[0].accountId == app.session().accountId;  // member[0] = master
-            const int rows = static_cast<int>((panelH - 26.0f) / 16.0f);
+            const bool isMaster = weLeadGuild(app);
+            const int rows = static_cast<int>((panelH - 38.0f) / 16.0f);  // the hint is below them
             const int n = static_cast<int>(guildPositions_.size());
             if (uin.wheel != 0.0f && uin.hit(cx, panelY, gw - 16.0f, panelH))
                 guildScroll_ -= static_cast<int>(uin.wheel);
             guildScroll_ = std::clamp(guildScroll_, 0, std::max(0, n - rows));
+            if (uin.wheel != 0.0f) guildPosEdit_ = -1;  // its row may scroll away
+            int wantId = -1, wantWhat = 0;
+            std::string wantText;
             for (int i = 0; i < rows; ++i) {
                 const int idx = guildScroll_ + i;
                 if (idx >= n) break;
                 net::GuildPosition& gp = guildPositions_[static_cast<usize>(idx)];
                 const float yy = panelY + 22.0f + static_cast<float>(i) * 16.0f;
-                // Title: master clicks to rename via an inline field (Enter sends 0x161). (S.)
-                if (guildPosEdit_ == static_cast<int>(gp.id)) {
-                    guildPosField_.fontScale = 1.0f;
-                    guildPosField_.draw(sb, font, px, yy - 2.0f, 140.0f, 14.0f, true, time_, tr("gld.title_ph"));
-                    if (guildPosField_.update(uin, true)) {
-                        gp.name = guildPosField_.value;
-                        conn_.send(net::buildGuildChangePosition(gp.id, gp.canInvite, gp.canPunish,
-                                                                 gp.ranking, gp.tax, gp.name));
-                        guildPosEdit_ = -1;  // server broadcasts 0x174 -> the title updates live
+                // The title and the tax: a click puts a field there; Enter or a click elsewhere sends it, Esc leaves it.
+                const auto send = [&] {
+                    conn_.send(net::buildGuildChangePosition(gp.id, gp.canInvite, gp.canPunish, gp.ranking, gp.tax, gp.name));
+                };  // the server broadcasts 0x174 to the guild -> the row updates live
+                const auto editing = [&](int what) {
+                    return isMaster && guildPosEdit_ == static_cast<int>(gp.id) && guildPosEditWhat_ == what;
+                };
+                const auto frame = [&](float fx, float fw) {  // what the master can click looks like a field
+                    if (isMaster) ui::border(sb, fx, yy - 2.0f, fw, 15.0f, ui::color::kWinBorder, 1.0f);
+                };
+                const auto startEdit = [&](int what, const std::string& text) {  // after the loop: the open field goes first
+                    wantId = static_cast<int>(gp.id);
+                    wantWhat = what;
+                    wantText = text;
+                };
+                const auto runField = [&](float fx, float fw, const std::string& hint) {  // true: take the text
+                    guildPosField_.fontScale = 0.85f;
+                    guildPosField_.draw(sb, font, fx, yy - 2.0f, fw, 15.0f, true, time_, hint);
+                    const bool enter = guildPosField_.update(uin, true);
+                    while (net::utf8ToCp1251(guildPosField_.value).size() > 23) {
+                        ui::popUtf8(guildPosField_.value);
+                        guildPosField_.caret = guildPosField_.value.size();
+                    }
+                    return enter || (uin.mousePressed && !uin.hit(fx, yy - 2.0f, fw, 15.0f));
+                };
+                if (editing(0)) {
+                    if (runField(px - 2.0f, 144.0f, tr("gld.title_ph"))) {
+                        if (gp.name != guildPosField_.value && !guildPosField_.value.empty()) {
+                            gp.name = guildPosField_.value;
+                            send();
+                        }
+                        guildPosEdit_ = -1;
                     }
                 } else {
-                    font.draw(sb, px, yy, 0.85f, ui::color::kWinText,
+                    frame(px - 2.0f, 144.0f);
+                    font.draw(sb, px + 1.0f, yy, 0.85f, ui::color::kWinText,
                               gp.name.empty() ? (tr("gld.position") + " " + std::to_string(gp.id)) : gp.name);
-                    if (isMaster && uin.mousePressed && uin.hit(px, yy - 1.0f, 140.0f, 14.0f)) {
-                        guildPosEdit_ = static_cast<int>(gp.id);
-                        guildPosField_.value = gp.name;
-                        guildPosField_.caret = gp.name.size();
-                    }
+                    if (isMaster && uin.mousePressed && uin.hit(px - 2.0f, yy - 2.0f, 144.0f, 15.0f)) startEdit(0, gp.name);
                 }
                 auto cell = [&](float cxp, bool on) -> bool {
-                    font.draw(sb, cxp, yy, 0.85f, on ? ui::rgba(40, 150, 60, 255) : ui::color::kWinTextDim,
+                    frame(cxp - 4.0f, 44.0f);
+                    font.draw(sb, cxp, yy, 0.85f, on ? ui::color::kWinOk : ui::color::kWinTextDim,
                               on ? tr("gld.yes") : tr("gld.no"));
-                    return isMaster && uin.mousePressed && uin.hit(cxp - 2.0f, yy - 1.0f, 38.0f, 14.0f);
+                    return isMaster && uin.mousePressed && uin.hit(cxp - 4.0f, yy - 2.0f, 44.0f, 15.0f);
                 };
                 bool changed = false;
                 if (cell(px + 150.0f, gp.canInvite)) {
@@ -31706,16 +31750,34 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                     gp.canPunish = !gp.canPunish;
                     changed = true;
                 }
-                font.draw(sb, px + 300.0f, yy, 0.85f, ui::color::kWinTextDim, std::to_string(gp.tax) + "%");
-                if (isMaster && uin.mousePressed && uin.hit(px + 298.0f, yy - 1.0f, 46.0f, 14.0f)) {
-                    gp.tax = (gp.tax >= 50) ? 0 : gp.tax + 2;  // click cycles 0,2,...,50,0 (max 50%)
-                    changed = true;
+                if (editing(1)) {
+                    if (runField(px + 296.0f, 44.0f, "0-50")) {
+                        const std::string& v = guildPosField_.value;
+                        if (!v.empty() && v.find_first_not_of("0123456789") == std::string::npos) {
+                            const u32 tax = std::min<u32>(50, static_cast<u32>(std::stoul(v)));  // the server's limit
+                            if (tax != gp.tax) {
+                                gp.tax = tax;
+                                changed = true;
+                            }
+                        }
+                        guildPosEdit_ = -1;
+                    }
+                } else {
+                    frame(px + 296.0f, 44.0f);
+                    font.draw(sb, px + 300.0f, yy, 0.85f, isMaster ? ui::color::kWinText : ui::color::kWinTextDim,
+                              std::to_string(gp.tax) + "%");
+                    if (isMaster && uin.mousePressed && uin.hit(px + 296.0f, yy - 2.0f, 44.0f, 15.0f))
+                        startEdit(1, std::to_string(gp.tax));
                 }
-                if (changed) {
-                    conn_.send(net::buildGuildChangePosition(gp.id, gp.canInvite, gp.canPunish,
-                                                             gp.ranking, gp.tax, gp.name));
-                    // server broadcasts 0x174 to the guild -> the row updates live
-                }
+                if (changed) send();
+            }
+            if (wantId >= 0) {
+                guildPosEdit_ = wantId;
+                guildPosEditWhat_ = wantWhat;
+                guildPosField_.value = wantText;
+                guildPosField_.caret = wantText.size();
+                guildPosField_.allSelected = wantWhat == 1;
+                guildPosField_.maxLen = wantWhat == 1 ? 2 : 46;  // a title: 23 letters of 1 or 2 bytes, cut as typed
             }
             vscroll(n, rows);
             if (guildPositions_.empty())
@@ -31736,8 +31798,7 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
             if (guildExpels_.empty())
                 font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, "(" + tr("gld.none") + ")");
         } else if (guildTab_ == 5) {  // Notice
-            const bool ntMaster = !guildMembers_.empty() &&
-                                  guildMembers_[0].accountId == app.session().accountId;  // member[0] = master
+            const bool ntMaster = weLeadGuild(app);
             if (guildNoticeEdit_) {  // master is editing -> two fields + Save/Cancel
                 // Each field has its OWN focus (0 subject, 1 body), set by a click; only the focused
                 // one takes keystrokes, so typing no longer mirrors into both (S.: "разделить по
@@ -31746,6 +31807,7 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                 if (uin.keyTab) guildNoticeFocus_ ^= 1;  // Tab: subject <-> body (S. 15.12)
                 font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, tr("guild.subject"));
                 guildNoticeSubjField_.fontScale = 0.95f;
+                guildNoticeSubjField_.maxLen = 118;  // 59 letters of the packet, Cyrillic takes 2 bytes here
                 {
                     const bool foc = guildNoticeFocus_ == 0;
                     if (uin.mousePressed && uin.hit(px, panelY + 18.0f, nfW, 16.0f))
@@ -31756,6 +31818,7 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                 }
                 font.draw(sb, px, panelY + 42.0f, 0.8f, ui::color::kWinTextDim, tr("guild.notice"));
                 guildNoticeBodyField_.fontScale = 0.95f;
+                guildNoticeBodyField_.maxLen = 238;
                 {
                     const bool foc = guildNoticeFocus_ == 1;
                     if (uin.mousePressed && uin.hit(px, panelY + 56.0f, nfW, 16.0f))
@@ -31804,8 +31867,7 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
             }
         } else {  // Skill: the guild skill tree (0x0162) + the guild's spare skill points
             font.draw(sb, px, panelY + 4.0f, 0.8f, ui::color::kWinTextDim, tr("gld.hdr_skills"));
-            const bool skMaster = !guildMembers_.empty() &&
-                                  guildMembers_[0].accountId == app.session().accountId;  // member[0] = master
+            const bool skMaster = weLeadGuild(app);
             const int rows = static_cast<int>((panelH - 38.0f) / 16.0f);
             const int n = static_cast<int>(guildSkills_.size());
             if (uin.wheel != 0.0f && uin.hit(cx, panelY, gw - 16.0f, panelH))
@@ -31863,6 +31925,38 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                 font.draw(sb, px, panelY + 24.0f, 1.0f, ui::color::kWinTextDim, tr("gld.no_skills"));
             font.draw(sb, px, panelY + panelH - 14.0f, 0.9f, ui::color::kWinTextDim,
                       tr("gld.skill_points") + " : " + std::to_string(guildSkillPoint_));
+        }
+        if (guildTab_ != 1) guildPosPickCid_ = 0;
+        if (guildTab_ != 2) guildPosEdit_ = -1;
+        if (guildPosPickCid_ != 0) {  // the positions to give the member
+            auto mit = std::find_if(guildMembers_.begin(), guildMembers_.end(),
+                                    [&](const net::GuildMember& m) { return m.charId == guildPosPickCid_; });
+            if (mit == guildMembers_.end()) {
+                guildPosPickCid_ = 0;
+            } else {
+                ScopedLayer layerPicker(*this, sb, uin, kLayerModal, true);  // [layers] a picker: over every window
+                std::vector<const net::GuildPosition*> list;
+                for (const net::GuildPosition& gp : guildPositions_)
+                    if (gp.id != 0) list.push_back(&gp);  // 0 is the master's
+                const float dw = 170.0f, dh = static_cast<float>(list.size()) * 16.0f;
+                const float dx = guildPosPickX_;
+                const float dy = std::max(4.0f, std::min(guildPosPickY_, static_cast<float>(rf.uiH) - dh - 4.0f));
+                ui::panel(sb, dx, dy, dw, dh, ui::color::kWinField);
+                ui::border(sb, dx, dy, dw, dh, ui::color::kWinBorder, 1.0f);
+                for (usize k = 0; k < list.size(); ++k) {
+                    const float oy = dy + static_cast<float>(k) * 16.0f;
+                    const bool over = uin.hit(dx, oy, dw, 16.0f);
+                    if (over || list[k]->id == mit->position)
+                        ui::panel(sb, dx + 1.0f, oy, dw - 2.0f, 16.0f, over ? ui::color::kWinSelect : ui::color::kWinButton);
+                    font.draw(sb, dx + 5.0f, oy + 2.0f, 0.85f, ui::color::kWinText,
+                              list[k]->name.empty() ? (tr("gld.position") + " " + std::to_string(list[k]->id)) : list[k]->name);
+                    if (over && uin.mousePressed && !guildPosPickOpened_ && list[k]->id != mit->position)
+                        conn_.send(net::buildGuildChangeMemberPosition(mit->accountId, mit->charId, list[k]->id));
+                }  // the server broadcasts 0x156 to the guild -> the row updates live
+                if ((uin.mousePressed && !guildPosPickOpened_) || uin.wheel != 0.0f || uin.escape) guildPosPickCid_ = 0;
+                guildPosPickOpened_ = false;
+                uiBlockRects_.push_back({dx, dy, dw, dh});
+            }
         }
         if (guildId_ != 0 &&
             ui::button(sb, font, uin, bx + 8.0f, by + gh - 30.0f, 90.0f, 24.0f, tr("common.leave"), 1.1f))

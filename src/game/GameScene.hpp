@@ -1793,7 +1793,17 @@ private:
     std::vector<net::SkillInfo> guildSkills_;
     u16 guildSkillPoint_ = 0;
     int guildPosEdit_ = -1;  // position id whose title the master is renaming (-1 = none)
+    int guildPosEditWhat_ = 0;       // 0 its title, 1 its tax
     ui::TextField guildPosField_;
+    u32 guildPosPickCid_ = 0;        // the member (char id) whose list of positions is open, 0 = none
+    float guildPosPickX_ = 0, guildPosPickY_ = 0;
+    bool guildPosPickOpened_ = false;  // ... by this frame's click
+    bool weLeadGuild(Application& app) const;
+    // Typing in the guild window: a position's title or tax, the notice.
+    bool guildTyping() const {
+        return guildOpen_ && ((guildTab_ == 2 && guildPosEdit_ >= 0) || (guildTab_ == 5 && guildNoticeEdit_) ||
+                              (guildTab_ == 1 && guildPosPickCid_ != 0));  // (the open list: Esc closes it alone)
+    }
     bool emblemPickerOpen_ = false;       // the "choose an emblem .bmp" dropdown is showing
     std::vector<std::string> emblemFiles_;  // .bmp files found in the game's Emblem/ folder
     std::string guildNoticeSubj_, guildNoticeBody_;
@@ -1951,7 +1961,7 @@ private:
     bool uiTextFocus() const {
         return chatFocused_ || chatWhisperFocused_ || chatSearchFocused_ || refSearchFocused_ || invFilterFocus_ ||
                storageFilterFocus_ || petRenameFocus_ || textDialogOpen() || vendSetupOpen_ || chatRoomOpen_ || botTyping() ||
-               buyStoreOpen_ || guildNoticeEdit_;
+               buyStoreOpen_ || (guildTyping() && guildPosPickCid_ == 0);
     }
     bool textDialogOpen() const {
         return dropDialogOpen_ || vendAddOpen_ ||

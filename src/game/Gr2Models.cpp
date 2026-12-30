@@ -12,6 +12,7 @@
 #include "formats/ImageIO.hpp"
 #include "game/ReliefUp.hpp"
 #include "render/SamplerFilter.hpp"
+#include "render/SceneLook.hpp"
 #include "render/Shader.hpp"  // load_program
 #include "render/TexCompress.hpp"
 #include "world/ClothSway.hpp"
@@ -557,6 +558,8 @@ void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfs
         bgfx::setUniform(ambient_, amb);
         bgfx::setUniform(fade_, fade);
         bgfx::setState(state);
+        g_look.bindSun(2, true);
+        g_look.bindLamps({world[12], world[13], world[14]}, 3.0f);
         bgfx::submit(view, program_);
     }
 }
@@ -651,6 +654,8 @@ void Gr2Models::drawAnimated(Application& app, bgfx::ViewId view, const std::str
         bgfx::setUniform(ambient_, amb);
         bgfx::setUniform(fade_, fade);
         bgfx::setState(state);
+        g_look.bindSun(2, true);
+        g_look.bindLamps({world[12], world[13], world[14]}, 3.0f);
         bgfx::submit(view, program_);
     }
 }

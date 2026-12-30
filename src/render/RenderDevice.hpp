@@ -67,6 +67,15 @@ public:
     // gives a permanent black screen (S. 2026-08-06). No-op off Android.
     void reacquire(const NativeWindow& nw);
     void setFrameLatency(int frames);  // 0 = default, 1..3 frames queued ahead (bgfxc::g_maxFrameLatency)
+    // The sun's shadow map (render/SceneLook.hpp): its target and view kShadowView, drawn before the scene. Off = freed.
+    static constexpr bgfx::ViewId kShadowView = 8;
+    static constexpr int kShadowSize = 2048;
+    void setSunShadows(bool on) { shadowOn_ = on; }
+    bool shadowReady() const { return shadowOn_ && worldScene_ && bgfx::isValid(shadowFb_); }  // after beginFrame
+    // The haze and the soft background far off (fs_far): one pass over the scene, its depth read. `focus` = how far the
+    // player is from the eye; `haze` = how much at the most.
+    void setFarLook(bool haze, bool blur) { farHaze_ = haze, farBlur_ = blur; }
+    void setFarFocus(float focus) { farFocus_ = focus; }
     void setAnisotropy(bool on);  // the samplers that ask for it get the card's most, else none; no-op if unchanged
     void setVsync(bool on);  // toggle V-Sync at runtime (bgfx::reset); no-op if unchanged (#104)
     // Backbuffer MSAA (Settings -> Video -> MSAA): 0/2/4/8 samples, bgfx::reset at runtime. With
@@ -193,6 +202,15 @@ public:
     bool prepareWorldTarget();
 
 private:
+    bool farOn() const { return (farHaze_ || farBlur_) && postReady_ && bgfx::isValid(farProg_) && farDepth_; }
+    bool farWanted() const { return farOn() && worldScene_; }
+    void bindShadowTarget();  // beginFrame
+    void viewOrder(bool resolveLow);
+    bgfx::TextureHandle sceneDepthTexture(int w, int h) const;  // a scene target's depth, readable while the far look is on
+    // The far look over a scene target: draws it into farFb_ and returns that; without it the scene's own colour.
+    bgfx::TextureHandle farPass(bgfx::FrameBufferHandle scene, int w, int h, bool hdr);
+    void submitFar(bgfx::ViewId view, bgfx::FrameBufferHandle target, bgfx::FrameBufferHandle scene, int sw, int sh, int tw,
+                   int th, bool last);
     void createHdrTarget();   // (re)create the offscreen HDR framebuffer at the current render size
     void destroyHdrTarget();
     void createFsrTargets();  // (re)create the scaled scene FB (sceneW_/H_) + the native resolve FB
@@ -249,7 +267,7 @@ private:
     }
     bool composeWanted() const {  // any of AO/Bloom/grade, and no HDR/FSR/God-Ray owning the offscreen
         return worldScene_ && postReady_ && !hdrActive() && !fsrActive() && !godrayActive() &&
-               (aoWanted() || bloomWanted() || gradeNonNeutral());
+               (aoWanted() || bloomWanted() || gradeNonNeutral() || farWanted());
     }
     bool composeActive() const { return composeWanted() && bgfx::isValid(composeFb_); }
 
@@ -259,6 +277,16 @@ private:
     int sceneW_ = 0, sceneH_ = 0;  // off-screen 3D-view size (= native * fsrScale_); <native = FSR, >native = SSAA
     bool vsync_ = true;
     bool aniso_ = false;
+    bool shadowOn_ = false, farHaze_ = false, farBlur_ = false;
+    bool farBuilt_ = false;  // the scene targets were made with a readable depth
+    bool farDepth_ = false;  // the card can read one
+    float farFocus_ = 25.0f;
+    bgfx::FrameBufferHandle shadowFb_ = BGFX_INVALID_HANDLE;
+    bgfx::FrameBufferHandle farFb_ = BGFX_INVALID_HANDLE;
+    int farW_ = 0, farH_ = 0;
+    bool farHdr_ = false;
+    bgfx::ProgramHandle farProg_ = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle uFarHaze_ = BGFX_INVALID_HANDLE, uFarPlace_ = BGFX_INVALID_HANDLE, uFarBlur_ = BGFX_INVALID_HANDLE;
     int msaa_ = 4;  // backbuffer MSAA samples (see setMsaa)
     bool inited_ = false;
     bool worldScene_ = false;  // true only while the in-game 3D scene renders (gates render-scale)

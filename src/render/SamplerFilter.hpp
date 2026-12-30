@@ -9,7 +9,8 @@ namespace uaro {
 // What the picture's parts cost the GPU here (/gputest, S. 26.12): Application leaves them out one after another, a few
 // seconds each, and logs the time saved.
 struct GpuTest {
-    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Depth = 16, Models = 32, Gloss = 64, NearFirst = 128, Solid = 256, SolidGround = 512, Aniso = 1024 };
+    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Depth = 16, Models = 32, Gloss = 64, NearFirst = 128, Solid = 256, SolidGround = 512, Aniso = 1024,
+                Shadows = 2048, Lamps = 4096, Rim = 8192, Far = 16384 };
     int off = 0;         // the parts left out now
     bool ask = false;    // the command was given
     bool on = false;     // under way
@@ -42,6 +43,14 @@ inline bool g_surfaceDepth = false;
 // The walls and roofs near the player really cut (world/ReliefCut, S. 25.12); needs Normals too. The default is Application's.
 inline bool g_carvedWalls = false;
 inline bool g_surfaceGloss = false;
+// S. 30.12 «более 3д», Settings -> Video; the defaults are Application's. The sun's live shadows (Application turns them on
+// and off itself on "auto"), the lamps' light on the houses, the bright edge of the figures towards the sun, the haze and
+// the soft background far off.
+inline bool g_sunShadows = false;
+inline bool g_wallLamps = false;
+inline bool g_sunRim = false;
+inline bool g_farHaze = false;
+inline bool g_farBlur = false;
 inline float surfaceDepth(bool model) { return !g_surfaceDepth || g_gpuTest.without(GpuTest::Depth) ? 0.0f : model ? 0.07f : 0.12f; }
 // The ground's weaker (S. 26.12: the glint on the paving «ярковат ... чуток послабить»).
 inline float surfaceGloss(bool model) { return !g_surfaceGloss || g_gpuTest.without(GpuTest::Gloss) ? 0.0f : model ? 1.0f : 0.65f; }

@@ -1,5 +1,5 @@
 $input a_position, a_texcoord0, i_data0, i_data1
-$output v_texcoord0, v_color0
+$output v_texcoord0, v_color0, v_wpos
 
 #include <bgfx_shader.sh>
 
@@ -55,6 +55,7 @@ void main()
 	if (across > (away > u_grassInst.w ? 0.5 : away > u_grassInst.z ? 1.5 : 2.5))
 		p = vec4(2.0, 2.0, 2.0, 1.0);
 	gl_Position = p;
+	v_wpos = mul(u_model[0], vec4(pos, 1.0)).xyz;
 	v_texcoord0 = vec2(i_data1.x + a_texcoord0.x * u_grassInst.y, a_texcoord0.y);
 	vec3 col = mix(unpackRgb(i_data1.y) * 0.78, unpackRgb(i_data1.z) * light, up);
 	v_color0 = vec4(col / max(1.0, max(col.r, max(col.g, col.b))), 1.0);  // a flower keeps its hue

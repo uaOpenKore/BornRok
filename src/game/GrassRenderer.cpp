@@ -23,6 +23,7 @@
 #include "core/thread/ThreadRole.hpp"
 #include "render/SamplerFilter.hpp"  // g_grassEnabled / g_grassHeightFrac
 #include "render/BgfxCompat.hpp"
+#include "render/SceneLook.hpp"
 #include "render/Shader.hpp"
 #include "world/MapData.hpp"
 
@@ -434,10 +435,10 @@ bool GrassRenderer::load(Application& app, const MapData& map, bool hasWater, Pr
     // Instanced tufts (32 bytes each) where the GPU can; else the CPU-built crossed quads with vs_grass
     instanced_ = false;
     if (bgfxc::hasInstancing(bgfx::getCaps())) {
-        program_ = acquire_program(app.assetDir(), "vs_grass_inst", "fs_sprite3d");
+        program_ = acquire_program(app.assetDir(), "vs_grass_inst", "fs_grass");
         instanced_ = bgfx::isValid(program_);
     }
-    if (!instanced_) program_ = acquire_program(app.assetDir(), "vs_grass", "fs_sprite3d");
+    if (!instanced_) program_ = acquire_program(app.assetDir(), "vs_grass", "fs_grass");
     if (!bgfx::isValid(program_)) {
         log::warn("GrassRenderer: sprite shader unavailable; no grass");
         return false;
@@ -795,6 +796,7 @@ void GrassRenderer::render(double time, float playerX, float playerZ, const floa
         bgfx::setUniform(wind_, wind);
         bgfx::setUniform(gfade_, gfade);
         bgfx::setState(state);
+        g_look.bindSun(1, true);
         bgfx::submit(0, program_);
     };
 

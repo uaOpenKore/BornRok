@@ -17,6 +17,29 @@ uniform vec4 u_lightColor;  // diffuse
 uniform vec4 u_ambient;     // ambient
 
 #include "relief.sh"
+#define LOOK_STAGE 2
+#include "look.sh"
+#if HAS_LOOK
+// The lamps and torches about (S. 30.12): x = how many; two each: the place and 1 / range squared, the colour.
+uniform vec4 u_lampCount;
+uniform vec4 u_lamps[32];
+
+vec3 lampLight(vec3 _pos, vec3 _n)
+{
+    vec3 sum = vec3_splat(0.0);
+    int n = int(u_lampCount.x + 0.5);
+    for (int i = 0; i < 16; ++i)
+    {
+        if (i >= n)
+            break;
+        vec4 at = u_lamps[i * 2];
+        vec3 d = at.xyz - _pos;
+        float d2 = dot(d, d), in1 = max(1.0 - d2 * at.w, 0.0);
+        sum += u_lamps[i * 2 + 1].rgb * (in1 * in1 * (0.12 + 0.88 * max(dot(_n, d) / sqrt(d2 + 0.25), 0.0)));
+    }
+    return sum;
+}
+#endif
 
 void main()
 {
@@ -49,6 +72,9 @@ void main()
 #endif
 
     vec3 rgb = t.rgb;
+#if HAS_LOOK
+    vec3 face = dot(plane, V) < 0.0 ? -plane : plane;
+#endif
     if (u_nrmParams.x > 0.5) {
         // Rebuild the tangent frame and light the surface with the RSW sun. Without a normal map
         // (this branch skipped) the output is byte-identical to the classic unlit look.
@@ -62,6 +88,9 @@ void main()
         vec3 nt = relief.xyz * 2.0 - 1.0;
         nt.xy *= u_nrmParams.y;  // bump strength
         vec3 Nw = normalize(nt.x * T + nt.y * B + nt.z * N);
+#if HAS_LOOK
+        face = normalize(face + 0.8 * (nt.x * T + nt.y * B));  // the lamps show the relief too
+#endif
         float ndl = max(dot(Nw, normalize(u_lightDir.xyz)), 0.0);
         vec3 lit = u_ambient.rgb + u_lightColor.rgb * ndl;
 #if HAS_RELIEF
@@ -98,6 +127,16 @@ void main()
 #endif
         rgb *= v_color0.r;  // the shade inside a crown
     }
+#if HAS_LOOK
+    if (u_sunShadow[3].x > 0.0)
+    {
+        float sunny = smoothstep(0.0, 0.25, -dot(face, normalize(u_sunShadow[2].xyz)));  // a wall with its back to the sun has no shadow on it
+        if (sunny > 0.0)
+            rgb *= 1.0 - 0.4 * u_sunShadow[3].x * sunny * sunShadow(v_wpos);
+    }
+    if (u_lampCount.x > 0.5)
+        rgb = reliefGlint(rgb, t.rgb * lampLight(v_wpos, face));
+#endif
     // u_fade.y = 1: a see-through texture (glass, S. 20.12) keeps its own alpha; else opaque (x = the camera fade)
     gl_FragColor = vec4(rgb, u_fade.x * mix(1.0, t.a, u_fade.y));
 }

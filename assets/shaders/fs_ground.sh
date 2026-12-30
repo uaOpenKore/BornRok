@@ -14,6 +14,8 @@ uniform vec4 u_lightDir;  // xyz = normalized direction TO the RSW sun (#107)
 uniform vec4 u_clip;      // x = enable below-water clip (water reflection), y = water plane world Y (#water)
 
 #include "relief.sh"
+#define LOOK_STAGE 3
+#include "look.sh"
 
 void main()
 {
@@ -55,6 +57,11 @@ void main()
 #endif
     vec4 texel = tex0 * v_color0;              // texture * per-tile GND vertex colour
     vec4 lm    = texture2D(s_lightmap, v_lightcoord);
+#if HAS_LOOK
+    // the live shadow, never darker on top of a shadow the map has already
+    if (u_sunShadow[3].x > 0.0)
+        lm.a = min(lm.a, 1.0 - 0.5 * u_sunShadow[3].x * sunShadow(v_wpos));
+#endif
 
     // Ground lighting ported 1:1 from GRF Editor's map preview (gnd.vert/gnd.frag) — S.: "повтори
     // источник света вместо штатного". Directional N·L off the terrain normal with GRF Editor's

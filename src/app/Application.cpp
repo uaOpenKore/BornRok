@@ -111,7 +111,8 @@ void gpuTestStep(double gpuMs, bool alone) {
                                         {"depth", GpuTest::Depth}, {"gloss", GpuTest::Gloss},
                                         {"depth and gloss", GpuTest::Depth | GpuTest::Gloss}, {"models", GpuTest::Models}, {"nearest first", GpuTest::NearFirst},
                                         {"solid shader", GpuTest::Solid}, {"solid ground", GpuTest::SolidGround},
-                                        {"anisotropic", GpuTest::Aniso}, {"all again", 0}};
+                                        {"anisotropic", GpuTest::Aniso}, {"sun shadows", GpuTest::Shadows},
+                                        {"lamps on walls", GpuTest::Lamps}, {"sun edge", GpuTest::Rim}, {"haze and blur", GpuTest::Far}, {"all again", 0}};
     constexpr int kCount = static_cast<int>(std::size(kPhases));
     static int phase = 0, n = 0;
     static double sum = 0.0, mean[kCount] = {}, fps[kCount] = {};
@@ -357,6 +358,10 @@ int Application::run(const AppConfig& cfg) {
     g_surfaceDepth = surfDepth_ < 0 ? surfAuto : surfDepth_ != 0;
     g_surfaceGloss = surfGloss_ < 0 ? surfAuto : surfGloss_ != 0;
     g_carvedWalls = carvedWalls_ < 0 ? surfAuto : carvedWalls_ != 0;  // on by default (S. 25.12)
+    g_wallLamps = wallLamps_ < 0 ? surfAuto : wallLamps_ != 0;  // S. 30.12: on, the edge too
+    g_sunRim = sunRim_ < 0 ? surfAuto : sunRim_ != 0;
+    g_farHaze = farHaze_ != 0;
+    g_farBlur = farBlur_ != 0;
     g_anisotropic = aniso_ < 0 ? surfAuto : aniso_ != 0;
     g_rockyCliffs = rockyCliffs_ < 0 ? surfAuto : rockyCliffs_ != 0;  // on by default (S. 25.12)
     // Water reflections (#water): resolve the auto default once — Planar on a real desktop GPU, Off on a
@@ -605,6 +610,22 @@ int Application::run(const AppConfig& cfg) {
             if (gpuMs >= 0.0 && now >= fullClock && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
                 gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
             gpuTestStep(gpuMs, fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2 && now >= fullClock);
+            {   // the sun's shadows, by hand or by the load (S. 30.12)
+                static ShadowGovernor gov;
+                static std::string govMap;
+                if (govMap != session_.mapName) {
+                    govMap = session_.mapName;
+                    gov.mapChanged();
+                }
+                if (sunShadows_ < 0 && kPcMacDefaults && !render_.isSoftwareRenderer() && gpuAvg >= 0.0 && !input_.minimized && !g_gpuTest.on) {
+                    const bool was = gov.on;
+                    gov.step(static_cast<float>(gpuAvg / std::max(1000.0 / cap, 1000.0 / 60.0)), static_cast<float>(frameDt));
+                    if (gov.on != was) log::info("render: sun shadows {} by themselves (GPU {:.1f} ms a frame)", gov.on ? "on" : "off", gpuAvg);
+                }
+                g_sunShadows = sunShadows_ < 0 ? gov.on : sunShadows_ != 0;
+            }
+            render_.setSunShadows(g_sunShadows && !g_gpuTest.without(GpuTest::Shadows));
+            render_.setFarLook(g_farHaze && !g_gpuTest.without(GpuTest::Far), g_farBlur && !g_gpuTest.without(GpuTest::Far));
             render_.setAnisotropy(g_anisotropic && !g_gpuTest.without(GpuTest::Aniso));
             static bool uncapped = false;
             if (uncapped != g_gpuTest.on) {
@@ -1180,10 +1201,15 @@ void Application::applyLowSpecPrefetchDefault() {
         if (rockyCliffs_ < 0) g_rockyCliffs = false;
         if (carvedWalls_ < 0) g_carvedWalls = false;
         if (aniso_ < 0) g_anisotropic = false;
+        if (wallLamps_ < 0) g_wallLamps = false;
+        if (sunRim_ < 0) g_sunRim = false;
     }
     log::info("settings: surface depth {}, gloss {}, rocky cliffs {}, carved walls {}, anisotropic {}", g_surfaceDepth ? "on" : "off",
               g_surfaceGloss ? "on" : "off", g_rockyCliffs ? "on" : "off", g_carvedWalls ? "on" : "off",
               g_anisotropic ? "on" : "off");
+    log::info("settings: sun shadows {}, lamps on walls {}, sun edge {}, haze {}, blur far off {}",
+              sunShadows_ < 0 ? "auto" : sunShadows_ ? "on" : "off", g_wallLamps ? "on" : "off", g_sunRim ? "on" : "off",
+              g_farHaze ? "on" : "off", g_farBlur ? "on" : "off");
     if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
     // only ever turned off here: a player who switched it off before Settings marked his choice keeps it off
     const bool was = warpPrefetch_;
@@ -1303,6 +1329,11 @@ void Application::loadConfig() {
             else if (key == "bloom") bloom_ = (v != 0.0f) ? 1 : 0;  // soft glow (#bloom)
             else if (key == "ao") ao_ = (v != 0.0f) ? 1 : 0;        // ambient occlusion (#ao)
             else if (key == "carvedwalls") carvedWalls_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "sunshadows") sunShadows_ = v < 0.0f ? -1 : (v != 0.0f) ? 1 : 0;
+            else if (key == "walllamps") wallLamps_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "sunrim") sunRim_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "farhaze") farHaze_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "farblur") farBlur_ = (v != 0.0f) ? 1 : 0;
             else if (key == "anisotropic") aniso_ = (v != 0.0f) ? 1 : 0;
             else if (key == "rockycliffs") rockyCliffs_ = (v != 0.0f) ? 1 : 0;
             else if (key == "surfdepth") surfDepth_ = (v != 0.0f) ? 1 : 0;
@@ -1661,6 +1692,10 @@ void Application::saveConfig() const {
     if (!langAsk_) out << "langask 0\n";
     if (normalsMode_ >= 0.0f) out << "normals " << normalsMode_ << "\n";  // -1 = auto (unsaved)
     if (carvedWalls_ >= 0) out << "carvedwalls " << carvedWalls_ << "\n";
+    if (sunShadows_ >= 0) out << "sunshadows " << sunShadows_ << "\n";
+    if (wallLamps_ >= 0) out << "walllamps " << wallLamps_ << "\n";
+    if (sunRim_ >= 0) out << "sunrim " << sunRim_ << "\n";
+    out << "farhaze " << farHaze_ << "\n" << "farblur " << farBlur_ << "\n";
     if (aniso_ >= 0) out << "anisotropic " << aniso_ << "\n";
     if (rockyCliffs_ >= 0) out << "rockycliffs " << rockyCliffs_ << "\n";
     if (surfDepth_ >= 0) out << "surfdepth " << surfDepth_ << "\n";
@@ -2107,6 +2142,31 @@ void Application::setSurface(bool depth, bool gloss) {
 void Application::setCarvedWalls(bool on) {
     carvedWalls_ = on ? 1 : 0;
     g_carvedWalls = on;  // at once
+    saveConfig();
+}
+
+void Application::setSunShadows(int mode) {
+    sunShadows_ = mode < 0 ? -1 : mode ? 1 : 0;  // the loop does the rest
+    saveConfig();
+}
+
+void Application::setWallLamps(bool on) {
+    wallLamps_ = on ? 1 : 0;
+    g_wallLamps = on;
+    saveConfig();
+}
+
+void Application::setSunRim(bool on) {
+    sunRim_ = on ? 1 : 0;
+    g_sunRim = on;
+    saveConfig();
+}
+
+void Application::setFarLook(bool haze, bool blur) {
+    farHaze_ = haze ? 1 : 0;
+    farBlur_ = blur ? 1 : 0;
+    g_farHaze = haze;
+    g_farBlur = blur;
     saveConfig();
 }
 

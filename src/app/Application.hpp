@@ -224,6 +224,16 @@ public:
     void setRockyCliffs(bool on);
     void setCarvedWalls(bool on);
     void setAnisotropic(bool on);
+    int sunShadows() const { return sunShadows_; }  // -1 auto / 0 / 1
+    void setSunShadows(int mode);
+    void setWallLamps(bool on);
+    void setSunRim(bool on);
+    void setFarLook(bool haze, bool blur);
+#if defined(__ANDROID__)
+    static constexpr bool kSceneLook = false;  // its shaders have none of it
+#else
+    static constexpr bool kSceneLook = true;
+#endif
     void setNormalsMode(float m);
     // UI scale (S.): 1.0 / 1.25 / 1.5 / 2.0 — enlarges all in-game UI (windows, panels,
     // buttons, fonts, minimap) by drawing the UI in a logical resolution = physical/scale.
@@ -533,6 +543,9 @@ private:
     float normalsMode_ = -1.0f;                  // Normals toggle; -1 = auto default
     int surfDepth_ = -1, surfGloss_ = -1;        // surface depth / gloss: 0 / 1, -1 = auto (on for a PC with a real GPU)
     int carvedWalls_ = -1;                       // Carved Walls: 0 / 1, -1 = auto (as surface depth)
+    int sunShadows_ = -1;                        // the sun's live shadows: 0 / 1, -1 = auto (by the GPU's load)
+    int wallLamps_ = -1, sunRim_ = -1;           // lamps on the houses, the figures' bright edge: 0 / 1, -1 = auto (as surface depth)
+    int farHaze_ = 0, farBlur_ = 0;              // the haze and the soft background far off
     int aniso_ = -1;                             // Anisotropic Filtering: 0 / 1, -1 = auto (as surface depth)
     int rockyCliffs_ = -1;                       // Rocky Cliffs: 0 / 1, -1 = auto (as surface depth)
     int waterReflect_ = -1;                      // water reflections: 0 off/1 light/2 ssr/3 planar; -1 = auto (#water)

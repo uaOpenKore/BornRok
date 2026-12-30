@@ -896,6 +896,7 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_model.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_model_solid.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/vs_model_inst.sc
+      ${UARO_CLIENT_ROOT}/assets/shaders/fs_shadow_model.sc
     VARYING ${UARO_CLIENT_ROOT}/assets/shaders/varying_model.def.sc
   )
   # Billboard sprite shaders (vs_model + a depth bias; fs_model + a fade alpha so a
@@ -904,15 +905,17 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
     SHADERS
       ${UARO_CLIENT_ROOT}/assets/shaders/vs_sprite3d.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_sprite3d.sc
+      ${UARO_CLIENT_ROOT}/assets/shaders/fs_shadow.sc
     VARYING ${UARO_CLIENT_ROOT}/assets/shaders/varying_model.def.sc
   )
-  # Ground grass (#grasswind): vs_sprite3d + a wind sway of the blade tips; pairs with fs_sprite3d
+  # Ground grass (#grasswind): vs_sprite3d + a wind sway of the blade tips; pairs with fs_grass
   # (identical varyings -> no DX11 link trap). Its own VS so the sway never touches the character
   # billboards that share vs_sprite3d.
   client_compile_shaders(UaRO
     SHADERS
       ${UARO_CLIENT_ROOT}/assets/shaders/vs_grass.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/vs_grass_inst.sc
+      ${UARO_CLIENT_ROOT}/assets/shaders/fs_grass.sc
     VARYING ${UARO_CLIENT_ROOT}/assets/shaders/varying_model.def.sc
   )
   # Water surface (#water): animated texture + optional reflections (Light / SSR / Planar). Its own
@@ -959,6 +962,7 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_bloom_blur.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_bloom_combine.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_ao.sc
+      ${UARO_CLIENT_ROOT}/assets/shaders/fs_far.sc
     VARYING ${UARO_CLIENT_ROOT}/assets/shaders/varying_fs.def.sc
   )
   # Bake EVERY shader into the exe (S.: "в ехе зашей все шейдеры") so the client renders fully from a
@@ -968,7 +972,8 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
     vs_ground fs_ground fs_ground_solid vs_model vs_model_inst fs_model fs_model_solid vs_sprite3d fs_sprite3d vs_grass vs_grass_inst
     fs_spritelit vs_overlay fs_overlay vs_glow fs_glow vs_water fs_water
     vs_fullscreen fs_tonemap fs_fsr_easu fs_fsr_rcas fs_grade fs_godray fs_vollight
-    fs_bloom_bright fs_bloom_blur fs_bloom_combine fs_ao)
+    fs_bloom_bright fs_bloom_blur fs_bloom_combine fs_ao
+    fs_far fs_shadow fs_shadow_model fs_grass)
 endif()
 
 # ---------------------------------------------------------------------------

@@ -56,3 +56,44 @@ TEST_CASE(detail_keeps_through_a_map_s_loading_and_single_peaks) {
     CHECK(g.nearby == 1.0f);
     CHECK(g.beyond == 1.0f);
 }
+
+// The sun's shadows on "auto" (S. 30.12: by themselves under 40 % of the GPU)
+namespace {
+void run(uaro::ShadowGovernor& g, float load, float seconds) {
+    for (float t = 0.0f; t < seconds; t += 1.0f / 60.0f) g.step(load, 1.0f / 60.0f);
+}
+}  // namespace
+
+TEST_CASE(sun_shadows_come_on_under_forty_percent) {
+    uaro::ShadowGovernor g;
+    run(g, 0.45f, 60.0f);
+    CHECK(!g.on);
+    run(g, 0.35f, 3.0f);
+    CHECK(!g.on);  // not at once
+    run(g, 0.35f, 3.0f);
+    CHECK(g.on);
+    run(g, 0.60f, 60.0f);
+    CHECK(g.on);  // what they cost themselves does not put them out
+}
+
+TEST_CASE(sun_shadows_go_on_a_busy_card_and_wait) {
+    uaro::ShadowGovernor g;
+    run(g, 0.2f, 6.0f);
+    run(g, 0.9f, 3.0f);
+    CHECK(!g.on);
+    run(g, 0.2f, 50.0f);
+    CHECK(!g.on);
+    run(g, 0.2f, 15.0f);
+    CHECK(g.on);
+    run(g, 0.9f, 3.0f);
+    run(g, 0.2f, 100.0f);
+    CHECK(!g.on);  // twice as long the second time
+}
+
+TEST_CASE(sun_shadows_do_not_judge_a_map_that_loads) {
+    uaro::ShadowGovernor g;
+    run(g, 0.2f, 6.0f);
+    g.mapChanged();
+    run(g, 1.5f, 7.0f);
+    CHECK(g.on);
+}

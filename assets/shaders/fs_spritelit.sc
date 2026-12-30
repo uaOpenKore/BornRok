@@ -15,6 +15,14 @@ uniform vec4 u_spriteLight;
 // The lamps and torches near the figure (world/PointLights.hpp), red, green, blue: xyz = from where, in billboard
 // space, times strength; w = the even part.
 uniform vec4 u_spritePoint[3];
+// The bright edge towards the sun (S. 30.12): x = strength (0 = off), yz = one of the sprite's own pixels that way.
+uniform vec4 u_spriteRim;
+
+float rimInside(vec2 _uv)
+{
+    vec2 in1 = step(vec2_splat(0.0), _uv) * step(_uv, vec2_splat(1.0));  // past the picture there is nothing
+    return texture2DLod(s_tex, _uv, 0.0).a * in1.x * in1.y;
+}
 
 void main()
 {
@@ -34,5 +42,11 @@ void main()
     vec3 lamps = max(vec3(dot(n, u_spritePoint[0].xyz) + u_spritePoint[0].w,
                           dot(n, u_spritePoint[1].xyz) + u_spritePoint[1].w,
                           dot(n, u_spritePoint[2].xyz) + u_spritePoint[2].w), vec3_splat(0.0));
-    gl_FragColor = vec4(t.rgb * (v_color0.rgb * lit + lamps), u_spriteFade.x * v_color0.a);
+    vec3 rgb = t.rgb * (v_color0.rgb * lit + lamps);
+    if (u_spriteRim.x > 0.0)
+    {
+        float edge = 1.0 - 0.6 * rimInside(v_texcoord0 + u_spriteRim.yz) - 0.4 * rimInside(v_texcoord0 + 2.0 * u_spriteRim.yz);
+        rgb += max(vec3(1.0, 0.95, 0.85) * v_color0.rgb - rgb, vec3_splat(0.0)) * (clamp(edge, 0.0, 1.0) * u_spriteRim.x);
+    }
+    gl_FragColor = vec4(rgb, u_spriteFade.x * v_color0.a);
 }

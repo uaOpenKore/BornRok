@@ -268,6 +268,8 @@ private:
     void drawPond();
     void renderWorld(Application& app, int W, int H, Mat4& vp, bool& haveVp, Vec4& markerClip);
     void updateWaterEdges();
+    void setSceneLook(Application& app, const Vec3& eye, const Vec3& target, float dist);  // render/SceneLook.hpp, before the map is drawn
+    bool openMap() const;  // under the sky, by the map's own light
     void renderWorldSprites(Application& app, const WorldFrame& wf);
     void renderGroundFx(Application& app, const WorldFrame& wf, WorldSpritePass& pass);
     void renderLinksAndMapFx(Application& app, const WorldFrame& wf, WorldSpritePass& pass);
@@ -1268,6 +1270,8 @@ private:
     bgfx::ProgramHandle spriteLitProg_ = BGFX_INVALID_HANDLE;   // vs_sprite3d + fs_spritelit
     bgfx::UniformHandle spriteNrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm (slot 1)
     bgfx::UniformHandle spriteLightU_ = BGFX_INVALID_HANDLE;      // u_spriteLight
+    bgfx::ProgramHandle spriteShadowProg_ = BGFX_INVALID_HANDLE;  // into the sun's shadow map
+    bgfx::UniformHandle spriteRimU_ = BGFX_INVALID_HANDLE;        // u_spriteRim
     bgfx::UniformHandle spritePointU_ = BGFX_INVALID_HANDLE;      // u_spritePoint[3]
     bgfx::UniformHandle spriteSampler_ = BGFX_INVALID_HANDLE;
     bgfx::UniformHandle spriteBias_ = BGFX_INVALID_HANDLE;  // per-layer sprite depth bias

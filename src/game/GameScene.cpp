@@ -71,6 +71,7 @@
 #include "resource/LangText.hpp"
 #include "resource/SkillDescTable.hpp"
 #include "render/SamplerFilter.hpp"
+#include "render/SceneLook.hpp"
 #include "upscale/Upscaler.hpp"  // the lazy x2 upscale's VRAM gate (S. 20.12)
 #include "render/Shader.hpp"
 #include "resource/Grf.hpp"  // zlibInflate() for deflated guild emblems
@@ -2938,6 +2939,8 @@ void GameScene::initSpritePass(Application& app) {
     spriteNrmSampler_ = bgfx::createUniform("s_nrm", bgfx::UniformType::Sampler);
     spriteLightU_ = bgfx::createUniform("u_spriteLight", bgfx::UniformType::Vec4);
     spritePointU_ = bgfx::createUniform("u_spritePoint", bgfx::UniformType::Vec4, 3);
+    spriteRimU_ = bgfx::createUniform("u_spriteRim", bgfx::UniformType::Vec4);
+    if (Application::kSceneLook) spriteShadowProg_ = load_program(app.assetDir(), "vs_sprite3d", "fs_shadow");
     if (!bgfx::isValid(spriteProg_))
         log::warn("game: billboard shader unavailable; actors fall back to 2D markers");
     shadow_.load(app);  // flat ground shadow under actors (best-effort; no-op if shadow.spr absent)
@@ -2966,6 +2969,10 @@ void GameScene::destroySpritePass() {
     if (bgfx::isValid(spriteNrmSampler_)) bgfx::destroy(spriteNrmSampler_);
     if (bgfx::isValid(spriteLightU_)) bgfx::destroy(spriteLightU_);
     if (bgfx::isValid(spritePointU_)) bgfx::destroy(spritePointU_);
+    if (bgfx::isValid(spriteRimU_)) bgfx::destroy(spriteRimU_);
+    spriteRimU_ = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(spriteShadowProg_)) bgfx::destroy(spriteShadowProg_);
+    spriteShadowProg_ = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(spriteSampler_)) bgfx::destroy(spriteSampler_);
     if (bgfx::isValid(spriteBias_)) bgfx::destroy(spriteBias_);
     if (bgfx::isValid(spriteFade_)) bgfx::destroy(spriteFade_);
@@ -21097,6 +21104,7 @@ void GameScene::renderWorld(Application& app, int W, int H, Mat4& vp, bool& have
             renderer_.pumpUploads(gpuMs > 12.0f ? (4ull << 20) : (8ull << 20));  // 12 ms: ~3/4 of a 60 Hz frame
         }
         updateWaterEdges();
+        setSceneLook(app, eye, target, R);
         renderer_.render(view, proj, time_, eye, fadeTarget, worldFade, refl, /*drawWater=*/false);
         prof::where("render: neighbours");
         // Seamless warps: the standby maps next to this one, beyond its edge (placeNeighbors).
@@ -21201,6 +21209,49 @@ void GameScene::renderWorld(Application& app, int W, int H, Mat4& vp, bool& have
             drawPond();
         }
     }
+}
+
+bool GameScene::openMap() const {
+    if (!renderer_.ready()) return false;
+    const auto& l = renderer_.data().rsw.light();
+    return l.ambient[0] + l.ambient[1] + l.ambient[2] + l.diffuse[0] + l.diffuse[1] + l.diffuse[2] > 2.6f;  // as skyColorForMap
+}
+
+// This frame's sun shadows, lamps and the distance of the far look (S. 30.12), set before the map is drawn.
+void GameScene::setSceneLook(Application& app, const Vec3& eye, const Vec3& target, float dist) {
+    app.render().setFarFocus(dist);
+    g_look.lamps.clear();
+    const auto& sun = renderer_.data().rsw.light();
+    if (g_wallLamps && !g_gpuTest.without(GpuTest::Lamps)) {
+        const auto lum = [](const f32* c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; };
+        const float day = std::clamp(lum(sun.ambient) + 0.5f * lum(sun.diffuse), 0.0f, 1.0f);  // weaker in full daylight
+        gatherSpriteLights(target);
+        g_look.lamps = nearestLamps(spriteLights_, target, SceneLook::kLamps, 1.1f - 0.8f * day);
+    }
+    if (!app.render().shadowReady() || !openMap()) return;
+    const Vec3 toSun = shadowSun(radians(static_cast<float>(sun.longitude)), radians(static_cast<float>(sun.latitude)));
+    // the square reaches further ahead of the camera than behind it
+    const float half = std::clamp(dist * 1.1f, 18.0f, 45.0f);
+    Vec3 ahead{target.x - eye.x, 0.0f, target.z - eye.z};
+    const float len = std::hypot(ahead.x, ahead.z);
+    if (len > 0.01f) ahead = ahead * (1.0f / len);
+    const Vec3 centre = target + ahead * (half * 0.35f);
+    constexpr float kSize = static_cast<float>(RenderDevice::kShadowSize);
+    const SunView v = sunView(toSun, centre, half, kSize);
+    const bool gl = bgfx::getCaps()->homogeneousDepth;
+    const Vec4 z = gl ? Vec4{v.z.x * 2.0f, v.z.y * 2.0f, v.z.z * 2.0f, v.z.w * 2.0f - 1.0f} : v.z;
+    const float proj[16] = {v.x.x, v.y.x, z.x, 0.0f, v.x.y, v.y.y, z.y, 0.0f, v.x.z, v.y.z, z.z, 0.0f, v.x.w, v.y.w, z.w, 1.0f};
+    bgfx::setViewTransform(g_look.view, nullptr, proj);
+    const float up = bgfx::getCaps()->originBottomLeft ? 0.5f : -0.5f;
+    const float rows[16] = {0.5f * v.x.x, 0.5f * v.x.y, 0.5f * v.x.z, 0.5f * v.x.w + 0.5f,
+                            up * v.y.x,   up * v.y.y,   up * v.y.z,   up * v.y.w + 0.5f,
+                            v.z.x,        v.z.y,        v.z.z,        v.z.w,
+                            1.0f,         kSize,        0.0004f,      0.0f};
+    std::copy(rows, rows + 16, g_look.sun);
+    g_look.centre = centre;
+    g_look.half = half;
+    g_look.across = normalize(cross(Vec3{0.0f, 1.0f, 0.0f}, toSun));
+    g_look.on = true;
 }
 
 // Where each map's water may run on past its edge, and the wall it meets a neighbour's with.
@@ -21353,6 +21404,9 @@ void GameScene::renderWorldSprites(Application& app, const WorldFrame& wf) {
         gatherSpriteLights(target);
         pass.points = &spriteLights_;
         pass.pointUniform = spritePointU_;
+        pass.rimUniform = spriteRimU_;
+        pass.rim = openMap();
+        pass.shadowProgram = spriteShadowProg_;
         pass.glow = &fxLights_;
         if (!fxLights_.lamps().empty()) {  // on the ground too, weaker in full daylight as on the figures
             const auto& sun = renderer_.data().rsw.light();
@@ -21993,6 +22047,7 @@ void GameScene::renderLinksAndMapFx(Application& app, const WorldFrame& wf, Worl
         WorldSpritePass fire = pass;
         if (bgfx::isValid(cfxProg_)) fire.program = cfxProg_;
         fire.litProgram = BGFX_INVALID_HANDLE;
+        fire.shadowProgram = BGFX_INVALID_HANDLE;
         for (auto& fx : mapEffects_) {
             if (!fx.sprite.ready()) continue;
             fx.sprite.setFrameInterp(fxInterp);

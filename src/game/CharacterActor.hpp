@@ -50,6 +50,9 @@ struct WorldSpritePass {
     float lightTS[4] = {0, 0, 1, 0};  // xyz = sun dir in billboard space, w = strength (0 = off)
     const std::vector<PointLight>* points = nullptr;         // the lamps and torches near the camera, or none
     bgfx::UniformHandle pointUniform = BGFX_INVALID_HANDLE;  // u_spritePoint[3]
+    bgfx::UniformHandle rimUniform = BGFX_INVALID_HANDLE;    // u_spriteRim
+    bool rim = false;  // under the sky
+    bgfx::ProgramHandle shadowProgram = BGFX_INVALID_HANDLE;  // into the sun's shadow map (g_look), or none
     EffectLights* glow = nullptr;  // what is drawn glowing gives its light here; none = it does not shine
 };
 

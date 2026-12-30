@@ -125,6 +125,9 @@ public:
     }
     void pumpNormals(u64& budgetBytes);  // the background relief maps (buildNormals), when they are done
 
+    // The trees into the sun's shadow map (g_look), after render(); `offset` = a neighbour map's place.
+    void renderShadow(const Mat4* offset) const;
+
 private:
     struct PendingTex {
         std::string name;
@@ -188,6 +191,7 @@ private:
         Vec3 boundCenter{};   // model-space bounding sphere of the static geometry (frustum culling)
         f32 boundRadius = 0.0f;
         bool cullable = false;  // false when spinning parts reach outside the sphere
+        bool leafy = false;  // a tree or a bush: it throws a live shadow (S. 30.12)
         bool thick = false;  // a crown with inner leaves (Batch::inner)
         bool ok = false;
         // a fountain's water and its upper bowls': the triangles, the texture's batch, height and extent (model space)
@@ -306,6 +310,9 @@ private:
     // The same two without the discard, for the solid batches; the plain ones where they are missing
     bgfx::ProgramHandle programSolid_ = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle programInstSolid_ = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle shadowProg_ = BGFX_INVALID_HANDLE, shadowProgInst_ = BGFX_INVALID_HANDLE;
+    mutable std::vector<std::vector<Mat4>> treeMats_;  // renderShadow's
+    void bindLook(const Model& M, const Mat4* places, u32 count) const;
     bgfx::ProgramHandle programFor(const Batch& b, bool inst) const;
     mutable std::vector<std::vector<Mat4>> instScratch_;  // per model: this frame's opaque placements
     mutable std::vector<u32> instUsed_;                   // the models with any (to clear them after)

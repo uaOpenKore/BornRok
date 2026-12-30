@@ -680,7 +680,32 @@ public:
             if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, cwy - 4.0f, 90.0f, 26.0f,
                                            g_carvedWalls ? tr("set.on") : tr("set.off"), 1.2f))
                 app.setCarvedWalls(!g_carvedWalls);
-            const float ay = cwy + 34.0f;
+            float lookEnd = cwy;
+            if (Application::kSceneLook) {  // S. 30.12
+                const int ss = app.sunShadows();
+                const float ssy = cwy + 34.0f;
+                rowLabel(font, sb, cx, ssy, 1.1f, ui::color::kWinText, tr("set.sun_shadows"));
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, ssy - 4.0f, 90.0f, 26.0f, ss < 0 ? tr("set.auto") : ss ? tr("set.on") : tr("set.off"), 1.2f))
+                    app.setSunShadows(ss < 0 ? 1 : ss ? 0 : -1);
+                const float wly = ssy + 34.0f;
+                rowLabel(font, sb, cx, wly, 1.1f, ui::color::kWinText, tr("set.wall_lamps"));
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, wly - 4.0f, 90.0f, 26.0f, g_wallLamps ? tr("set.on") : tr("set.off"), 1.2f))
+                    app.setWallLamps(!g_wallLamps);
+                const float sry = wly + 34.0f;
+                rowLabel(font, sb, cx, sry, 1.1f, ui::color::kWinText, tr("set.sun_edge"));
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, sry - 4.0f, 90.0f, 26.0f, g_sunRim ? tr("set.on") : tr("set.off"), 1.2f))
+                    app.setSunRim(!g_sunRim);
+                const float fhy = sry + 34.0f;
+                rowLabel(font, sb, cx, fhy, 1.1f, ui::color::kWinText, tr("set.far_haze"));
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, fhy - 4.0f, 90.0f, 26.0f, g_farHaze ? tr("set.on") : tr("set.off"), 1.2f))
+                    app.setFarLook(!g_farHaze, g_farBlur);
+                const float fby = fhy + 34.0f;
+                rowLabel(font, sb, cx, fby, 1.1f, ui::color::kWinText, tr("set.far_blur"));
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, fby - 4.0f, 90.0f, 26.0f, g_farBlur ? tr("set.on") : tr("set.off"), 1.2f))
+                    app.setFarLook(g_farHaze, !g_farBlur);
+                lookEnd = fby;
+            }
+            const float ay = lookEnd + 34.0f;
             rowLabel(font, sb, cx, ay, 1.1f, ui::color::kWinText, tr("set.interp_anim"));
             if (selOpen_ < 0 &&
                 ui::button(sb, font, uin, cx + cw - 90.0f, ay - 4.0f, 90.0f, 26.0f,
@@ -1301,6 +1326,9 @@ private:
                               "set.interp_anim", "set.interp_fx", "set.water_reflect", "set.grass", "set.grass_wind",
                               "set.grass_flowers"})
             e.push_back({2, tr(k), enText(k)});
+        if (Application::kSceneLook)
+            for (const char* k : {"set.sun_shadows", "set.wall_lamps", "set.sun_edge", "set.far_haze", "set.far_blur"})
+                e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "LOD"});
         for (const char* k : {"set.weather_fx", "set.fireflies", "set.smoke", "set.sparkle", "set.butterflies",
                               "set.dust_motes", "set.water_ripples", "set.water_trails"})

@@ -30,6 +30,7 @@
 #include "core/math/Frustum.hpp"
 #include "formats/ImageIO.hpp"
 #include "render/SamplerFilter.hpp"
+#include "render/SceneLook.hpp"
 #include "render/Shader.hpp"
 #include "render/BgfxCompat.hpp"
 #include "render/TexCompress.hpp"
@@ -501,6 +502,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     program_ = acquire_program(app.assetDir(), "vs_model", "fs_model");
     if (bgfxc::hasInstancing(bgfx::getCaps())) programInst_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_model");
     programSolid_ = acquire_program(app.assetDir(), "vs_model", "fs_model_solid");
+    shadowProg_ = acquire_program(app.assetDir(), "vs_model", "fs_shadow_model");
+    if (bgfx::isValid(programInst_)) shadowProgInst_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_shadow_model");
     if (bgfx::isValid(programInst_)) programInstSolid_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_model_solid");
     if (!bgfx::isValid(program_)) {
         log::warn("ModelRenderer: model shader unavailable; objects not drawn");
@@ -925,6 +928,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             buildBatches(pa.r, an.batches);
             M.animNodes.push_back(std::move(an));
         }
+        M.leafy = std::any_of(M.batches.begin(), M.batches.end(), [](const Batch& b) { return b.leaf; });
         M.thick = std::any_of(M.batches.begin(), M.batches.end(), [](const Batch& b) { return b.inner != 0; });
         M.ok = true;
         // Kept for the relief cut near the player: nothing that sways (its colours are the wind's), not a huge one
@@ -1606,6 +1610,11 @@ void ModelRenderer::destroy() {
     programSolid_ = BGFX_INVALID_HANDLE;
     if (bgfx::isValid(programInstSolid_)) release_program(programInstSolid_);
     programInstSolid_ = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(shadowProg_)) release_program(shadowProg_);
+    shadowProg_ = BGFX_INVALID_HANDLE;
+    if (bgfx::isValid(shadowProgInst_)) release_program(shadowProgInst_);
+    shadowProgInst_ = BGFX_INVALID_HANDLE;
+    treeMats_.clear();
     instScratch_.clear();
     instUsed_.clear();
     instFar_.clear();
@@ -1871,6 +1880,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             bgfx::setUniform(ambient_, ambientV_);
             bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
             bgfx::setState(b.blend ? fadeState : state);
+            bindLook(M, &place, 1);
             bgfx::submit(0, faded ? program_ : programFor(b, false));
         }
 
@@ -1897,6 +1907,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 bgfx::setUniform(ambient_, ambientV_);
                 bgfx::setUniform(fade_, b.blend ? fadeGlass : fade);
                 bgfx::setState(b.blend ? fadeState : state);
+                bindLook(M, &place, 1);
                 bgfx::submit(0, faded ? program_ : programFor(b, false));
             }
         }
@@ -2014,9 +2025,77 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         bgfx::setUniform(ambient_, ambientV_);
         bgfx::setUniform(fade_, fg);
         bgfx::setState(fadeState);
+        g_look.bindSun(2, true);
+        g_look.bindLamps({g.m.m[12], g.m.m[13], g.m.m[14]}, 3.0f);
         bgfx::submit(0, program_);
     }
     glass_.clear();
+}
+
+// The sun's shadows and the lamps on a model (render/SceneLook.hpp). A tree takes no shadow: its own crown would lie on it.
+void ModelRenderer::bindLook(const Model& M, const Mat4* places, u32 count) const {
+    g_look.bindSun(2, !M.leafy);
+    if (g_look.lamps.empty()) {
+        g_look.noLamps();
+        return;
+    }
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    f32 r = 0.0f;
+    for (u32 i = 0; i < count; ++i) {
+        const Mat4& m = places[i];
+        const Vec4 c = m * Vec4{M.boundCenter.x, M.boundCenter.y, M.boundCenter.z, 1.0f};
+        lo = {std::min(lo.x, c.x), std::min(lo.y, c.y), std::min(lo.z, c.z)};
+        hi = {std::max(hi.x, c.x), std::max(hi.y, c.y), std::max(hi.z, c.z)};
+        for (int k = 0; k < 3; ++k)
+            r = std::max(r, M.boundRadius * std::sqrt(m.at(k, 0) * m.at(k, 0) + m.at(k, 1) * m.at(k, 1) + m.at(k, 2) * m.at(k, 2)));
+    }
+    const Vec3 d = hi - lo;
+    g_look.bindLamps((lo + hi) * 0.5f, r + 0.5f * std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z));
+}
+
+// The trees in the sun's shadow map: the houses' shadows lie on the maps already, but no crown there sways. After render()
+// (the wind's clock).
+void ModelRenderer::renderShadow(const Mat4* offset) const {
+    if (!ready_ || !g_look.on || !bgfx::isValid(shadowProg_)) return;
+    if (treeMats_.size() != models_.size()) treeMats_.assign(models_.size(), {});
+    std::vector<u32> used;
+    for (const Placed& P : placed_) {
+        const Model& M = models_[P.mi];
+        if (!M.leafy) continue;
+        const Mat4 at = offset ? *offset * P.place : P.place;
+        const Vec4 c = offset ? *offset * Vec4{P.center.x, P.center.y, P.center.z, 1.0f} : Vec4{P.center.x, P.center.y, P.center.z, 1.0f};
+        // a tall tree's shadow runs into the square from outside
+        if (std::hypot(c.x - g_look.centre.x, c.z - g_look.centre.z) > g_look.half * 1.42f + 2.0f * P.radius) continue;
+        if (treeMats_[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
+        treeMats_[P.mi].push_back(at);
+    }
+    const f32 one[4] = {1.0f, 0.0f, reliefX_, reliefZ_};
+    for (const u32 mi : used) {
+        std::vector<Mat4>& mats = treeMats_[mi];
+        const Model& M = models_[mi];
+        const u32 n = static_cast<u32>(mats.size());
+        bgfx::InstanceDataBuffer idb{};
+        const bool inst = n >= 2 && bgfx::isValid(shadowProgInst_) && bgfx::getAvailInstanceDataBuffer(n, sizeof(Mat4)) == n;
+        if (inst) {
+            bgfx::allocInstanceDataBuffer(&idb, n, sizeof(Mat4));
+            std::memcpy(idb.data, mats.data(), static_cast<usize>(n) * sizeof(Mat4));
+        }
+        for (const Batch& b : M.batches) {
+            if (b.blend) continue;
+            for (u32 k = 0; k < (inst ? 1u : n); ++k) {
+                if (inst) bgfx::setInstanceDataBuffer(&idb);
+                else bgfx::setTransform(mats[k].m);
+                bgfx::setVertexBuffer(0, M.vbh);
+                bgfx::setIndexBuffer(M.ibh, b.indexStart, b.indexCount - b.inner);
+                bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
+                bgfx::setUniform(lightDir_, lightDirV_);
+                bgfx::setUniform(fade_, one);
+                bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+                bgfx::submit(g_look.view, inst ? shadowProgInst_ : shadowProg_);
+            }
+        }
+        mats.clear();
+    }
 }
 
 bgfx::ProgramHandle ModelRenderer::programFor(const Batch& b, bool inst) const {
@@ -2112,6 +2191,12 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
                 bgfx::setUniform(ambient_, ambientV_);
                 bgfx::setUniform(fade_, opaque);
                 bgfx::setState(state);
+                if (view == 0) {
+                    bindLook(M, &mats[k], inst ? n : 1);
+                } else {
+                    g_look.bindSun(2, false);
+                    g_look.noLamps();
+                }
                 bgfx::submit(view, programFor(b, inst));
             }
         }
@@ -2254,6 +2339,8 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
             bgfx::setUniform(ambient_, ambientV_);
             bgfx::setUniform(fade_, fade);
             bgfx::setState(state);
+            g_look.bindSun(2, false);
+            g_look.noLamps();
             bgfx::submit(view, program_);
         }
         for (const AnimNode& an : M.animNodes) {
@@ -2270,6 +2357,8 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
                 bgfx::setUniform(ambient_, ambientV_);
                 bgfx::setUniform(fade_, fade);
                 bgfx::setState(state);
+                g_look.bindSun(2, false);
+                g_look.noLamps();
                 bgfx::submit(view, program_);
             }
         }

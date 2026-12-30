@@ -28,6 +28,7 @@
 #include "core/thread/FreeLater.hpp"
 #include "formats/ImageIO.hpp"
 #include "render/SamplerFilter.hpp"
+#include "render/SceneLook.hpp"
 #include "render/Shader.hpp"
 #include "render/TexCompress.hpp"
 #include "render/Xbr.hpp"
@@ -1477,11 +1478,13 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
         bgfx::setUniform(lightDir_, ldir);
         bgfx::setUniform(clip_, clipOff);
         bgfx::setState(state);
+        g_look.bindSun(3, true);
         bgfx::submit(0, programFor(b.textureId));
     }
     // The models: culled and faded in this map's own coordinates.
     const Vec3 camLocal = toLocal(camPos);
     if (dm & 2) models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
+    if (dm & 2) models_.renderShadow(&offset);
     // its grass too (S. 15.12), LOD-faded as ours; nearer on a busy GPU (g_neighborDetail, S. 21.12)
     if (dm & 4)
         grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail * std::clamp(g_neighborDetail, 0.25f, 1.0f));
@@ -1571,12 +1574,14 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
             const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // no below-water clip in the normal pass (#water)
             bgfx::setUniform(clip_, clipOff);
             bgfx::setState(state);
+            g_look.bindSun(3, true);
             bgfx::submit(0, xray ? program_ : programFor(b.textureId));
         }
     };
 
     models_.render(map_, view, proj, camPos, playerPos, time, worldFade, nullptr,
                    ownHidden_.empty() ? nullptr : &ownHidden_, drawGround);  // RSM objects (faded too in x-ray; time spins animated nodes)
+    models_.renderShadow(nullptr);
     grass_.render(time, playerPos.x, playerPos.z, nullptr, &fr);  // ground-grass (#grass); LOD radius + camera culled
 
     // Planar water reflection pass (#water): re-render the terrain from the mirror camera into the
@@ -1625,6 +1630,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
             bgfx::setUniform(lightDir_, ldir);
             bgfx::setUniform(clip_, clipOn);
             bgfx::setState(rstate);
+            g_look.bindSun(3, false);
             bgfx::submit(refl.view, program_);
         }
         // Objects too (trees/buildings above water). Same mirror camera + reflection view.

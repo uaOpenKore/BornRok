@@ -6,6 +6,7 @@
 #include "core/Log.hpp"
 #include "formats/ImageIO.hpp"  // decodeImage: WebP shadow when the pack ships no .spr
 #include "formats/Spr.hpp"
+#include "render/SceneLook.hpp"  // the live shadow lies there too
 #include "render/Shader.hpp"
 #include "resource/Vfs.hpp"
 
@@ -130,7 +131,7 @@ void ShadowRenderer::draw(bgfx::ViewId view, float cx, float groundY, float cz, 
     u16* id = reinterpret_cast<u16*>(tib.data);
     id[0] = 0; id[1] = 1; id[2] = 2; id[3] = 0; id[4] = 2; id[5] = 3;
 
-    const float fade[4] = {kShadowAlpha, 0.0f, 0.0f, 0.0f};
+    const float fade[4] = {g_look.on ? 0.4f * kShadowAlpha : kShadowAlpha, 0.0f, 0.0f, 0.0f};
     const float bias[4] = {0.0f, 0.0f, 0.0f, 0.0f};  // flat oval on the ground -> no depth bias
     // Translucent, depth-TESTED against the terrain (so it hugs the ground and a higher
     // floor in front hides it) but does NOT write depth — the billboards drawn after it

@@ -23,10 +23,20 @@
 #include "core/ClientFacts.hpp"
 #include "core/Log.hpp"
 #include "render/BgfxSteps.hpp"
+#include "render/SceneLook.hpp"
 #include "render/Shader.hpp"
 #include "render/VulkanProbe.hpp"
 
 namespace uaro {
+
+// A depth format that is drawn to and read in a shader both (the shadow map, the far look).
+static bgfx::TextureFormat::Enum readableDepthFormat() {
+    const bgfx::Caps* caps = bgfx::getCaps();
+    constexpr u32 kBoth = BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER | BGFX_CAPS_FORMAT_TEXTURE_2D;
+    for (const auto f : {bgfx::TextureFormat::D24S8, bgfx::TextureFormat::D32F, bgfx::TextureFormat::D24, bgfx::TextureFormat::D16})
+        if (caps && (caps->formats[f] & kBoth) == kBoth) return f;
+    return bgfx::TextureFormat::Count;
+}
 
 namespace {
 
@@ -276,6 +286,13 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
     bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, clearColor_, 1.0f, 0);
     bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
 
+    g_look.sShadow = bgfx::createUniform("s_shadow", bgfx::UniformType::Sampler);
+    g_look.uSun = bgfx::createUniform("u_sunShadow", bgfx::UniformType::Vec4, 4);
+    g_look.uLampCount = bgfx::createUniform("u_lampCount", bgfx::UniformType::Vec4);
+    g_look.uLamps = bgfx::createUniform("u_lamps", bgfx::UniformType::Vec4, static_cast<u16>(SceneLook::kLamps * 2));
+    static constexpr u32 kWhite = 0xffffffffu;
+    g_look.none = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, SceneLook::kPoint, bgfx::copy(&kWhite, 4));
+
     logRenderCaps();  // backend / GPU / limits / format support -- the render diagnostics (S.)
     if (bgfx::getRendererType() == bgfx::RendererType::Vulkan) vkprobe::logDrivers();  // driver version (S. 19.12)
     return true;
@@ -303,6 +320,18 @@ void RenderDevice::shutdown() {
         kill(bloomBlurProg_);
         kill(bloomCombineProg_);
         kill(aoProg_);
+        kill(farProg_);
+        for (bgfx::FrameBufferHandle* f : {&shadowFb_, &farFb_}) {
+            if (bgfx::isValid(*f)) bgfx::destroy(*f);
+            *f = BGFX_INVALID_HANDLE;
+        }
+        for (bgfx::UniformHandle* u : {&uFarHaze_, &uFarPlace_, &uFarBlur_, &g_look.sShadow, &g_look.uSun, &g_look.uLampCount, &g_look.uLamps}) {
+            if (bgfx::isValid(*u)) bgfx::destroy(*u);
+            *u = BGFX_INVALID_HANDLE;
+        }
+        if (bgfx::isValid(g_look.none)) bgfx::destroy(g_look.none);
+        g_look.none = BGFX_INVALID_HANDLE;
+        g_look.on = false;
         if (bgfx::isValid(sTex_)) bgfx::destroy(sTex_);
         if (bgfx::isValid(uTonemap_)) bgfx::destroy(uTonemap_);
         if (bgfx::isValid(uFsr_)) bgfx::destroy(uFsr_);
@@ -407,6 +436,7 @@ constexpr bgfx::ViewId kBloomBright = 201, kBloomBlurH = 202, kBloomBlurV = 203,
 // SSAO view (#ao): past the scene (0..2) and reflect (4) but BEFORE the bloom passes (201+) so, in the
 // composable chain, AO writes its result before bloom reads it (views run in ascending order).
 constexpr bgfx::ViewId kAoView = 199;
+constexpr bgfx::ViewId kFarView = 9;  // the far look: right after the scene (viewOrder)
 struct FsVert { float x, y, z, u, v; };  // z is required: the layout declares Position = 3 floats
 bgfx::VertexLayout fsLayout() {
     bgfx::VertexLayout l;
@@ -448,6 +478,11 @@ void RenderDevice::initPostProcess(const std::string& assetDir) {
     uAo_ = bgfx::createUniform("u_ao", bgfx::UniformType::Vec4);
     uAoParams_ = bgfx::createUniform("u_aoParams", bgfx::UniformType::Vec4);
     sDepth_ = bgfx::createUniform("s_depth", bgfx::UniformType::Sampler);
+    farProg_ = load_program(assetDir, "vs_fullscreen", "fs_far");  // may be invalid -> no far look
+    uFarHaze_ = bgfx::createUniform("u_farHaze", bgfx::UniformType::Vec4);
+    uFarPlace_ = bgfx::createUniform("u_farPlace", bgfx::UniformType::Vec4);
+    uFarBlur_ = bgfx::createUniform("u_farBlur", bgfx::UniformType::Vec4);
+    farDepth_ = readableDepthFormat() != bgfx::TextureFormat::Count;
     // Oversized fullscreen triangle in clip space; v flipped on top-left-origin backends so the
     // offscreen texture blits upright regardless of backend.
     const bool flip = !bgfx::getCaps()->originBottomLeft;
@@ -480,6 +515,86 @@ static bgfx::TextureFormat::Enum rtDepthFormat() {
     return chosen;
 }
 
+bgfx::TextureHandle RenderDevice::sceneDepthTexture(int w, int h) const {
+    const u64 readable = BGFX_TEXTURE_RT | BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+    return bgfx::createTexture2D(static_cast<u16>(w), static_cast<u16>(h), false, 1, farOn() ? readableDepthFormat() : rtDepthFormat(),
+                                 farOn() ? readable : BGFX_TEXTURE_RT_WRITE_ONLY);
+}
+
+void RenderDevice::bindShadowTarget() {
+    g_look.on = false;  // the scene says so once the sun's view is set
+    const bool want = shadowOn_ && worldScene_;
+    if (!shadowOn_ && bgfx::isValid(shadowFb_)) {
+        bgfx::setViewFrameBuffer(kShadowView, BGFX_INVALID_HANDLE);
+        bgfx::destroy(shadowFb_);
+        shadowFb_ = BGFX_INVALID_HANDLE;
+        log::info("render: sun shadows off");
+    }
+    if (!want) return;
+    if (!bgfx::isValid(shadowFb_)) {
+        const bgfx::TextureFormat::Enum f = readableDepthFormat();
+        if (f == bgfx::TextureFormat::Count) return;
+        const bgfx::TextureHandle t = bgfx::createTexture2D(kShadowSize, kShadowSize, false, 1, f, BGFX_TEXTURE_RT | SceneLook::kPoint);
+        shadowFb_ = bgfx::createFrameBuffer(1, &t, true);
+        if (!bgfx::isValid(shadowFb_)) return;
+        log::info("render: sun shadows on, {}x{}, depth format {}", kShadowSize, kShadowSize, static_cast<int>(f));
+    }
+    bgfx::setViewFrameBuffer(kShadowView, shadowFb_);
+    bgfx::setViewRect(kShadowView, 0, 0, kShadowSize, kShadowSize);
+    bgfx::setViewClear(kShadowView, BGFX_CLEAR_DEPTH, 0, 1.0f, 0);
+    bgfx::touch(kShadowView);
+    g_look.view = kShadowView;
+    g_look.map = bgfx::getTexture(shadowFb_, 0);
+}
+
+// The order of the low views: the sun's shadow map before the scene; with a render scale the passes that bring the scene to
+// the screen (the far look, resolve, sharpen) before view 1. Always a whole permutation of 0..9: a view left out of it would
+// keep its own place and push another out.
+void RenderDevice::viewOrder(bool resolveLow) {
+    static constexpr bgfx::ViewId kScaled[10] = {kShadowView, 0, kFarView, 2, 3, 1, 4, 5, 6, 7};
+    static constexpr bgfx::ViewId kPlain[10] = {kShadowView, 0, 1, 2, 3, 4, 5, 6, 7, kFarView};
+    bgfx::setViewOrder(0, 10, resolveLow ? kScaled : kPlain);
+}
+
+void RenderDevice::submitFar(bgfx::ViewId view, bgfx::FrameBufferHandle target, bgfx::FrameBufferHandle scene, int sw, int sh,
+                             int tw, int th, bool last) {
+    const float r = static_cast<float>(clearColor_ >> 24) / 255.0f, g = static_cast<float>((clearColor_ >> 16) & 255) / 255.0f,
+                b = static_cast<float>((clearColor_ >> 8) & 255) / 255.0f;
+    const bool open = 0.3f * r + 0.59f * g + 0.11f * b > 0.35f;  // a cave has no air to look through
+    const float size[4] = {1.0f / static_cast<float>(sw), 1.0f / static_cast<float>(sh), aoNear_, aoFar_};
+    const float haze[4] = {r, g, b, farHaze_ && open ? 0.75f : 0.0f};
+    const float place[4] = {farFocus_ * 1.1f, 140.0f, farFocus_ * 1.15f, farFocus_ * 2.0f};
+    const float blur[4] = {farBlur_ ? 0.006f : 0.0f, static_cast<float>(sw) / static_cast<float>(sh),
+                           bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f, last ? 1.0f : 0.0f};
+    const float grade[4] = {gradeB_, gradeC_, 0.0f, 0.0f};
+    bgfx::setViewFrameBuffer(view, target);
+    bgfx::setViewRect(view, 0, 0, static_cast<u16>(tw), static_cast<u16>(th));
+    bgfx::setViewClear(view, BGFX_CLEAR_NONE, 0, 1.0f, 0);
+    bgfx::setTexture(0, sTex_, bgfx::getTexture(scene, 0));
+    bgfx::setTexture(1, sDepth_, bgfx::getTexture(scene, 1), SceneLook::kPoint);
+    bgfx::setUniform(uAoParams_, size);
+    bgfx::setUniform(uFarHaze_, haze);
+    bgfx::setUniform(uFarPlace_, place);
+    bgfx::setUniform(uFarBlur_, blur);
+    bgfx::setUniform(uGrade_, grade);
+    bgfx::setVertexBuffer(0, fsTri_);
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+    bgfx::submit(view, farProg_);
+}
+
+bgfx::TextureHandle RenderDevice::farPass(bgfx::FrameBufferHandle scene, int w, int h, bool hdr) {
+    if (!farWanted() || !farBuilt_) return bgfx::getTexture(scene, 0);
+    if (!bgfx::isValid(farFb_) || farW_ != w || farH_ != h || farHdr_ != hdr) {
+        if (bgfx::isValid(farFb_)) bgfx::destroy(farFb_);
+        farFb_ = bgfx::createFrameBuffer(static_cast<u16>(w), static_cast<u16>(h),
+                                         hdr ? bgfx::TextureFormat::RGBA16F : bgfx::TextureFormat::RGBA8,
+                                         BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+        farW_ = w, farH_ = h, farHdr_ = hdr;
+        if (!bgfx::isValid(farFb_)) return bgfx::getTexture(scene, 0);
+    }
+    submitFar(kFarView, farFb_, scene, w, h, w, h, false);
+    return bgfx::getTexture(farFb_, 0);
+}
 
 void RenderDevice::createHdrTarget() {
     destroyHdrTarget();
@@ -487,8 +602,7 @@ void RenderDevice::createHdrTarget() {
     const u64 rtFlags = BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
     bgfx::TextureHandle color =
         bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, rtFlags);
-    bgfx::TextureHandle depth =
-        bgfx::createTexture2D(w, h, false, 1, rtDepthFormat(), BGFX_TEXTURE_RT_WRITE_ONLY);
+    bgfx::TextureHandle depth = sceneDepthTexture(width_, height_);
     bgfx::TextureHandle att[2] = {color, depth};
     hdrFb_ = bgfx::createFrameBuffer(2, att, true /* destroy textures with the fb */);
     fbW_ = width_;
@@ -546,9 +660,7 @@ void RenderDevice::createFsrTargets() {
     bgfx::TextureHandle c0 =
         bgfx::createTexture2D(static_cast<u16>(sceneW_), static_cast<u16>(sceneH_), false, 1,
                               bgfx::TextureFormat::RGBA8, rt);
-    bgfx::TextureHandle d0 =
-        bgfx::createTexture2D(static_cast<u16>(sceneW_), static_cast<u16>(sceneH_), false, 1,
-                              rtDepthFormat(), BGFX_TEXTURE_RT_WRITE_ONLY);
+    bgfx::TextureHandle d0 = sceneDepthTexture(sceneW_, sceneH_);
     bgfx::TextureHandle a0[2] = {c0, d0};
     if (kPlainUpscale) {  // a phone: ask first, and its GPU needs no EASU target
         bgfx::Attachment at[2];
@@ -662,9 +774,7 @@ void RenderDevice::createGodrayTarget() {
     bgfx::TextureHandle c =
         bgfx::createTexture2D(static_cast<u16>(width_), static_cast<u16>(height_), false, 1,
                               bgfx::TextureFormat::RGBA8, rt);
-    bgfx::TextureHandle d =
-        bgfx::createTexture2D(static_cast<u16>(width_), static_cast<u16>(height_), false, 1,
-                              rtDepthFormat(), BGFX_TEXTURE_RT_WRITE_ONLY);
+    bgfx::TextureHandle d = sceneDepthTexture(width_, height_);
     bgfx::TextureHandle a[2] = {c, d};
     godrayFb_ = bgfx::createFrameBuffer(2, a, true);
     fbW_ = width_;
@@ -829,8 +939,8 @@ void RenderDevice::createComposeTargets() {
     // offscreen whose depth is a readable texture.
     bgfx::TextureHandle sc = bgfx::createTexture2D(static_cast<u16>(bloomW_), static_cast<u16>(bloomH_),
                                                    false, 1, bgfx::TextureFormat::RGBA8, rt);
-    const bool depthReadable = aoSupported();
-    const bgfx::TextureFormat::Enum df = depthReadable ? aoDepthFormat() : rtDepthFormat();
+    const bool depthReadable = aoSupported() || farDepth_;
+    const bgfx::TextureFormat::Enum df = farDepth_ ? readableDepthFormat() : depthReadable ? aoDepthFormat() : rtDepthFormat();
     const u64 df_flags = depthReadable ? rt : BGFX_TEXTURE_RT_WRITE_ONLY;
     bgfx::TextureHandle sd = bgfx::createTexture2D(static_cast<u16>(bloomW_), static_cast<u16>(bloomH_),
                                                    false, 1, df, df_flags);
@@ -1120,6 +1230,16 @@ bool RenderDevice::prepareWorldTarget() {
 }
 
 void RenderDevice::beginFrame() {
+    if (farBuilt_ != farOn()) {  // the scene's depth must be readable, or need not any more: its targets anew (below)
+        farBuilt_ = farOn();
+        fsrW_ = fsrH_ = fbW_ = fbH_ = 0;
+        if (!farBuilt_ && bgfx::isValid(farFb_)) {
+            bgfx::setViewFrameBuffer(kFarView, BGFX_INVALID_HANDLE);
+            bgfx::destroy(farFb_);
+            farFb_ = BGFX_INVALID_HANDLE;
+        }
+    }
+    bindShadowTarget();
     if (fsrActive()) {
         // 3D-only render-scale: view 0 (3D) draws into the off-screen scene target at the scaled
         // size; the UI (view 1) stays native and draws straight to the backbuffer, ON TOP of the
@@ -1136,9 +1256,8 @@ void RenderDevice::beginFrame() {
         // Execute: 3D(0) -> resolve(2) -> sharpen(3) -> UI(1). The remapped views MUST stay in a
         // contiguous low range: bgfx builds an inverse remap over ALL view ids, so a high resolve id
         // (e.g. 200) would keep its identity slot and clobber the UI's position, running the UI
-        // before the resolve. Ids 0..3 avoid that collision.
-        const bgfx::ViewId order[4] = {0, 2, 3, 1};
-        bgfx::setViewOrder(0, 4, order);
+        // before the resolve. The low ids avoid that collision.
+        viewOrder(true);
     } else if (hdrActive()) {
         if (fbW_ != width_ || fbH_ != height_) createHdrTarget();  // keep the target at window size
         // Route the scene views (0=3D, 1=UI, 2=grade) into the HDR offscreen target.
@@ -1146,14 +1265,14 @@ void RenderDevice::beginFrame() {
             bgfx::setViewFrameBuffer(v, hdrFb_);
             bgfx::setViewRect(v, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
         }
-        bgfx::setViewOrder(0, UINT16_MAX, nullptr);
+        viewOrder(false);
     } else if (godrayActive()) {
         if (fbW_ != width_ || fbH_ != height_) createGodrayTarget();
         for (bgfx::ViewId v = 0; v <= 2; ++v) {
             bgfx::setViewFrameBuffer(v, godrayFb_);
             bgfx::setViewRect(v, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
         }
-        bgfx::setViewOrder(0, UINT16_MAX, nullptr);
+        viewOrder(false);
     } else if (composeWanted()) {
         // Composable path (#ao B): route the scene into the single compose offscreen; AO/Bloom/grade then
         // chain off it in endFrame. Created lazily / resized here.
@@ -1162,11 +1281,11 @@ void RenderDevice::beginFrame() {
             bgfx::setViewFrameBuffer(v, composeFb_);
             bgfx::setViewRect(v, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
         }
-        bgfx::setViewOrder(0, UINT16_MAX, nullptr);
+        viewOrder(false);
     } else {
         for (bgfx::ViewId v = 0; v <= 2; ++v) bgfx::setViewFrameBuffer(v, BGFX_INVALID_HANDLE);
         bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
-        bgfx::setViewOrder(0, UINT16_MAX, nullptr);
+        viewOrder(false);
     }
     // AO, Bloom and the grade all off (or the offscreen owned by HDR/FSR/God-Rays): the shared compose targets
     // (two full-screen RTs + the ping and bloom chain) are freed instead of staying in video memory until a
@@ -1219,29 +1338,34 @@ void RenderDevice::endFrame() {
         // SSAA "top quality": the scene was rendered ABOVE native into fsrFb; a single bilinear
         // resolve blit averages it down onto the backbuffer at native (and applies the grade). No
         // EASU/RCAS -- those are for upscaling, and would soften a supersampled image. A phone enlarges the same way.
-        blit(2, BGFX_INVALID_HANDLE, bgfx::getTexture(fsrFb_, 0), width_, height_, gradeProg_,
-             uGrade_, grade);
+        if (farWanted() && farBuilt_)
+            submitFar(2, BGFX_INVALID_HANDLE, fsrFb_, sceneW_, sceneH_, width_, height_, true);
+        else
+            blit(2, BGFX_INVALID_HANDLE, bgfx::getTexture(fsrFb_, 0), width_, height_, gradeProg_, uGrade_, grade);
     } else if (fsrActive()) {
         // FSR1 upscale: EASU upscales the below-native scene into the native intermediate FB (rect =
         // native output, while u_fsr carries the INPUT scene texel size for the kernel). RCAS then
         // sharpens it to the backbuffer and applies the grade.
         const float easu[4] = {1.0f / sceneW_, 1.0f / sceneH_, static_cast<float>(sceneW_),
                                static_cast<float>(sceneH_)};
+        const bgfx::TextureHandle scene = farPass(fsrFb_, sceneW_, sceneH_, false);
         bgfx::setUniform(uGrade_, grade);
-        blit(2, easuFb_, bgfx::getTexture(fsrFb_, 0), width_, height_, easuProg_, uFsr_, easu);
+        blit(2, easuFb_, scene, width_, height_, easuProg_, uFsr_, easu);
         const float rcas[4] = {1.0f / width_, 1.0f / height_, 0.25f, 0.0f};  // z = sharpness
         bgfx::setUniform(uGrade_, grade);
         blit(3, BGFX_INVALID_HANDLE, bgfx::getTexture(easuFb_, 0), width_, height_, rcasProg_,
              uFsr_, rcas);
     } else if (hdrActive()) {
         const float tone[4] = {1.0f, 0.0f, 0.0f, 0.0f};  // exposure
+        const bgfx::TextureHandle scene = farPass(hdrFb_, width_, height_, true);
         bgfx::setUniform(uGrade_, grade);
-        blit(kTonemapView, BGFX_INVALID_HANDLE, bgfx::getTexture(hdrFb_, 0), width_, height_,
+        blit(kTonemapView, BGFX_INVALID_HANDLE, scene, width_, height_,
              tonemapProg_, uTonemap_, tone);
     } else if (godrayActive()) {
         // Volumetric composite: radial-blur the bright scene toward the sun (+ toward each local light
         // in Rays mode) and add, then grade. Extra uniforms are set before the blit (bgfx accumulates
         // them onto the same submit). Sun shafts fade out when the sun is off-screen.
+        const bgfx::TextureHandle scene = farPass(godrayFb_, width_, height_, false);
         const float sunI = godraySunVisible_ ? 0.15f : 0.0f;  // S.: at 0.06 no shafts show outdoors even
                                                               // facing the sun; 0.30 blinded. 0.15 = middle
         const float g1[4] = {godraySunU_, godraySunV_, sunI, 0.96f /*decay/step*/};
@@ -1258,7 +1382,7 @@ void RenderDevice::endFrame() {
             bgfx::setUniform(uLightScr_, volScr_, kMaxVolLights);
             bgfx::setUniform(uLightCol_, volCol_, kMaxVolLights);
         }
-        blit(kTonemapView, BGFX_INVALID_HANDLE, bgfx::getTexture(godrayFb_, 0), width_, height_,
+        blit(kTonemapView, BGFX_INVALID_HANDLE, scene, width_, height_,
              comp, uGrade_, grade);
     } else if (composeActive()) {
         // Composable post chain (#ao B): AO -> Bloom -> grade in one frame (no longer mutually exclusive).
@@ -1266,7 +1390,7 @@ void RenderDevice::endFrame() {
         // backbuffer, earlier stages pass a neutral (identity) grade so it is applied exactly once.
         const bool ao = aoWanted();
         const bool bl = bloomWanted();
-        bgfx::TextureHandle sceneTex = bgfx::getTexture(composeFb_, 0);
+        bgfx::TextureHandle sceneTex = farPass(composeFb_, width_, height_, false);
         // Stage 1 - SSAO: read scene colour + sampleable depth, darken contact/crevice pixels. If Bloom
         // follows, write to the ping buffer with neutral grade; else it is final -> backbuffer + grade.
         if (ao) {

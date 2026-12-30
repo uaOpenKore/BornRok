@@ -59,4 +59,33 @@ private:
     float settle_ = 0.0f, busyFor_ = 0.0f, nearBusyFor_ = 0.0f;
 };
 
+// The sun's live shadows on "auto" (S. 30.12 «пусть включается само если у видеокарты нагрузка меньше 40%»): they come on
+// after a few seconds under 40 % and go once the card is over 80 %; then the next try waits longer each time.
+struct ShadowGovernor {
+    static constexpr float kFree = 0.40f, kBusy = 0.80f, kFreeFor = 5.0f, kBusyFor = 2.0f, kSettle = 8.0f;
+    bool on = false;
+
+    void mapChanged() { settle_ = kSettle, freeFor_ = busyFor_ = 0.0f; }
+
+    void step(float load, float dt) {
+        if (settle_ > 0.0f) {
+            settle_ -= dt;
+            return;
+        }
+        pause_ = std::max(0.0f, pause_ - dt);
+        freeFor_ = load < kFree ? freeFor_ + dt : 0.0f;
+        busyFor_ = load > kBusy ? busyFor_ + dt : 0.0f;
+        if (!on && freeFor_ > kFreeFor && pause_ <= 0.0f) {
+            on = true;
+        } else if (on && busyFor_ > kBusyFor) {
+            on = false;
+            pause_ = wait_;
+            wait_ = std::min(wait_ * 2.0f, 960.0f);
+        }
+    }
+
+private:
+    float settle_ = 0.0f, freeFor_ = 0.0f, busyFor_ = 0.0f, pause_ = 0.0f, wait_ = 60.0f;  // seconds
+};
+
 }  // namespace uaro

@@ -13,6 +13,7 @@
 #include <mutex>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -25,6 +26,7 @@
 #include "formats/SprDye.hpp"
 #include "game/AccessorySprites.hpp"
 #include "render/SamplerFilter.hpp"
+#include "render/SceneLook.hpp"
 #include "render/SpriteBatch.hpp"
 #include "render/Xbr.hpp"
 #include "core/BcEncode.hpp"
@@ -2564,6 +2566,38 @@ double CharacterActor::effectFrameTime(int action, int frame) const {
     return (static_cast<double>(frame) + 0.5) / nf * nf0 * delayMs / 1000.0;
 }
 
+namespace {
+// One part of a figure in the sun's shadow map: the same picture on a card that stands upright, square to the sun.
+void castShadow(const WorldSpritePass& pass, bgfx::TextureHandle tex, u32 flags, const Vec3& feet, float xL, float xR, float yT,
+                float yB, float uL, float uR) {
+    if (bgfx::getAvailTransientVertexBuffer(4, *pass.layout) < 4 || bgfx::getAvailTransientIndexBuffer(6) < 6) return;
+    struct V {
+        f32 x, y, z, u, v;
+        u32 abgr;
+    };
+    const float turn = dot(g_look.across, pass.right) < 0.0f ? -1.0f : 1.0f;  // its left stays on the left
+    const auto at = [&](float x, float y, float u, float v) {
+        const Vec3 p = feet + g_look.across * (turn * x);
+        return V{p.x, p.y + y, p.z, u, v, 0xffffffffu};
+    };
+    bgfx::TransientVertexBuffer tvb;
+    bgfx::TransientIndexBuffer tib;
+    bgfx::allocTransientVertexBuffer(&tvb, 4, *pass.layout);
+    bgfx::allocTransientIndexBuffer(&tib, 6);
+    V* v = reinterpret_cast<V*>(tvb.data);
+    v[0] = at(xL, yT, uL, 0.0f), v[1] = at(xR, yT, uR, 0.0f), v[2] = at(xR, yB, uR, 1.0f), v[3] = at(xL, yB, uL, 1.0f);
+    static constexpr u16 kQuad[6] = {0, 1, 2, 0, 2, 3};
+    std::memcpy(tib.data, kQuad, sizeof(kQuad));
+    bgfx::setVertexBuffer(0, &tvb);
+    bgfx::setIndexBuffer(&tib);
+    bgfx::setTexture(0, pass.sampler, tex, flags);
+    const float none[4] = {};
+    if (bgfx::isValid(pass.bias)) bgfx::setUniform(pass.bias, none);
+    bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+    bgfx::submit(g_look.view, pass.shadowProgram);
+}
+}  // namespace
+
 void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWorld, u8 dir,
                                  Anim anim, double time, double animStart, float depthBias,
                                  float alpha, float sizeScale, bool originAnchor, bool additive,
@@ -2871,6 +2905,10 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         }
     }
 
+    // Its shadow in the sun's map: what stands on the ground and is whole
+    const bool casts = g_look.on && bgfx::isValid(pass.shadowProgram) && pass.view == 0 && !additive && !fading && !flat &&
+                       !originAnchor && roll == 0.0f && anim != Anim::Effect &&
+                       std::hypot(O.x - g_look.centre.x, O.z - g_look.centre.z) < g_look.half * 1.42f + 4.0f;
     // Each composed layer becomes a camera-facing quad on the actor's billboard
     // plane (feet at the world cell), sized in world units so perspective scales
     // it and the map depth-buffer occludes it. fs_sprite3d alpha-cuts + fades the sprite.
@@ -2931,11 +2969,12 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         // is largest (S.: "щит рисуется поверх чара при виде сзади"). Index bias matches painter order.
         const float biasVec[4] = {
             (depthBias + static_cast<float>(qi) * kLayerBias) * pass.biasScale, 0.0f, 0.0f, 0.0f};
-        bgfx::setVertexBuffer(0, &tvb);
-        bgfx::setIndexBuffer(&tib);
         // Objects (character/NPC/mob sprite) filter from Setup Video (#104): 0=point, else linear.
         const u32 oFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
                            (g_objectFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
+        if (casts) castShadow(pass, t.handle(), oFlags, O, xL, xR, yT, yB, uL, uR);
+        bgfx::setVertexBuffer(0, &tvb);
+        bgfx::setIndexBuffer(&tib);
         bgfx::setTexture(0, pass.sampler, colour, oFlags);
         if (bgfx::isValid(pass.bias)) bgfx::setUniform(pass.bias, biasVec);
         // Always set the fade (the fs_sprite3d shader reads it): 1.0 for a living actor
@@ -2962,6 +3001,12 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
                     points[c * 4] = turn * l.x, points[c * 4 + 1] = l.y, points[c * 4 + 2] = l.z, points[c * 4 + 3] = l.w;
                 }
                 bgfx::setUniform(pass.pointUniform, points, 3);
+            }
+            if (bgfx::isValid(pass.rimUniform)) {  // the bright edge towards the sun: one of the sprite's pixels that way
+                const float rx = pass.lightTS[0], ry = pass.lightTS[1], rl = std::max(std::sqrt(rx * rx + ry * ry), 1e-3f);
+                const bool on = pass.rim && g_sunRim && !g_gpuTest.without(GpuTest::Rim) && q.w > 1.0f && q.h > 1.0f;
+                const float rim[4] = {on ? 0.45f : 0.0f, turn * rx / rl / std::max(q.w, 1.0f), -ry / rl / std::max(q.h, 1.0f), 0.0f};
+                bgfx::setUniform(pass.rimUniform, rim);
             }
             bgfx::submit(pass.view, pass.litProgram);
             continue;

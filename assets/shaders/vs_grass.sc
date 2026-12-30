@@ -1,5 +1,5 @@
 $input a_position, a_texcoord0, a_color0
-$output v_texcoord0, v_color0
+$output v_texcoord0, v_color0, v_wpos
 
 #include <bgfx_shader.sh>
 
@@ -40,6 +40,7 @@ void main()
 			p = vec4(2.0, 2.0, 2.0, 1.0);  // this tuft is past its turn: every vertex off-screen, nothing drawn
 	}
 	gl_Position = p;
+	v_wpos = mul(u_model[0], vec4(pos, 1.0)).xyz;
 	v_texcoord0 = a_texcoord0;
 	v_color0 = vec4(a_color0.rgb, 1.0);
 }

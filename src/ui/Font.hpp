@@ -32,6 +32,11 @@ public:
     void draw(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
               const std::string& text) const;
 
+    // The same with a clean outline of exactly one physical pixel (S. 2026-12-30: "обводка должна быть чёткой в 1 px").
+    // Copies of the text shifted by a logical pixel do not give that: at a UI scale of 1.5 they land 1 or 2 px off.
+    void drawOutlined(SpriteBatch& sb, float x, float y, float scale, u32 abgr, u32 outline,
+                      const std::string& text) const;
+
     // Width (px) of the longest line in `text` and the per-line step, at `scale`.
     float width(const std::string& text, float scale) const;
     // One bidi run (no '\n'): an RTL run drawn right-to-left (shaped, or its codepoints reversed). draw()/width()
@@ -72,6 +77,13 @@ private:
     // by the text scale x the UI scale was blurred over 2-3 px). Metrics in physical px. Cached per (cp, px).
     const Glyph* glyphForSize(int cp, int px) const;
     mutable std::unordered_map<unsigned long long, Glyph> sizedGlyphs_;
+    // Which form of a sized glyph the draw paths take: drawOutlined() draws the text twice, rings then letters.
+    enum class Form : u8 { Plain, Ring, Inside };
+    mutable Form form_ = Form::Plain;
+    unsigned long long formKey() const { return static_cast<unsigned long long>(form_) << 60; }  // free bits of both keys
+    // Puts a sized glyph (coverage w x h) into the atlas, or its ring when that is what is being drawn.
+    void packSized(Glyph& g, const std::vector<unsigned char>& cover, int w, int h, int xoff, int yoff) const;
+    void packSizedBitmap(Glyph& g, const unsigned char* cover, int w, int h, int xoff, int yoff) const;
     int addFace(const unsigned char* ttf, std::size_t size);  // parse a face, append to faces_; -1 fail
     void addFallbackFont(const std::string& path);            // load an optional fallback .ttf if present
     int faceForCp(int cp) const;                              // index of the first face that has cp (-1 none)

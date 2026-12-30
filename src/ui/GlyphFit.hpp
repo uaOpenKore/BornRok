@@ -35,6 +35,9 @@ inline float stemUnits(const stbtt_fontinfo* f) {
 // The stroke for a size, in whole pixels: 1 for ordinary text, 2 from a font height of 35 px (headings, 4K).
 inline float strokeFor(float regularStemPx) { return std::max(1.0f, std::round(regularStemPx * 0.68f)); }
 
+// The same for text with an outline: coloured letters inside a black ring need more body, 2 pixels from about 27 px.
+inline float strokeForOutlined(float regularStemPx) { return std::max(1.0f, std::round(regularStemPx * 0.9f)); }
+
 struct Pt { float x, y, cx, cy; int type; };
 
 inline void addEdge(std::vector<Edge>& edges, float pos, float len, int dir) {
@@ -123,10 +126,11 @@ struct Bitmap { int w = 0, h = 0, xoff = 0, yoff = 0; std::vector<unsigned char>
 
 // Rasterize `glyph` of the Regular face at `scale` with strokes of whole pixels. False if the two faces do not
 // match for it (or it has no outline): the caller draws it the ordinary way.
-inline bool raster(const stbtt_fontinfo* regular, const stbtt_fontinfo* thin, int glyph, float scale, Bitmap& out) {
+inline bool raster(const stbtt_fontinfo* regular, const stbtt_fontinfo* thin, int glyph, float scale, Bitmap& out,
+                   bool outlined = false) {
     const float wr = stemUnits(regular), wt = stemUnits(thin);
     if (wr <= wt || wt <= 0.0f || regular->numGlyphs != thin->numGlyphs) return false;
-    const float stroke = strokeFor(wr * scale);
+    const float stroke = outlined ? strokeForOutlined(wr * scale) : strokeFor(wr * scale);
     const float t = std::clamp((stroke / scale - wt) / (wr - wt), 0.0f, 1.0f);
     stbtt_vertex* vr = nullptr;
     stbtt_vertex* vt = nullptr;
@@ -185,9 +189,33 @@ inline bool raster(const stbtt_fontinfo* regular, const stbtt_fontinfo* thin, in
     stbtt_Rasterize(&bm, 0.35f, v.data(), static_cast<int>(v.size()), 1.0f / kSub, 1.0f / kSub, 0.0f, 0.0f, ix0, iy0,
                     1, nullptr);
     // Strokes that cannot sit on the grid (curves, diagonals) are spread over two pixels: lift them a little, so
-    // they look as dark as the straight ones.
-    for (unsigned char& c : out.a) c = static_cast<unsigned char>(std::min(255.0f, static_cast<float>(c) * 1.25f + 0.5f));
+    // they look as dark as the straight ones. Inside a black ring what is missing turns black: lift them more.
+    const float lift = outlined ? 1.9f : 1.25f;
+    for (unsigned char& c : out.a) c = static_cast<unsigned char>(std::min(255.0f, static_cast<float>(c) * lift + 0.5f));
     return true;
+}
+
+// The glyph with everything around it one pixel wide (corners too), hard-edged: drawn under the glyph it is a clean
+// one-pixel outline. A pixel that is barely inked grows none, or the ring would be two pixels wide on curves.
+inline Bitmap ring(const unsigned char* a, int w, int h, int xoff, int yoff) {
+    Bitmap r;
+    r.w = w + 2;
+    r.h = h + 2;
+    r.xoff = xoff - 1;
+    r.yoff = yoff - 1;
+    r.a.assign(static_cast<std::size_t>(r.w) * static_cast<std::size_t>(r.h), 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float c = static_cast<float>(a[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)]) / 255.0f;
+            const auto v = static_cast<unsigned char>(std::clamp((c - 0.4f) / 0.2f, 0.0f, 1.0f) * 255.0f + 0.5f);
+            if (v == 0) continue;
+            for (int dy = 0; dy <= 2; ++dy)
+                for (int dx = 0; dx <= 2; ++dx) {
+                    unsigned char& o = r.a[static_cast<std::size_t>(y + dy) * static_cast<std::size_t>(r.w) + static_cast<std::size_t>(x + dx)];
+                    o = std::max(o, v);
+                }
+        }
+    return r;
 }
 
 }  // namespace uaro::glyphfit

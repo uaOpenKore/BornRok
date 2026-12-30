@@ -481,10 +481,7 @@ void LoginScene::render(Application& app) {
         const u32 black = ui::rgba(0, 0, 0, 255), gold = ui::rgba(255, 215, 0, 255);
         auto block = [&](float ty, const std::string& text) {
             const float tx = L.cx - font.width(text, sc) * 0.5f;
-            for (int dx = -1; dx <= 1; ++dx)
-                for (int dy = -1; dy <= 1; ++dy)
-                    if (dx || dy) font.draw(sb, tx + dx, ty + dy, sc, black, text);  // outline
-            font.draw(sb, tx, ty, sc, gold, text);
+            font.drawOutlined(sb, tx, ty, sc, gold, black, text);
         };
         const float lh = font.lineHeight(sc);
         const std::string topT = tr("login.top");

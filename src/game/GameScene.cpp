@@ -736,12 +736,7 @@ u16 groundUnitSkillId(u8 unitId) {
 // item icon regardless of its colours (S.: "на стаках цифры количества чёрными с белой обводкой").
 void drawCountBW(SpriteBatch& sb, const Font& font, float x, float y, float scale,
                  const std::string& s) {
-    for (int dx = -1; dx <= 1; ++dx)
-        for (int dy = -1; dy <= 1; ++dy)
-            if (dx || dy)
-                font.draw(sb, x + static_cast<float>(dx), y + static_cast<float>(dy), scale,
-                          ui::rgba(255, 255, 255, 255), s);  // white outline
-    font.draw(sb, x, y, scale, ui::rgba(0, 0, 0, 255), s);   // black fill
+    font.drawOutlined(sb, x, y, scale, ui::rgba(0, 0, 0, 255), ui::rgba(255, 255, 255, 255), s);
 }
 
 // The further .str files some skills play with their skillFxDef one, on the same unit (roBrowserLegacy EffectTable
@@ -2286,12 +2281,6 @@ constexpr float kMobSink = 0.05f;
 // top, draw the window name on the left and a close button on the right. Returns true if
 // close was clicked. The window's content should be drawn kSkinTitleH below `by`. Returns
 // false (draws nothing) if the titlebar skin isn't loaded, so callers fall back.
-// Chat text outline: a full solid 2 px ring (S. 18.12: «черный контур увеличить на 1пх», then «обводку
-// усилить ещё») -- every offset within 2 px except the 4 far corners, drawn opaque.
-constexpr std::pair<float, float> kChatOutline[] = {
-    {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1},
-    {-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-2, -1}, {-2, 1}, {2, -1}, {2, 1},
-    {-1, -2}, {1, -2}, {-1, 2}, {1, 2}, {-1.5f, -1.5f}, {1.5f, -1.5f}, {-1.5f, 1.5f}, {1.5f, 1.5f}};
 constexpr float kSkinTitleH = 17.0f;  // titlebar_mid height
 bool skinTitlebar(Application& app, float bx, float by, float w, const std::string& title) {
     // The RO title-bar ramp + close box, drawn (S. 18.12: classic RO in HD, RO colours) instead of the
@@ -4247,10 +4236,7 @@ void GameScene::drawGamepadModeStrip(Application& app) {
     // Light-blue text with a black outline so it reads over the dim panel + any background (S.).
     const float tx = bx + pad, ty = by + 4.0f;
     const u32 black = ui::rgba(0, 0, 0, 255), blue = ui::rgba(130, 200, 255, 255);
-    for (int dx = -1; dx <= 1; ++dx)
-        for (int dy = -1; dy <= 1; ++dy)
-            if (dx || dy) font.draw(sb, tx + dx, ty + dy, scale, black, s);
-    font.draw(sb, tx, ty, scale, blue, s);
+    font.drawOutlined(sb, tx, ty, scale, blue, black, s);
 }
 
 // Touchscreen gestures (#102/#114). Step 3a: two-finger PINCH = smooth camera zoom (no conflict with
@@ -17481,11 +17467,7 @@ void GameScene::drawLoadingOverlay(Application& app, double since) {
     const float lh = font.lineHeight(scale);
     const float x = (W - tw) * 0.5f, y = (H - lh) * 0.5f;
     const u32 black = 0xff000000u;
-    font.draw(sb, x - 1.0f, y, scale, black, line);      // 1px outline for legibility on any background
-    font.draw(sb, x + 1.0f, y, scale, black, line);
-    font.draw(sb, x, y - 1.0f, scale, black, line);
-    font.draw(sb, x, y + 1.0f, scale, black, line);
-    font.draw(sb, x, y, scale, 0xffffffffu, line);       // white
+    font.drawOutlined(sb, x, y, scale, 0xffffffffu, black, line);  // white, legible on any background
     if (since >= 0.0) {  // the load runs on: a short bar sweeping under the text
         const float bw = std::max(tw, 160.0f), bx = (W - bw) * 0.5f, by = y + lh + 10.0f;
         sb.draw(bx, by, bw, 3.0f, 0x60ffffffu);
@@ -24894,10 +24876,7 @@ void GameScene::renderCastBarsAndSpeech(Application& app, const RenderFrame& rf)
             const float tw = font.width(nm, ysc);
             const float tx = ssx - tw * 0.5f, ty = ssy - 32.0f;  // above the head
             const u32 black = ui::rgba(0, 0, 0, 255), white = ui::rgba(255, 255, 255, 255);
-            for (int dx = -1; dx <= 1; ++dx)
-                for (int dy = -1; dy <= 1; ++dy)
-                    if (dx || dy) font.draw(sb, tx + dx, ty + dy, ysc, black, nm);
-            font.draw(sb, tx, ty, ysc, white, nm);
+            font.drawOutlined(sb, tx, ty, ysc, white, black, nm);
         }
         ++it;
     }
@@ -24986,12 +24965,7 @@ void GameScene::renderSelfMarkerAndBars(Application& app, const RenderFrame& rf)
         if (!nm.empty()) {
             // Black outline like the NPC / other-player name plates (S.: "чёрная обводка как на НПЦ").
             const float nx = sx - font.width(nm, 1.5f) * 0.5f, ny = y + 2.0f;
-            const u32 o = ui::rgba(0, 0, 0, 210);
-            font.draw(sb, nx - 1.0f, ny, 1.5f, o, nm);
-            font.draw(sb, nx + 1.0f, ny, 1.5f, o, nm);
-            font.draw(sb, nx, ny - 1.0f, 1.5f, o, nm);
-            font.draw(sb, nx, ny + 1.0f, 1.5f, o, nm);
-            font.draw(sb, nx, ny, 1.5f, ui::color::kText, nm);
+            font.drawOutlined(sb, nx, ny, 1.5f, ui::color::kText, ui::rgba(0, 0, 0, 255), nm);
         }
     }
 
@@ -25024,12 +24998,7 @@ void GameScene::renderSelfMarkerAndBars(Application& app, const RenderFrame& rf)
                 const std::string t = std::to_string(cur) + " / " + std::to_string(max);
                 const float sc = 0.9f, tw = font.width(t, sc), th = font.lineHeight(sc);
                 const float tx = cx - tw * 0.5f, ty = y - th;
-                const u32 o = ui::rgba(0, 0, 0, 210);
-                font.draw(sb, tx - 1.0f, ty, sc, o, t);
-                font.draw(sb, tx + 1.0f, ty, sc, o, t);
-                font.draw(sb, tx, ty - 1.0f, sc, o, t);
-                font.draw(sb, tx, ty + 1.0f, sc, o, t);
-                font.draw(sb, tx, ty, sc, ui::rgba(255, 255, 255, 255), t);
+                font.drawOutlined(sb, tx, ty, sc, ui::rgba(255, 255, 255, 255), ui::rgba(0, 0, 0, 255), t);
                 y -= th;
             }
             y -= 2.0f;
@@ -25099,12 +25068,7 @@ void GameScene::renderNamePlates(Application& app, const RenderFrame& rf) {
             label += "  Lv." + std::to_string(ait->second.info.level);
         // Outlined text instead of a dark pill behind the plate (S.: remove the bg).
         auto outlined = [&](float tx, float ty, float sc, u32 col, const std::string& s) {
-            const u32 o = ui::rgba(0, 0, 0, 210);
-            font.draw(sb, tx - 1.0f, ty, sc, o, s);
-            font.draw(sb, tx + 1.0f, ty, sc, o, s);
-            font.draw(sb, tx, ty - 1.0f, sc, o, s);
-            font.draw(sb, tx, ty + 1.0f, sc, o, s);
-            font.draw(sb, tx, ty, sc, col, s);
+            font.drawOutlined(sb, tx, ty, sc, col, ui::rgba(0, 0, 0, 255), s);
         };
         const float tw = font.width(label, 1.5f);
         // Distinct name colours (S.: mobs were green like NPCs -> looked like NPCs, esp. the ones whose
@@ -25269,12 +25233,7 @@ void GameScene::renderAllNames(Application& app, const RenderFrame& rf) {
             const float sy = (1.0f - (c.y / c.w * 0.5f + 0.5f)) * uiH;
             if (sx < -100.0f || sx > uiW + 100.0f || sy < -20.0f || sy > uiH + 20.0f) continue;
             const float sc = 1.2f, tw = font.width(label, sc), tx = sx - tw * 0.5f, ty = sy + 6.0f;
-            const u32 o = ui::rgba(0, 0, 0, 200);
-            font.draw(sb, tx - 1.0f, ty, sc, o, label);
-            font.draw(sb, tx + 1.0f, ty, sc, o, label);
-            font.draw(sb, tx, ty - 1.0f, sc, o, label);
-            font.draw(sb, tx, ty + 1.0f, sc, o, label);
-            font.draw(sb, tx, ty, sc, col, label);
+            font.drawOutlined(sb, tx, ty, sc, col, ui::rgba(0, 0, 0, 255), label);
         }
     }
 }
@@ -25416,11 +25375,8 @@ void GameScene::renderHud(Application& app, const RenderFrame& rf) {
         const float bx = (lastViewW_ - tw) * 0.5f - pad, by = lastViewH_ - h - 6.0f;
         ui::panel(sb, bx, by, tw + pad * 2.0f, h, ui::rgba(0, 0, 0, 150));
         const float tx = bx + pad, ty = by + 4.0f;
-        const u32 black = ui::rgba(0, 0, 0, 255);
-        for (int dx = -1; dx <= 1; ++dx)
-            for (int dy = -1; dy <= 1; ++dy)
-                if (dx || dy) font.draw(sb, tx + dx, ty + dy, scale, black, s);
-        font.draw(sb, tx, ty, scale, chatFocused_ ? ui::rgba(180, 180, 180, 255) : ui::rgba(140, 230, 140, 255), s);
+        font.drawOutlined(sb, tx, ty, scale, chatFocused_ ? ui::rgba(180, 180, 180, 255) : ui::rgba(140, 230, 140, 255),
+                          ui::rgba(0, 0, 0, 255), s);
     }
     drawTouchJoystick(app);     // visual joystick under the dragging finger (#102)
     drawTouchModePanel(app);    // bottom-centre 3-mode touch panel (#102/#114)
@@ -25792,13 +25748,7 @@ void GameScene::renderChat(Application& app, const RenderFrame& rf) {
                     const u32 tc = ui::rgba(static_cast<u8>(it->color & 0xFF),
                                             static_cast<u8>((it->color >> 8) & 0xFF),
                                             static_cast<u8>((it->color >> 16) & 0xFF), a);
-                    // the outline fades with the text: its 24 passes overlap (~8 deep at a pixel), so each pass at the
-                    // plain fade alpha stayed nearly black while the letters faded out -- a fading line turned into
-                    // a black smear (S. 19.12 screenshot); per pass 1-(1-f)^(1/8) gives the whole outline f
-                    const float fo = 1.0f - std::pow(1.0f - f, 1.0f / 8.0f);
-                    const u32 oc = ui::rgba(0, 0, 0, static_cast<u8>(fo * 255.0f + 0.5f));
-                    for (const auto& [ox, oy] : kChatOutline) font.draw(sb, tx + ox, ty + oy, sc, oc, it->text);
-                    font.draw(sb, tx, ty, sc, tc, it->text);
+                    font.drawOutlined(sb, tx, ty, sc, tc, ui::rgba(0, 0, 0, a), it->text);
                 }
             }
         } else {
@@ -25935,9 +25885,7 @@ void GameScene::renderChat(Application& app, const RenderFrame& rf) {
             const int end = total - chatScroll_;  // one past the last visible line
             // Coloured text with a black outline so it reads over any backdrop (S.: контрастная обводка).
             auto drawOutlined = [&](float x, float y, const std::string& s, u32 c) {
-                const u32 o = ui::rgba(0, 0, 0, 255);
-                for (const auto& [ox, oy] : kChatOutline) font.draw(sb, x + ox, y + oy, sc, o, s);
-                font.draw(sb, x, y, sc, c, s);
+                font.drawOutlined(sb, x, y, sc, c, ui::rgba(0, 0, 0, 255), s);
             };
             // A dark game colour (the server's red "The deal has been canceled.", dark blue) reads badly on the
             // dark chat backdrop: lift it toward white up to a minimum brightness, keeping its hue (uaRO-HD
@@ -28130,10 +28078,7 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
                 const float tw = font.width(hov, hs);
                 const float tx = bx + (EW - tw) * 0.5f, ty = wy - 16.0f;
                 const u32 outline = ui::rgba(140, 200, 255, 255);  // light blue
-                for (int dx = -1; dx <= 1; ++dx)
-                    for (int dy = -1; dy <= 1; ++dy)
-                        if (dx || dy) font.draw(sb, tx + dx, ty + dy, hs, outline, hov);
-                font.draw(sb, tx, ty, hs, ui::rgba(0, 0, 0, 255), hov);  // black on top
+                font.drawOutlined(sb, tx, ty, hs, ui::rgba(0, 0, 0, 255), outline, hov);  // black on top
             }
             // Extra controls stack below the skin background. Worn arrow/ammo first (S.: an archer
             // can't see the equipped arrow in the skin -- it has no slot cell), then the mount button.
@@ -28932,8 +28877,8 @@ void GameScene::renderSkillInfoAndCharMenu(Application& app, const RenderFrame& 
     // RMB-a-skill English info window (#98, S.: "описание скиллов по пкм — инфо-окном"). Mirrors
     // the item description popup: a titled window with the skill's name + wrapped description.
     if (!skillDescName_.empty()) {
-        if (!skillsOpen_) {
-            skillDescName_.clear();  // the skill window closed -> drop its info popup too
+        if (skillDescName_.rfind("GD_", 0) == 0 ? !guildOpen_ : !skillsOpen_) {
+            skillDescName_.clear();  // the window it was opened from closed -> drop the info popup too
         } else {
             const float dw = 320.0f, pad = 12.0f, sc = 1.1f, lh = font.lineHeight(sc);
             const float maxW = dw - pad * 2.0f;
@@ -31898,9 +31843,14 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
                     "GD_SOULCOLD", "GD_HAWKEYES", "GD_BATTLEORDER", "GD_REGENERATION",
                     "GD_RESTORE", "GD_EMERGENCYCALL", "GD_DEVELOPMENT"};
                 const int gi = static_cast<int>(s.id) - 10000;
-                if (gi >= 0 && gi < 15)
+                if (gi >= 0 && gi < 15) {
+                    if (uin.rightDown && uin.hit(px, ry - 2.0f, 296.0f, 16.0f)) {  // RMB: its description (S. 30.12)
+                        skillDescName_ = kGdInternal[gi];
+                        skillDescScroll_ = 0;
+                    }
                     if (const ui::UiImage* ic = skillIcon(app, kGdInternal[gi]))
                         ui::imageScaled(sb, *ic, px, ry - 1.0f, 14.0f, 14.0f);
+                }
                 font.draw(sb, px + 18.0f, ry, 0.85f, ui::color::kWinText, nm);
                 font.draw(sb, px + 230.0f, ry, 0.85f, ui::color::kWinText, "Lv " + std::to_string(s.level));
                 // Master '+' to raise a guild skill (same CZ_UPGRADE_SKILLLEVEL 0x112 as char skills).

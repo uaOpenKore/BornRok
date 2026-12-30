@@ -149,12 +149,7 @@ void PatcherScene::render(Application& app) {
 
     const float scale = 2.75f;  // ~22px (8px base * 2.75)
     auto outlined = [&](float x, float y, const std::string& s) {
-        const u32 black = 0xff000000u;
-        font.draw(sb, x - 1.0f, y, scale, black, s);
-        font.draw(sb, x + 1.0f, y, scale, black, s);
-        font.draw(sb, x, y - 1.0f, scale, black, s);
-        font.draw(sb, x, y + 1.0f, scale, black, s);
-        font.draw(sb, x, y, scale, 0xffffffffu, s);  // white
+        font.drawOutlined(sb, x, y, scale, 0xffffffffu, 0xff000000u, s);  // white on black
     };
     const float lh = font.lineHeight(scale);
     const float tw = font.width(line, scale);

@@ -280,7 +280,7 @@ bool Font::packTtf(const unsigned char* ttf, std::size_t ttfSize) {
 // sharpened instead of the bake's gamma boost: thin, 1-px-edged strokes (S. 2026-11-23: "чёткий шрифт в 1
 // пиксель линиями, текст уже").
 const Font::Glyph* Font::glyphForSize(int cp, int px) const {
-    const unsigned long long key = (static_cast<unsigned long long>(px) << 32) | static_cast<unsigned>(cp);
+    const unsigned long long key = formKey() | (static_cast<unsigned long long>(px) << 32) | static_cast<unsigned>(cp);
     auto it = sizedGlyphs_.find(key);
     if (it != sizedGlyphs_.end()) return &it->second;
     if (faceInfo_.empty()) return nullptr;
@@ -299,43 +299,56 @@ const Font::Glyph* Font::glyphForSize(int cp, int px) const {
     // face does not match: stb's plain bitmap, sharpened.
     glyphfit::Bitmap fit;
     const bool fitted = fi == 0 && thinInfo_ &&
-                        glyphfit::raster(info, static_cast<stbtt_fontinfo*>(thinInfo_), stbtt_FindGlyphIndex(info, cp), sc, fit);
+                        glyphfit::raster(info, static_cast<stbtt_fontinfo*>(thinInfo_), stbtt_FindGlyphIndex(info, cp), sc, fit,
+                                         form_ != Form::Plain);
     unsigned char* bmp = nullptr;
     if (fitted) { w = fit.w; h = fit.h; xoff = fit.xoff; yoff = fit.yoff; }
     else bmp = stbtt_GetCodepointBitmap(info, sc, sc, cp, &w, &h, &xoff, &yoff);
-    const unsigned char* cover = fitted ? fit.a.data() : bmp;
-    if (cover && w > 0 && h > 0) {
-        if (packX_ + w + 1 > kAtlasW) { packX_ = 1; packY_ += packRowH_ + 1; packRowH_ = 0; }
-        if (packY_ + h + 1 <= kAtlasH) {
-            const int ox = packX_, oy = packY_;
-            std::vector<u8> sub(static_cast<std::size_t>(w) * h * 4);
-            for (int yy = 0; yy < h; ++yy)
-                for (int xx = 0; xx < w; ++xx) {
-                    float c = static_cast<float>(cover[yy * w + xx]) / 255.0f;
-                    if (!fitted) c = std::clamp((c - 0.12f) / 0.70f, 0.0f, 1.0f);  // cut the faint fringe, full core
-                    const u8 a = static_cast<u8>(255.0f * c + 0.5f);
-                    const std::size_t si = (static_cast<std::size_t>(yy) * w + xx) * 4;
-                    sub[si + 0] = 255; sub[si + 1] = 255; sub[si + 2] = 255; sub[si + 3] = a;
-                    const std::size_t ai = ((static_cast<std::size_t>(oy + yy) * kAtlasW) + (ox + xx)) * 4;
-                    atlasPixels_[ai + 0] = 255; atlasPixels_[ai + 1] = 255;
-                    atlasPixels_[ai + 2] = 255; atlasPixels_[ai + 3] = a;
-                }
-            atlas_.update(ox, oy, w, h, sub.data());
-            g.u0 = static_cast<float>(ox) / kAtlasW;
-            g.v0 = static_cast<float>(oy) / kAtlasH;
-            g.u1 = static_cast<float>(ox + w) / kAtlasW;
-            g.v1 = static_cast<float>(oy + h) / kAtlasH;
-            g.w = static_cast<float>(w);
-            g.h = static_cast<float>(h);
-            g.xoff = static_cast<float>(xoff);
-            g.yoff = static_cast<float>(yoff);
-            packX_ += w + 1;
-            if (h > packRowH_) packRowH_ = h;
-        }
+    if (bmp && w > 0 && h > 0) {
+        fit.a.assign(bmp, bmp + static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+        for (unsigned char& c : fit.a)  // cut the faint fringe, full core
+            c = static_cast<u8>(255.0f * std::clamp((static_cast<float>(c) / 255.0f - 0.12f) / 0.70f, 0.0f, 1.0f) + 0.5f);
     }
+    packSized(g, fit.a, w, h, xoff, yoff);
     if (bmp) stbtt_FreeBitmap(bmp, nullptr);
     auto res = sizedGlyphs_.emplace(key, g);
     return &res.first->second;
+}
+
+void Font::packSized(Glyph& g, const std::vector<unsigned char>& cover, int w, int h, int xoff, int yoff) const {
+    if (w <= 0 || h <= 0 || cover.empty()) return;
+    if (form_ == Form::Ring) {
+        const glyphfit::Bitmap r = glyphfit::ring(cover.data(), w, h, xoff, yoff);
+        packSizedBitmap(g, r.a.data(), r.w, r.h, r.xoff, r.yoff);
+    } else {
+        packSizedBitmap(g, cover.data(), w, h, xoff, yoff);
+    }
+}
+
+void Font::packSizedBitmap(Glyph& g, const unsigned char* cover, int w, int h, int xoff, int yoff) const {
+    if (packX_ + w + 1 > kAtlasW) { packX_ = 1; packY_ += packRowH_ + 1; packRowH_ = 0; }
+    if (packY_ + h + 1 > kAtlasH) return;  // full: the caller draws the scaled bake
+    const int ox = packX_, oy = packY_;
+    std::vector<u8> sub(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4, 255);
+    for (int yy = 0; yy < h; ++yy)
+        for (int xx = 0; xx < w; ++xx) {
+            const std::size_t i = static_cast<std::size_t>(yy) * static_cast<std::size_t>(w) + static_cast<std::size_t>(xx);
+            const std::size_t ai = (static_cast<std::size_t>(oy + yy) * kAtlasW + static_cast<std::size_t>(ox + xx)) * 4;
+            sub[i * 4 + 3] = cover[i];
+            atlasPixels_[ai + 0] = 255; atlasPixels_[ai + 1] = 255;
+            atlasPixels_[ai + 2] = 255; atlasPixels_[ai + 3] = cover[i];
+        }
+    atlas_.update(ox, oy, w, h, sub.data());
+    g.u0 = static_cast<float>(ox) / kAtlasW;
+    g.v0 = static_cast<float>(oy) / kAtlasH;
+    g.u1 = static_cast<float>(ox + w) / kAtlasW;
+    g.v1 = static_cast<float>(oy + h) / kAtlasH;
+    g.w = static_cast<float>(w);
+    g.h = static_cast<float>(h);
+    g.xoff = static_cast<float>(xoff);
+    g.yoff = static_cast<float>(yoff);
+    packX_ += w + 1;
+    if (h > packRowH_) packRowH_ = h;
 }
 
 // Rasterize + pack a single codepoint on demand (see header). Fills the glyph cache so subsequent
@@ -467,7 +480,7 @@ const Font::Glyph* Font::glyphForIndex(int faceIdx, unsigned glyphId) const {
 }
 
 const Font::Glyph* Font::glyphForIndexSize(int faceIdx, unsigned glyphId, int px) const {
-    const unsigned long long key = (1ULL << 63) | (static_cast<unsigned long long>(px) << 40) |
+    const unsigned long long key = (1ULL << 63) | formKey() | (static_cast<unsigned long long>(px) << 40) |
                                    (static_cast<unsigned long long>(faceIdx & 0xFFFF) << 24) | (glyphId & 0xFFFFFFu);
     auto it = sizedGlyphs_.find(key);
     if (it != sizedGlyphs_.end()) return &it->second;
@@ -480,36 +493,14 @@ const Font::Glyph* Font::glyphForIndexSize(int faceIdx, unsigned glyphId, int px
     g.xadv = adv * sc;
     int w = 0, h = 0, xoff = 0, yoff = 0;
     unsigned char* bmp = stbtt_GetGlyphBitmap(info, sc, sc, static_cast<int>(glyphId), &w, &h, &xoff, &yoff);
+    std::vector<unsigned char> cover;
     if (bmp && w > 0 && h > 0) {
-        if (packX_ + w + 1 > kAtlasW) { packX_ = 1; packY_ += packRowH_ + 1; packRowH_ = 0; }
-        if (packY_ + h + 1 <= kAtlasH) {
-            const int ox = packX_, oy = packY_;
-            std::vector<u8> sub(static_cast<std::size_t>(w) * h * 4);
-            for (int yy = 0; yy < h; ++yy)
-                for (int xx = 0; xx < w; ++xx) {
-                    // Arabic-script strokes are thin and curved: a softer cut than glyphForSize's keeps them smooth.
-                    float c = static_cast<float>(bmp[yy * w + xx]) / 255.0f;
-                    c = std::clamp((c - 0.05f) / 0.80f, 0.0f, 1.0f);
-                    const u8 a = static_cast<u8>(255.0f * c + 0.5f);
-                    const std::size_t si = (static_cast<std::size_t>(yy) * w + xx) * 4;
-                    sub[si + 0] = 255; sub[si + 1] = 255; sub[si + 2] = 255; sub[si + 3] = a;
-                    const std::size_t ai = ((static_cast<std::size_t>(oy + yy) * kAtlasW) + (ox + xx)) * 4;
-                    atlasPixels_[ai + 0] = 255; atlasPixels_[ai + 1] = 255;
-                    atlasPixels_[ai + 2] = 255; atlasPixels_[ai + 3] = a;
-                }
-            atlas_.update(ox, oy, w, h, sub.data());
-            g.u0 = static_cast<float>(ox) / kAtlasW;
-            g.v0 = static_cast<float>(oy) / kAtlasH;
-            g.u1 = static_cast<float>(ox + w) / kAtlasW;
-            g.v1 = static_cast<float>(oy + h) / kAtlasH;
-            g.w = static_cast<float>(w);
-            g.h = static_cast<float>(h);
-            g.xoff = static_cast<float>(xoff);
-            g.yoff = static_cast<float>(yoff);
-            packX_ += w + 1;
-            if (h > packRowH_) packRowH_ = h;
-        }
+        cover.assign(bmp, bmp + static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+        // Arabic-script strokes are thin and curved: a softer cut than glyphForSize's keeps them smooth.
+        for (unsigned char& c : cover)
+            c = static_cast<u8>(255.0f * std::clamp((static_cast<float>(c) / 255.0f - 0.05f) / 0.80f, 0.0f, 1.0f) + 0.5f);
     }
+    packSized(g, cover, w, h, xoff, yoff);
     if (bmp) stbtt_FreeBitmap(bmp, nullptr);
     auto res = sizedGlyphs_.emplace(key, g);
     return &res.first->second;
@@ -882,6 +873,24 @@ void Font::draw(SpriteBatch& sb, float x, float y, float scale, u32 abgr,
         return;
     }
     drawLtr(sb, x, y, scale, abgr, text);
+}
+
+void Font::drawOutlined(SpriteBatch& sb, float x, float y, float scale, u32 abgr, u32 outline,
+                        const std::string& text) const {
+    const float ps = sb.pixelScale() > 0.01f ? sb.pixelScale() : 1.0f;
+    const long px = std::lround(kRenderPx * textScale(scale) * ps);
+    if (!ttf_ || px < 6 || px > 96) {  // no glyphs of their own size: shifted copies
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                if (dx || dy) draw(sb, x + static_cast<float>(dx) / ps, y + static_cast<float>(dy) / ps, scale, outline, text);
+        draw(sb, x, y, scale, abgr, text);
+        return;
+    }
+    form_ = Form::Ring;
+    draw(sb, x, y, scale, outline, text);
+    form_ = Form::Inside;
+    draw(sb, x, y, scale, abgr, text);
+    form_ = Form::Plain;
 }
 
 void Font::drawLtr(SpriteBatch& sb, float x, float y, float scale, u32 abgr,

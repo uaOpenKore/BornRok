@@ -70,3 +70,23 @@ TEST_CASE(glyphfit_stems_are_whole_pixels) {
         }
     }
 }
+
+TEST_CASE(glyphfit_ring_is_one_pixel) {
+    // A 1 px stem 3 px tall: the ring is 3 x 5, solid, one pixel further out on every side.
+    const unsigned char stem[3] = {255, 255, 255};
+    const glyphfit::Bitmap r = glyphfit::ring(stem, 1, 3, 4, -3);
+    CHECK_EQ(r.w, 3);
+    CHECK_EQ(r.h, 5);
+    CHECK_EQ(r.xoff, 3);
+    CHECK_EQ(r.yoff, -4);
+    int solid = 0;
+    for (const unsigned char c : r.a) solid += c == 255;
+    CHECK_EQ(solid, 15);
+    // The faint side of a curve's stroke grows no ring of its own.
+    const unsigned char curve[3] = {60, 255, 60};
+    const glyphfit::Bitmap q = glyphfit::ring(curve, 3, 1, 0, 0);
+    CHECK_EQ(q.w, 5);
+    CHECK_EQ(static_cast<int>(q.a[0]), 0);
+    CHECK_EQ(static_cast<int>(q.a[1]), 255);
+    CHECK_EQ(static_cast<int>(q.a[4]), 0);
+}

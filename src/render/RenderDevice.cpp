@@ -562,7 +562,7 @@ void RenderDevice::submitFar(bgfx::ViewId view, bgfx::FrameBufferHandle target, 
                 b = static_cast<float>((clearColor_ >> 8) & 255) / 255.0f;
     const bool open = 0.3f * r + 0.59f * g + 0.11f * b > 0.35f;  // a cave has no air to look through
     const float size[4] = {1.0f / static_cast<float>(sw), 1.0f / static_cast<float>(sh), aoNear_, aoFar_};
-    const float haze[4] = {r, g, b, farHaze_ && open ? 0.75f : 0.0f};
+    const float haze[4] = {r, g, b, farHaze_ && open ? 0.375f : 0.0f};  // half of the first try (S. 30.12)
     const float place[4] = {farFocus_ * 1.1f, 140.0f, farFocus_ * 1.15f, farFocus_ * 2.0f};
     const float blur[4] = {farBlur_ ? 0.006f : 0.0f, static_cast<float>(sw) / static_cast<float>(sh),
                            bgfx::getCaps()->homogeneousDepth ? 1.0f : 0.0f, last ? 1.0f : 0.0f};

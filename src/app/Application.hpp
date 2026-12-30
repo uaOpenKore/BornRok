@@ -543,7 +543,7 @@ private:
     float normalsMode_ = -1.0f;                  // Normals toggle; -1 = auto default
     int surfDepth_ = -1, surfGloss_ = -1;        // surface depth / gloss: 0 / 1, -1 = auto (on for a PC with a real GPU)
     int carvedWalls_ = -1;                       // Carved Walls: 0 / 1, -1 = auto (as surface depth)
-    int sunShadows_ = -1;                        // the sun's live shadows: 0 / 1, -1 = auto (by the GPU's load)
+    int sunShadows_ = -1;                        // the sun's live shadows: 0 / 1, -1 = auto (on until the GPU is busy)
     int wallLamps_ = -1, sunRim_ = -1;           // lamps on the houses, the figures' bright edge: 0 / 1, -1 = auto (as surface depth)
     int farHaze_ = 0, farBlur_ = 0;              // the haze and the soft background far off
     int aniso_ = -1;                             // Anisotropic Filtering: 0 / 1, -1 = auto (as surface depth)

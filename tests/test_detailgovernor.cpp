@@ -90,6 +90,14 @@ TEST_CASE(sun_shadows_go_on_a_busy_card_and_wait) {
     CHECK(!g.on);  // twice as long the second time
 }
 
+TEST_CASE(sun_shadows_start_on_and_stay_until_the_card_is_busy) {
+    uaro::ShadowGovernor g{true};
+    run(g, 0.7f, 60.0f);
+    CHECK(g.on);
+    run(g, 0.9f, 3.0f);
+    CHECK(!g.on);
+}
+
 TEST_CASE(sun_shadows_do_not_judge_a_map_that_loads) {
     uaro::ShadowGovernor g;
     run(g, 0.2f, 6.0f);

@@ -611,7 +611,7 @@ int Application::run(const AppConfig& cfg) {
                 gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
             gpuTestStep(gpuMs, fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2 && now >= fullClock);
             {   // the sun's shadows, by hand or by the load (S. 30.12)
-                static ShadowGovernor gov;
+                static ShadowGovernor gov{kPcMacDefaults && !render_.isSoftwareRenderer()};  // on from the start (S. 30.12)
                 static std::string govMap;
                 if (govMap != session_.mapName) {
                     govMap = session_.mapName;

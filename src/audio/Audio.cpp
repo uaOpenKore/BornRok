@@ -61,16 +61,21 @@ struct LoopFeed {
     const Uint8* data = nullptr;
     int bytes = 0, pos = 0, frame = 1;
 };
-void SDLCALL feedLoop(void* user, SDL_AudioStream* s, int additional, int /*total*/) {
+void SDLCALL feedLoop(void* user, SDL_AudioStream* s, int /*additional*/, int total) {
     auto* f = static_cast<LoopFeed*>(user);
     if (!f || !f->data || f->bytes <= 0) return;
-    additional += 4096;  // a little ahead of the ask
-    additional -= additional % f->frame;
-    while (additional > 0) {
-        const int n = std::min(additional, f->bytes - f->pos);
+    // Up to a fixed reserve over this ask, never more. It added 4096 bytes on every call: a device that asks for less
+    // than that at a time (10 ms on Windows) let the queue grow without end, 13 MB a minute, and every read of a
+    // queue walks all of it with the device's lock held -- after an hour the audio thread filled a core and each
+    // sound the game thread touched waited for that lock, 100-700 ms (S. log 30.12).
+    constexpr int kReserve = 4096;
+    int want = total + kReserve - SDL_GetAudioStreamQueued(s);
+    want -= want % f->frame;
+    while (want > 0) {
+        const int n = std::min(want, f->bytes - f->pos);
         SDL_PutAudioStreamData(s, f->data + f->pos, n);
         f->pos = (f->pos + n) % f->bytes;
-        additional -= n;
+        want -= n;
     }
 }
 // A fully decoded, interleaved PCM buffer plus the spec describing it.
@@ -309,6 +314,7 @@ struct Audio::Impl {
         return nullptr;
     }
     void play(const Pcm& pcm, float g) {
+        if (g <= 0.0f) return;  // volume at zero: nothing to hear, nothing to mix
         SDL_AudioStream* s = makeBound(pcm.spec);
         if (!s) return;
         SDL_SetAudioStreamGain(s, g);
@@ -667,14 +673,15 @@ bool Audio::init() {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return false;
     }
-    if (!SDL_GetAudioDeviceFormat(impl_->dev, &impl_->devSpec, nullptr)) {
+    int period = 0;  // frames the device takes at a time
+    if (!SDL_GetAudioDeviceFormat(impl_->dev, &impl_->devSpec, &period)) {
         // Fall back to a sane default the converter can target.
         impl_->devSpec.format = SDL_AUDIO_F32;
         impl_->devSpec.channels = 2;
         impl_->devSpec.freq = 48000;
     }
     impl_->ready = true;
-    log::info("audio: SDL3 ready ({} ch @ {} Hz)", impl_->devSpec.channels, impl_->devSpec.freq);
+    log::info("audio: SDL3 ready ({} ch @ {} Hz, {} frames at a time)", impl_->devSpec.channels, impl_->devSpec.freq, period);
     return true;
 }
 

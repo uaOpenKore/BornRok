@@ -29468,6 +29468,7 @@ void GameScene::renderQuestWindow(Application& app, const RenderFrame& rf) {
             questScroll_ = std::clamp(questScroll_ - uin.wheel * rowH, 0.0f, maxScroll);
         questScroll_ = std::clamp(questScroll_, 0.0f, maxScroll);
         float y = listTop - questScroll_;
+        ui::ClipBody clip(sb, uin, bx + 2.0f, listTop, bw - 4.0f, listBot - listTop);
         for (int i = 0; i < total; ++i) {
             if (y + rowH > listTop && y < listBot) {  // clip to the list viewport
                 const QLine& L = lines[static_cast<usize>(i)];
@@ -29478,7 +29479,7 @@ void GameScene::renderQuestWindow(Application& app, const RenderFrame& rf) {
                     font.draw(sb, bx + bw - 64.0f, y, 0.9f,
                               tracked ? ui::rgba(255, 200, 40, 255) : ui::color::kWinTextDim,
                               tracked ? "tracked" : "track");
-                    if (uin.mousePressed && app.input().hit(bx + 4.0f, y, bw - 8.0f, rowH)) {
+                    if (uin.mousePressed && uin.hit(bx + 4.0f, y, bw - 8.0f, rowH)) {
                         if (tracked) questTracked_.erase(L.id); else questTracked_.insert(L.id);
                         questTrackSave();
                     }
@@ -29721,9 +29722,11 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             ui::panel(sb, tx, thumbY(), 7.0f, th, ui::rgba(0x82, 0x94, 0xC8, 220));
         }
         const int first = static_cast<int>(refScroll_ / rowH);
+        std::optional<ui::ClipBody> listClip;
+        listClip.emplace(sb, uin, listX, listTop, listW, listBot - listTop);
         for (int i = first; i < static_cast<int>(rows.size()); ++i) {
             const float ry = listTop + 2.0f + i * rowH - refScroll_;
-            if (ry + rowH > listBot) break;
+            if (ry > listBot) break;
             const u32 id = rows[static_cast<usize>(i)];
             std::string lbl;
             if (refTab_ == 0) { const ref::Mob* m = findMob(id); lbl = "Lv." + std::to_string(m->lv) + "  " + m->name; }
@@ -29739,6 +29742,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                 refCardScroll_ = 0.0f;
             }
         }
+        listClip.reset();
         if (rows.empty() && refTab_ != 3 && refTab_ != 4) font.draw(sb, listX + 6.0f, listTop + 6.0f, 1.0f, ui::color::kWinTextDim, T("nothing_found"));
         // the card
         float cy2 = listTop - refCardScroll_;

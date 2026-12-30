@@ -585,11 +585,13 @@ void LoginScene::render(Application& app) {
             // Draw only the lines within the scrolled body window.
             const float bodyTop = py + titleH + tpad * 0.5f;
             const int first = static_cast<int>(howtoScroll_ / lh);
+            sb.setClip(px, bodyTop, pw, bodyH);
             for (int i = first; i < static_cast<int>(lines.size()); ++i) {
                 const float ly = bodyTop + static_cast<float>(i) * lh - howtoScroll_;
                 if (ly > bodyTop + bodyH) break;
                 font.draw(sb, px + tpad, ly, tsc, ui::color::kWinText, lines[static_cast<usize>(i)]);
             }
+            sb.clearClip();
             // Scrollbar (right edge of the body) when the text overflows.
             if (maxScroll > 0.0f) {
                 const float trackH = bodyH, trackX = px + pw - 6.0f, trackY = bodyTop;

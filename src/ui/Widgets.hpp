@@ -4,11 +4,11 @@
 
 #include "core/Types.hpp"
 #include "platform/Input.hpp"
+#include "render/SpriteBatch.hpp"  // ClipBody
 #include "ui/UiSkin.hpp"
 
 namespace uaro {
 
-class SpriteBatch;
 class Font;
 
 namespace ui {
@@ -102,6 +102,29 @@ float window(SpriteBatch& sb, const Font& font, float x, float y, float w, float
              const std::string& title, u32 accent = color::kBorderFocus);
 // Height of window()'s title bar (so callers can size the panel to fit their content).
 constexpr float kTitleBarH = 26.0f;
+
+// The scrolled body of a window while it lives: rows are cut at the body's edges, and a pointer outside of it touches none
+// of the rows hidden there (S. 30.12: the settings' rows went over the title bar and past the window).
+class ClipBody {
+public:
+    ClipBody(SpriteBatch& sb, InputState& in, float x, float y, float w, float h)
+        : sb_(sb), in_(in), mx_(in.mouseX), my_(in.mouseY), away_(!in.hit(x, y, w, h)) {
+        sb_.setClip(x, y, w, h);
+        if (away_) in_.mouseX = in_.mouseY = -100000;
+    }
+    ~ClipBody() {
+        sb_.clearClip();
+        if (away_) in_.mouseX = mx_, in_.mouseY = my_;
+    }
+    ClipBody(const ClipBody&) = delete;
+    ClipBody& operator=(const ClipBody&) = delete;
+
+private:
+    SpriteBatch& sb_;
+    InputState& in_;
+    int mx_, my_;
+    bool away_;
+};
 
 // A clickable button. Returns true on the frame it is clicked. Centres `label`.
 bool button(SpriteBatch& sb, const Font& font, const InputState& in, float x, float y, float w,

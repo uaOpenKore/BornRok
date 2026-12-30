@@ -48,6 +48,11 @@ public:
         }
     }
 
+    // Nothing drawn while a clip is set leaves this rectangle (logical units): the scrolled body of a window. Until
+    // clearClip() or the next begin().
+    void setClip(f32 x, f32 y, f32 w, f32 h);
+    void clearClip();
+
     bool ready() const { return bgfx::isValid(program_); }
     // Physical pixels per logical unit of the current begin() (the UI scale; 1 = no magnification).
     float pixelScale() const { return pixelScale_; }
@@ -66,6 +71,8 @@ private:
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;
     Texture white_;
     bool multiply_ = false;
+    bool clipped_ = false;
+    u16 clip_[4] = {};  // pixels: x, y, w, h
 
     std::vector<Vertex> verts_;
     std::vector<u16> indices_;

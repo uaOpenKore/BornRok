@@ -1,5 +1,6 @@
 #include "render/SpriteBatch.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -52,6 +53,7 @@ void SpriteBatch::begin(int screenW, int screenH, bgfx::ViewId viewId, int logic
     pixelScale_ = screenW_ > 0 ? static_cast<float>(screenW) / static_cast<float>(screenW_) : 1.0f;
     viewId_ = viewId;
     multiply_ = false;
+    clipped_ = false;
     verts_.clear();
     indices_.clear();
     curTex_ = BGFX_INVALID_HANDLE;
@@ -137,8 +139,22 @@ void SpriteBatch::drawRotated(f32 cx, f32 cy, f32 w, f32 h, f32 radians, u32 abg
     indices_.push_back(base + 3);
 }
 
+void SpriteBatch::setClip(f32 x, f32 y, f32 w, f32 h) {
+    flush();
+    const auto px = [this](f32 v) { return static_cast<u16>(std::clamp(std::round(v * pixelScale_), 0.0f, 65535.0f)); };
+    clip_[0] = px(x), clip_[1] = px(y);
+    clip_[2] = static_cast<u16>(px(x + w) - clip_[0]), clip_[3] = static_cast<u16>(px(y + h) - clip_[1]);
+    clipped_ = true;
+}
+
+void SpriteBatch::clearClip() {
+    flush();
+    clipped_ = false;
+}
+
 void SpriteBatch::flush() {
-    if (verts_.empty() || !ready()) {
+    // (an empty scissor would mean none at all to bgfx)
+    if (verts_.empty() || !ready() || (clipped_ && (clip_[2] == 0 || clip_[3] == 0))) {
         verts_.clear();
         indices_.clear();
         return;
@@ -159,6 +175,7 @@ void SpriteBatch::flush() {
         bgfx::setIndexBuffer(&tib);
         bgfx::setTexture(0, sampler_, curTex_);
         bgfx::setState(multiply_ ? (BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_MULTIPLY) : kState2D);
+        if (clipped_) bgfx::setScissor(clip_[0], clip_[1], clip_[2], clip_[3]);
         bgfx::submit(viewId_, program_);
     } else {
         log::warn("SpriteBatch::flush: not enough transient buffer space ({} verts)", numVerts);

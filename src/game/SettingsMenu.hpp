@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -194,7 +195,9 @@ public:
                                           : 3.0f * rowH + 40.0f + 30.0f + generalQualityH + 24.0f + 45 * 30.0f + 44.0f;  // 3 sels + Scale UI + Control + Quality content (2 rows, hidden on bundled) + Camera header + rows (5 toggles + damage numbers (+ 12K, no MISS, opacity, motion) + party buffs + skill on cursor + seamless warp + neighbour maps + footprints)
         // Scroll (S.): when the panel is taller than the screen, cap the window and wheel-scroll
         // the content. The wheel is consumed over the window so the camera doesn't zoom.
-        const float whFull = 28.0f + bodyH + 14.0f;
+        // The rows' own height, measured as they were drawn the last time: the sum above forgets a new row (S. 30.12).
+        const float rows = panel_ >= 1 && panel_ <= 5 ? rowsH_[panel_] : 0.0f;
+        const float whFull = panel_ != 4 && rows > 0.0f ? ui::kTitleBarH + 6.0f + rows + 50.0f : 28.0f + bodyH + 14.0f;
         const float wh = std::min(whFull, H - 24.0f);
         const float maxScroll = std::max(0.0f, whFull - wh);
         const float wx = (W - ww) * 0.5f, wy = (H - wh) * 0.5f;
@@ -290,6 +293,16 @@ public:
         const float cx = wx + 14.0f, cw = ww - 28.0f;
         const float cy = wy + ui::kTitleBarH + 6.0f - scroll_;
 
+        // only what is inside the window's body shows and takes clicks; the Back button stands under it
+        const float bodyTop0 = wy + ui::kTitleBarH + 1.0f, bodyBot0 = panel_ == 0 ? wy + wh - 3.0f : wy + wh - 44.0f;
+        std::optional<ui::ClipBody> clip;
+        clip.emplace(sb, uin, wx + 2.0f, bodyTop0, ww - 4.0f - (maxScroll > 0.0f ? sbW : 0.0f), bodyBot0 - bodyTop0);
+        rowEnd_ = 0.0f;
+        const auto endRows = [&] {
+            clip.reset();
+            if (panel_ >= 1 && panel_ <= 5) rowsH_[panel_] = rowEnd_ > 0.0f ? rowEnd_ - cy : 0.0f;
+        };
+
         if (panel_ == 0) {
             float ry = cy;
             search_.maxLen = 24;
@@ -353,15 +366,18 @@ public:
                     }
                     ry += 42.0f;
                 }
+                endRows();
                 backButton(app, sb, font, uin, cx, wy + wh - 40.0f, cw);
                 return open;
             }
             const HLine* lines = smhelp::lines(helpTopic_);
             const int nLines = smhelp::count(helpTopic_);
             // Fixed topic header (not scrolled), then the clipped/scrolled body below it.
+            clip.reset();
             font.draw(sb, cx, wy + ui::kTitleBarH + 4.0f, 1.4f, ui::color::kWinAccent, tr(kTopics[helpTopic_]));
             const float bandTop = wy + ui::kTitleBarH + 28.0f;
             const float bandBot = wy + wh - 46.0f;  // clear of the Back button
+            clip.emplace(sb, uin, wx + 2.0f, bandTop, ww - 4.0f, bandBot - bandTop);
             float ry = cy + 28.0f;
             for (int i = 0; i < nLines; ++i) {
                 const HLine& h = lines[i];
@@ -369,9 +385,10 @@ public:
                 u32 col = ui::color::kWinTextDim;
                 if (h.kind == 2) { lead = 4.0f; adv = 22.0f; tsc = 1.15f; tx = cx + 4.0f; col = ui::color::kWinText; }
                 ry += lead;
-                if (ry >= bandTop && ry <= bandBot) font.draw(sb, tx, ry, tsc, col, tr(h.text));
+                if (ry + 24.0f >= bandTop && ry <= bandBot) font.draw(sb, tx, ry, tsc, col, tr(h.text));
                 ry += adv;
             }
+            clip.reset();
             // Back returns to the topic menu (not the root settings).
             if (ui::button(sb, font, uin, cx, wy + wh - 40.0f, cw, 30.0f, tr("menu.back"), 1.4f)) {
                 helpTopic_ = -1; scroll_ = 0.0f; selSwallow_ = true;
@@ -438,6 +455,7 @@ public:
             rtoggle(tr("set.menu_tick"), app.rumbleMenu(), &Application::setRumbleMenu);
             rtoggle(tr("set.death"), app.rumbleDeath(), &Application::setRumbleDeath);
             rtoggle(tr("set.crit_hit"), app.rumbleCrit(), &Application::setRumbleCrit);
+            endRows();
             backButton(app, sb, font, uin, cx, wy + wh - 40.0f, cw);
             return open;
         }
@@ -469,6 +487,7 @@ public:
             }
             if (changed) { app.setVolumes(vals[0], vals[1], vals[2]); dirty_ = true; }
             if (dirty_ && !uin.mouseDown) { app.saveConfig(); dirty_ = false; }
+            endRows();
             backButton(app, sb, font, uin, cx, wy + wh - 40.0f, cw);
             return open;
         }
@@ -1234,6 +1253,7 @@ public:
                 }
             }
         }
+        endRows();
         backButton(app, sb, font, uin, cx, wy + wh - 40.0f, cw);
         if (selOpen_ >= 0 && selOpen_ < nSel) {
             const int i = selOpen_;
@@ -1295,6 +1315,8 @@ private:
     double flashUntil_ = 0.0;
     double clock_ = 0.0;
     float maxScroll_ = 0.0f, viewTop_ = 0.0f;
+    float rowEnd_ = 0.0f;    // the lowest row's end this frame
+    float rowsH_[6] = {};    // each panel's rows, their full height
     struct Entry {
         int panel;
         std::string label;  // as drawn (the UI language)
@@ -1365,6 +1387,7 @@ private:
                       ui::rgba(243, 198, 83, static_cast<u8>(90.0f * a)));
         }
         font.draw(sb, x, y, sc, col, text);
+        rowEnd_ = std::max(rowEnd_, y + 40.0f);  // with what hangs under a label: a slider
     }
     int panel_ = 0;     // 0 root, 1 sound, 2 video, 3 general, 4 help, 5 gamepad setup
     int helpTopic_ = -1;  // Help sub-page: -1 = topic list, 0 Video, 1 Keyboard, 2 Gamepad (S.)

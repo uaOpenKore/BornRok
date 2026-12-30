@@ -585,20 +585,18 @@ if(Python3_Interpreter_FOUND)
     VERBATIM)
 endif()
 
-# app + game: lifecycle, loop, scenes (boot/login/char-select/in-game/map viewer)
+# app + game: lifecycle, loop, scenes (boot/login/char-select/in-game)
 add_library(client_app STATIC
   app/Application.cpp
   app/EmbeddedTexts.cpp
   app/EmbeddedClientInfo.cpp
   app/SceneStack.cpp
-  game/BootScene.cpp
   game/MapRenderer.cpp
   game/ModelRenderer.cpp
   game/WaterRenderer.cpp
   game/GrassRenderer.cpp
   game/ShadowRenderer.cpp
   game/LightGlowRenderer.cpp
-  game/MapScene.cpp
   game/CharacterActor.cpp
   game/Gr2Models.cpp
   game/StrEffect.cpp
@@ -625,8 +623,6 @@ add_library(client_app STATIC
   bot/EmbeddedKore.cpp
   bot/EmbeddedSkills.cpp
   game/HomunAi.cpp
-  game/ViewerScene2D.cpp
-  game/EffectConstList.cpp
   game/SkillConstList.cpp
   game/PatcherScene.cpp
 )

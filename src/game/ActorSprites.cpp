@@ -726,8 +726,4 @@ const char* actorSpriteName(u16 id) {
     return (it != end && it->id == id) ? it->name : nullptr;
 }
 
-usize actorSpriteCount() { return sizeof(kTable) / sizeof(kTable[0]); }
-
-ActorSpriteEntry actorSpriteAt(usize i) { return {kTable[i].id, kTable[i].name}; }
-
 } // namespace uaro

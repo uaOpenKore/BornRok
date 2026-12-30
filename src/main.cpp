@@ -5,13 +5,6 @@
 //
 //   uaro_client                 -> patcher, then login (normal entry)
 //   uaro_client --no-patch      -> skip the patcher, go straight to login (content-maker GRF test)
-//   uaro_client --test          -> dev fallbacks (auto-load prontera / sprite-test scene)
-//   uaro_client --view2d        -> sprite-effect (.str) binding tool: bind/unbind to item/action (S.)
-//   uaro_client <map>           -> render a map; data resolved via data.ini (dev viewer)
-//   uaro_client <map> <dataDir> -> as above, with an explicit data directory
-//
-// --test only enables the offline fallbacks when no server list/data is found; without it a
-// normal launch always runs the patcher first (which fetches missing files), then login.
 #include <string>
 
 // Version string from the single source of truth (Client/VERSION -> CMake add_compile_definitions).
@@ -119,26 +112,8 @@ int main(int argc, char** argv) {
     cfg.width = 1280;
     cfg.height = 720;
 
-    // Collect positional args (map, dataDir) separately from flags (--test).
-    std::string positional[2];
-    int np = 0;
-    for (int i = 1; i < argc; ++i) {
-        std::string a = argv[i];
-        if (a == "--test") {
-            cfg.testMode = true;
-        } else if (a == "--no-patch") {
-            cfg.noPatch = true;
-        } else if (a == "--view2d") {
-            cfg.viewer2dMode = true;  // sprite-effect (.str) binding tool (S.)
-        } else if (np < 2) {
-            positional[np++] = a;
-        }
-    }
-    if (np >= 1) {
-        cfg.mapName = positional[0];
-        cfg.title = appTitle + " - " + cfg.mapName;
-    }
-    if (np >= 2) cfg.dataDir = positional[1];  // optional override of where data.ini lives
+    for (int i = 1; i < argc; ++i)
+        if (argv[i] && std::string(argv[i]) == "--no-patch") cfg.noPatch = true;
 
     uaro::Application app;
     return app.run(cfg);

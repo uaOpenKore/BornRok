@@ -9,9 +9,4 @@ namespace uaro {
 // data/sprite/<monster>/<name>.{spr,act} for monsters — the loader tries both.
 const char* actorSpriteName(u16 id);
 
-// Enumeration for the --view content browser: iterate the whole generated table.
-struct ActorSpriteEntry { u16 id; const char* name; };
-usize actorSpriteCount();
-ActorSpriteEntry actorSpriteAt(usize i);
-
 } // namespace uaro

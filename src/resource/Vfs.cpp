@@ -257,23 +257,6 @@ bool Vfs::existsFrom(ContentSource tag, const std::string& vpath) const {
     return false;
 }
 
-std::vector<std::string> Vfs::listFrom(ContentSource tag, const std::string& prefix) const {
-    const std::string norm = GrfArchive::normalize(prefix);
-    std::vector<std::string> out;
-    // Both archive types keep their vpaths sorted: walk the [prefix, ...) range.
-    const auto scan = [&](const auto& entries) {
-        for (auto it = entries.lower_bound(norm); it != entries.end(); ++it) {
-            if (it->first.compare(0, norm.size(), norm) != 0) break;
-            out.push_back(it->first);
-        }
-    };
-    for (const auto& zip : zips_)
-        if (zip.tag == tag) zip.arc->entries().forPrefix(norm, [&](std::string_view n) { out.emplace_back(n); });
-    for (const auto& grf : grfs_)
-        if (grf.tag == tag) scan(grf.arc->entries());
-    return out;
-}
-
 std::vector<std::string> Vfs::list(const std::string& prefix) const {
     const std::string norm = GrfArchive::normalize(prefix);
     std::set<std::string> uniq;  // dedup the same vpath present in multiple archives

@@ -96,13 +96,6 @@ std::vector<u8> buildMipChain(const Image& img) {
 }
 } // namespace
 
-bool MapRenderer::load(Application& app, const std::string& mapName) {
-    prof::Scope ps(prof::Map);
-    auto prep = prepare(app.vfs(), mapName, std::clamp(std::thread::hardware_concurrency(), 1u, 8u),
-                        app.warpPrefetch());  // seamless warps: neighbours meet this map's edge
-    return prep && finish(app, std::move(prep));
-}
-
 namespace {
 // One ground tile as the GPU takes it: colour key + despill, xBR, the mip chain, its 1x1 average, BC on the fly.
 // Below this many texels a tile is converted faster than its file is read back (no disk cache).
@@ -324,8 +317,6 @@ std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapNa
         minz = std::min(minz, v.z); maxz = std::max(maxz, v.z);
     }
     p->center = {(minx + maxx) * 0.5f, (miny + maxy) * 0.5f, (minz + maxz) * 0.5f};
-    p->radius = std::max(maxx - minx, maxz - minz) * 0.6f;
-    if (p->radius < 1.0f) p->radius = 100.0f;
 
     const double msCellLight = sec();
     buildSandMask(map, mapName.rfind("xmas", 0) == 0, p->sandCells, p->sandW, p->sandH);  // Lutie: xmas*
@@ -539,7 +530,6 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
         log::warn("MapRenderer: ground shader program unavailable (shaders not compiled?)");
 
     center_ = prep->center;
-    radius_ = prep->radius;
     sandCells_ = std::move(prep->sandCells);
     sandW_ = prep->sandW;
     sandH_ = prep->sandH;

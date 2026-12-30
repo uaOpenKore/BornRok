@@ -117,16 +117,10 @@ public:
     std::optional<std::vector<u8>> readFrom(ContentSource tag, const std::string& vpath) const {
         return readTagged(GrfArchive::normalize(vpath), tag);
     }
-    // Existence check within ONE source family (no read/decompress) — the --view content
-    // browser probes hundreds of candidate bundle paths to split mapped/unmapped.
+    // Existence check within ONE source family (no read/decompress).
     bool existsFrom(ContentSource tag, const std::string& vpath) const;
-    // All entry vpaths under `prefix` in archives tagged `tag` (zips + GRFs, mount order).
-    // Paths are normalized (lowercase, '/'); used by --view2d to enumerate effects and
-    // GRF sprites.
-    std::vector<std::string> listFrom(ContentSource tag, const std::string& prefix) const;
-
-    // Every archived vpath under `prefix` across ALL mounted zips + grfs, deduped + sorted (tag-
-    // agnostic, unlike listFrom). Loose override dirs are NOT walked (read() still finds them); used
+    // Every archived vpath under `prefix` across ALL mounted zips + grfs, deduped + sorted.
+    // Loose override dirs are NOT walked (read() still finds them); used
     // for bulk warm/preload (e.g. cache every data/wav/ sound on map entry, S.).
     std::vector<std::string> list(const std::string& prefix) const;
 

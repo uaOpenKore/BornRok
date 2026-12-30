@@ -60,9 +60,9 @@
 #include "core/text/Cluster.hpp"
 #include "game/ActorSprites.hpp"
 #include "game/PetAccessoryActs.hpp"
-#include "game/EffectFx.hpp"
 #include "game/OrigTextures.hpp"
 #include "net/JobNames.hpp"
+#include "game/SkillConstList.hpp"
 #include "net/SkillCastDelay.hpp"
 #include "net/SkillNames.hpp"
 #include "resource/Mp3NameTable.hpp"
@@ -2509,18 +2509,6 @@ u32 skyColorForMap(const std::string& base, float bright) {
 
 } // namespace
 
-// Enumerate the effect-ids the client actually maps to a .str (for the --view2d "used" tab). Brute-forces
-// the id range instead of duplicating the table -- effect-ids are small (< ~700). Defined OUTSIDE the
-// anonymous namespace above so it has external linkage (ViewerScene2D links to it); effectFxStr stays
-// internal but is still nameable here in the same TU. (S. #129/effects)
-std::vector<std::pair<unsigned short, std::string>> effectFxUsedList() {
-    std::vector<std::pair<unsigned short, std::string>> out;
-    for (unsigned id = 1; id < 1024; ++id)
-        if (const char* s = effectFxStr(static_cast<u16>(id)))
-            out.emplace_back(static_cast<unsigned short>(id), s);
-    return out;
-}
-
 // Build a coded skill effect as a synthetic Str from REAL exe effect textures: each layer is an
 // additive billboard whose quad grows from startPx to endPx (half-size) while its alpha fades 1->0
 // over `frames`. Grounded in the uaRO.exe effect handlers (magnum 0x5c8040 spawns ring_yellow.tga +
@@ -2565,27 +2553,6 @@ Str buildCodedFx(u32 fps, u32 frames, std::initializer_list<CodedLayer> layers) 
     return Str::build(fps, frames, std::move(out));
 }
 }  // namespace
-
-std::string skillFxName(unsigned short id) {
-    if (const char* s = skillFxDef(static_cast<u16>(id)).str) return s;  // .str-based skills (~60)
-    switch (id) {  // coded skills the client plays without a .str (exe-sourced sprite / particles)
-        case 19:  return "firehit1";   // Fire Bolt -> N FireHit%d.str hits on target (uaRO.exe 0x5c302d)
-        // Cold Bolt (14): no confident hit effect in the exe yet -> unmarked until reversed.
-        case 17:  return "fireball";   // Fire Ball -> 이펙트\fireball.spr explosion in place (uaRO.exe)
-        // Magnum Break (7): procedural coded effect (exe factory type 12), no .spr/.str to preview.
-        case 137: return "grimtooth";  // Grimtooth -> coded earth-spike burst
-        default:  return {};
-    }
-}
-
-// The %d frame-sequence effects (id -> first-frame name) -> the --view2d 0x1f3 channel marks these
-// "+" and previews the first frame; the runtime player is in the 0x1f3 handler. Named here in the
-// same TU so it can see the anonymous-namespace kFxSeqs table.
-std::vector<std::pair<unsigned short, std::string>> effectFxSeqList() {
-    std::vector<std::pair<unsigned short, std::string>> out;
-    for (const auto& s : kFxSeqs) out.emplace_back(s.id, std::string(s.frames[0]));
-    return out;
-}
 
 void GameScene::applySkyColor(Application& app) {
     // Brightness of the map's RSW global light (ambient + diffuse, 0..6): outdoors are sunlit and

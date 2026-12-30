@@ -1,8 +1,7 @@
-#include "game/EffectFx.hpp"
+#include "game/SkillConstList.hpp"
 
-// Master list of skills (skillId -> display name) from the SERVER db/skill_db.txt -- every
-// skill the server can invoke a visual for. The --view2d "Скилл" channel lists these with a
-// "+"/"-" mark (is a .str bound?). GENERATED from db/skill_db.txt -- do not hand-edit.
+// Master list of skills (skillId -> display name) from the SERVER db/skill_db.txt.
+// GENERATED from db/skill_db.txt -- do not hand-edit.
 namespace uaro {
 
 const std::vector<std::pair<unsigned short, std::string>>& skillConstList() {

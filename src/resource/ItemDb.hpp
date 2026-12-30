@@ -83,9 +83,6 @@ public:
         desc_[id] = std::move(desc);
     }
 
-    // All known item ids -> display names (for the --view2d "Итем" channel to enumerate the whole DB).
-    const std::unordered_map<u32, std::string>& names() const { return names_; }
-
     // id -> icon/sprite resource name (EUC-KR). Used to background-warm every item's graphics
     // (icon + collection texture + dropped-item .spr/.act) into the VFS byte cache. (S.)
     const std::unordered_map<u32, std::string>& resNames() const { return res_; }

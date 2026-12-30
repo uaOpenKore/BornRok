@@ -34,12 +34,9 @@
 #include "formats/Webp.hpp"
 #include "core/time/Clock.hpp"
 #include "core/time/FramePacer.hpp"
-#include "game/BootScene.hpp"
 #include "game/CharacterActor.hpp"
 #include "game/LoginScene.hpp"
-#include "game/MapScene.hpp"
 #include "game/PatcherScene.hpp"
-#include "game/ViewerScene2D.hpp"
 #include "net/Socket.hpp"
 #include "patcher/PatchManifest.hpp"  // kDyeGuideDest, kOrigTexturesDest
 #include "game/OrigTextures.hpp"
@@ -233,9 +230,8 @@ int Application::run(const AppConfig& cfg) {
     net::Socket::globalInit();
     startStep("shaders and font");
 
-    // Resolve where data.ini + GRFs live (cfg.dataDir, else cwd, else the executable dir), then
+    // Resolve where data.ini + GRFs live (cwd, else the executable dir), then
     // build the VFS. Kept in dataDir_ so the patcher can trigger a remount at runtime.
-    dataDir_ = cfg.dataDir;
 #if defined(__ANDROID__)
     // Android has no cwd/exe dir: GRFs + data.ini live in the app's writable storage (the patcher
     // downloads them there). The UI (fonts/texts/shaders/clientinfo) is embedded in the binary, so
@@ -390,27 +386,9 @@ int Application::run(const AppConfig& cfg) {
     g_lodRadius = static_cast<float>(lod_);
 
     // Pick the starting scene:
-    //  - an explicit map name on the CLI -> offline map viewer (dev path);
-    //  - else a server list present     -> the login screen (normal entry);
-    //  - else map data present          -> auto-load prontera;
-    //  - else the sprite test scene.
-    if (cfg.viewer2dMode) {
-        // --view2d: the sprite-effect (.str) binding tool (S.). Same offline data mount as --view.
-        scenes_.push(*this, std::make_unique<ViewerScene2D>());
-    } else if (!cfg.mapName.empty()) {
-        // Explicit map on the CLI: offline map viewer (a dev path, works in any mode).
-        scenes_.push(*this, std::make_unique<MapScene>(cfg.mapName));
-    } else if (cfg.testMode) {
-        // --test: allow the offline fallbacks (auto-load prontera if data is present, else the
-        // sprite-test scene) instead of the patcher.
-        if (vfs_.exists("data/prontera.rsw")) {
-            log::info("--test: no server list; data found -> auto-loading map 'prontera'");
-            scenes_.push(*this, std::make_unique<MapScene>("prontera"));
-        } else {
-            log::warn("--test: no server list and no map data -> sprite-test BootScene.");
-            scenes_.push(*this, std::make_unique<BootScene>());
-        }
-    } else if (cfg.noPatch) {
+    //  - --no-patch, or a baked distribution -> the login screen;
+    //  - else the patcher, which goes on to the login screen itself.
+    if (cfg.noPatch) {
         // --no-patch: straight to login, no patcher (content maker testing their own GRFs so the
         // patcher doesn't overwrite them). clientinfo was already loaded above.
         log::info("--no-patch: skipping the patcher, going straight to login");
@@ -424,8 +402,7 @@ int Application::run(const AppConfig& cfg) {
         scenes_.push(*this, std::make_unique<LoginScene>());
     } else {
         // Normal launch: always run the patcher first. It fetches any missing files (including
-        // the server list), reloads clientinfo, then pushes LoginScene itself. Not falling back
-        // to a test scene when files are absent (S.: "должен работать патчер, тест только по --test").
+        // the server list), reloads clientinfo, then pushes LoginScene itself.
         scenes_.push(*this, std::make_unique<PatcherScene>());
     }
 

@@ -46,7 +46,6 @@ struct MapPrep {
     std::vector<u8> sandCells;
     u32 sandW = 0, sandH = 0;
     Vec3 center{0, 0, 0};
-    float radius = 100.0f;
     std::shared_ptr<ModelTexPrep> models;
     std::vector<Image> water;   // the 32 water frames decoded (WaterRenderer::decodeFrames); empty = decode later
     std::shared_ptr<WaterRenderer::Mesh> waterMesh;
@@ -58,12 +57,10 @@ struct MapPrep {
 };
 
 // Owns the GPU resources for one map's ground mesh and draws it with a
-// caller-supplied camera. Shared by the offline MapScene (orbit camera) and the
-// in-game GameScene (player-centred camera). Ground only for now; RSM models,
+// caller-supplied camera. GameScene uses it with a player-centred one. Ground only for now; RSM models,
 // water and effects are layered on later.
 class MapRenderer {
 public:
-    bool load(Application& app, const std::string& mapName);  // = prepare + finish, on this thread
     // The CPU half (see MapPrep): VFS reads and image work only, safe on a background thread. nullptr when the
     // map cannot be read or has no ground. `threads` = worker threads for the image work (1 = this one only).
     static std::unique_ptr<MapPrep> prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
@@ -115,7 +112,7 @@ public:
     // Sets the view 0 transform and submits every ground batch, the models, and the
     // animated water surface (which uses `time` to pick its frame). camPos/playerPos
     // (world space) drive the model camera-occlude fade; leave them equal (the
-    // default) to disable the fade, e.g. for the dev orbit viewer with no player.
+    // default) to disable the fade.
     // worldFade < 1 draws the ground + all models semi-transparent (Camera Lock x-ray: see the floor
     // layout + objects through interior walls; actors are drawn on top by the caller). (#104)
     void render(const Mat4& view, const Mat4& proj, double time = 0.0,
@@ -176,7 +173,6 @@ public:
     void setOwnHidden(std::vector<u8> hidden) { ownHidden_ = std::move(hidden); }
     bool groundBlended() const { return groundBlended_; }
     Vec3 center() const { return center_; }
-    float radius() const { return radius_; }
     // World Y of the ground vertex nearest to (wx,wz); centre height if no mesh.
     float heightAt(float wx, float wz) const;
     // Environment light colour (0..1 rgb) at the ground cell under (wx,wz): RSW ambient + diffuse
@@ -295,7 +291,6 @@ private:
     // (Normals level) changes, so grass_.render() mutates. (#grass)
     mutable GrassRenderer grass_;   // ground-grass billboards
     Vec3 center_{0, 0, 0};
-    float radius_ = 100.0f;
 };
 
 } // namespace uaro

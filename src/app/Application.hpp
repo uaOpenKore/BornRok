@@ -28,17 +28,6 @@ struct AppConfig {
     int width = 1280;
     int height = 720;
     bool vsync = true;
-    // If set, load and render this map (assets resolved through the VFS built from
-    // data.ini); otherwise the sprite test scene. dataDir overrides where data.ini
-    // and the GRFs are looked for (default: cwd, then the executable directory).
-    std::string mapName;
-    std::string dataDir;
-    // Dev/test mode (--test): allow the offline map viewer / sprite-test fallbacks when no
-    // server list or data is found. Without it, a normal launch always runs the patcher first
-    // (which fetches the missing files), then the login screen (S.).
-    bool testMode = false;
-    // --view2d: launch the sprite-effect (.str) binding tool instead of the game.
-    bool viewer2dMode = false;
     // --no-patch: skip the patcher and go straight to login. For the content maker testing their
     // own GRF files without the patcher overwriting them (S.).
     bool noPatch = false;
@@ -70,7 +59,6 @@ public:
     const InputState& input() const { return input_; }
     InputState& inputMutable() { return input_; }  // UI input-consumption (gate clicks on covered windows)
     const std::string& assetDir() const { return assetDir_; }
-    const std::string& dataDir() const { return dataDir_; }  // resolved data.ini/GRF root (loose data/ scan)
     const std::string& selfExePath() const { return selfExePath_; }
     net::Session& session() { return session_; }
     const net::ClientInfo& clientInfo() const { return clientInfo_; }

@@ -58,7 +58,7 @@ UWP-приложение `UaRO.exe` + пакет/layout в `build/xbox-uwp`.
 
 ## Ограничения первого запуска (снимаем по мере доводки)
 
-- **Патчер выключен** (`cfg.noPatch`) + включён `testMode`: сеть/докачка на UWP (libcurl/WinHTTP) —
+- **Патчер выключен** (`cfg.noPatch`), клиент сразу открывает экран входа: сеть/докачка на UWP (libcurl/WinHTTP) —
   отдельная задача. Ассеты пока встроены/кладём в LocalFolder.
 - **Звук — есть (XAudio2)**: SDL-аудио под UWP нет, поэтому на Xbox/UWP `client_audio` собирается с
   `CLIENT_AUDIO_XAUDIO2` (вместо `CLIENT_WITH_AUDIO`) и играет через встроенный XAudio2 (xaudio2_9):

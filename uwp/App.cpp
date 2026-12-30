@@ -46,11 +46,8 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView> {
         cfg.width = 1920;   // hint only; RenderDevice takes the real size from Window::pixelSize()
         cfg.height = 1080;
         cfg.vsync = true;
-        // Bring-up defaults: skip the patcher (its libcurl/network path is a separate UWP task) and
-        // allow the offline fallbacks so the first Xbox boot can render without a full data fetch.
-        // Flip both off once the patcher + login are validated on UWP.
+        // No patcher here (its libcurl/network path is a separate UWP task): straight to the login screen.
         cfg.noPatch = true;
-        cfg.testMode = true;
 
         Application app;
         app.run(cfg);

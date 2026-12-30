@@ -131,9 +131,6 @@ are an opt-in in the in-game settings (hidden where quality packs aren't fetched
 ```
 BornRok                 normal launch (patcher -> login), unless the platform is baked
 BornRok --no-patch      skip the patcher, go straight to login (content-maker GRF testing)
-BornRok --test          offline: auto-load prontera if data is present, else the sprite-test scene
-BornRok --view          content browser (2D sprite vs 3D model pairing tool)
-BornRok <mapname>       offline map viewer
 ```
 
 ## Features

@@ -15839,7 +15839,22 @@ void GameScene::drawBasicInfo(Application& app) {
     // block like the other panels. Drawn from the live ZC_PAR_CHANGE values.
     SpriteBatch& sb = app.sprites();
     Font& font = app.font();
-    const float px = 12.0f, py = 12.0f;
+    // It moves by its title bar like every window (S. 30.12); the place is saved with the others.
+    winPlace(WIN_BASIC, 12.0f, 12.0f);
+    WinPos& wp = winPos_[WIN_BASIC];
+    const float winW = basicInfoState_ == 2 ? basicinfo::kW : 200.0f;
+    const float winH = basicInfoState_ == 2 ? basicinfo::kH : 55.0f;
+    const float scrW = static_cast<float>(app.render().width()) / app.uiScale();
+    const float scrH = static_cast<float>(app.render().height()) / app.uiScale();
+    wp.x = std::clamp(wp.x, 0.0f, std::max(0.0f, scrW - winW));
+    wp.y = std::clamp(wp.y, 0.0f, std::max(0.0f, scrH - winH));
+    const float px = wp.x, py = wp.y;
+    const float botY = py + winH + 26.0f <= scrH ? py + winH + 4.0f : py - 26.0f;  // the bot's button: over it at the bottom
+    if (draggingWin_ < 0 && app.input().mousePressed && app.input().hit(px, py, winW - 20.0f, 17.0f)) {  // not its button
+        draggingWin_ = WIN_BASIC;
+        dragGrabX_ = static_cast<float>(app.input().mouseX) - px;
+        dragGrabY_ = static_cast<float>(app.input().mouseY) - py;
+    }
     const std::string name = app.session().charName;
     const std::string job = net::jobName(app.session().charClass);
 
@@ -15877,7 +15892,7 @@ void GameScene::drawBasicInfo(Application& app) {
             default: break;
             }
         }
-        drawBProxyPlayPause(app, px, py + h + 4.0f);
+        drawBProxyPlayPause(app, px, botY);
         return;
     }
 
@@ -15906,7 +15921,7 @@ void GameScene::drawBasicInfo(Application& app) {
         bar(py + th + 5.0f, "HP", playerHp_, playerMaxHp_, hpCol);
         bar(py + th + 21.0f, "SP", playerSp_, playerMaxSp_, ui::rgba(95, 155, 230, 220));
         uiBlockRects_.push_back({px, py, w, h});
-        drawBProxyPlayPause(app, px, py + h + 4.0f);
+        drawBProxyPlayPause(app, px, botY);
         return;
     }
 
@@ -15945,7 +15960,7 @@ void GameScene::drawBasicInfo(Application& app) {
                            std::to_string(maxWeight_ / 10) + "   Zeny " + std::to_string(zeny_);
     font.draw(sb, px + 6.0f, py + 131.0f, 1.0f, ui::color::kWinTextDim, wz);
     uiBlockRects_.push_back({px, py, w, h});
-    drawBProxyPlayPause(app, px, py + h + 4.0f);
+    drawBProxyPlayPause(app, px, botY);
 }
 
 // Quick-slot layout persistence. PACKETVER 7 has no server-side hotkey storage (roBrowser keeps

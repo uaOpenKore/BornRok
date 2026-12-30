@@ -1980,7 +1980,7 @@ private:
     // open window / the hotbar / the minimap (gathered into uiBlockRects_ as they're drawn),
     // the world click and the ground-cell highlight are suppressed, so clicking a panel no
     // longer also walks the character (S.: "не могу кликнуть по окну — чар бежит").
-    enum WinId { WIN_STATUS, WIN_INVENTORY, WIN_EQUIP, WIN_SKILLS, WIN_MENU, WIN_STORAGE, WIN_CART, WIN_FRIENDS, WIN_GUILD, WIN_QUEST, WIN_CRAFT, WIN_REF, WIN_STATS, WIN_COUNT };
+    enum WinId { WIN_STATUS, WIN_INVENTORY, WIN_EQUIP, WIN_SKILLS, WIN_MENU, WIN_STORAGE, WIN_CART, WIN_FRIENDS, WIN_GUILD, WIN_QUEST, WIN_CRAFT, WIN_REF, WIN_STATS, WIN_BASIC, WIN_COUNT };
     struct WinPos { float x = 0.0f, y = 0.0f; bool placed = false; };
     WinPos winPos_[WIN_COUNT];
     int winRows_[WIN_COUNT] = {};                // user-chosen visible rows (0 = auto-fit); set by the

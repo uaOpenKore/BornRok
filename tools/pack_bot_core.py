@@ -9,7 +9,8 @@ linux-*.bin / macos-*.bin   a perl with its modules, made by tools/build_bot_per
              python3 tools/pack_bot_core.py --dir <folder> <name>
 
 A file is "BRBOT1\\n", u32le unpacked size, zlib. Unpacked: u16le path length, path, u8 executable, u32le size, bytes.
-Rerun after a change of uOK210 or of the server's item names. src/bot/BotCore.cpp unpacks them.
+Rerun after a change of uOK210 or of the server's item names. A fresh clone of uOK210 has no
+tables/portalsLOS.txt (made by a run, not in git): take it from the last common.bin, or every bot counts it anew. src/bot/BotCore.cpp unpacks them.
 """
 import gzip, io, os, re, struct, sys, zlib
 

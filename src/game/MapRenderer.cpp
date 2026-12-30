@@ -44,6 +44,8 @@ namespace {
 // via maptest UVRANGE), so clamping to the edge is lossless for the tiling and removes the bleed.
 constexpr u64 kGroundTexFlags = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC |
                                 BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+// The draws give their own flags, so they name it again.
+constexpr u32 kGroundAniso = static_cast<u32>(BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC);
 
 // xBR 4x upscale of a ground texture (#xbr), in place. Ground UVs are normalised [0,1] per tile, so an
 // upscaled tile needs no logical bookkeeping -- just denser pixels. No-op when the toggle is off.
@@ -1429,7 +1431,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     const u64 state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
     const float fadeVec[4] = {1.0f, 0.0f, playerPos.x, playerPos.z};
     const float clipOff[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
+    const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP | (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : kGroundAniso);
     const Frustum nfr = Frustum::fromViewProj(proj * view * offset);  // in the neighbour's own (mesh) space
     // Past 400 cells of the player it is simplified (S. 17.12: «упрощать можно всё что дальше 400 клеток»): its
     // ground without relief, only the biggest models (ModelRenderer), no grass.
@@ -1541,7 +1543,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
             bgfx::setIndexBuffer(ibh_, b.indexStart, b.indexCount);
             // World texture filter from Setup Video (#104): 0=point (crisp), else linear. Keep the clamp.
             const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
-                               (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
+                               (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : kGroundAniso);
             // Slot-2 normal map (#107): the tile's <name>_n.png if present, else flatNrm_ (no relief).
             // s_nrm must always be bound (DX11 requires every declared sampler set) — hasNrm gates the
             // shader's lighting branch so the flat fallback is a no-op.
@@ -1609,7 +1611,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
                 bgfx::isValid(textures_[b.textureId]))
                 tex = textures_[b.textureId];
             const u32 wFlags = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP |
-                               (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : 0u);
+                               (g_worldFilterMode == 0 ? BGFX_SAMPLER_POINT : kGroundAniso);
             bgfx::setVertexBuffer(0, vbh_);
             bgfx::setIndexBuffer(ibh_, b.indexStart, b.indexCount);
             bgfx::setTexture(0, sampler_, tex, wFlags);

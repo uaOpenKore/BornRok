@@ -110,7 +110,8 @@ void gpuTestStep(double gpuMs, bool alone) {
                                         {"all leaves", GpuTest::Leaves}, {"carved walls", GpuTest::Cuts},
                                         {"depth", GpuTest::Depth}, {"gloss", GpuTest::Gloss},
                                         {"depth and gloss", GpuTest::Depth | GpuTest::Gloss}, {"models", GpuTest::Models}, {"nearest first", GpuTest::NearFirst},
-                                        {"solid shader", GpuTest::Solid}, {"solid ground", GpuTest::SolidGround}, {"all again", 0}};
+                                        {"solid shader", GpuTest::Solid}, {"solid ground", GpuTest::SolidGround},
+                                        {"anisotropic", GpuTest::Aniso}, {"all again", 0}};
     constexpr int kCount = static_cast<int>(std::size(kPhases));
     static int phase = 0, n = 0;
     static double sum = 0.0, mean[kCount] = {}, fps[kCount] = {};
@@ -356,6 +357,7 @@ int Application::run(const AppConfig& cfg) {
     g_surfaceDepth = surfDepth_ < 0 ? surfAuto : surfDepth_ != 0;
     g_surfaceGloss = surfGloss_ < 0 ? surfAuto : surfGloss_ != 0;
     g_carvedWalls = carvedWalls_ < 0 ? surfAuto : carvedWalls_ != 0;  // on by default (S. 25.12)
+    g_anisotropic = aniso_ < 0 ? surfAuto : aniso_ != 0;
     g_rockyCliffs = rockyCliffs_ < 0 ? surfAuto : rockyCliffs_ != 0;  // on by default (S. 25.12)
     // Water reflections (#water): resolve the auto default once — Planar on a real desktop GPU, Off on a
     // software rasterizer (WARP). Android/console are forced Off above. A saved value always wins. Then
@@ -603,6 +605,7 @@ int Application::run(const AppConfig& cfg) {
             if (gpuMs >= 0.0 && now >= fullClock && (gpuAvg < 0.0 || fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2))
                 gpuAvg = gpuAvg < 0.0 ? gpuMs : gpuAvg * 0.8 + gpuMs * 0.2;
             gpuTestStep(gpuMs, fr > upscale::load().tileFrame.load(std::memory_order_relaxed) + 2 && now >= fullClock);
+            render_.setAnisotropy(g_anisotropic && !g_gpuTest.without(GpuTest::Aniso));
             static bool uncapped = false;
             if (uncapped != g_gpuTest.on) {
                 uncapped = g_gpuTest.on;
@@ -1176,9 +1179,11 @@ void Application::applyLowSpecPrefetchDefault() {
         if (surfGloss_ < 0) g_surfaceGloss = false;
         if (rockyCliffs_ < 0) g_rockyCliffs = false;
         if (carvedWalls_ < 0) g_carvedWalls = false;
+        if (aniso_ < 0) g_anisotropic = false;
     }
-    log::info("settings: surface depth {}, gloss {}, rocky cliffs {}, carved walls {}", g_surfaceDepth ? "on" : "off",
-              g_surfaceGloss ? "on" : "off", g_rockyCliffs ? "on" : "off", g_carvedWalls ? "on" : "off");
+    log::info("settings: surface depth {}, gloss {}, rocky cliffs {}, carved walls {}, anisotropic {}", g_surfaceDepth ? "on" : "off",
+              g_surfaceGloss ? "on" : "off", g_rockyCliffs ? "on" : "off", g_carvedWalls ? "on" : "off",
+              g_anisotropic ? "on" : "off");
     if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
     // only ever turned off here: a player who switched it off before Settings marked his choice keeps it off
     const bool was = warpPrefetch_;
@@ -1298,6 +1303,7 @@ void Application::loadConfig() {
             else if (key == "bloom") bloom_ = (v != 0.0f) ? 1 : 0;  // soft glow (#bloom)
             else if (key == "ao") ao_ = (v != 0.0f) ? 1 : 0;        // ambient occlusion (#ao)
             else if (key == "carvedwalls") carvedWalls_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "anisotropic") aniso_ = (v != 0.0f) ? 1 : 0;
             else if (key == "rockycliffs") rockyCliffs_ = (v != 0.0f) ? 1 : 0;
             else if (key == "surfdepth") surfDepth_ = (v != 0.0f) ? 1 : 0;
             else if (key == "surfgloss") surfGloss_ = (v != 0.0f) ? 1 : 0;
@@ -1655,6 +1661,7 @@ void Application::saveConfig() const {
     if (!langAsk_) out << "langask 0\n";
     if (normalsMode_ >= 0.0f) out << "normals " << normalsMode_ << "\n";  // -1 = auto (unsaved)
     if (carvedWalls_ >= 0) out << "carvedwalls " << carvedWalls_ << "\n";
+    if (aniso_ >= 0) out << "anisotropic " << aniso_ << "\n";
     if (rockyCliffs_ >= 0) out << "rockycliffs " << rockyCliffs_ << "\n";
     if (surfDepth_ >= 0) out << "surfdepth " << surfDepth_ << "\n";
     if (surfGloss_ >= 0) out << "surfgloss " << surfGloss_ << "\n";
@@ -2100,6 +2107,12 @@ void Application::setSurface(bool depth, bool gloss) {
 void Application::setCarvedWalls(bool on) {
     carvedWalls_ = on ? 1 : 0;
     g_carvedWalls = on;  // at once
+    saveConfig();
+}
+
+void Application::setAnisotropic(bool on) {
+    aniso_ = on ? 1 : 0;
+    g_anisotropic = on;  // the loop hands it to the render device
     saveConfig();
 }
 

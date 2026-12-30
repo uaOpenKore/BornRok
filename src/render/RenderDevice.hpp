@@ -67,6 +67,7 @@ public:
     // gives a permanent black screen (S. 2026-08-06). No-op off Android.
     void reacquire(const NativeWindow& nw);
     void setFrameLatency(int frames);  // 0 = default, 1..3 frames queued ahead (bgfxc::g_maxFrameLatency)
+    void setAnisotropy(bool on);  // the samplers that ask for it get the card's most, else none; no-op if unchanged
     void setVsync(bool on);  // toggle V-Sync at runtime (bgfx::reset); no-op if unchanged (#104)
     // Backbuffer MSAA (Settings -> Video -> MSAA): 0/2/4/8 samples, bgfx::reset at runtime. With
     // Bloom/AO/grade on, the 3D scene renders into a single-sample offscreen and only the UI lands in
@@ -257,6 +258,7 @@ private:
     int height_ = 0;
     int sceneW_ = 0, sceneH_ = 0;  // off-screen 3D-view size (= native * fsrScale_); <native = FSR, >native = SSAA
     bool vsync_ = true;
+    bool aniso_ = false;
     int msaa_ = 4;  // backbuffer MSAA samples (see setMsaa)
     bool inited_ = false;
     bool worldScene_ = false;  // true only while the in-game 3D scene renders (gates render-scale)

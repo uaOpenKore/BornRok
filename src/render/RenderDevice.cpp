@@ -913,6 +913,14 @@ void RenderDevice::setGodrayMode(int mode) {
               mode == 0 ? "off" : mode == 1 ? "glow" : "rays");
 }
 
+void RenderDevice::setAnisotropy(bool on) {
+    if (on == aniso_) return;
+    aniso_ = on;
+    if (!inited_) return;
+    bgfxc::reset(static_cast<u32>(width_), static_cast<u32>(height_), resetFlags());
+    bgfx::setViewRect(0, 0, 0, static_cast<u16>(width_), static_cast<u16>(height_));
+}
+
 void RenderDevice::setVsync(bool on) {
     if (!inited_ || on == vsync_) return;
     vsync_ = on;
@@ -931,7 +939,8 @@ void RenderDevice::setFrameLatency(int frames) {
 }
 
 u32 RenderDevice::resetFlags() const {
-    return (glNoMsaa_ ? 0u : msaaResetFlag(msaa_)) | (vsync_ ? BGFX_RESET_VSYNC : 0u);
+    return (glNoMsaa_ ? 0u : msaaResetFlag(msaa_)) | (vsync_ ? BGFX_RESET_VSYNC : 0u) |
+           (aniso_ ? BGFX_RESET_MAXANISOTROPY : 0u);
 }
 
 void RenderDevice::setMsaa(int samples) {

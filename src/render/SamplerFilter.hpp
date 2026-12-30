@@ -9,7 +9,7 @@ namespace uaro {
 // What the picture's parts cost the GPU here (/gputest, S. 26.12): Application leaves them out one after another, a few
 // seconds each, and logs the time saved.
 struct GpuTest {
-    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Depth = 16, Models = 32, Gloss = 64, NearFirst = 128, Solid = 256, SolidGround = 512 };
+    enum Part { Grass = 1, InnerLeaves = 2, Leaves = 4, Cuts = 8, Depth = 16, Models = 32, Gloss = 64, NearFirst = 128, Solid = 256, SolidGround = 512, Aniso = 1024 };
     int off = 0;         // the parts left out now
     bool ask = false;    // the command was given
     bool on = false;     // under way
@@ -25,6 +25,9 @@ inline GpuTest g_gpuTest;
 // Defaults match the Setup Video defaults: world = trilinear, objects = bilinear.
 inline int g_worldFilterMode = 2;
 inline int g_objectFilterMode = 1;
+// Anisotropic filtering of the ground and the models (S. 30.12, Settings -> Video): textures at a slant stay sharp. bgfx
+// has one level for all, 1 or the card's most (RenderDevice::setAnisotropy); the default is Application's.
+inline bool g_anisotropic = false;
 
 // Normals toggle (Settings -> Video -> Normals: Off/x1/x1.5/x2). The luminance normal maps
 // are GENERATED at the x2 base; this factor scales the bump in-shader (u_nrmParams.y /

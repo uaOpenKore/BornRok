@@ -655,7 +655,12 @@ public:
             // Sprite frame interpolation (S.): smoothly tween .act layer transforms between frames.
             // Two independent toggles -- characters/mobs vs effects. Both OFF = the classic snap look.
             // Surface depth and gloss of the ground and the models (S. 25.12); they work on top of Normals
-            const float sdy = nyy + 34.0f;
+            const float afy = nyy + 34.0f;  // Anisotropic Filtering (S. 30.12)
+            rowLabel(font, sb, cx, afy, 1.1f, ui::color::kWinText, tr("set.anisotropic"));
+            if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, afy - 4.0f, 90.0f, 26.0f,
+                                           g_anisotropic ? tr("set.on") : tr("set.off"), 1.2f))
+                app.setAnisotropic(!g_anisotropic);
+            const float sdy = afy + 34.0f;
             rowLabel(font, sb, cx, sdy, 1.1f, ui::color::kWinText, tr("set.surface_depth"));
             if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, sdy - 4.0f, 90.0f, 26.0f,
                                            g_surfaceDepth ? tr("set.on") : tr("set.off"), 1.2f))
@@ -1292,7 +1297,7 @@ private:
         for (const char* k : {"set.world_filter", "set.objects_filter", "set.brightness", "set.contrast"}) e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "HDR"});
         for (const char* k : {"set.render_scale", "set.volum_light", "set.bloom", "set.ambient_occlusion", "set.normals",
-                              "set.surface_depth", "set.surface_gloss", "set.rocky_cliffs", "set.carved_walls",
+                              "set.anisotropic", "set.surface_depth", "set.surface_gloss", "set.rocky_cliffs", "set.carved_walls",
                               "set.interp_anim", "set.interp_fx", "set.water_reflect", "set.grass", "set.grass_wind",
                               "set.grass_flowers"})
             e.push_back({2, tr(k), enText(k)});

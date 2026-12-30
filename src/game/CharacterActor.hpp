@@ -292,6 +292,9 @@ public:
     // the wheels only while walking). By default a non-player sprite loops its idle in place (poring
     // bounce / falcon flap); set this so its Idle holds frame 0 instead. Walk still animates. (S.)
     void setHoldIdle(bool on) { holdIdle_ = on; }
+    // The element mark's colour times its strength over the whole picture (ElementDye.hpp), black = none; it stays
+    // until set again.
+    void setDye(const Vec3& dye) { dye_ = dye; }
     // This one takes the place of `old` on screen (a new look): `old` is drawn until this one's frames are ready
     void takesPlaceOf(CharacterActor&& old) {
         old.prev_.reset();
@@ -391,6 +394,7 @@ private:
     int perfMotion_ = -1;    // >= 0: a non-player plays this motion for Anim::Attack (pet tricks, 0x1a4 type 4)
     int attackMotion_ = 5;   // the attack motion whose frames actually carry the weapon
     float attackScale_ = 1.0f;  // setAttackSpeedScale
+    Vec3 dye_{0.0f, 0.0f, 0.0f};  // setDye
     bool frameSounds_ = false;
     double ghostWalkDist_ = -1.0;
     int soundAction_ = -1, soundFrame_ = -1;

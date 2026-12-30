@@ -59,6 +59,7 @@
 #include "core/text/Bidi.hpp"
 #include "core/text/Cluster.hpp"
 #include "game/ActorSprites.hpp"
+#include "game/ElementDye.hpp"
 #include "game/PetAccessoryActs.hpp"
 #include "game/OrigTextures.hpp"
 #include "net/JobNames.hpp"
@@ -5339,6 +5340,7 @@ void GameScene::pumpStream(Application& app) {
                         if (it->second.dyingUntil > 0.0) break;  // dying already: a repeated death must not restart
                                                                  // the pose (and its cry) (S. 20.12)
                         it->second.dyingUntil = time_ + kDeathLingerSecs;
+                        it->second.markElement = 0;  // the same gid may come back unmarked
                         // Gamepad haptics (S.): normal buzz when a unit the player killed dies -- attributed
                         // via the current attack target or a recent self-dealt hit (covers skills too).
                         bool killedByMe = (gid == attackTarget_);
@@ -9437,6 +9439,16 @@ void GameScene::pumpStream(Application& app) {
                 if (net::decodeBuyList(rx.data(), rx.size(), shopBuy_) != 0) {
                     shopQty_.assign(shopBuy_.size(), 0);
                     shopMode_ = ShopMode::Buy;
+                }
+                break;
+            }
+            case net::PKT_ZC_BRK_ELEMARK: {  // a hit marked a monster, or used its mark up (uAthena -> BornRok, S. 30.12)
+                if (rx.size() >= 7) {
+                    const u32 gid = static_cast<u32>(rx[2] | (rx[3] << 8) | (rx[4] << 16)) | (static_cast<u32>(rx[5]) << 24);
+                    if (auto it = actors_.find(gid); it != actors_.end()) {
+                        if (it->second.markElement == 0) it->second.markAt = time_;  // (another element: the swell goes on)
+                        it->second.markElement = rx[6];
+                    }
                 }
                 break;
             }
@@ -22374,6 +22386,8 @@ void GameScene::renderUnits(Application& app, const WorldFrame& wf, WorldSpriteP
             drawSecondBody(pass, a.sprite, kv.first, false, drawPos, f, anim, aClock, animStart,
                            alpha * bodyAlpha(kv.first), aScale, onTop, aLight);
             a.sprite.setFrameSounds(!isPetActor(kv.first));
+            a.sprite.setDye(a.markElement != 0 ? elementDye(a.markElement, time_ - a.markAt)
+                                                : Vec3{0.0f, 0.0f, 0.0f});
             // the lazy x2's queue order (S. 20.12): mobs, then NPCs, then other players
             upscale::g_spritePrio = a.info.pc               ? upscale::kPrioPc
                                     : isNpcActor(kv.first) ? upscale::kPrioNpc

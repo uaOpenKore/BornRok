@@ -2755,6 +2755,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
     bool holding = false;
     if (clock && !framesReady(quads, lit, false)) {
         if (prev_) {
+            prev_->dye_ = dye_;
             prev_->renderWorld(pass, feetWorld, dir, anim, time, animStart, depthBias, alpha, sizeScale, originAnchor,
                                additive, onTop, flat, roll, envLight, interpolate);
             pickHiY_ = prev_->pickHiY_, pickLoY_ = prev_->pickLoY_, pickHalfW_ = prev_->pickHalfW_;
@@ -2980,7 +2981,7 @@ void CharacterActor::renderWorld(const WorldSpritePass& pass, const Vec3& feetWo
         // Always set the fade (the fs_sprite3d shader reads it): 1.0 for a living actor
         // keeps it byte-for-byte opaque, < 1.0 dissolves a dying corpse.
         if (bgfx::isValid(pass.fade)) {
-            const float fadeVec[4] = {alpha, 0.0f, 0.0f, 0.0f};
+            const float fadeVec[4] = {alpha, dye_.x, dye_.y, dye_.z};
             bgfx::setUniform(pass.fade, fadeVec);
         }
         bgfx::setState(state);

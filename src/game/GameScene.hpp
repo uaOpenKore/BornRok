@@ -76,6 +76,8 @@ struct MapActor {
     double dyingUntil = 0;   // >0: playing the death motion; erase once time passes it
     bool sitting = false;    // sit/stand posture, reconciled from ZC_NOTIFY_ACT (type 2/3)
     double stoneAt = 0;      // >0: petrified (opt1 STONE) since then -- its animation stands still at that moment
+    u8 markElement = 0;      // element mark (0x7b03): the element this monster is weakest to, 0 = none
+    double markAt = 0;       // since when, for its colour (ElementDye.hpp)
     double frozenAt = 0;     // >0: frozen (opt1 FREEZE) since then -- the ice block plays once from it
     Vec3 fan{0, 0, 0};       // drawn offset of a monster sharing its cell with others (fanned out, see update)
     Vec3 fanDrawn{0, 0, 0};  // pos as update left it (pos + fan); differs -> a packet re-set pos since

@@ -1484,7 +1484,7 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     // The models: culled and faded in this map's own coordinates.
     const Vec3 camLocal = toLocal(camPos);
     if (dm & 2) models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
-    if (dm & 2) models_.renderShadow(&offset);
+    if (dm & 2) models_.renderShadow(&offset, time);
     // its grass too (S. 15.12), LOD-faded as ours; nearer on a busy GPU (g_neighborDetail, S. 21.12)
     if (dm & 4)
         grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail * std::clamp(g_neighborDetail, 0.25f, 1.0f));
@@ -1581,7 +1581,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
 
     models_.render(map_, view, proj, camPos, playerPos, time, worldFade, nullptr,
                    ownHidden_.empty() ? nullptr : &ownHidden_, drawGround);  // RSM objects (faded too in x-ray; time spins animated nodes)
-    models_.renderShadow(nullptr);
+    models_.renderShadow(nullptr, time);
     grass_.render(time, playerPos.x, playerPos.z, nullptr, &fr);  // ground-grass (#grass); LOD radius + camera culled
 
     // Planar water reflection pass (#water): re-render the terrain from the mirror camera into the

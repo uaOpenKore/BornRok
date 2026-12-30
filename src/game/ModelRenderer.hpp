@@ -125,8 +125,8 @@ public:
     }
     void pumpNormals(u64& budgetBytes);  // the background relief maps (buildNormals), when they are done
 
-    // The trees into the sun's shadow map (g_look), after render(); `offset` = a neighbour map's place.
-    void renderShadow(const Mat4* offset) const;
+    // The models into the sun's shadow map (g_look), after render(); `offset` = a neighbour map's place.
+    void renderShadow(const Mat4* offset, double time) const;
 
 private:
     struct PendingTex {
@@ -191,7 +191,7 @@ private:
         Vec3 boundCenter{};   // model-space bounding sphere of the static geometry (frustum culling)
         f32 boundRadius = 0.0f;
         bool cullable = false;  // false when spinning parts reach outside the sphere
-        bool leafy = false;  // a tree or a bush: it throws a live shadow (S. 30.12)
+        bool leafy = false;  // a tree or a bush
         bool thick = false;  // a crown with inner leaves (Batch::inner)
         bool ok = false;
         // a fountain's water and its upper bowls': the triangles, the texture's batch, height and extent (model space)

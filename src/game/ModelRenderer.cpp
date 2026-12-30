@@ -2053,15 +2053,15 @@ void ModelRenderer::bindLook(const Model& M, const Mat4* places, u32 count) cons
     g_look.bindLamps((lo + hi) * 0.5f, r + 0.5f * std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z));
 }
 
-// The trees in the sun's shadow map: the houses' shadows lie on the maps already, but no crown there sways. After render()
-// (the wind's clock).
-void ModelRenderer::renderShadow(const Mat4* offset) const {
+// The models in the sun's shadow map (all of them since S. 30.12 «не хватает теней от объектов»: on the ground a live shadow
+// never adds to the one the map has there). After render() (the wind's clock).
+void ModelRenderer::renderShadow(const Mat4* offset, double time) const {
+    constexpr f32 kTooBig = 30.0f;  // skies and rock walls round a map would shade all of it
     if (!ready_ || !g_look.on || !bgfx::isValid(shadowProg_)) return;
     if (treeMats_.size() != models_.size()) treeMats_.assign(models_.size(), {});
     std::vector<u32> used;
     for (const Placed& P : placed_) {
-        const Model& M = models_[P.mi];
-        if (!M.leafy) continue;
+        if (P.radius > kTooBig) continue;
         const Mat4 at = offset ? *offset * P.place : P.place;
         const Vec4 c = offset ? *offset * Vec4{P.center.x, P.center.y, P.center.z, 1.0f} : Vec4{P.center.x, P.center.y, P.center.z, 1.0f};
         // a tall tree's shadow runs into the square from outside
@@ -2070,6 +2070,13 @@ void ModelRenderer::renderShadow(const Mat4* offset) const {
         treeMats_[P.mi].push_back(at);
     }
     const f32 one[4] = {1.0f, 0.0f, reliefX_, reliefZ_};
+    const auto submit = [&](const Batch& b, bgfx::ProgramHandle prog) {
+        bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
+        bgfx::setUniform(lightDir_, lightDirV_);
+        bgfx::setUniform(fade_, one);
+        bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+        bgfx::submit(g_look.view, prog);
+    };
     for (const u32 mi : used) {
         std::vector<Mat4>& mats = treeMats_[mi];
         const Model& M = models_[mi];
@@ -2087,11 +2094,20 @@ void ModelRenderer::renderShadow(const Mat4* offset) const {
                 else bgfx::setTransform(mats[k].m);
                 bgfx::setVertexBuffer(0, M.vbh);
                 bgfx::setIndexBuffer(M.ibh, b.indexStart, b.indexCount - b.inner);
-                bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
-                bgfx::setUniform(lightDir_, lightDirV_);
-                bgfx::setUniform(fade_, one);
-                bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
-                bgfx::submit(g_look.view, inst ? shadowProgInst_ : shadowProg_);
+                submit(b, inst ? shadowProgInst_ : shadowProg_);
+            }
+        }
+        for (const AnimNode& an : M.animNodes) {  // the sails of a mill
+            const Mat4 turned = an.basePart * animRotAt(an.rotKeys, an.animLength, time);
+            for (const Mat4& place : mats) {
+                const Mat4 at = place * turned;
+                for (const Batch& b : an.batches) {
+                    if (b.blend) continue;
+                    bgfx::setTransform(at.m);
+                    bgfx::setVertexBuffer(0, an.vbh);
+                    bgfx::setIndexBuffer(an.ibh, b.indexStart, b.indexCount);
+                    submit(b, shadowProg_);
+                }
             }
         }
         mats.clear();

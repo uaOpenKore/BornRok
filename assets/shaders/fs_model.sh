@@ -73,7 +73,7 @@ void main()
 
     vec3 rgb = t.rgb;
 #if HAS_LOOK
-    vec3 face = dot(plane, V) < 0.0 ? -plane : plane;
+    vec3 face = dot(plane, V) < 0.0 ? -plane : plane, side = face;
 #endif
     if (u_nrmParams.x > 0.5) {
         // Rebuild the tangent frame and light the surface with the RSW sun. Without a normal map
@@ -132,7 +132,7 @@ void main()
     {
         float sunny = smoothstep(0.0, 0.25, -dot(face, normalize(u_sunShadow[2].xyz)));  // a wall with its back to the sun has no shadow on it
         if (sunny > 0.0)
-            rgb *= 1.0 - 0.4 * u_sunShadow[3].x * sunny * sunShadow(v_wpos);
+            rgb *= 1.0 - 0.55 * u_sunShadow[3].x * sunny * sunShadow(v_wpos + side * 0.1);  // off the wall: it casts itself
     }
     if (u_lampCount.x > 0.5)
         rgb = reliefGlint(rgb, t.rgb * lampLight(v_wpos, face));

@@ -88,6 +88,8 @@ private:
     std::vector<bgfx::TextureHandle> ownedTex_;
     bgfx::VertexLayout layout_;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle shadowProg_ = BGFX_INVALID_HANDLE;  // into the sun's shadow map (g_look)
+    void castShadow(bgfx::TextureHandle tex, const float world[16]) const;  // the buffers are set
     bgfx::UniformHandle sampler_ = BGFX_INVALID_HANDLE;     // s_tex
     bgfx::UniformHandle nrmSampler_ = BGFX_INVALID_HANDLE;  // s_nrm
     bgfx::UniformHandle nrmParams_ = BGFX_INVALID_HANDLE;   // u_nrmParams

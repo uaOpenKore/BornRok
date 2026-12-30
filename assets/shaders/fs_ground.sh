@@ -60,7 +60,7 @@ void main()
 #if HAS_LOOK
     // the live shadow, never darker on top of a shadow the map has already
     if (u_sunShadow[3].x > 0.0)
-        lm.a = min(lm.a, 1.0 - 0.5 * u_sunShadow[3].x * sunShadow(v_wpos));
+        lm.a = min(lm.a, 1.0 - 0.68 * u_sunShadow[3].x * sunShadow(v_wpos));
 #endif
 
     // Ground lighting ported 1:1 from GRF Editor's map preview (gnd.vert/gnd.frag) — S.: "повтори

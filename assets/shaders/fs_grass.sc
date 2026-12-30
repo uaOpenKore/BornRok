@@ -17,7 +17,7 @@ void main()
     vec3 rgb = t.rgb * v_color0.rgb;
 #if HAS_LOOK
     if (u_sunShadow[3].x > 0.0)
-        rgb *= 1.0 - 0.4 * u_sunShadow[3].x * sunShadow(v_wpos);
+        rgb *= 1.0 - 0.6 * u_sunShadow[3].x * sunShadow(v_wpos);
 #endif
     gl_FragColor = vec4(rgb, u_spriteFade.x * v_color0.a);
 }

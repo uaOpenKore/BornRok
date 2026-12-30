@@ -150,6 +150,7 @@ bool Gr2Models::init(Application& app) {
         log::warn("gr2: vs_model/fs_model program failed to load; 3D models disabled");
         return false;
     }
+    if (Application::kSceneLook) shadowProg_ = acquire_program(app.assetDir(), "vs_model", "fs_shadow_model");
     sampler_ = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
     nrmSampler_ = bgfx::createUniform("s_nrm", bgfx::UniformType::Sampler);
     nrmParams_ = bgfx::createUniform("u_nrmParams", bgfx::UniformType::Vec4);
@@ -194,6 +195,7 @@ void Gr2Models::destroy() {
     if (bgfx::isValid(white_)) { bgfx::destroy(white_); white_ = BGFX_INVALID_HANDLE; }
     if (bgfx::isValid(flatNrm_)) { bgfx::destroy(flatNrm_); flatNrm_ = BGFX_INVALID_HANDLE; }
     if (bgfx::isValid(program_)) { release_program(program_); program_ = BGFX_INVALID_HANDLE; }
+    if (bgfx::isValid(shadowProg_)) { release_program(shadowProg_); shadowProg_ = BGFX_INVALID_HANDLE; }
 }
 
 struct Gr2Models::Model::Loaded {
@@ -524,6 +526,17 @@ void Gr2Models::bindRelief(const Mesh& m) const {
     bgfx::setUniform(nrmParams_, np);
 }
 
+// One mesh in the sun's shadow map: a castle's flag, a guardian (S. 30.12).
+void Gr2Models::castShadow(bgfx::TextureHandle tex, const float world[16]) const {
+    const f32 ld[4] = {0.0f, 1.0f, 0.0f, windTime()}, fade[4] = {1.0f, 0.0f, 0.0f, 0.0f};
+    bgfx::setTransform(world);
+    bgfx::setTexture(0, sampler_, tex);
+    bgfx::setUniform(lightDir_, ld);
+    bgfx::setUniform(fade_, fade);
+    bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+    bgfx::submit(g_look.view, shadowProg_);
+}
+
 void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfsPath, const float world[16],
                      bgfx::TextureHandle emblemTex) {
     if (!bgfx::isValid(program_)) return;
@@ -544,13 +557,20 @@ void Gr2Models::draw(Application& app, bgfx::ViewId view, const std::string& vfs
         // stretched into a blurry blob (S.: "что за синий круг? тут должна быть эмблема, а не пятно").
         // The banner cloth already renders its own centre, so the flag still looks right.
         if (m.emblem && !bgfx::isValid(emblemTex)) continue;
-        bgfx::setTransform(world);
-        bgfx::setVertexBuffer(0, m.vbh);
-        bgfx::setIndexBuffer(m.ibh, 0, m.idxCount);
         // Guild-flag cloth: the owning guild's server-sent emblem overrides the placeholder texture (#5).
         const bgfx::TextureHandle diff = (m.emblem && bgfx::isValid(emblemTex))
                                              ? emblemTex
                                              : (bgfx::isValid(m.tex) ? texup::resolve(m.tex) : white_);
+        const auto buffers = [&] {
+            bgfx::setVertexBuffer(0, m.vbh);
+            bgfx::setIndexBuffer(m.ibh, 0, m.idxCount);
+        };
+        if (view == 0 && g_look.on && bgfx::isValid(shadowProg_)) {
+            buffers();
+            castShadow(diff, world);
+        }
+        bgfx::setTransform(world);
+        buffers();
         bgfx::setTexture(0, sampler_, diff);
         bindRelief(m);
         bgfx::setUniform(lightDir_, ld);
@@ -614,11 +634,7 @@ void Gr2Models::drawAnimated(Application& app, bgfx::ViewId view, const std::str
         if (m.emblem && !bgfx::isValid(emblemTex)) continue;
         // Non-skinned static mesh in an animated model (rare) -> draw its static buffer unchanged.
         const bool canSkin = (m.skinned || m.rigidBone >= 0) && !m.baseVerts.empty();
-        if (!canSkin) {
-            bgfx::setTransform(world);
-            bgfx::setVertexBuffer(0, m.vbh);
-            bgfx::setIndexBuffer(m.ibh, 0, m.idxCount);
-        } else {
+        if (canSkin) {
             constexpr usize kStride = 48;  // sizeof(GpuVertex): pos@0, normal@24
             const usize nv = m.baseVerts.size() / kStride;
             const bgfx::Memory* mem = bgfx::alloc(static_cast<u32>(m.baseVerts.size()));
@@ -640,13 +656,21 @@ void Gr2Models::drawAnimated(Application& app, bgfx::ViewId view, const std::str
             if (!bgfx::isValid(m.dvbh))
                 m.dvbh = bgfx::createDynamicVertexBuffer(static_cast<u32>(nv), layout_);
             bgfx::update(m.dvbh, 0, mem);
-            bgfx::setTransform(world);
-            bgfx::setVertexBuffer(0, m.dvbh);
-            bgfx::setIndexBuffer(m.ibh, 0, m.idxCount);
         }
         const bgfx::TextureHandle diff = (m.emblem && bgfx::isValid(emblemTex))
                                              ? emblemTex
                                              : (bgfx::isValid(m.tex) ? texup::resolve(m.tex) : white_);
+        const auto buffers = [&] {
+            if (canSkin) bgfx::setVertexBuffer(0, m.dvbh);
+            else bgfx::setVertexBuffer(0, m.vbh);
+            bgfx::setIndexBuffer(m.ibh, 0, m.idxCount);
+        };
+        if (view == 0 && g_look.on && bgfx::isValid(shadowProg_)) {
+            buffers();
+            castShadow(diff, world);
+        }
+        bgfx::setTransform(world);
+        buffers();
         bgfx::setTexture(0, sampler_, diff);
         bindRelief(m);
         bgfx::setUniform(lightDir_, ld);

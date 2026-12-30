@@ -42,8 +42,10 @@ const Pet* pets(std::size_t& n);
 struct Produce { std::uint32_t item; std::uint16_t skill; };
 const Produce* produce(std::size_t& n);
 
-struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t kind; std::uint16_t cls; };  // kind 1 = shop; cls = sprite (view) id
-struct Warp { const char* map; std::uint16_t x, y; const char* to; std::uint16_t tx, ty; };  // sorted by map
+struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t kind; std::uint16_t cls; std::uint8_t part; };  // kind 1 = shop; cls = sprite (view) id
+// part, toPart: which walkable part of the map the cell is in (1 = the largest, 0 = not known): the rooms of a house map
+// have no way between them. talk: an NPC takes there, not a portal. Sorted by map.
+struct Warp { const char* map; std::uint16_t x, y; const char* to; std::uint16_t tx, ty; std::uint8_t part, toPart, talk; };
 struct ShopItem { std::uint32_t item; const char* where; };  // every item an NPC shop sells, the first seller
 const ShopItem* shopItems(std::size_t& n);
 // The world map made of the maps' own minimaps (EmbeddedWorldSheet.cpp, the site's worldmap.json): each map's box

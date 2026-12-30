@@ -1032,6 +1032,14 @@ public:
                     y += 30.0f;
                 }
                 {
+                    const bool nc = app.noviceCard();
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.novice_card"));
+                    if (selOpen_ < 0 &&
+                        ui::button(sb, font, uin, cx + cw - 70.0f, y, 70.0f, 24.0f, nc ? tr("set.on") : tr("set.off"), 1.1f))
+                        app.setNoviceCard(!nc);
+                    y += 30.0f;
+                }
+                {
                     bool rc = app.redCell();
                     rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.red_cell"));
                     if (selOpen_ < 0 &&
@@ -1374,7 +1382,7 @@ private:
         e.push_back({2, "Renderer"});
         e.push_back({2, "Info counter"});
         for (const char* k : {"set.language", "set.game_mode", "set.camera_lock", "set.scale_ui", "set.control",
-                              "set.quality_content", "set.camera", "set.mouse_smooth", "set.smooth_camera", "set.camera_fade", "set.red_cell",
+                              "set.quality_content", "set.camera", "set.mouse_smooth", "set.smooth_camera", "set.camera_fade", "set.novice_card", "set.red_cell",
                               "set.dmg_style", "set.dmg_short", "set.dmg_nomiss", "set.dmg_alpha", "set.dmg_motion",
                               "set.tab_not_others", "set.tab_skip_plants", "set.tab_mvp_first", "set.tab_skip_passive", "set.next_after_kill", "set.heal_lowest", "set.names_mobs", "set.names_npcs", "set.names_players", "set.names_companions", "set.bars_mine", "set.bars_party", "set.bars_numbers", "set.bars_ticks", "set.bars_hide_full", "set.card_hits", "set.card_boss", "set.party_frames", "set.equip_compare", "set.tex_compress", "set.max_ram", "set.max_vram", "set.party_marks", "set.server_ring", "set.mob_casts", "set.clock", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.neighbour_maps", "set.footprints"})
             e.push_back({3, tr(k), enText(k)});

@@ -35,6 +35,7 @@
 #include "net/Connection.hpp"
 #include "net/Protocol.hpp"
 #include "ui/Widgets.hpp"
+#include "world/RoutePlan.hpp"
 
 namespace uaro {
 
@@ -378,6 +379,26 @@ private:
     void questTrackLoad();
     void questTrackSave() const;
     void drawQuestTracker(Application& app);
+    float questBottom_ = 0.0f;  // where the tracker ended this frame, 0 = not drawn
+    // "Lead me there" (S. 30.12, uaRO-HD), GameSceneRoute.cpp: the goal lives over the map changes until reached or closed
+    std::vector<RouteGoal> routeGoals_;  // the nearest of them; empty = no route
+    std::string routeName_;              // what the player asked for
+    RoutePlan routePlan_;
+    std::string routeMap_;               // the map the plan starts on
+    WalkField routeField_;               // walk distances on this map to the next stop
+    std::vector<std::pair<u16, u16>> routePath_;  // the cells from the player to the next stop
+    u16 routeCx_ = 0, routeCy_ = 0;      // the player's cell the path is from
+    double routeNoneSince_ = -1.0, routeRetryAt_ = 0.0;
+    void routeStart(const std::string& name, std::vector<RouteGoal> goals);
+    void routeStop();
+    void routeToMap(const std::string& map);
+    void routeToNpc(const char* map, int x, int y);
+    void routeToMobs(const std::string& name, const std::vector<u32>& ids);  // the nearest map they live on
+    void routeReplan(u16 px, u16 py);
+    void routeTick();
+    void drawRouteOnMinimap(SpriteBatch& sb, float x, float y, float size);
+    void drawRoutePlaque(Application& app);
+    void drawNoviceCard(Application& app);  // "What next?" up to the first job
     void questTitlesLoad(Application& app);  // quest id -> title: baked quest_db + data/quest_title.txt  // last settings/online/<login>.txt heartbeat (OnlineMark.hpp)  // the attacked monster at the top centre (uaRO-HD's target card)  // settings/<login>-<charName>.cfg ("" if unknown)
     void loadHotbar(Application& app);   // restore the quick-slot layout from disk on entry
     void saveHotbar(Application& app);   // mark the layout dirty (debounced); write happens in update()

@@ -4,7 +4,7 @@
 # and where each one is spawned, items (type, prices, weight, ATK/DEF, slots, equip level), all from the server.
 # Follows npc/scripts_main.conf like the map-server. Usage (from the client root):
 #   python3 tools/gen_reference_db.py /path/to/uAthena
-import os, re, sys
+import os, re, struct, sys, zlib
 
 root = sys.argv[1] if len(sys.argv) > 1 else "../uAthena"
 OUT = "src/resource/EmbeddedReference.cpp"
@@ -168,7 +168,7 @@ assert len(refine_rows) == 5 and all(len(r) >= 13 for r in refine_rows), "refine
 
 spawns = {}  # mob -> {map: [count, delay]}
 npcs = []     # (map, name, x, y, kind 0 npc / 1 shop, sprite class)
-warps = []    # (map, x, y, to, tx, ty)
+warps = []    # (map, x, y, to, tx, ty, 1 = an NPC to talk to)
 shop_items = {}  # item id -> "npc name (map x,y)" of the first shop selling it
 def npc_name(n):
     n = n.split("::")[0]
@@ -191,7 +191,9 @@ SCRIPT_WARP = re.compile(r'\bwarp\s*\(?\s*"([A-Za-z0-9_@]+?)(?:\.gat)?"\s*,\s*(\
 def flush_script_warps(cur):
     if cur and 1 <= len(cur[3]) <= 3:
         for to, (tx, ty) in cur[3].items():
-            warps.append((cur[0], cur[1], cur[2], to, tx, ty))
+            if cur[0] == "new_zone01":  # Shion throws out those who are no novices: no way for a novice
+                continue
+            warps.append((cur[0], cur[1], cur[2], to, tx, ty, 1))
 def load_npc(path):
     p = os.path.join(root, path)
     if not os.path.exists(p):
@@ -215,7 +217,7 @@ def load_npc(path):
         if len(parts) >= 4 and parts[1] == "warp":
             a, b = parts[0].split(","), parts[3].split(",")
             if len(a) >= 3 and len(b) >= 5:
-                warps.append((a[0].replace(".gat", "").strip(), num(a[1]), num(a[2]), b[2].replace(".gat", "").strip(), num(b[3]), num(b[4])))
+                warps.append((a[0].replace(".gat", "").strip(), num(a[1]), num(a[2]), b[2].replace(".gat", "").strip(), num(b[3]), num(b[4]), 0))
             continue
         if len(parts) >= 4 and (parts[1] in ("script", "shop", "cashshop") or parts[1].startswith("duplicate(")):
             a = parts[0].split(",")
@@ -259,6 +261,65 @@ if os.path.exists(p):
 attr = (attr + [100] * 400)[:400]
 npcs.sort()
 warps.sort()
+
+# The walkable parts of each map, for the way guide (S. 30.12): a house map holds many rooms with no way between them, so
+# "the same map" is not enough. Every warp and NPC gets the number of the part it stands in, 1 = the largest, from the
+# server's map cache; 0 = not known. A diagonal step needs both its sides free, so 4-connected parts are the right ones.
+def load_parts(path):
+    parts = {}
+    with open(path, "rb") as f:
+        data = f.read()
+    hs, es, n, _ = struct.unpack_from("<4i", data, 0)
+    for i in range(n):
+        fn, xs, ys, _, pos, comp, clen = struct.unpack_from("<32s6i", data, hs + i * es)
+        fn = fn.split(b"\0")[0].decode("latin-1").replace(".gat", "")
+        if not fn or xs <= 0 or ys <= 0:
+            continue
+        raw = zlib.decompress(data[pos:pos + clen]) if comp else data[pos:pos + xs * ys]
+        parts[fn] = (xs, ys, raw)
+    return parts
+def label(xs, ys, raw):
+    free = bytearray(0 if c in (1, 5) else 1 for c in raw)
+    for x in range(xs):
+        free[(ys - 1) * xs + x] = 0
+    for y in range(ys):
+        free[y * xs + xs - 1] = 0
+    ids, sizes = [0] * (xs * ys), []
+    for s in range(xs * ys):
+        if not free[s] or ids[s]:
+            continue
+        k, todo, i = len(sizes) + 1, [s], 0
+        ids[s] = k
+        while i < len(todo):
+            c = todo[i]
+            i += 1
+            for d in ((c - 1) if c % xs else -1, c + 1 if c % xs < xs - 1 else -1, c - xs, c + xs):
+                if 0 <= d < xs * ys and free[d] and not ids[d]:
+                    ids[d] = k
+                    todo.append(d)
+        sizes.append(len(todo))
+    rank = {k: r + 1 for r, k in enumerate(sorted(range(1, len(sizes) + 1), key=lambda k: -sizes[k - 1]))}
+    return ids, rank, sizes
+cache = os.path.join(root, "db/mapinfo.txt")
+gats = load_parts(cache) if os.path.exists(cache) else {}
+labels = {}
+def part_at(mp, x, y):
+    if mp not in gats:
+        return 0
+    xs, ys, raw = gats[mp]
+    if mp not in labels:
+        labels[mp] = label(xs, ys, raw)
+    ids, rank, sizes = labels[mp]
+    best = None  # a part of 20 cells or more first: a merchant's own cell behind the counter leads nowhere
+    for dy in range(-5, 6):
+        for dx in range(-5, 6):
+            cx, cy = x + dx, y + dy
+            if 0 <= cx < xs and 0 <= cy < ys and ids[cy * xs + cx]:
+                k = ids[cy * xs + cx]
+                d = (sizes[k - 1] < 20, max(abs(dx), abs(dy)))
+                if best is None or d < best[0]:
+                    best = (d, k)
+    return min(rank[best[1]], 255) if best else 0
 mob_ids = sorted(mobs)
 item_ids = sorted(items)
 with open(OUT, "w", encoding="utf-8") as o:
@@ -309,11 +370,11 @@ with open(OUT, "w", encoding="utf-8") as o:
     o.write("};\nconst Produce* produce(std::size_t& n) { n = sizeof(kProduce) / sizeof(kProduce[0]); return kProduce; }\n\n")
     o.write("static const Npc kNpcs[] = {\n")
     for mp, nm, x, y, k, cls in npcs:
-        o.write("    {%s, %s, %d, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k, cls))
-    o.write('    {"", "", 0, 0, 0, 0}};\nstatic const Warp kWarps[] = {\n')
-    for mp, x, y, to, tx, ty in warps:
-        o.write("    {%s, %d, %d, %s, %d, %d},\n" % (cstr(mp), x, y, cstr(to), tx, ty))
-    o.write('    {"", 0, 0, "", 0, 0}};\nstatic const short kAttr[400] = {\n')
+        o.write("    {%s, %s, %d, %d, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k, cls, part_at(mp, x, y)))
+    o.write('    {"", "", 0, 0, 0, 0, 0}};\nstatic const Warp kWarps[] = {\n')
+    for mp, x, y, to, tx, ty, talk in warps:
+        o.write("    {%s, %d, %d, %s, %d, %d, %d, %d, %d},\n" % (cstr(mp), x, y, cstr(to), tx, ty, part_at(mp, x, y), part_at(to, tx, ty), talk))
+    o.write('    {"", 0, 0, "", 0, 0, 0, 0, 0}};\nstatic const short kAttr[400] = {\n')
     for i in range(0, 400, 20):
         o.write("    " + ", ".join(str(v) for v in attr[i:i + 20]) + ",\n")
     o.write("};\n\n")

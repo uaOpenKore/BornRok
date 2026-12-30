@@ -306,6 +306,8 @@ public:
     };
     const BProxySettings& bproxySettings() const { return bproxySettings_; }
     void setBProxySettings(BProxySettings s) { bproxySettings_ = std::move(s); saveConfig(); }
+    bool noviceCard() const { return noviceCard_; }  // the novice's "What next?" card (uaRO-HD)
+    void setNoviceCard(bool on) { noviceCard_ = on; saveConfig(); }
     bool redCell() const { return redCell_; }  // red square under the mouse on a cell you can't walk to (uaRO-HD)
     void setRedCell(bool on) { redCell_ = on; saveConfig(); }
     // Damage numbers: 0 = as in the game, 1 = black outline, 2 = gold (uaRO-HD 3.0.25, S. 2026-12-13)
@@ -615,6 +617,7 @@ private:
     bool padInvertLX_ = false, padInvertLY_ = false;  // stick-axis inversion (GamePad Setup, #102/#115)
     bool padInvertRX_ = false, padInvertRY_ = false;
     bool mouseInvertX_ = false, mouseInvertY_ = false, mouseLockY_ = false;
+    bool noviceCard_ = true;
     bool redCell_ = false;     // off by default, like uaRO-HD (S. 2026-12-10)
     int dmgStyle_ = 0;         // 0 game / 1 outline / 2 gold
     bool dmgShort_ = false, dmgNoMiss_ = false, clock_ = false, mobCasts_ = false, srvRing_ = false, smoothCam_ = false, partyMarks_ = false;

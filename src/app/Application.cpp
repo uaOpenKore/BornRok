@@ -1412,6 +1412,7 @@ void Application::loadConfig() {
             else if (key == "quickspell") quickSpell_ = (v != 0.0f);    // RMB casts F9 (/q1)
             else if (key == "quickspell2") quickSpell2_ = (v != 0.0f);  // wheel casts F7/F8 (/q2)
             else if (key == "bproxyport") bproxySettings_.port = std::clamp(static_cast<int>(v + 0.5f), 1, 65535);
+            else if (key == "novicecard") noviceCard_ = (v != 0.0f);
             else if (key == "redcell") redCell_ = (v != 0.0f);  // red non-walkable cell under the mouse
             else if (key == "partybuffs") partyBuffs_ = (v != 0.0f);  // buff icons in the party list
             else if (key == "skillcursor") skillOnCursor_ = (v != 0.0f);  // skill key casts at the cursor
@@ -1763,6 +1764,7 @@ void Application::saveConfig() const {
         << "bproxyport " << bproxySettings_.port << "\n"
         << "bproxylogin " << bproxySettings_.login << "\n"
         << "bproxypass " << bproxySettings_.password << "\n"
+        << "novicecard " << (noviceCard_ ? 1 : 0) << "\n"
         << "redcell " << (redCell_ ? 1 : 0) << "\n"
         << "dmgstyle " << dmgStyle_ << "\n"
         << "dmgshort " << (dmgShort_ ? 1 : 0) << "\n"

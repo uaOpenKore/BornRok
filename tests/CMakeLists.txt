@@ -19,6 +19,7 @@ add_executable(client_core_tests ${_tests_all}
   test_upscalecachegrow.cpp
   test_drivermem.cpp
   test_detailgovernor.cpp
+  test_routeplan.cpp
   test_bcsolid.cpp
   test_upscalesourceindex.cpp
   test_upscalepart.cpp

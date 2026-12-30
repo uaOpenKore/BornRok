@@ -218,6 +218,7 @@ add_library(client_world STATIC
   world/ReliefCut.cpp
   world/SpriteComposer.cpp
   world/Pathfind.cpp
+  world/RoutePlan.cpp
   world/WarpLinks.cpp
   world/WarpRunIn.cpp
   world/WorldPlace.cpp
@@ -616,6 +617,7 @@ add_library(client_app STATIC
   game/GameScene.cpp
   game/GameSceneBProxy.cpp
   game/GameSceneBot.cpp
+  game/GameSceneRoute.cpp
   game/GameSceneStats.cpp
   bot/BotWindow.cpp
   bot/EmbeddedNames.cpp

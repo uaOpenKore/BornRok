@@ -2660,6 +2660,7 @@ void GameScene::onEnter(Application& app) {
     app.applyLowSpecPrefetchDefault();  // the login screens ran frames: the driver has told its memory
     auto& s = app.session();
     mapBase_ = renderMapName(app.vfs(), stripExt(s.mapName));  // y_airport/airplane_01 render as their clone map
+    routeStop();
     phase_ = Phase::Connecting;
     sentEnter_ = aidConsumed_ = haveAuth_ = false;
     connectStartT_ = time_;  // arm the handshake watchdog for the initial map-server login too
@@ -15779,6 +15780,7 @@ void GameScene::drawMinimap(Application& app) {
         const float fx = static_cast<float>(cx) / static_cast<float>(md.gat->width());
         const float fy = static_cast<float>(cy) / static_cast<float>(md.gat->height());
         const float px = x + fx * kSize, py = y + (1.0f - fy) * kSize;
+        drawRouteOnMinimap(sb, x, y, kSize);
         if (minimapArrow_.valid()) {
             // map_arrow.bmp points NORTH/up in the asset (verified by decoding it). roBrowser
             // rotates it by (dir+4)*45deg clockwise; our -(dir+4) on the X-mirrored auth_.dir is
@@ -20591,6 +20593,32 @@ void GameScene::drawGroundOverlays(const InputState& in) {
             quad(at(r0, a0), at(r1, a0), at(r1, a1), at(r0, a1), col);
         }
     }
+    // "Lead me there": footprints on the way to the next stop, left and right by turns, a light running along them
+    if (routeMap_ == mapBase_ && !routePath_.empty()) {
+        constexpr usize kTracks = 26;
+        const usize n = std::min(kTracks, routePath_.size());
+        const float run = std::fmod(static_cast<float>(time_) * 9.0f, static_cast<float>(kTracks) + 6.0f);
+        const auto centre = [&](usize i) {
+            const auto& c = routePath_[i];
+            return Vec3{static_cast<float>(md.gnd.width()) - (static_cast<float>(c.first) + 0.5f) * sx, 0.0f,
+                        (static_cast<float>(c.second) + 0.5f) * sz};
+        };
+        for (usize i = 1; i < n; ++i) {
+            const Vec3 a = centre(i - 1), b = centre(i);
+            const float dx = b.x - a.x, dz = b.z - a.z, len = std::sqrt(dx * dx + dz * dz);
+            if (len < 1e-4f) continue;
+            const float ux = dx / len, uz = dz / len, side = (i & 1) ? 0.15f : -0.15f;
+            const float fade = 1.0f - static_cast<float>(i) / static_cast<float>(kTracks);
+            const float glow = std::max(0.0f, 1.0f - std::fabs(run - static_cast<float>(i)) / 3.0f);
+            const u32 col = (static_cast<u32>(255.0f * std::min(1.0f, (0.30f + 0.45f * glow) * (0.35f + 0.65f * fade))) << 24) | 0x0050d8ffu;  // ABGR gold
+            const auto at = [&](float along, float across) {  // in cells, from the middle of the print
+                const float x = b.x + (ux * along - uz * (side + across)) * sx, z = b.z + (uz * along + ux * (side + across)) * sz;
+                return Vec3{x, groundY(x, z), z};
+            };
+            quad(at(-0.04f, -0.075f), at(-0.04f, 0.075f), at(0.24f, 0.095f), at(0.24f, -0.095f), col);    // the sole
+            quad(at(-0.24f, -0.065f), at(-0.24f, 0.065f), at(-0.09f, 0.065f), at(-0.09f, -0.065f), col);  // the heel
+        }
+    }
     // G's pick (walk mode): a green ring under it
     if (walkModeRing_ && (friendTarget_ || friendTargetIsUs_)) {
         Vec3 p = playerPos_;
@@ -21246,6 +21274,7 @@ void GameScene::renderWorld(Application& app, int W, int H, Mat4& vp, bool& have
         overlayOnTop_ = camLock;  // x-ray: cursor/path visible through faded walls
         redCellOn_ = app.redCell();
         tickServerRing(app);
+        routeTick();
         drawGroundOverlays(app.input());
 
         const WorldFrame wf{view, eye, target, R, refl, vp, volLightPos, volLightOn, waterDrawn};
@@ -25510,6 +25539,7 @@ void GameScene::renderHud(Application& app, const RenderFrame& rf) {
     drawBindsPanel(app);   // 5x2 clickable chat-bind panel (toggled by the ALT button)
     drawBindsWindow(app);  // Alt+M Shortcut List editor (drawn on top)
     drawClock(app);        // uaRO-HD clock under the minimap (off by default)
+    drawRoutePlaque(app);  // "lead me there": the next step
     drawStatusIcons(app);  // active buff/debuff icons under the minimap (S.)
     drawMvpTimers(app);    // below the status icons (S. 2026-11-24: it sat under them, unreadable)
     // the NPC's portrait over the minimap and the MVP timers (S. 21.12 «портрет нпц нужно показывать над мвп таймером и
@@ -25531,6 +25561,7 @@ void GameScene::renderHud(Application& app, const RenderFrame& rf) {
     collTick(app);
     if (collOpen_) drawCollection(app);
     drawQuestTracker(app);
+    drawNoviceCard(app);
     // Auto-attack panel (#76): a bottom-right column -- Auto HP / Auto SP / Filter / AutoAttack (top
     // to bottom). AutoAttack toggles the nearest-mob attack; the other three open their windows (WIP).
     if (!dead_ && !menuOpen_ && !dialogOpen_ && shopMode_ == ShopMode::None) {
@@ -29903,6 +29934,12 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             }
             cy2 += 16.0f * sc + 2.0f;
         };
+        auto leadLine = [&](const std::string& s) {  // a link line that leads there; true = clicked
+            const float yb = cy2;
+            const bool hv = yb >= cardTop - 2.0f && yb + 16.0f <= cardBot && uin.hit(cardX, yb, cardW, 16.0f);
+            line(s, hv ? ui::rgba(0, 150, 95, 255) : kRefLink);
+            return hv && uin.mousePressed;
+        };
         const u32 tc = ui::color::kWinText, dim = ui::color::kWinTextDim, gold = ui::rgba(0, 110, 70, 255);  // emerald, dark green (S. 18.12: gold read badly)
         // Text drawn over the world map image / its black tooltips: the window's dark body text was
         // unreadable there (S.: "темносерые надписи на черном фоне не читаются").
@@ -29911,6 +29948,10 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             // ---- a location: the way from here, monsters, NPCs, warps
             const std::string& mp = refMap_;
             line(mp.empty() ? T("pick_map") : mp, gold, 1.3f);
+            if (!mp.empty() && mp != mapBase_ && leadLine("> " + tr("route.lead"))) {
+                routeToMap(mp);
+                refOpen_ = false;
+            }
             if (!mp.empty()) {
                 // the route from the map we stand on: breadth-first over the warps
                 if (!mapBase_.empty() && mp != mapBase_) {
@@ -29976,14 +30017,16 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                     }
                 if (!anyM) line("  " + T("none"), dim);
                 cy2 += 6.0f;
-                line(T("npcs"), gold);
+                line(T("npcs_lead"), gold);
                 bool anyN = false;
                 for (std::size_t i = 0; i < nNpc; ++i)
                     if (mp == kN[i].map) {
                         anyN = true;
-                        line("  " + std::string(kN[i].name) + "  (" + std::to_string(kN[i].x) + ", " + std::to_string(kN[i].y) + ")" +
-                                 (kN[i].kind == 1 ? "  " + T("shop") : std::string()),
-                             kN[i].kind == 1 ? ui::rgba(150, 220, 150, 255) : tc);
+                        if (leadLine("  " + std::string(kN[i].name) + "  (" + std::to_string(kN[i].x) + ", " + std::to_string(kN[i].y) + ")" +
+                                     (kN[i].kind == 1 ? "  " + T("shop") : std::string()))) {
+                            routeToNpc(kN[i].map, kN[i].x, kN[i].y);
+                            refOpen_ = false;
+                        }
                     }
                 if (!anyN) line("  " + T("none"), dim);
             }
@@ -30606,6 +30649,10 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                 cy2 += 6.0f;
                 line(T("where"), gold);
                 const ref::Spawn* sp = ref::spawns() + m->spawn0;
+                if (m->spawnN > 0 && leadLine("> " + tr("route.lead"))) {  // the nearest of the places
+                    routeToMobs(m->name, {m->id});
+                    refOpen_ = false;
+                }
                 if (m->spawnN == 0) line("  " + T("not_spawned_long"), dim);
                 for (int k = 0; k < m->spawnN; ++k) {
                     std::string s = std::string("  ") + sp[k].map + "  x" + std::to_string(sp[k].count);
@@ -33272,10 +33319,11 @@ void GameScene::tickFollow() {
 }
 
 void GameScene::drawQuestTracker(Application& app) {
+    questBottom_ = 0.0f;
     if (!questTrackLoaded_) questTrackLoad();
     if (questTracked_.empty()) return;
     if (!questTitlesLoaded_) questTitlesLoad(app);
-    struct TLine { std::string text; u32 col; float scale; };
+    struct TLine { std::string text; u32 col; float scale; u32 mob = 0; std::string mobName; };  // mob: a click leads to it
     std::vector<TLine> lines;
     for (const auto& q : quests_) {
         if (q.state == 0 || !questTracked_.count(q.id)) continue;
@@ -33288,7 +33336,8 @@ void GameScene::drawQuestTracker(Application& app) {
             if (o.need) prog += "/" + std::to_string(o.need);
             const bool done = o.need && o.count >= o.need;
             lines.push_back({"  " + (o.name.empty() ? "mob " + std::to_string(o.mobId) : o.name) + " : " + prog,
-                             done ? ui::rgba(120, 220, 120, 255) : ui::rgba(225, 225, 230, 255), 0.9f});
+                             done ? ui::rgba(120, 220, 120, 255) : ui::rgba(130, 200, 255, 255), 0.9f, done ? 0 : o.mobId,
+                             o.name.empty() ? "mob " + std::to_string(o.mobId) : o.name});
         }
     }
     if (lines.empty()) return;
@@ -33298,10 +33347,24 @@ void GameScene::drawQuestTracker(Application& app) {
     const float x = 8.0f, y = static_cast<float>(lastViewH_) / app.uiScale() * 0.27f;
     ui::panel(sb, x, y, w, h, ui::rgba(0, 0, 0, 150));
     float ry = y + 3.0f;
+    const InputState& in = app.input();
+    u32 leadTo = 0;
+    std::string leadName;
     for (const TLine& l : lines) {
-        font.draw(sb, x + 6.0f, ry, l.scale, l.col, l.text);
+        const bool over = l.mob != 0 && in.hit(x, ry, w, rowH);
+        font.draw(sb, x + 6.0f, ry, l.scale, over ? ui::rgba(255, 225, 60, 255) : l.col, l.text);
+        if (l.mob != 0) uiBlockRects_.push_back({x, ry, w, rowH});  // a click on it does not walk us
+        if (over) {
+            const std::string tip = tr("route.lead");
+            const float tw = font.width(tip, 0.9f) + 10.0f;
+            ui::panel(sb, x + w + 4.0f, ry - 2.0f, tw, rowH + 3.0f, ui::rgba(0, 0, 0, 220));
+            font.draw(sb, x + w + 9.0f, ry, 0.9f, ui::color::kText, tip);
+            if (in.mousePressed) leadTo = l.mob, leadName = l.mobName;
+        }
         ry += rowH;
     }
+    questBottom_ = y + h;
+    if (leadTo != 0) routeToMobs(leadName, {leadTo});
 }
 
 void GameScene::drawHuntPanel(Application& app) {

@@ -1,5 +1,5 @@
 // Auto-generated from the server's spawned MVPs (tools/gen_mvp_spawns.py) -- do not edit.
-// (map, mob id) -> respawn delay in ms (the spawn line's delay1; the server has no random window). 185 spawns.
+// (map, mob id) -> respawn delay in ms (the spawn line's delay1; the server has no random window). 188 spawns.
 #include <cstdint>
 #include <cstring>
 
@@ -8,6 +8,7 @@ namespace uaro {
 struct MvpSpawn { const char* map; std::uint16_t mob; std::uint32_t delayMs; };
 static const MvpSpawn kMvpSpawns[] = {
     {"abbey02", 1871, 7200000},
+    {"abbey03", 1873, 43200000},
     {"abyss_03", 1719, 10800000},
     {"ama_dun03", 1492, 5400000},
     {"anthell02", 1147, 7200000},
@@ -172,6 +173,8 @@ static const MvpSpawn kMvpSpawns[] = {
     {"lou_dun03", 1630, 7000000},
     {"mjolnir_04", 1059, 7200000},
     {"moc_fild15", 1159, 7200000},
+    {"moc_fild20", 1917, 7200000},
+    {"moc_fild22", 1917, 43200000},
     {"moc_pryd04", 1038, 3600000},
     {"moc_pryd06", 1511, 3600000},
     {"mosk_dun03", 1885, 7200000},

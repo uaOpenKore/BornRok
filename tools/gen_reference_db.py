@@ -170,6 +170,8 @@ spawns = {}  # mob -> {map: [count, delay]}
 npcs = []     # (map, name, x, y, kind 0 npc / 1 shop, sprite class)
 warps = []    # (map, x, y, to, tx, ty, 1 = an NPC to talk to)
 shop_items = {}  # item id -> "npc name (map x,y)" of the first shop selling it
+hidden_shops = []  # (unique name, shown name, item ids) of the shops without a place on a map, opened by a script (callshop)
+script_strings = set()  # every "text" in the loaded scripts: a hidden shop that none of them names cannot be opened
 def npc_name(n):
     n = n.split("::")[0]
     return n.split("#")[0].strip()
@@ -202,6 +204,7 @@ def load_npc(path):
     for line in open(p, encoding="utf-8", errors="replace"):
         if line.lstrip().startswith("//"):
             continue
+        script_strings.update(re.findall(r'"([^"]*)"', line))
         parts = [x for x in line.rstrip("\r\n").split("\t") if x != ""]
         if len(parts) >= 3 and parts[1] in ("script", "warp", "shop", "cashshop", "monster", "boss_monster", "mapflag") \
                 or len(parts) >= 3 and parts[1].startswith("duplicate("):
@@ -223,11 +226,14 @@ def load_npc(path):
             a = parts[0].split(",")
             spr = parts[3].split(",")[0].strip()
             if parts[1] in ("shop", "cashshop"):
-                for tok in parts[3].split(",")[1:]:
-                    iid = tok.split(":")[0].strip()
-                    if iid.isdigit() and int(iid) not in shop_items:
-                        shop_items[int(iid)] = (npc_name(parts[2]) + " (a script's shop)") if a[0].strip() == "-" else \
-                            "%s (%s %s,%s)" % (npc_name(parts[2]), a[0].replace(".gat", "").strip(), a[1].strip() if len(a) > 1 else "", a[2].strip() if len(a) > 2 else "")
+                ids = [tok.split(":")[0].strip() for tok in parts[3].split(",")[1:]]
+                ids = [int(i) for i in ids if i.isdigit()]
+                if a[0].strip() == "-":
+                    hidden_shops.append((parts[2].split("::")[-1].strip(), npc_name(parts[2]), ids))
+                    ids = []
+                for iid in ids:
+                    if iid not in shop_items:
+                        shop_items[iid] = "%s (%s %s,%s)" % (npc_name(parts[2]), a[0].replace(".gat", "").strip(), a[1].strip() if len(a) > 1 else "", a[2].strip() if len(a) > 2 else "")
             if len(a) >= 3 and a[0] != "-" and spr.lstrip("-").isdigit() and int(spr) not in (-1, 111, 139):
                 nm = npc_name(parts[2])
                 if nm:
@@ -246,6 +252,10 @@ def load_npc(path):
         e[1] = max(e[1], d)
     flush_script_warps(cur)
 load_conf("npc/scripts_main.conf")
+for unique, shown, ids in hidden_shops:
+    if unique in script_strings:
+        for iid in ids:
+            shop_items.setdefault(iid, shown + " (a script's shop)")
 
 # element table: attr_fix.txt, 4 levels x 10 x 10 (rows = attack element, columns = defense element)
 attr = []

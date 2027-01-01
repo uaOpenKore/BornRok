@@ -7,6 +7,8 @@ $output v_texcoord0, v_color0, v_wnormal, v_wtangent, v_wpos
 uniform vec4 u_lightDir;  // w = the seconds of the flags' wind, 0 = still, < 0 = a cut relief (sway.sh)
 uniform vec4 u_fade;      // zw = the player's x and z
 
+// i_data0..3 must be TEXCOORD31..28 in varying_model.def.sc (bgfx's BGFX_CONFIG_INSTANCE_DATA_FIRST_TEXCOORD, then down):
+// Direct3D binds them by that number, the others by name. With 7..4 the models were garbage on D3D11/D3D12 alone (S. 2027-01-01).
 // vs_model drawn instanced (S. 17.12: ~10 000 draws with the neighbours beside, GPU 20-30 ms): one draw per model and
 // texture with every placement of that model; i_data0..3 = the placement's world matrix (columns, as setTransform).
 void main()

@@ -1980,8 +1980,8 @@ int Application::pickAutoRenderer() {
     }
 #if defined(_WIN32)
     // Vulkan, D3D11, OpenGL, D3D12 last. S. 17.12/18.12: Vulkan is the Windows default (this list still put D3D11
-    // first, so RenderDevice's Vulkan-for-Auto never ran); 19.12: NVIDIA (GTX 1060, RTX 3060) draws the map as
-    // exploded triangles on both D3D11 and D3D12, fine on Vulkan. A crashed backend is still skipped via autobad.
+    // first, so RenderDevice's Vulkan-for-Auto never ran); the exploded map triangles on D3D11 and
+    // D3D12 (19.12) were our instance semantics, not NVIDIA, fixed 2027-01-01. A crashed backend is still skipped via autobad.
     static const int kOrder[] = {3, 1, 4, 2};
 #elif defined(__APPLE__)
     static const int kOrder[] = {5};           // Metal

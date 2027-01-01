@@ -260,7 +260,7 @@ bool RenderDevice::init(const NativeWindow& nw, const RenderConfig& cfg) {
         log::warn("render: the chosen backend {} failed to start -- trying auto", bgfx::getRendererName(init.type));
         bool ok = false;
 #if defined(_WIN32) && !defined(CLIENT_UWP)
-        // Windows: D3D11 next, not bgfx's own pick (D3D12 there, broken on NVIDIA -- S. 19.12)
+        // Windows: D3D11 next, not bgfx's own pick (D3D12 there)
         if (init.type != bgfx::RendererType::Direct3D11 && rendererAvailable(1)) {
             init.type = bgfx::RendererType::Direct3D11;
             ok = bgfx::init(init);

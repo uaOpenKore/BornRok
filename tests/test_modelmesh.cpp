@@ -94,3 +94,74 @@ TEST_CASE(modelmesh_triangulates_node) {
     CHECK_NEAR(nm.vertices[1].u, 1.0, 1e-5);
     CHECK_NEAR(nm.vertices[2].v, 1.0, 1e-5);
 }
+
+namespace {
+struct TestNode {
+    std::string name, parent;
+    float pos[3];
+    std::vector<Vec3> verts;  // the face uses the first three
+    bool turns;
+};
+Rsm makeModel(const std::vector<TestNode>& nodes) {
+    std::vector<u8> b{'G', 'R', 'S', 'M'};
+    pu8(b, 1); pu8(b, 4);
+    pi32(b, 1000); pi32(b, 2);
+    pu8(b, 255);
+    pad(b, 16);
+    pi32(b, 1);
+    pname(b, "t.bmp", 40);
+    pname(b, nodes[0].name, 40);
+    pi32(b, static_cast<i32>(nodes.size()));
+    for (const TestNode& n : nodes) {
+        pname(b, n.name, 40);
+        pname(b, n.parent, 40);
+        pi32(b, 1); pi32(b, 0);
+        for (float x : {1, 0, 0, 0, 1, 0, 0, 0, 1}) pf32(b, x);
+        for (int i = 0; i < 3; ++i) pf32(b, 0);
+        for (float x : n.pos) pf32(b, x);
+        for (int i = 0; i < 4; ++i) pf32(b, 0);
+        for (int i = 0; i < 3; ++i) pf32(b, 1);
+        pi32(b, static_cast<i32>(n.verts.size()));
+        for (const Vec3& v : n.verts) pf32(b, v.x), pf32(b, v.y), pf32(b, v.z);
+        pi32(b, 3);
+        for (int i = 0; i < 3; ++i) pu32(b, 0xffffffff), pf32(b, 0), pf32(b, 0);
+        pi32(b, 1);
+        for (int k = 0; k < 2; ++k) pu16(b, 0), pu16(b, 1), pu16(b, 2);
+        pu16(b, 0); pu16(b, 0);
+        pi32(b, 0); pi32(b, 0);
+        pi32(b, n.turns ? 2 : 0);
+        for (int k = 0; n.turns && k < 2; ++k) {  // half a turn round Z
+            pi32(b, k * 1000);
+            pf32(b, 0); pf32(b, 0); pf32(b, k ? 1.0f : 0.0f); pf32(b, k ? 0.0f : 1.0f);
+        }
+    }
+    auto rsm = Rsm::parse(b);
+    CHECK(rsm.has_value());
+    return rsm ? *rsm : Rsm{};
+}
+} // namespace
+
+// The mines' straight rail has two vertices that no face uses; the original counts them when it finds the middle.
+TEST_CASE(modelbox_counts_unused_vertices) {
+    const Rsm rsm = makeModel({{"rail", "", {0, 0, 0}, {{20, 0, 0}, {40, 0, 0}, {40, 0, 10}, {0, 0, 0}}, false}});
+    const ModelBox box = modelBox(rsm);
+    CHECK(box.valid);
+    CHECK_NEAR((box.lo.x + box.hi.x) * 0.5f, 20.0, 1e-4);
+}
+
+TEST_CASE(modelbox_counts_turning_parts) {
+    const Rsm rsm = makeModel({{"mill", "", {0, 0, 0}, {{-5, -10, 0}, {5, -10, 0}, {5, 0, 0}}, false},
+                               {"sails", "mill", {0, 0, 0}, {{-25, 0, 0}, {5, 0, 0}, {5, 8, 0}}, true}});
+    const ModelBox box = modelBox(rsm);
+    CHECK_NEAR((box.lo.x + box.hi.x) * 0.5f, -10.0, 1e-4);
+    CHECK_NEAR(box.hi.y, 8.0, 1e-4);
+}
+
+// Rachel's wall disc: the ring and the disc have one name, the disc's parent is the ring.
+TEST_CASE(model_parent_of_the_same_name) {
+    const Rsm rsm = makeModel({{"____", "", {0, -90, 0}, {{-5, 0, 0}, {5, 0, 0}, {5, 5, 0}}, false},
+                               {"____", "____", {0, 1, 0}, {{-5, 0, 0}, {5, 0, 0}, {5, 5, 0}}, true}});
+    CHECK_EQ(modelParent(rsm, 0), -1);
+    CHECK_EQ(modelParent(rsm, 1), 0);
+    CHECK_NEAR(modelBox(rsm).hi.y, -84.0, 1e-4);
+}

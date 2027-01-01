@@ -2,10 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <string>
-#include <unordered_map>
 
 #include "core/math/Math.hpp"
+#include "world/ModelMesh.hpp"
 
 namespace uaro {
 namespace {
@@ -14,28 +13,10 @@ constexpr f32 kPushReach = 1.6f;  // the furthest GroundMesh pushes the rock, in
 // A model's corners, three a triangle, set on its origin as ModelRenderer bakes them (a turning node stands at rest).
 std::vector<Vec3> modelTriangles(const Rsm& rsm) {
     const auto& nodes = rsm.nodes();
-    std::unordered_map<std::string, usize> byName;
-    for (usize i = 0; i < nodes.size(); ++i) byName[nodes[i].name] = i;
     std::vector<Vec3> out;
     for (usize i = 0; i < nodes.size(); ++i) {
-        Mat4 m = Mat4::identity();
-        usize at = i;
-        for (usize depth = 0; depth <= nodes.size(); ++depth) {  // up the parents; a broken file may go in circles
-            const RsmNode& n = nodes[at];
-            Mat4 local = Mat4::translation({n.pos[0], n.pos[1], n.pos[2]});
-            if (n.rotAngle != 0.0f)
-                local = local * Mat4::rotationAxis(n.rotAngle, {n.rotAxis[0], n.rotAxis[1], n.rotAxis[2]});
-            m = local * Mat4::scaling({n.scale[0], n.scale[1], n.scale[2]}) * m;
-            const auto p = byName.find(n.parentName);
-            if (p == byName.end() || p->second == at) break;
-            at = p->second;
-        }
         const RsmNode& n = nodes[i];
-        if (nodes.size() > 1) m = m * Mat4::translation({n.offset[0], n.offset[1], n.offset[2]});
-        Mat4 turn = Mat4::identity();
-        for (int c = 0; c < 3; ++c)
-            for (int r = 0; r < 3; ++r) turn.at(c, r) = n.mat3[c * 3 + r];
-        m = m * turn;
+        const Mat4 m = modelNodeMatrix(rsm, i);
         for (const RsmFace& f : n.faces) {
             if (f.vertIdx[0] >= n.vertices.size() || f.vertIdx[1] >= n.vertices.size() || f.vertIdx[2] >= n.vertices.size())
                 continue;
@@ -46,14 +27,8 @@ std::vector<Vec3> modelTriangles(const Rsm& rsm) {
             }
         }
     }
-    if (out.empty()) return out;
-    Vec3 lo = out[0], hi = out[0];
-    for (const Vec3& v : out) {
-        lo.x = std::min(lo.x, v.x), hi.x = std::max(hi.x, v.x);
-        lo.z = std::min(lo.z, v.z), hi.z = std::max(hi.z, v.z);
-        hi.y = std::max(hi.y, v.y);
-    }
-    for (Vec3& v : out) v.x -= (lo.x + hi.x) * 0.5f, v.y -= hi.y, v.z -= (lo.z + hi.z) * 0.5f;
+    const ModelBox box = modelBox(rsm);
+    for (Vec3& v : out) v.x -= (box.lo.x + box.hi.x) * 0.5f, v.y -= box.hi.y, v.z -= (box.lo.z + box.hi.z) * 0.5f;
     return out;
 }
 } // namespace

@@ -107,4 +107,44 @@ ModelMesh ModelMesh::build(const Rsm& rsm) {
     return out;
 }
 
+int modelParent(const Rsm& rsm, usize node) {
+    const auto& nodes = rsm.nodes();
+    for (usize i = 0; i < nodes.size(); ++i)
+        if (nodes[i].name == nodes[node].parentName) return i == node ? -1 : static_cast<int>(i);
+    return -1;
+}
+
+Mat4 modelNodeMatrix(const Rsm& rsm, usize node) {
+    const auto& nodes = rsm.nodes();
+    Mat4 m = Mat4::identity();
+    int at = static_cast<int>(node);
+    for (usize depth = 0; at >= 0 && depth <= nodes.size(); ++depth) {  // up the parents; a broken file may go in circles
+        const RsmNode& n = nodes[static_cast<usize>(at)];
+        Mat4 local = Mat4::translation({n.pos[0], n.pos[1], n.pos[2]});
+        if (n.rotAngle != 0.0f) local = local * Mat4::rotationAxis(n.rotAngle, {n.rotAxis[0], n.rotAxis[1], n.rotAxis[2]});
+        m = local * Mat4::scaling({n.scale[0], n.scale[1], n.scale[2]}) * m;
+        at = modelParent(rsm, static_cast<usize>(at));
+    }
+    const RsmNode& n = nodes[node];
+    if (nodes.size() > 1) m = m * Mat4::translation({n.offset[0], n.offset[1], n.offset[2]});
+    Mat4 turn = Mat4::identity();
+    for (int c = 0; c < 3; ++c)
+        for (int r = 0; r < 3; ++r) turn.at(c, r) = n.mat3[c * 3 + r];
+    return m * turn;
+}
+
+ModelBox modelBox(const Rsm& rsm) {
+    ModelBox box{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    for (usize i = 0; i < rsm.nodes().size(); ++i) {
+        const Mat4 m = modelNodeMatrix(rsm, i);
+        for (const auto& v : rsm.nodes()[i].vertices) {
+            const Vec4 w = m * Vec4{v[0], v[1], v[2], 1.0f};
+            box.lo = {std::min(box.lo.x, w.x), std::min(box.lo.y, w.y), std::min(box.lo.z, w.z)};
+            box.hi = {std::max(box.hi.x, w.x), std::max(box.hi.y, w.y), std::max(box.hi.z, w.z)};
+            box.valid = true;
+        }
+    }
+    return box;
+}
+
 } // namespace uaro

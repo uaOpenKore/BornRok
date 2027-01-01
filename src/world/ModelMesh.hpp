@@ -2,6 +2,7 @@
 #include <vector>
 
 #include "core/Types.hpp"
+#include "core/math/Math.hpp"
 #include "formats/Rsm.hpp"
 
 namespace uaro {
@@ -43,5 +44,19 @@ struct ModelMesh {
         return n;
     }
 };
+
+// A node's parent: the FIRST node of that name (Rachel's wall disc and its ring are both called "____"); -1 = none.
+int modelParent(const Rsm& rsm, usize node);
+// A node's vertices -> model space, at rest.
+Mat4 modelNodeMatrix(const Rsm& rsm, usize node);
+
+// What the original sets a model on its place by: the middle of the box on X and Z, its bottom (the largest y). It counts
+// EVERY vertex of every node (roBrowser calcBoundingBox): those no face uses (the mines' straight rails have two, 5.8 units
+// off: the tracks did not meet, S. 01.01) and the turning parts (a mill's sails).
+struct ModelBox {
+    Vec3 lo, hi;
+    bool valid = false;
+};
+ModelBox modelBox(const Rsm& rsm);
 
 } // namespace uaro

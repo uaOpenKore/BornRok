@@ -673,8 +673,6 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         const auto& nodes = rsm.nodes();
 
         // Node world matrices (compose the hierarchy by parent name).
-        std::unordered_map<std::string, int> byName;
-        for (usize i = 0; i < nodes.size(); ++i) byName[nodes[i].name] = static_cast<int>(i);
         std::vector<Mat4> world(nodes.size());
         std::vector<char> done(nodes.size(), 0), visiting(nodes.size(), 0);
         std::function<Mat4(int)> worldOf = [&](int i) -> Mat4 {
@@ -686,8 +684,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             if (n.rotAngle != 0.0f)
                 local = local * Mat4::rotationAxis(n.rotAngle, {n.rotAxis[0], n.rotAxis[1], n.rotAxis[2]});
             local = local * Mat4::scaling({n.scale[0], n.scale[1], n.scale[2]});
-            auto p = byName.find(n.parentName);
-            Mat4 m = (p != byName.end() && p->second != i) ? worldOf(p->second) * local : local;
+            const int p = modelParent(rsm, static_cast<usize>(i));
+            Mat4 m = p >= 0 ? worldOf(p) * local : local;
             visiting[i] = 0;
             done[i] = 1;
             world[i] = m;
@@ -736,21 +734,16 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         struct PendingAnim { std::vector<GpuVertex> v; std::vector<u32> i; std::vector<RawBatch> r;
                              std::vector<AnimStep> steps; i32 animLen; };
         std::vector<PendingAnim> pending;
-        const auto parentOf = [&](int i) {
-            const auto p = byName.find(nodes[static_cast<usize>(i)].parentName);
-            return p != byName.end() && p->second != i ? p->second : -1;
-        };
+        const auto parentOf = [&rsm](int i) { return modelParent(rsm, static_cast<usize>(i)); };
         const bool swings = mi < modelFile.size() && isSwingingModel(modelFile[mi], rsm.textures());
         f32 swingReach = 0.0f;   // how far a swinging part goes from its rest
         bool anySpin = false;
-        std::vector<Vec3> carried;  // where the carried parts are at rest: the model's centre counts them
 
         for (const ModelNodeMesh& nm : mesh.nodes) {
             const RsmNode& n = nodes[nm.nodeIndex];
             // Only a node whose rotation keyframes sweep a MEANINGFUL angle is a real spin (airship
             // propeller). A slight SWAY (rope bridges, bells, chains) plays too (S. 01.01), but not where the
-            // wind has the part; it must be `carried`: a model of one swinging node has no static `verts`, its
-            // centre would be 0 and it would stand aside (S. gef_fild13 bridge — char walked on air).
+            // wind has the part.
             const auto bigSpin = [&rsm](const RsmNode& k) {
                 if (rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
                 const f32* q0 = k.rotKeys[0].q;
@@ -824,33 +817,16 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                             }
                         }
                 }
-                if (!bigSpin(n)) {
-                    for (const ModelVertex& v : nm.vertices) {
-                        const Vec4 r = rest * Vec4{v.x, v.y, v.z, 1.0f};
-                        carried.push_back({r.x, r.y, r.z});
-                    }
-                }
                 if (!pa.v.empty() && !pa.i.empty()) pending.push_back(std::move(pa));
             }
         }
         if ((verts.empty() || indices.empty()) && pending.empty()) continue;
 
-        // Centre horizontally (X/Z) and sit the base (max RSM Y) at 0. Centre is measured from the
-        // STATIC geometry; the same offset is folded into each animated node so it stays aligned to
-        // the body (a small propeller's absence from the bbox shifts the airship centre negligibly).
+        // Centre horizontally (X/Z) and sit the base (max RSM Y) at 0, by every vertex the model has (modelBox);
+        // the same offset is folded into each animated node so it stays aligned to the body.
         f32 cx = 0.0f, cz = 0.0f, by = 0.0f, hx = 0.0f, hy = 0.0f, hz = 0.0f;
-        if (!verts.empty() || !carried.empty()) {
-            Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
-            for (const auto& v : verts) {
-                mn.x = std::min(mn.x, v.x); mx.x = std::max(mx.x, v.x);
-                mn.y = std::min(mn.y, v.y); mx.y = std::max(mx.y, v.y);
-                mn.z = std::min(mn.z, v.z); mx.z = std::max(mx.z, v.z);
-            }
-            for (const Vec3& v : carried) {
-                mn.x = std::min(mn.x, v.x); mx.x = std::max(mx.x, v.x);
-                mn.y = std::min(mn.y, v.y); mx.y = std::max(mx.y, v.y);
-                mn.z = std::min(mn.z, v.z); mx.z = std::max(mx.z, v.z);
-            }
+        if (const ModelBox box = modelBox(rsm); box.valid) {
+            const Vec3 mn = box.lo, mx = box.hi;
             cx = (mn.x + mx.x) * 0.5f; cz = (mn.z + mx.z) * 0.5f; by = mx.y;
             hx = (mx.x - mn.x) * 0.5f; hy = (mx.y - mn.y) * 0.5f; hz = (mx.z - mn.z) * 0.5f;
             for (auto& v : verts) { v.x -= cx; v.y -= by; v.z -= cz; }
@@ -922,10 +898,10 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         M.halfZ = hz;
         // Bounding sphere of the static geometry for the frustum test, in the centred model space (Y spans
         // [-2*hy, 0] after the base was moved to 0), wider by what its parts swing. Spinning parts (propellers) reach
-        // outside it, so a model that has them is never culled; neither is one with nothing at rest.
+        // outside it, so a model that has them is never culled.
         M.boundCenter = {0.0f, -hy, 0.0f};
         M.boundRadius = std::sqrt(hx * hx + hy * hy + hz * hz) + 1.1f * swingReach;
-        M.cullable = (!verts.empty() || !carried.empty()) && !anySpin;
+        M.cullable = !anySpin;
         // a placeholder may be clear: only the texture itself, resident for another map, counts
         const auto residentSolid = [&](const std::string& name, bgfx::TextureHandle t) {
             return g_solid.count(name) != 0 &&

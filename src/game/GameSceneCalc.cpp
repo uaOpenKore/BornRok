@@ -10,6 +10,7 @@
 #include "net/SkillNames.hpp"
 #include "platform/FileSystem.hpp"
 #include "resource/BuildCalc.hpp"
+#include "resource/CalcSkillIds.hpp"
 #include "resource/CraftCalc.hpp"
 #include "resource/EmbeddedReference.hpp"
 
@@ -560,8 +561,8 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             const float third = iw / 3.0f;
             if (ui::button(sb, font, uin, in, y, third - 5.0f, 19.0f, rw.weaponLv ? C("weapon_lv") + " " + std::to_string(rw.weaponLv) : tr("ref.type5"), 0.9f))
                 rw.weaponLv = (rw.weaponLv + 4) % 5;  // 4 3 2 1 armor
-            if (!rw.weaponLv) rw.bySkill = false;
-            rw.bySkill = check(in + third, y, third - 5.0f, C("by_skill"), rw.bySkill, rw.weaponLv ? kInk : kDim) && rw.weaponLv;
+            if (!calc::hasSkill(b.job, calc::sk::WS_WEAPONREFINE)) rw.bySkill = false;  // a Whitesmith's only
+            else rw.bySkill = check(in + third, y, third - 5.0f, C("by_skill"), rw.bySkill, rw.weaponLv ? kInk : kDim) && rw.weaponLv;
             rw.protection = check(in + third * 2.0f, y, third, C("hd"), rw.protection, rw.bySkill ? kDim : kInk);
             y += kRow + 2.0f;
             c.refFrom = number(4, in, y, iw * 0.5f - 6.0f, C("from"), c.refFrom, 0, 19, "+" + std::to_string(c.refFrom), 50.0f);
@@ -599,11 +600,8 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         for (int k = 0; k < 3; ++k) {
             const auto kind = static_cast<calc::CraftKind>(k);
             const calc::RecipeRow*& q = c.recipe[k];
-            if (!q) {
-                const auto list = calc::recipes(kind);
-                if (list.empty()) continue;
-                q = list.front();
-            }
+            if (const auto list = calc::recipes(kind, b.job); list.empty()) continue;  // not this class's craft
+            else if (std::find(list.begin(), list.end(), q) == list.end()) q = list.front();
             calc::CraftWay& cw2 = c.craft[k];
             cw2.dex = r.stats.all[4], cw2.luk = r.stats.all[5], cw2.int_ = r.stats.all[3];
             cw2.jobLevel = b.jobLevel, cw2.baby = calc::jobKind(b.job).baby;
@@ -805,8 +803,8 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             case Pick::Item: {
                 const calc::ItemRow* const t = calc::itemRows(n);
                 for (std::size_t i = 0; i < n; ++i)
-                    if (calc::fits(b, t[i], c.pickPlace) && calc::canWear(b, t[i], false))
-                        add(t[i].id, itemName(t[i].id) + (t[i].slots ? " [" + std::to_string(t[i].slots) + "]" : ""), enName(t[i].id), !calc::canWear(b, t[i]));
+                    if (calc::fits(b, t[i], c.pickPlace) && calc::canWear(b, t[i]))
+                        add(t[i].id, itemName(t[i].id) + (t[i].slots ? " [" + std::to_string(t[i].slots) + "]" : ""), enName(t[i].id));
                 break;
             }
             case Pick::Card: {
@@ -815,7 +813,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 const calc::ItemRow* const t = calc::itemRows(n);
                 if (into)
                     for (std::size_t i = 0; i < n; ++i)
-                        if (calc::cardFits(t[i], *into, c.pickPlace) && (c.pickSlot < into->slots || t[i].loc == 0)) add(t[i].id, itemName(t[i].id), enName(t[i].id));
+                        if (calc::offered(b, t[i], *into, c.pickPlace, c.pickSlot)) add(t[i].id, itemName(t[i].id), enName(t[i].id));
                 break;
             }
             case Pick::Monster: {
@@ -832,7 +830,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 for (const u16 id : calc::jobSkills(b.job, false)) add(id, skillName(id), calc::skill(id) ? calc::skill(id)->title : "");
                 break;
             case Pick::Recipe: {
-                const auto list = calc::recipes(static_cast<calc::CraftKind>(c.pickPlace));
+                const auto list = calc::recipes(static_cast<calc::CraftKind>(c.pickPlace), b.job);
                 for (usize i = 0; i < list.size(); ++i) {  // the id here is the recipe's number: an item may have two
                     add(static_cast<u32>(i), itemName(list[i]->item) + (list[i]->kind > 10 && list[i]->kind <= 20 ? "  Lv." + std::to_string(list[i]->kind - 10) : std::string()), enName(list[i]->item));
                 }
@@ -929,6 +927,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         case Pick::Job: {
             b.job = static_cast<int>(id);
             b.jobLevel = calc::maxJobLevel(b.job);
+            calc::dropForeign(b);
             const std::vector<u16> can = calc::jobSkills(b.job, false);
             if (std::find(can.begin(), can.end(), static_cast<u16>(b.skill)) == can.end()) b.skill = 0;
             break;
@@ -936,7 +935,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         case Pick::Item: case Pick::Card: b = with(id), close = false; break;  // the next one can be tried at once
         case Pick::Skill: b = with(id); break;
         case Pick::Monster: b.mob = static_cast<int>(id); break;
-        case Pick::Recipe: c.recipe[c.pickPlace] = calc::recipes(static_cast<calc::CraftKind>(c.pickPlace))[id]; break;
+        case Pick::Recipe: c.recipe[c.pickPlace] = calc::recipes(static_cast<calc::CraftKind>(c.pickPlace), b.job)[id]; break;
         default: break;
     }
     if (close) c.pick = Pick::None, refSearchFocused_ = false;
@@ -950,7 +949,7 @@ void GameScene::calcPut(calc::Build& b, int place, const calc::ItemRow& it) {
     w.id = it.id;
     w.refine = it.refineable ? old.refine : static_cast<u8>(0);
     for (usize s = 0; s < 4; ++s)
-        if (const calc::ItemRow* card = calc::item(old.cards[s]); card && calc::cardFits(*card, it, at) && (s < it.slots || card->loc == 0)) w.cards[s] = card->id;
+        if (const calc::ItemRow* card = calc::item(old.cards[s]); card && calc::offered(b, *card, it, at, static_cast<int>(s))) w.cards[s] = card->id;
     const auto spots = [&](const calc::ItemRow& q, int p) {  // the places a worn thing takes
         if (q.type == 4) return (q.loc & 0x22) == 0x22 ? 0x22 : calc::placeMask(p);
         return q.loc & 0x301 ? static_cast<int>(q.loc) : calc::placeMask(p);

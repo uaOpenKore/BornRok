@@ -94,6 +94,11 @@ std::vector<const RecipeRow*> recipes(CraftKind kind) {
     }
     return out;
 }
+std::vector<const RecipeRow*> recipes(CraftKind kind, int job) {
+    std::vector<const RecipeRow*> out = recipes(kind);
+    std::erase_if(out, [&](const RecipeRow* r) { return r->skill && !hasSkill(job, r->skill); });
+    return out;
+}
 std::vector<Material> materials(const RecipeRow& r) {
     std::vector<Material> out;
     for (const char* p = r.mats; *p;) {

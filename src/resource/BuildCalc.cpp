@@ -1539,11 +1539,14 @@ int maxJobLevel(int j) {  // the server's exp.txt
     if (k.second == 24 || k.second == 25) return 70;
     return k.reborn && k.branch ? 70 : 50;
 }
-bool canWear(const Build& b, const ItemRow& it, bool byLevel) {  // pc_isequip
-    if (it.type == 6) return true;
-    const JobKind k = jobKind(b.job);
-    int bit = k.second;
-    switch (k.second) {
+static int treeJob(int j) {  // the class whose skill tree it has: the mounted looks have none of their own
+    if (j == 13 || j == 21) return j == 13 ? 7 : 14;
+    if (j == 4014 || j == 4022) return j == 4014 ? 4008 : 4015;
+    return j == 4048 ? 4047 : j;
+}
+static bool ofClass(const Build& b, const ItemRow& it) {
+    int bit = jobKind(b.job).second;
+    switch (bit) {
         case 20: bit = 19; break;  // the dancer shares the bard's
         case 23: bit = 0; break;
         case 4046: bit = 21; break;
@@ -1551,7 +1554,12 @@ bool canWear(const Build& b, const ItemRow& it, bool byLevel) {  // pc_isequip
         case 4049: bit = 23; break;
         default: break;
     }
-    if (!(it.jobs & 1u << bit)) return false;
+    return (it.jobs & 1u << bit) != 0;
+}
+bool canWear(const Build& b, const ItemRow& it, bool byLevel) {  // pc_isequip
+    if (it.type == 6) return true;
+    const JobKind k = jobKind(b.job);
+    if (!ofClass(b, it)) return false;
     if (!(it.upper & 1 << (k.reborn ? 1 : k.baby ? 2 : 0))) return false;
     if (it.sex != 2 && it.sex != (b.male ? 1 : 0)) return false;
     return !byLevel || b.level >= std::min<int>(it.elv, 99);
@@ -1577,11 +1585,32 @@ bool taken(const Build& b, int place, int* by) {
         }
     return false;
 }
+bool isStone(const ItemRow& card) { return card.type == 6 && card.view == 1; }
 bool cardFits(const ItemRow& card, const ItemRow& into, int place) {
     if (card.type != 6) return false;
-    if (card.loc == 0) return true;  // an enchant stone
+    if (card.loc == 0) return true;  // an enchant stone for anything
     if (into.type == 4) return card.loc & 0x2;
     return card.loc & into.loc & (place == kHandL ? 0x20 : 0xFFFF);
+}
+bool offered(const Build& b, const ItemRow& card, const ItemRow& into, int place, int slot) {
+    return cardFits(card, into, place) && isStone(card) == (slot >= into.slots) && ofClass(b, card);
+}
+void dropForeign(Build& b) {
+    for (Worn& w : b.worn) {
+        const ItemRow* const it = item(w.id);
+        if (!it) continue;
+        if (!canWear(b, *it, false)) { w = Worn{}; continue; }
+        for (u32& c : w.cards)
+            if (const ItemRow* const card = item(c); card && card->type == 6 && !ofClass(b, *card)) c = 0;
+    }
+    for (int p = 0; p < kPlaces; ++p)  // a second weapon: assassins only
+        if (const ItemRow* const it = item(b.worn[static_cast<usize>(p)].id); it && !fits(b, *it, p)) b.worn[static_cast<usize>(p)] = Worn{};
+}
+bool hasSkill(int j, int id) {
+    std::size_t n = 0;
+    const skilltree::Row* const rows = skilltree::rows(n);
+    j = treeJob(j);
+    return std::any_of(rows, rows + n, [&](const skilltree::Row& r) { return r.job == j && r.id == id; });
 }
 bool buffWorks(const Build& b, Buff k) {  // status.c sc_start_immune, sc_start_cancel_others
     const ItemRow* const l = item(b.worn[kHandL].id);
@@ -1640,9 +1669,7 @@ std::vector<u16> jobSkills(int j, bool passive) {
     std::vector<u16> out;
     std::size_t n = 0;
     const skilltree::Row* const rows = skilltree::rows(n);
-    if (j == 13 || j == 21) j = j == 13 ? 7 : 14;
-    if (j == 4014 || j == 4022) j = j == 4014 ? 4008 : 4015;
-    if (j == 4048) j = 4047;
+    j = treeJob(j);
     const auto in = [](const auto& list, int id) { return std::find(std::begin(list), std::end(list), id) != std::end(list); };
     for (std::size_t i = 0; i < n; ++i)
         if (rows[i].job == j && (passive ? in(kPassive, rows[i].id) : in(kHits, rows[i].id)) &&

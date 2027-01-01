@@ -268,3 +268,32 @@ TEST_CASE(buildcalc_chances_as_the_server) {
     c.skills = {{u16{99}, 3}, {u16{107}, 10}};
     CHECK_EQ(calc::craftChance(*sword, c), 6680);
 }
+
+TEST_CASE(buildcalc_offers_by_class) {
+    calc::Build b;
+    b.job = 4008;  // Lord Knight
+    b.level = 99;
+    const calc::ItemRow* const pike = calc::item(1408);  // Pike [4]
+    const calc::ItemRow* const plate = calc::item(2317);  // Full Plate [1]
+    CHECK(pike && plate);
+    if (!pike || !plate) return;
+    CHECK(calc::offered(b, *calc::item(4035), *pike, calc::kHandR, 0));   // Hydra
+    CHECK(!calc::offered(b, *calc::item(4394), *pike, calc::kHandR, 0));  // Solace: priests only
+    CHECK(!calc::offered(b, *calc::item(4388), *pike, calc::kHandR, 0));  // Deathword: a mage's skills
+    CHECK(!calc::offered(b, *calc::item(4700), *plate, calc::kArmor, 0));  // the stone STR+1: not into the card's slot
+    CHECK(calc::offered(b, *calc::item(4700), *plate, calc::kArmor, 1));
+    CHECK(!calc::offered(b, *calc::item(4105), *plate, calc::kArmor, 1));  // Marc: not into the stone's place
+    CHECK(calc::recipes(calc::CraftKind::Forge, 4008).empty());
+    CHECK(calc::recipes(calc::CraftKind::Brew, 4008).empty());
+    CHECK(!calc::recipes(calc::CraftKind::Cook, 4008).empty());
+    CHECK(!calc::recipes(calc::CraftKind::Forge, 4011).empty());
+    CHECK(!calc::recipes(calc::CraftKind::Brew, 4019).empty());
+    b.worn[calc::kHandR].id = 1408;
+    b.worn[calc::kShoes].id = 2405;
+    b.worn[calc::kShoes].cards[3] = 8000;
+    b.job = 4010;  // High Wizard
+    calc::dropForeign(b);
+    CHECK_EQ(static_cast<int>(b.worn[calc::kHandR].id), 0);
+    b.job = 4008;
+    CHECK(calc::hasSkill(4014, 57) == calc::hasSkill(4008, 57));
+}

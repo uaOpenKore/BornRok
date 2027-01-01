@@ -11,11 +11,11 @@ struct ItemRow {
     std::uint8_t type;  // 4 weapon, 5 armor, 6 card or enchant stone, 10 ammo
     std::uint16_t atk, def, weight;
     std::uint8_t slots, elv, wlv, refineable;
-    std::uint32_t jobs;  // item_db's job mask
+    std::uint32_t jobs;  // item_db's job mask; of a card: the classes it gives anything to
     std::uint8_t upper;  // 1 normal, 2 reborn, 4 baby
     std::uint8_t sex;    // 0 female, 1 male, 2 both
     std::uint16_t loc;   // EQP_*: where it is worn (a card: what it goes into, 0 = an enchant stone)
-    std::uint16_t view;  // weapon type W_*, ammo type A_*
+    std::uint16_t view;  // weapon type W_*, ammo type A_*; of a card 1 = an enchant stone
     std::uint8_t range;
     const char* script;  // the bonus script, the names of constants and skills already numbers
 };

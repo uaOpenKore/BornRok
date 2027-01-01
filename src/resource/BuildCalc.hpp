@@ -111,6 +111,11 @@ bool fits(const Build& b, const ItemRow& it, int place);      // that thing can 
 int placeFor(const ItemRow& it, int place);                   // where it is kept: a hat of two places in the higher one
 bool taken(const Build& b, int place, int* by = nullptr);     // a thing kept elsewhere covers this place too
 bool cardFits(const ItemRow& card, const ItemRow& into, int place);
+bool isStone(const ItemRow& card);                            // an enchant stone, not a card
+// to choose from for that slot: cards for the item's own slots, stones for the others, nothing that is useless to the class
+bool offered(const Build& b, const ItemRow& card, const ItemRow& into, int place, int slot);
+void dropForeign(Build& b);                                   // takes off what the class cannot wear or use (the class changed)
+bool hasSkill(int job, int id);                               // in the class's skill tree
 bool buffWorks(const Build& b, Buff k);                       // false: needs another weapon, or another buff ends it
 int weaponType(const Build& b);                               // W_* in the right hand
 int pointsUsed(const Build& b);

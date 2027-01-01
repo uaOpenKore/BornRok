@@ -23,6 +23,7 @@ RefineCost refineCost(const RefineWay& w, int from, int to);
 enum class CraftKind : u8 { Forge, Brew, Cook };
 struct Material { u32 item; int amount; };  // amount 0 = the guide book, not spent
 std::vector<const RecipeRow*> recipes(CraftKind kind);
+std::vector<const RecipeRow*> recipes(CraftKind kind, int job);  // the ones that class can make
 std::vector<Material> materials(const RecipeRow& r);
 std::vector<u16> craftSkills(const RecipeRow& r);  // the skills its chance depends on
 struct CraftWay {

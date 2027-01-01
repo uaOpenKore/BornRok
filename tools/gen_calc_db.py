@@ -77,7 +77,7 @@ def first_block(s):  # the text of the first {...}
             if d == 0: return s[st:i]
     return ""
 
-items = {}
+items, names = {}, {}
 for name in ("item_db.txt", "item_db2.txt"):
     for s in rows(name):
         f = s.split(",", 19)
@@ -88,10 +88,76 @@ for name in ("item_db.txt", "item_db2.txt"):
         if t not in (4, 5, 6, 10):
             continue
         sc = script(first_block(f[19]))
+        names[int(f[0])] = f[1] + " " + f[2]
         if t == 6 and not sc:
             continue
         items[int(f[0])] = (t, num(f[7]), num(f[8]), num(f[6]), num(f[10]), num(f[16]), num(f[15]),
                             1 if f[17].strip() in ("", "1") else 0, num(f[11]), num(f[12]), num(f[13]), num(f[14]), num(f[18]), num(f[9]), sc)
+
+# A card for one class only (S. 2027-01-01): its mask of classes, as an item's, from what its script gives to each of them.
+# The item's classes: bit 19 is the bard and the dancer, 21..23 taekwon, star gladiator, soul linker.
+CLASSES = [(j, j, b) for j, b in ((0, 0), (1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 1), (8, 4), (9, 2), (10, 5), (11, 3), (12, 6),
+           (14, 1), (15, 4), (16, 2), (17, 6), (18, 5), (19, 3), (20, 3))] + [(23, 23, 0), (4046, 4046, 4046), (4047, 4047, 4046), (4049, 4049, 4046), (24, 24, 24), (25, 25, 25)]
+BIT = {20: 19, 23: 0, 4046: 21, 4047: 22, 4049: 23}
+job_skills = {}
+for s in rows("skill_tree.txt"):
+    f = s.split(",")
+    job_skills.setdefault(num(f[0]), set()).add(num(f[1]))
+
+def gives(sc, job, base):  # does any statement do something for that class? Other conditions (refine, sets) count as met
+    at = 0
+    def cond():
+        nonlocal at
+        st = at = at + 1
+        d = 1
+        while d:
+            d += {"(": 1, ")": -1}.get(sc[at], 0)
+            at += 1
+        c = sc[st:at - 1]
+        if "BaseJob" not in c and "BaseClass" not in c:
+            return None  # either way
+        c = re.sub(r"Base(Job|Class)(==|!=)(\d+)", lambda m: str(((job if m[1] == "Job" else base) == int(m[3])) == (m[2] == "==")), c)
+        c = re.sub(r"[^|&()]+", lambda m: m[0] if m[0] in ("True", "False") else "True", c)
+        return bool(eval(c.replace("||", " or ").replace("&&", " and ")))
+    def stmt():
+        nonlocal at
+        while at < len(sc) and sc[at] in " ;": at += 1
+        if at >= len(sc): return False
+        if sc[at] == "{":
+            at += 1
+            r = False
+            while at < len(sc) and sc[at] != "}": r |= stmt(); at += at < len(sc) and sc[at] in "; "
+            at += 1
+            return r
+        if re.match(r"if ?\(", sc[at:]):
+            at = sc.index("(", at)
+            c = cond()
+            r = stmt() and c is not False
+            while at < len(sc) and sc[at] in " ;": at += 1
+            if re.match(r"else\b", sc[at:]):
+                at += 4
+                r |= stmt() and c is not True
+            return r
+        st, q = at, False
+        while at < len(sc) and (q or sc[at] not in ";}"):
+            q ^= sc[at] == '"'
+            at += 1
+        t = sc[st:at]
+        m = re.match(r"bonus\d (bSkillAtk|bCastrate|bAddSkillBlow|bSkillHeal),(\d+)", t, re.I)
+        if m: return int(m[2]) in job_skills.get(job, ())
+        return not t.startswith(("set ", "end", "specialeffect"))
+    r = False
+    while at < len(sc): r |= stmt(); at += at < len(sc) and sc[at] in ";} "
+    return r
+
+for i, it in items.items():
+    if it[0] == 6:
+        mask = 0
+        for job, _, base in CLASSES:
+            if gives(it[-1], job, base): mask |= 1 << BIT.get(job, job)
+        if mask == sum(1 << b for b in {BIT.get(c[0], c[0]) for c in CLASSES}): mask = 0xFFFFFFFF
+        # an enchant stone is a card for the server too; only its name tells
+        items[i] = it[:8] + (mask,) + it[9:12] + (0 if "card" in names[i].lower() else 1,) + it[13:]
 
 race2 = {}
 for s in rows("mob_race2_db.txt"):

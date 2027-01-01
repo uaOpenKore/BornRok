@@ -54,9 +54,9 @@ void LightGlowRenderer::destroy() {
 }
 
 void LightGlowRenderer::render(bgfx::ViewId view, const Vec3& right, const Vec3& up,
-                              const Glow* extras, u32 extraCount, const Vec3* eye) const {
+                              const Glow* extras, u32 extraCount, const Vec3* eye, bool mapsOwn) const {
     if (!ready_ || !bgfx::isValid(program_)) return;
-    const u32 nl = static_cast<u32>(lights_.size());
+    const u32 nl = mapsOwn ? static_cast<u32>(lights_.size()) : 0;
     const u32 n = nl + extraCount;  // + the optional extra glows (sun disc layers)
     if (n == 0) return;
     if (bgfx::getAvailTransientVertexBuffer(n * 4, layout_) < n * 4 ||
@@ -109,14 +109,14 @@ void LightGlowRenderer::render(bgfx::ViewId view, const Vec3& right, const Vec3&
 }
 
 void LightGlowRenderer::renderGround(bgfx::ViewId view, const std::vector<PointLight>& lamps, float strength,
-                                     const Vec3& eye, const std::function<float(float, float)>& heightAt) const {
+                                     const Vec3& eye, const std::function<float(float, float)>& heightAt, u32 most) const {
     if (!ready_ || !bgfx::isValid(program_) || lamps.empty() || strength <= 0.0f) return;
-    constexpr u32 kMost = 8, kSide = 20;  // the strongest lamps; squares a side
+    constexpr u32 kSide = 20;  // squares a side; `most` = the strongest lamps
     std::vector<const PointLight*> by;
     for (const PointLight& l : lamps) by.push_back(&l);
     const auto power = [](const PointLight* l) { return std::max({l->color.x, l->color.y, l->color.z}) * l->range; };
     std::sort(by.begin(), by.end(), [&](const PointLight* a, const PointLight* b) { return power(a) > power(b); });
-    if (by.size() > kMost) by.resize(kMost);
+    if (by.size() > most) by.resize(most);
     constexpr u32 kRow = kSide + 1, kVerts = kRow * kRow, kIndices = kSide * kSide * 6;
     for (const PointLight* l : by) {
         if (bgfx::getAvailTransientVertexBuffer(kVerts, layout_) < kVerts ||

@@ -1,10 +1,11 @@
 #include "microtest.hpp"
 #include "world/NightWindows.hpp"
+#include "world/TownLamps.hpp"
 
 using namespace uaro;
 
 TEST_CASE(nightwindows_known_by_name) {
-    CHECK(nightwin::count() == 747);
+    CHECK(nightwin::count() == 773);
     const std::string inn = "\xb1\xe2\xc5\xb8\xb8\xb6\xc0\xbb\\al-01.bmp";  // other towns\al-01.bmp: 100,66-149,196
     CHECK(nightwin::has(inn));
     CHECK(nightwin::has("\xb1\xe2\xc5\xb8\xb8\xb6\xc0\xbb/AL-01.BMP"));
@@ -30,4 +31,13 @@ TEST_CASE(nightwindows_picture) {
     CHECK(outside == 0);
     CHECK(at(97, 130, 1) > 20);  // its light beside it
     CHECK(at(10, 10, 1) == 0);
+}
+
+TEST_CASE(townlamps_known_by_model) {
+    const std::string lamp = "\xbf\xdc\xba\xce\xbc\xd2\xc7\xb0\\\xb0\xa1\xb7\xce\xb5\xee" "01.rsm";  // the three-armed one
+    CHECK(lampHeads(lamp).size() == 3);
+    CHECK(lampHeads("\xec\x99\xb8\xeb\xb6\x80\xec\x86\x8c\xed\x92\x88/\xea\xb0\x80\xeb\xa1\x9c\xeb\x93\xb1" "01.RSM").size() == 3);  // in UTF-8
+    for (const LampHead& h : lampHeads(lamp)) CHECK(h.y < -25.0f && h.r > 0.0f);
+    CHECK(lampHeads("house.rsm").empty());
+    CHECK(nightwin::has("\xc7\xc1\xb7\xd0\xc5\xd7\xb6\xf3\\pron-lamp1.bmp"));  // its glass burns like a window
 }

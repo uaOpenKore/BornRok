@@ -137,6 +137,7 @@ public:
                         const Vec3& playerPos, const std::vector<u8>* hiddenModels = nullptr, int drawMask = 15) const;
     // The windows lit at night (ModelRenderer): the pictures come and go with the night; drawn over its veil.
     bool hasWindows() const { return ready_ && models_.hasWindows(); }
+    const std::vector<ModelRenderer::TownLamp>& townLamps() const { return models_.townLamps(); }
     void pumpWindows(bool night) {
         if (ready_) models_.pumpWindows(night);
     }

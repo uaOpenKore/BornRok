@@ -231,7 +231,7 @@ add_library(uaro::world ALIAS client_world)
 # MapLoader pulls assets through the VFS (resource layer), so it is compiled only
 # when zlib/resource are available.
 if(TARGET uaro::resource)
-  target_sources(client_world PRIVATE world/MapLoader.cpp world/NightWindows.cpp world/EmbeddedNightWindows.cpp)
+  target_sources(client_world PRIVATE world/MapLoader.cpp world/NightWindows.cpp world/TownLamps.cpp world/EmbeddedNightWindows.cpp)
   target_link_libraries(client_world PUBLIC uaro::resource)
 endif()
 

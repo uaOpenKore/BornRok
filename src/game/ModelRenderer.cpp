@@ -37,6 +37,7 @@
 #include "world/FountainWater.hpp"
 #include "world/NightWindows.hpp"
 #include "world/ReliefCut.hpp"
+#include "world/TownLamps.hpp"
 #include "world/ModelMesh.hpp"
 
 namespace uaro {
@@ -962,6 +963,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     // Placements never move: compose each world matrix once here, plus a world-space bounding sphere for
     // the per-frame frustum test (the matrix used to be rebuilt for every placement every frame).
     placed_.clear();
+    townLamps_.clear();
     placed_.reserve(map.placements.size());
     {
         const f32 hw = map.gnd.width() * 0.5f, hh = map.gnd.height() * 0.5f;
@@ -993,6 +995,15 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             pl.radius = M.boundRadius * std::max({colLen(0), colLen(1), colLen(2)});
             pl.cull = M.cullable;
             placed_.push_back(pl);
+            if (const auto heads = lampHeads(static_cast<usize>(mi) < modelFile.size() ? modelFile[static_cast<usize>(mi)] : std::string()); !heads.empty()) {
+                TownLamp lamp;
+                for (const LampHead& h : heads) {
+                    const Vec4 g = pl.place * Vec4{h.x, h.y, h.z, 1.0f};
+                    lamp.glass.push_back({{g.x, g.y, g.z}, h.r * std::max({colLen(0), colLen(1), colLen(2)})});
+                    lamp.pos = lamp.pos + lamp.glass.back().first * (1.0f / static_cast<f32>(heads.size()));
+                }
+                townLamps_.push_back(std::move(lamp));
+            }
         }
     }
 
@@ -1644,6 +1655,7 @@ void ModelRenderer::destroy() {
     freeWindows();
     winNames_.clear();
     winTex_.clear();
+    townLamps_.clear();
     for (bgfx::ProgramHandle* p : {&winProg_, &winProgInst_}) {
         if (bgfx::isValid(*p)) release_program(*p);
         *p = BGFX_INVALID_HANDLE;

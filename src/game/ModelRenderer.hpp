@@ -133,6 +133,12 @@ public:
     void renderWindows(f32 lit) const;
     void pumpWindows(bool night);
     bool hasWindows() const { return !winNames_.empty(); }
+    // The street lamps among the map's models: where each glass is, and one light a lamp.
+    struct TownLamp {
+        Vec3 pos;  // the middle of its glasses, world
+        std::vector<std::pair<Vec3, f32>> glass;  // each one's middle and half size, world
+    };
+    const std::vector<TownLamp>& townLamps() const { return townLamps_; }
 
 private:
     struct PendingTex {
@@ -353,6 +359,7 @@ private:
     std::vector<std::string> winNames_;            // the map's textures with windows
     std::vector<bgfx::TextureHandle> winTex_;      // parallel; made as the night comes, a few a frame
     bool winNight_ = false;
+    std::vector<TownLamp> townLamps_;
     void windowDraw(const Batch& b, bgfx::VertexBufferHandle vbh, bgfx::IndexBufferHandle ibh, std::pair<u32, u32> run,
                     const Mat4* places, usize count, f32 fade, f32 sway, bool relief) const;
     void freeWindows();

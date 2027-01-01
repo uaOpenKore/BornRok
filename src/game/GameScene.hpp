@@ -286,7 +286,9 @@ private:
     void updateCutin(Application& app);
     void beginWindows(Application& app, const RenderFrame& rf);
     void beginLayers(Application& app, const RenderFrame& rf);
-    void renderNightWindows(const Mat4& vp);
+    void renderNightWindows(const Mat4& vp, const Vec3& eye, const Vec3& right, const Vec3& up);
+    float nightLit() const;
+    void gatherTownLamps(const Vec3& around);
     void renderNightVeil(Application& app, const RenderFrame& rf);
     void renderUnitMarkers(Application& app, const RenderFrame& rf);
     void renderCastBarsAndSpeech(Application& app, const RenderFrame& rf);
@@ -1236,6 +1238,8 @@ private:
     std::vector<MapGlow> mapGlows_;
     std::vector<PointLight> mapLights_;     // every lamp, torch and glow of the map, as they light the sprites
     EffectLights fxLights_;                 // the light of the effects drawn (S. 25.12)
+    std::vector<PointLight> townLights_;    // the street lamps near by, lit at night (gatherTownLamps)
+    std::vector<LightGlowRenderer::Glow> townGlows_;  // and the halos round their glass
     std::vector<PointLight> spriteLights_;  // those near the camera this frame, the flames trembling
     void gatherSpriteLights(const Vec3& around);
     std::unordered_map<u32, std::string> names_;       // gid -> name (from ZC_ACK_REQNAME)

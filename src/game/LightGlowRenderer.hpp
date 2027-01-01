@@ -40,11 +40,11 @@ public:
     // eye given: depth-tested, each halo brought kGlowPull of its size nearer the eye -- a hill or wall between
     // hides it, the ledge it stands by does not (S. 17.12: «источники света просвечиваются через горы»)
     void render(bgfx::ViewId view, const Vec3& right, const Vec3& up, const Glow* extras = nullptr,
-                u32 extraCount = 0, const Vec3* eye = nullptr) const;
+                u32 extraCount = 0, const Vec3* eye = nullptr, bool mapsOwn = true) const;
 
     // Lamps lighting the ground round them: a mesh laid on it that multiplies what is drawn there, 1 .. 1 + colour.
     void renderGround(bgfx::ViewId view, const std::vector<PointLight>& lamps, float strength, const Vec3& eye,
-                      const std::function<float(float, float)>& heightAt) const;
+                      const std::function<float(float, float)>& heightAt, u32 most = 8) const;
 
 private:
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;  // vs_glow + fs_glow

@@ -3,6 +3,7 @@
 night and in which of two warm tones (S. 2027-01-01). The marks were made by hand for uaRO Graphics (ragnarok-graphics, MIT,
 (c) 2026 kwebmn: core/town_windows.inc); there a texture is known by the hash of its texels, here by its name.
   tools/gen_night_windows.py <ragnarok-graphics/src/core/town_windows.inc> <uagfx-tools/town_windows>
+The glass of the street lamps is ours: tools/data/lamp_glass.txt.
 The second folder holds a/ and b/ with order.json (the textures' names) and keys.txt (their hashes), line by line.
 Packed with zlib: a count u16, then by name: length u8, name (CP949, lower case, '\\'), width, height u16, panes u8, and of each
 pane left, top, right, bottom u16, tone u8, brightest u8 and a bit a texel, row after row."""
@@ -32,6 +33,20 @@ for _ in range(struct.unpack_from("<I", raw, 0)[0]):
         for name in names[h, w, hh]:
             out[name] = struct.pack("<2HB", w, hh, panes) + raw[start:at]
 assert at == len(raw)
+size, lamps = None, {}
+for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "lamp_glass.txt"), encoding="utf-8"):
+    if line.startswith("  "):
+        *pane, bits = line.split()
+        lamps[name].append(struct.pack("<4H2B", *map(int, pane)) + bytes.fromhex(bits))
+    elif not line.startswith("#"):
+        w, hh, name = line.rstrip("\n").split(" ", 2)
+        name = name.encode("cp949")
+        size, lamps[name] = (int(w), int(hh)), []
+        lamps[name].append(struct.pack("<2H", *size))
+for name, (head, *panes) in lamps.items():
+    assert name not in out, name
+    out[name] = head + bytes([len(panes)]) + b"".join(panes)
+    panes_all += len(panes)
 blob = struct.pack("<H", len(out)) + b"".join(bytes([len(n)]) + n + out[n] for n in sorted(out))
 z = zlib.compress(blob, 9)
 dst = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "world", "EmbeddedNightWindows.cpp")

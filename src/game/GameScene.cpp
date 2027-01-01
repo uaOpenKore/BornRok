@@ -17595,7 +17595,45 @@ void GameScene::gatherSpriteLights(const Vec3& around) {
         const float k = 0.92f + 0.05f * std::sin(t * 9.1f) + 0.03f * std::sin(t * 23.7f);
         spriteLights_.back().color = l.color * k;
     }
+    gatherTownLamps(around);
+    spriteLights_.insert(spriteLights_.end(), townLights_.begin(), townLights_.end());
     spriteLights_.insert(spriteLights_.end(), fxLights_.lamps().begin(), fxLights_.lamps().end());
+}
+
+// How far the night has the towns' lamps and windows lit, 0..1.
+float GameScene::nightLit() const { return std::clamp((nightLevel_ - 0.4f) / 0.4f, 0.0f, 1.0f); }
+
+// The street lamps at night (S. 2027-01-01 «с такой же яркостью как и факелы в подземельях»): a torch's light, colour and
+// halo, this map's and its neighbours'; the towns' maps name no light for them.
+void GameScene::gatherTownLamps(const Vec3& around) {
+    townLights_.clear();
+    townGlows_.clear();
+    const float lit = nightLit();
+    if (lit <= 0.0f) return;
+    constexpr float kNear = 50.0f, kGlowFar = 200.0f;  // cells
+    const auto add = [&](const MapRenderer& r, const Mat4* xf) {
+        const auto at = [xf](const Vec3& p) {
+            if (!xf) return p;
+            const Vec4 v = *xf * Vec4{p.x, p.y, p.z, 1.0f};
+            return Vec3{v.x, v.y, v.z};
+        };
+        for (const auto& lamp : r.townLamps()) {
+            const Vec3 pos = at(lamp.pos);
+            const float d = std::hypot(pos.x - around.x, pos.z - around.z);
+            if (d > kGlowFar) continue;
+            for (const auto& [p, half] : lamp.glass)  // a torch's own halo in the dungeons' maps: 0.3 0.2 0.1, 2 cells
+                townGlows_.push_back({at(p), 0.3f * lit, 0.2f * lit, 0.1f * lit, 1.6f + half});
+            // a tall post's light reaches the ground too
+            const float reach = std::clamp(1.6f * (pos.y - renderer_.heightAt(pos.x, pos.z)), kTorchReach, 11.0f);
+            if (d < kNear + reach) townLights_.push_back({pos, Vec3{0.9f, 0.5f, 0.2f} * lit, reach, false, 0.0f});
+        }
+    };
+    if (renderer_.ready()) add(renderer_, nullptr);
+    for (const StandbyMap& sm : standby_)
+        if (sm.beside && sm.r && sm.r->ready()) {
+            const Mat4 xf = standbyXf(sm);
+            add(*sm.r, &xf);
+        }
 }
 
 void GameScene::spawnMapEffects(Application& app) {
@@ -21316,7 +21354,7 @@ void GameScene::renderWorld(Application& app, int W, int H, Mat4& vp, bool& have
             renderer_.renderWater(time_, refl);  // no sprite program: still draw the water
             drawPond();
         }
-        renderNightWindows(vp);
+        renderNightWindows(vp, eye, {view.at(0, 0), view.at(1, 0), view.at(2, 0)}, {view.at(0, 1), view.at(1, 1), view.at(2, 1)});
     }
 }
 
@@ -21335,7 +21373,7 @@ void GameScene::setSceneLook(Application& app, const Vec3& eye, const Vec3& targ
         const auto lum = [](const f32* c) { return 0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]; };
         const float day = std::clamp(lum(sun.ambient) + 0.5f * lum(sun.diffuse), 0.0f, 1.0f);  // weaker in full daylight
         gatherSpriteLights(target);
-        g_look.lamps = nearestLamps(spriteLights_, target, SceneLook::kLamps, 1.1f - 0.8f * day);
+        g_look.lamps = nearestLamps(spriteLights_, target, SceneLook::kLamps, 1.1f - 0.8f * day * (1.0f - nightLit()));  // at night as in a dungeon
     }
     if (!app.render().shadowReady() || !openMap()) return;
     const Vec3 toSun = shadowSun(radians(static_cast<float>(sun.longitude)), radians(static_cast<float>(sun.latitude)));
@@ -21524,6 +21562,9 @@ void GameScene::renderWorldSprites(Application& app, const WorldFrame& wf) {
             glow_.renderGround(pass.view, fxLights_.lamps(), 1.2f - 0.6f * day, eye,
                                [this](float x, float z) { return renderer_.heightAt(x, z); });
         }
+        if (!townLights_.empty())  // the street lamps' round on the ground at night
+            glow_.renderGround(pass.view, nearestLamps(townLights_, target, 24, 1.0f), 1.2f, eye,
+                               [this](float x, float z) { return renderer_.heightAt(x, z); }, 24);
         renderGroundFx(app, wf, pass);
         renderLinksAndMapFx(app, wf, pass);
         renderUnits(app, wf, pass);
@@ -24796,7 +24837,7 @@ constexpr float kNightPeak = 0.28f;  // deepest tint at full night (S.: brighter
 
 // The towns' windows lit at night (S. 2027-01-01, as in uaRO-HD). The veil goes over the world first, in the world's own
 // view, then the glass over the veil: so it stays bright. Where no window is about the veil stays the overlay's.
-void GameScene::renderNightWindows(const Mat4& vp) {
+void GameScene::renderNightWindows(const Mat4& vp, const Vec3& eye, const Vec3& right, const Vec3& up) {
     const bool night = g_nightWindows && nightLevel_ > 0.004f;
     bool any = night && renderer_.hasWindows();
     renderer_.pumpWindows(night);
@@ -24805,7 +24846,7 @@ void GameScene::renderNightWindows(const Mat4& vp) {
         sm.r->pumpWindows(night && sm.beside);
         any = any || (night && sm.beside && sm.r->hasWindows());
     }
-    if (!any || !bgfx::isValid(overlayProg_)) return;
+    if (nightLevel_ <= 0.004f || (!any && townGlows_.empty()) || !bgfx::isValid(overlayProg_)) return;
     struct V { f32 x, y, z; u32 abgr; };
     if (bgfx::getAvailTransientVertexBuffer(4, overlayLayout_) < 4 || bgfx::getAvailTransientIndexBuffer(6) < 6) return;
     bgfx::TransientVertexBuffer tvb;
@@ -24826,10 +24867,12 @@ void GameScene::renderNightWindows(const Mat4& vp) {
     bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ALPHA | BGFX_STATE_DEPTH_TEST_ALWAYS);
     bgfx::submit(0, overlayProg_);
     veilDrawn_ = true;
-    const float lit = std::clamp((nightLevel_ - 0.4f) / 0.4f, 0.0f, 1.0f);
+    const float lit = nightLit();
     renderer_.renderWindows(lit);
     for (const StandbyMap& sm : standby_)
         if (sm.beside && sm.r && sm.r->ready()) sm.r->renderWindows(lit);
+    if (!townGlows_.empty())  // the lamps' halos, over the veil like the glass
+        glow_.render(0, right, up, townGlows_.data(), static_cast<u32>(townGlows_.size()), &eye, false);
 }
 
 void GameScene::renderNightVeil(Application&, const RenderFrame& rf) {

@@ -100,6 +100,9 @@ if(ZLIB_FOUND)
     resource/EmbeddedItemLooks.cpp
     resource/EmbeddedMvpSpawns.cpp
     resource/EmbeddedReference.cpp
+    resource/EmbeddedCalc.cpp   # the build calculator (S. 2027-01-01)
+    resource/BuildCalc.cpp
+    resource/CraftCalc.cpp
     resource/EmbeddedSkillTree.cpp
     resource/EmbeddedWorldSheet.cpp
     resource/EmbeddedWorldAtlas.cpp
@@ -618,6 +621,7 @@ add_library(client_app STATIC
   game/GameSceneBProxy.cpp
   game/GameSceneBot.cpp
   game/GameSceneRoute.cpp
+  game/GameSceneCalc.cpp
   game/GameSceneStats.cpp
   bot/BotWindow.cpp
   bot/EmbeddedNames.cpp

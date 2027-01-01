@@ -39,6 +39,8 @@
 
 namespace uaro {
 
+namespace calc { struct Build; struct ItemRow; }
+
 struct InputState;
 
 // Glides an actor along a cell path (A* over the GAT), lerping each segment from
@@ -320,6 +322,14 @@ private:
     void renderCardAndCraft(Application& app, const RenderFrame& rf);
     void renderQuestWindow(Application& app, const RenderFrame& rf);
     void renderReferenceWindow(Application& app, const RenderFrame& rf);
+    void wantRefActor(Application& app, u32 cls);
+    static std::string latinKeys(const std::string& v);
+    // the build calculator (GameSceneCalc.cpp, S. 2027-01-01)
+    struct CalcUi;
+    std::shared_ptr<CalcUi> calc_;
+    void renderCalculator(Application& app, const RenderFrame& rf, float x0, float y0, float w0, float h0);
+    void calcMine(Application& app);
+    static void calcPut(calc::Build& b, int place, const calc::ItemRow& it);
     void renderFriendsWindow(Application& app, const RenderFrame& rf);
     void renderChatRooms(Application& app, const RenderFrame& rf);
     void renderGuildInvites(Application& app, const RenderFrame& rf);
@@ -1731,7 +1741,7 @@ private:
     std::vector<StatRow> statsRows_;
     void gatherStats(Application& app);  // GameSceneStats.cpp
     void drawStats(Application& app, const RenderFrame& rf);
-    int refTab_ = 0;               // 0 monsters, 1 items, 2 locations, 3 elements, 4 world map, 5 NPCs (refSel_ = its row in ref::npcs + 1)
+    int refTab_ = 0;               // 0 monsters, 1 items, 2 locations, 3 elements, 4 world map, 5 NPCs, 6 the build calculator (refSel_ = its row in ref::npcs + 1)
     std::string refMap_;           // selected location (tab 2)
     // the card's picture (S. 19.12): the selected monster's sprite, the locations' minimaps
     std::unique_ptr<CharacterActor> refMobActor_;

@@ -1,5 +1,6 @@
 #include "game/BasicInfoView.hpp"
 #include "game/GameScene.hpp"
+#include "game/RenderFrame.hpp"
 #include "core/ClientFacts.hpp"
 #ifndef UARO_VERSION_STR
 #define UARO_VERSION_STR "dev"
@@ -20778,17 +20779,6 @@ bool GameScene::occProbe(std::unordered_map<u32, bgfx::OcclusionQueryHandle>& qu
     return visible;
 }
 
-// What the parts of render() share: the 2D batch and fonts, the UI size, the world's camera.
-struct GameScene::RenderFrame {
-    SpriteBatch& sb;
-    Font& font;
-    InputState& uin;  // the mouse already in logical pixels
-    int uiW, uiH;     // the screen in logical pixels
-    const Mat4& vp;   // the world's camera; only with haveVp
-    bool haveVp;
-    const Vec4& markerClip;  // the player in clip space
-};
-
 // What the parts of renderWorld() share.
 struct GameScene::WorldFrame {
     const Mat4& view;
@@ -29866,6 +29856,17 @@ GameScene::WorldSheetBuild GameScene::buildWorldSheet(Vfs* vfs, std::string back
     return out;
 }
 
+// The monster or NPC the Reference shows a picture of.
+void GameScene::wantRefActor(Application& app, u32 cls) {
+    if (refMobActorId_ == cls) return;
+    refMobActorId_ = cls;
+    refMobActor_ = std::make_unique<CharacterActor>();
+    if (isHiddenNpc(cls) || cls <= 45) return;
+    const char* known = actorSpriteName(cls);
+    if (const std::string sn = known ? known : app.grfData().npcSpriteName(cls); !sn.empty())
+        refMobActor_->loadActorAsync(app.vfs(), sn, static_cast<int>(cls));
+}
+
 void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
     SpriteBatch& sb = rf.sb;
     Font& font = rf.font;
@@ -29926,9 +29927,9 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         winBlock(bx, by, bw, bh);
         float ty = by + kSkinTitleH + 6.0f;
         // tabs + search
-        const std::string kTabs[6] = {T("tab_mobs"), T("tab_items"), T("tab_maps"), T("tab_ele"), T("tab_world"), T("npcs")};
-        for (int place = 0; place < 6; ++place) {
-            static constexpr int kOrder[6] = {0, 1, 5, 2, 3, 4};  // the NPCs beside what they sell (S. 2027-01-01)
+        const std::string kTabs[7] = {T("tab_mobs"), T("tab_items"), T("tab_maps"), T("tab_ele"), T("tab_world"), T("npcs"), tr("calc.tab")};
+        for (int place = 0; place < 7; ++place) {
+            static constexpr int kOrder[7] = {0, 1, 5, 2, 3, 4, 6};  // the NPCs beside what they sell (S. 2027-01-01)
             const int t = kOrder[place];
             const float tx = bx + 8.0f + static_cast<float>(place) * 78.0f;
             const float tsc = std::min(0.95f, 66.0f / std::max(1.0f, font.width(kTabs[t], 1.0f)));  // a long translation fits
@@ -29938,7 +29939,11 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             }
             if (refTab_ == t) sb.draw(tx, ty + 23.0f, 74.0f, 2.0f, ui::rgba(0, 110, 70, 255));  // emerald (S. 18.12)
         }
-        const float sx0 = bx + 480.0f, sw0 = bw - 488.0f;
+        if (refTab_ == 6) {  // the build calculator has lists of its own
+            renderCalculator(app, rf, bx + 8.0f, ty + 32.0f, bw - 16.0f, by + bh - 8.0f - (ty + 32.0f));
+            return;
+        }
+        const float sx0 = bx + 558.0f, sw0 = bw - 566.0f;
         if (uin.mousePressed) refSearchFocused_ = uin.hit(sx0, ty, sw0, 24.0f);
         refSearch_.maxLen = 30;
         refSearch_.draw(sb, font, sx0, ty, sw0, 24.0f, refSearchFocused_, time_,
@@ -29949,31 +29954,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         if (refTab_ != 4) ui::panel(sb, listX, listTop, listW, listBot - listTop, ui::rgba(0, 0, 0, 40));
         // the filtered list
         // typed with a Cyrillic layout on («зщкштп»): search the same keys in Latin («poring»), like uaRO-HD
-        const std::string cyr = [&] {
-            static const std::pair<const char*, char> kKeys[] = {
-                {"й", 'q'}, {"ц", 'w'}, {"у", 'e'}, {"к", 'r'}, {"е", 't'}, {"н", 'y'}, {"г", 'u'}, {"ш", 'i'},
-                {"щ", 'o'}, {"з", 'p'}, {"х", '['}, {"ъ", ']'}, {"ї", ']'}, {"ф", 'a'}, {"ы", 's'}, {"і", 's'},
-                {"в", 'd'}, {"а", 'f'}, {"п", 'g'}, {"р", 'h'}, {"о", 'j'}, {"л", 'k'}, {"д", 'l'}, {"ж", ';'},
-                {"э", '\''}, {"є", '\''}, {"я", 'z'}, {"ч", 'x'}, {"с", 'c'}, {"м", 'v'}, {"и", 'b'}, {"т", 'n'},
-                {"ь", 'm'}, {"б", ','}, {"ю", '.'}, {"ё", '`'}, {"ґ", '`'},
-                {"Й", 'q'}, {"Ц", 'w'}, {"У", 'e'}, {"К", 'r'}, {"Е", 't'}, {"Н", 'y'}, {"Г", 'u'}, {"Ш", 'i'},
-                {"Щ", 'o'}, {"З", 'p'}, {"Х", '['}, {"Ъ", ']'}, {"Ї", ']'}, {"Ф", 'a'}, {"Ы", 's'}, {"І", 's'},
-                {"В", 'd'}, {"А", 'f'}, {"П", 'g'}, {"Р", 'h'}, {"О", 'j'}, {"Л", 'k'}, {"Д", 'l'}, {"Ж", ';'},
-                {"Э", '\''}, {"Є", '\''}, {"Я", 'z'}, {"Ч", 'x'}, {"С", 'c'}, {"М", 'v'}, {"И", 'b'}, {"Т", 'n'},
-                {"Ь", 'm'}, {"Б", ','}, {"Ю", '.'}, {"Ё", '`'}, {"Ґ", '`'}};
-            const std::string& v = refSearch_.value;
-            std::string out;
-            bool any = false;
-            for (std::size_t i = 0; i < v.size();) {
-                bool hit = false;
-                for (const auto& k : kKeys) {
-                    const std::size_t n = std::strlen(k.first);
-                    if (v.compare(i, n, k.first) == 0) { out += k.second; i += n; hit = any = true; break; }
-                }
-                if (!hit) out += v[i++];
-            }
-            return any ? out : std::string();
-        }();
+        const std::string cyr = latinKeys(refSearch_.value);
         const std::string q = lowerA(cyr.empty() ? refSearch_.value : cyr);
         if (!cyr.empty()) font.draw(sb, bx + 120.0f, by + 5.0f, 0.85f, ui::rgba(0, 110, 70, 255), T("cyr") + " \"" + q + "\"");
         const u32 qid = static_cast<u32>(std::strtoul(refSearch_.value.c_str(), nullptr, 10));
@@ -30109,15 +30090,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                                    /*magenta=*/true);
         };
         float npcPicH = 0.0f;  // an NPC: the minimap with its place, its sprite under it
-        auto wantActor = [&](u32 cls) {
-            if (refMobActorId_ == cls) return;
-            refMobActorId_ = cls;
-            refMobActor_ = std::make_unique<CharacterActor>();
-            if (isHiddenNpc(cls) || cls <= 45) return;
-            const char* known = actorSpriteName(cls);
-            if (const std::string sn = known ? known : app.grfData().npcSpriteName(cls); !sn.empty())
-                refMobActor_->loadActorAsync(app.vfs(), sn, static_cast<int>(cls));
-        };
+        auto wantActor = [&](u32 cls) { wantRefActor(app, cls); };
         if (npc) {
             static std::size_t nSize = 0;
             static const ref::MapSize* kSizes = ref::mapSizes(nSize);

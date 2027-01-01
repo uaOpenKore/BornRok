@@ -181,7 +181,10 @@ TEST_CASE(cloth_vine_is_held_above_and_stays_in_its_sheet) {
 TEST_CASE(cloth_leaves_of_what_is_no_plant) {
     CHECK(isPlantModel("\xec\x9c\xa0\xeb\x85\xb8_\xeb\x8d\xa4\xeb\xb8\x94" "1.rsm") && leafRule("\xec\x9c\xa0\xeb\x85\xb8_\xeb\x8d\xa4\xeb\xb8\x94" "1.rsm").soft == 0.0f);  // a bush, misspelt
     CHECK(isPlantModel("\xb9\xfa\xc5\xeb.rsm") && leafRule("\xb9\xfa\xc5\xeb.rsm").soft > 0.0f);  // a beehive with leaves
-    CHECK(isSwingingModel("x\\\xb9\xfa\xc5\xeb.rsm") && !isSwingingModel("x\\\xb4\xd9\xb8\xae.rsm"));  // it swings, a bridge does not
+    CHECK(isSwingingModel("x\\\xb9\xfa\xc5\xeb.rsm", {}) && isSwingingModel("x\\\xb9\xa6\xb8\xa3\xb4\xd2\xb4\xd9\xb8\xae" "02.rsm", {}));  // it and a rope bridge swing
+    CHECK(!isSwingingModel("x\\\xb3\xaa\xb9\xab" "01.rsm", {}) && !isSwingingModel("x\\flag.rsm", {}));  // a tree and a flag are the wind's
+    const std::string sign = "x\\\xb0\xa3\xc6\xc7_\xb5\xb5\xb1\xb8\xc1\xa1.rsm";  // Comodo's, a wind's too; another town's is not
+    CHECK(!isSwingingModel(sign, {"be_tosign.bmp"}) && isSwingingModel(sign, {"other.bmp"}));
     const LeafRule pot = leafRule("\xec\x9c\xa0\xeb\x85\xb8_\xed\x99\x94\xeb\xb6\x84.rsm"), face = leafRule("\xec\x9b\x80\xeb\xb0\x9c\xeb\x9d\xbc-\xeb\x8d\x98\xec\xa0\x84\xec\x9e\x85\xea\xb5\xac.rsm");
     CHECK(pot.soft > 0.0f && isPlantModel("\xec\x9c\xa0\xeb\x85\xb8_\xed\x99\x94\xeb\xb6\x84.rsm") && face.hang > 0.0f);
     std::vector<ClothVertex> v;

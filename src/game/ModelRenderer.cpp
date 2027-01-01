@@ -740,18 +740,17 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             const auto p = byName.find(nodes[static_cast<usize>(i)].parentName);
             return p != byName.end() && p->second != i ? p->second : -1;
         };
-        const bool swings = mi < modelFile.size() && isSwingingModel(modelFile[mi]);
+        const bool swings = mi < modelFile.size() && isSwingingModel(modelFile[mi], rsm.textures());
+        f32 swingReach = 0.0f;   // how far a swinging part goes from its rest
+        bool anySpin = false;
         std::vector<Vec3> carried;  // where the carried parts are at rest: the model's centre counts them
 
         for (const ModelNodeMesh& nm : mesh.nodes) {
             const RsmNode& n = nodes[nm.nodeIndex];
             // Only a node whose rotation keyframes sweep a MEANINGFUL angle is a real spin (airship
-            // propeller). A tiny-amplitude SWAY (rope bridges, hanging signs — rotKeys oscillate ~1deg)
-            // must NOT go through the animated path: that path bakes into `pending`, so a single-node
-            // sway model's static `verts` stay EMPTY -> the bbox centre is 0 -> it never gets XZ-centred
-            // -> it renders offset by its geometry-vs-origin (~0.5*length + width). Bake the sway
-            // statically (its rotAngle/rotAxis already equals the rest orientation) so it centres +
-            // places correctly; it just won't wobble. (S. gef_fild13 bridge — char walked on air.)
+            // propeller). A slight SWAY (rope bridges, bells, chains) plays too (S. 01.01), but not where the
+            // wind has the part; it must be `carried`: a model of one swinging node has no static `verts`, its
+            // centre would be 0 and it would stand aside (S. gef_fild13 bridge — char walked on air).
             const auto bigSpin = [&rsm](const RsmNode& k) {
                 if (rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
                 const f32* q0 = k.rotKeys[0].q;
@@ -763,13 +762,23 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 return minDot < 0.924f;  // 2*acos(0.924) ~= 45deg total sweep -> genuine rotation
             };
             const auto turns = [&](const RsmNode& k) {
-                return bigSpin(k) || (swings && rsm.animLength() > 0 && k.rotKeys.size() >= 2);
+                if (bigSpin(k)) return true;
+                if (!swings || rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
+                const f32* q0 = k.rotKeys[0].q;
+                return std::any_of(k.rotKeys.begin(), k.rotKeys.end(), [q0](const RsmRotKey& r) {
+                    return std::fabs(q0[0] * r.q[0] + q0[1] * r.q[1] + q0[2] * r.q[2] + q0[3] * r.q[3]) < 0.99998f;  // 0.7 deg
+                });
             };
+            const bool windCloth = std::any_of(nm.batches.begin(), nm.batches.end(), [&rsm](const ModelBatch& b) {
+                return b.textureId >= 0 && static_cast<usize>(b.textureId) < rsm.textures().size() &&
+                       isCanvasTexture(rsm.textures()[static_cast<usize>(b.textureId)]);
+            });
             std::vector<int> line;  // from the root down to this node
             for (int i = static_cast<int>(nm.nodeIndex); i >= 0 && line.size() < nodes.size(); i = parentOf(i))
                 line.insert(line.begin(), i);
             usize first = 0;  // the first of them that spins
-            while (first < line.size() && !turns(nodes[static_cast<usize>(line[first])])) ++first;
+            const bool spun = std::any_of(line.begin(), line.end(), [&](int i) { return bigSpin(nodes[static_cast<usize>(i)]); });
+            while (first < line.size() && ((windCloth && !spun) || !turns(nodes[static_cast<usize>(line[first])]))) ++first;
             if (first == line.size()) {
                 // Per-node vertex matrix = world * T(offset) * mat3 (roBrowser order); offset applied
                 // BEFORE mat3 and only for multi-node models (#105 Amatsu guild building fix).
@@ -798,8 +807,24 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 Mat4 own = mat3to4(n.mat3);
                 if (nodes.size() > 1) own = Mat4::translation({n.offset[0], n.offset[1], n.offset[2]}) * own;
                 bakeInto(nm, m * own, pa.v, pa.i, pa.r);
+                anySpin = anySpin || spun;
+                const Mat4 rest = worldOf(static_cast<int>(nm.nodeIndex)) * own;
+                if (!spun && !nm.vertices.empty()) {
+                    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+                    for (const ModelVertex& v : nm.vertices)
+                        lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)},
+                        hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+                    for (const AnimStep& s : pa.steps)
+                        for (const RsmRotKey& key : s.keys) {
+                            const Mat4 then = turnAt(pa.steps, pa.animLen, key.frame * 0.001) * (m * own);
+                            for (int c = 0; c < 8; ++c) {
+                                const Vec4 q{c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z, 1.0f};
+                                const Vec4 a = then * q, b = rest * q;
+                                swingReach = std::max(swingReach, std::hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+                            }
+                        }
+                }
                 if (!bigSpin(n)) {
-                    const Mat4 rest = worldOf(static_cast<int>(nm.nodeIndex)) * own;
                     for (const ModelVertex& v : nm.vertices) {
                         const Vec4 r = rest * Vec4{v.x, v.y, v.z, 1.0f};
                         carried.push_back({r.x, r.y, r.z});
@@ -896,11 +921,11 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         M.halfX = hx;
         M.halfZ = hz;
         // Bounding sphere of the static geometry for the frustum test, in the centred model space (Y spans
-        // [-2*hy, 0] after the base was moved to 0). Spinning parts (propellers) reach outside it, so a model
-        // that has them is never culled; neither is one with no static geometry.
+        // [-2*hy, 0] after the base was moved to 0), wider by what its parts swing. Spinning parts (propellers) reach
+        // outside it, so a model that has them is never culled; neither is one with nothing at rest.
         M.boundCenter = {0.0f, -hy, 0.0f};
-        M.boundRadius = std::sqrt(hx * hx + hy * hy + hz * hz);
-        M.cullable = !verts.empty() && pending.empty();
+        M.boundRadius = std::sqrt(hx * hx + hy * hy + hz * hz) + 1.1f * swingReach;
+        M.cullable = (!verts.empty() || !carried.empty()) && !anySpin;
         // a placeholder may be clear: only the texture itself, resident for another map, counts
         const auto residentSolid = [&](const std::string& name, bgfx::TextureHandle t) {
             return g_solid.count(name) != 0 &&
@@ -1783,6 +1808,8 @@ void ModelRenderer::destroy() {
     if (bgfx::isValid(shadowProgInst_)) release_program(shadowProgInst_);
     shadowProgInst_ = BGFX_INVALID_HANDLE;
     treeMats_.clear();
+    animScratch_.clear();
+    animUsed_.clear();
     instScratch_.clear();
     instUsed_.clear();
     instFar_.clear();
@@ -2014,18 +2041,17 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     glass_.clear();
     glassCam_ = camPos;
     if (instOn && instScratch_.size() != models_.size()) instScratch_.assign(models_.size(), {});
+    if (instOn && animScratch_.size() != models_.size()) animScratch_.assign(models_.size(), {}), animUsed_.clear();
     if (instOn && instFar_.size() != models_.size()) instFar_.assign(models_.size(), {});
     if (instOn && instThin_.size() != models_.size()) instThin_.assign(models_.size(), {});
     if (instOn && instCut_.size() != models_.size()) instCut_.assign(models_.size(), {});
-    // One placement's own draws: its batches (`body`) and its spinning parts.
-    const auto drawOne = [&](const Placed& P, const Mat4& place, f32 fadeVal, bool faded, bool noRelief, const Cut* cut,
-                             bool body) {
+    // One placement's own draws: its batches and its spinning parts.
+    const auto drawOne = [&](const Placed& P, const Mat4& place, f32 fadeVal, bool faded, bool noRelief, const Cut* cut) {
         const Model& M = models_[P.mi];
         const f32 fade[4] = {fadeVal, 0.0f, reliefX_, reliefZ_};
         const f32 fadeGlass[4] = {fadeVal, 1.0f, reliefX_, reliefZ_};  // y: the texture's alpha counts (glass)
         const u64 state = faded ? fadeState : opaqueState;
         for (const Batch& b : M.batches) {
-            if (!body) break;
             if (b.blend && !faded) {  // glass: after everything opaque (below)
                 const f32 dx = place.m[12] - camPos.x, dy = place.m[13] - camPos.y, dz = place.m[14] - camPos.z;
                 glass_.push_back({place, &b, M.vbh, M.ibh, 1.0f, dx * dx + dy * dy + dz * dz, !noRelief});
@@ -2080,6 +2106,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                 bgfx::setState(b.blend ? fadeState : state);
                 bindLook(M, &place, 1);
                 bgfx::submit(0, faded ? program_ : programFor(b, false));
+                windowDraw(b, an.vbh, an.ibh, {b.indexStart, b.indexCount}, &nodeMat, 1, fadeVal, lightDirV_[3], true);
             }
         }
     };
@@ -2155,7 +2182,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             seeThrough_.push_back({&P, place, fadeVal, noRelief, cut});
             continue;
         }
-        // An opaque one: kept for the model's instanced draws after the loop (its spinning parts drawn here)
+        // An opaque one: kept for the model's instanced draws after the loop, its spinning parts too
         if (instOn) {
             const f32 thickFar = kThickFar * g_nearDetail;
             const bool thin = M.thick && (rx * rx + rz * rz > thickFar * thickFar || g_gpuTest.without(GpuTest::InnerLeaves));
@@ -2163,10 +2190,16 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             auto& used = cut ? instCutUsed_ : noRelief ? instFarUsed_ : thin ? instThinUsed_ : instUsed_;
             if (sc[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
             sc[P.mi].push_back(place);
+            if (!M.animNodes.empty()) {
+                if (animScratch_[P.mi].empty()) animUsed_.push_back(static_cast<u32>(P.mi));
+                animScratch_[P.mi].push_back(place);
+            }
+            continue;
         }
-        drawOne(P, place, 1.0f, false, noRelief, cut, !instOn);
+        drawOne(P, place, 1.0f, false, noRelief, cut);
     }
     if (instOn) {
+        flushTurning(opaqueState, time);
         glassDefer_ = true;
         const Vec4 cam = offset ? *offset * Vec4{camPos.x, camPos.y, camPos.z, 1.0f} : Vec4{camPos.x, camPos.y, camPos.z, 1.0f};
         flushNearFirst(opaqueState, {cam.x, cam.y, cam.z});
@@ -2175,7 +2208,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
     // The ground after the houses that hide it (S. 26.12): its relief is the dearest pixel there is, and in a town or a
     // wood up to half of it was painted over.
     if (ground) ground();
-    for (const SeeThrough& f : seeThrough_) drawOne(*f.p, f.place, f.fade, true, f.noRelief, f.cut, true);
+    for (const SeeThrough& f : seeThrough_) drawOne(*f.p, f.place, f.fade, true, f.noRelief, f.cut);
     seeThrough_.clear();
     // The glass (S. 20.12, yuno_in03 museum cases): over everything opaque, farthest first, blended by the texture's
     // alpha, depth-tested but not written (what stands behind another pane still shows through it).
@@ -2270,14 +2303,22 @@ void ModelRenderer::renderShadow(const Mat4* offset, double time) const {
         }
         for (const AnimNode& an : M.animNodes) {  // the sails of a mill
             const Mat4 turned = turnAt(an.steps, an.animLength, time);
-            for (const Mat4& place : mats) {
-                const Mat4 at = place * turned;
-                for (const Batch& b : an.batches) {
-                    if (b.blend) continue;
-                    bgfx::setTransform(at.m);
+            animMats_.clear();
+            for (const Mat4& place : mats) animMats_.push_back(place * turned);
+            bgfx::InstanceDataBuffer turnedIdb{};
+            const bool together = n >= 2 && bgfx::isValid(shadowProgInst_) && bgfx::getAvailInstanceDataBuffer(n, sizeof(Mat4)) == n;
+            if (together) {
+                bgfx::allocInstanceDataBuffer(&turnedIdb, n, sizeof(Mat4));
+                std::memcpy(turnedIdb.data, animMats_.data(), static_cast<usize>(n) * sizeof(Mat4));
+            }
+            for (const Batch& b : an.batches) {
+                if (b.blend) continue;
+                for (u32 k = 0; k < (together ? 1u : n); ++k) {
+                    if (together) bgfx::setInstanceDataBuffer(&turnedIdb);
+                    else bgfx::setTransform(animMats_[k].m);
                     bgfx::setVertexBuffer(0, an.vbh);
                     bgfx::setIndexBuffer(an.ibh, b.indexStart, b.indexCount);
-                    submit(b, shadowProg_);
+                    submit(b, together ? shadowProgInst_ : shadowProg_);
                 }
             }
         }
@@ -2391,6 +2432,58 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
         mats.clear();
     }
     used.clear();
+}
+
+// The turning and swinging parts of this frame's opaque placements: a part has one pose for all of them, so each batch is
+// one draw (S. 01.01 «для всех включи»: Yggdrasil's 142 fruits are of 9 parts each).
+void ModelRenderer::flushTurning(u64 state, double time) const {
+    const f32 opaque[4] = {1.0f, 0.0f, reliefX_, reliefZ_};
+    for (const u32 mi : animUsed_) {
+        std::vector<Mat4>& places = animScratch_[mi];
+        const Model& M = models_[mi];
+        const u32 n = static_cast<u32>(places.size());
+        for (const AnimNode& an : M.animNodes) {
+            const Mat4 turned = turnAt(an.steps, an.animLength, time);
+            animMats_.clear();
+            for (const Mat4& p : places) animMats_.push_back(p * turned);
+            bgfx::InstanceDataBuffer idb{};
+            const bool inst = n >= 2 && bgfx::getAvailInstanceDataBuffer(n, sizeof(Mat4)) == n;
+            if (inst) {
+                bgfx::allocInstanceDataBuffer(&idb, n, sizeof(Mat4));
+                std::memcpy(idb.data, animMats_.data(), static_cast<usize>(n) * sizeof(Mat4));
+            }
+            for (const Batch& b : an.batches) {
+                if (b.blend) {  // see-through: with the glass, after the ground
+                    for (const Mat4& m : animMats_) {
+                        const f32 dx = m.m[12] - glassCam_.x, dy = m.m[13] - glassCam_.y, dz = m.m[14] - glassCam_.z;
+                        glass_.push_back({m, &b, an.vbh, an.ibh, 1.0f, dx * dx + dy * dy + dz * dz, true});
+                    }
+                    continue;
+                }
+                const bool hasNrm = bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+                const f32 np[4] = {hasNrm ? reliefReach() : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
+                for (u32 k = 0; k < (inst ? 1u : n); ++k) {
+                    if (inst) bgfx::setInstanceDataBuffer(&idb);
+                    else bgfx::setTransform(animMats_[k].m);
+                    bgfx::setVertexBuffer(0, an.vbh);
+                    bgfx::setIndexBuffer(an.ibh, b.indexStart, b.indexCount);
+                    bgfx::setTexture(0, sampler_, bgfx::isValid(b.tex) ? b.tex : white_);
+                    bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
+                    bgfx::setUniform(nrmParams_, np);
+                    bgfx::setUniform(lightDir_, lightDirV_);
+                    bgfx::setUniform(lightColor_, lightColorV_);
+                    bgfx::setUniform(ambient_, ambientV_);
+                    bgfx::setUniform(fade_, opaque);
+                    bgfx::setState(state);
+                    bindLook(M, &places[k], inst ? n : 1);
+                    bgfx::submit(0, programFor(b, inst));
+                    windowDraw(b, an.vbh, an.ibh, {b.indexStart, b.indexCount}, &animMats_[k], inst ? n : 1, 1.0f, lightDirV_[3], true);
+                }
+            }
+        }
+        places.clear();
+    }
+    animUsed_.clear();
 }
 
 int ModelRenderer::modelAt(const Vec3& pos) const {

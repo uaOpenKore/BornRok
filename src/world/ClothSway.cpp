@@ -585,16 +585,23 @@ constexpr SignRule kSigns[] = {
     {{"\xb0\xa3\xc6\xc7_\xc4\xab\xc7\xc1\xb6\xf3", "\xea\xb0\x84\xed\x8c\x90_\xec\xb9\xb4\xed\x94\x84\xeb\x9d\xbc"}, "be_kasign", 0.866f, false, false},  // 간판_카프라
     {{"\xb0\xa3\xc6\xc7_\xc8\xc7\xb6\xf3\xb4\xed\xbd\xba", "\xea\xb0\x84\xed\x8c\x90_\xed\x9b\x8c\xeb\x9d\xbc\xeb\x8c\x84\xec\x8a\xa4"}, "be_husign", 0.592f, false, false},  // 간판_훌라댄스
 };
+const SignRule* signRuleOf(const std::string& bare, const std::vector<std::string>& tex) {
+    const SignRule* rule = nullptr;
+    for (const SignRule& r : kSigns)
+        if ((bare == r.name[0] || bare == r.name[1]) &&
+            std::any_of(tex.begin(), tex.end(), [&r](const std::string& t) { return bareName(t) == r.tex; }))
+            rule = &r;
+    return rule;
+}
+bool isBalloonName(const std::string& bare) {  // 풍선
+    return bare.find("\xc7\xb3\xbc\xb1") != std::string::npos || bare.find("\xed\x92\x8d\xec\x84\xa0") != std::string::npos;
+}
 }  // namespace
 
 int swaySign(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
              const std::vector<std::string>& tex, const std::string& file, f32 down) {
     const std::string n = bareName(file);
-    const SignRule* rule = nullptr;
-    for (const SignRule& r : kSigns)
-        if ((n == r.name[0] || n == r.name[1]) &&
-            std::any_of(tex.begin(), tex.end(), [&r](const std::string& t) { return bareName(t) == r.tex; }))
-            rule = &r;
+    const SignRule* const rule = signRuleOf(n, tex);
     if (!rule || verts.empty()) return 0;
     f32 lo = 1e30f, hi = -1e30f;
     for (const ClothVertex& v : verts) lo = std::min(lo, -v.y * down), hi = std::max(hi, -v.y * down);
@@ -659,9 +666,11 @@ bool isSpinningModel(const std::string& file) {
     return false;
 }
 
-bool isSwingingModel(const std::string& file) {
+bool isSwingingModel(const std::string& file, const std::vector<std::string>& tex) {
     const std::string n = bareName(file);
-    return n == "\xb9\xfa\xc5\xeb" || n == "\xeb\xb2\x8c\xed\x86\xb5";  // 벌통
+    if (n == "\xb9\xfa\xc5\xeb" || n == "\xeb\xb2\x8c\xed\x86\xb5") return true;  // 벌통: the wind has its leaves, it swings itself
+    return !(isPlantModel(file) || isFlagModel(file) || isVineModel(file) || isHangingModel(file) || isSpinningModel(file) ||
+             isBalloonName(n) || signRuleOf(n, tex) || std::any_of(tex.begin(), tex.end(), isSailTexture));
 }
 
 void spinModel(std::vector<ClothVertex>& verts) {
@@ -670,7 +679,7 @@ void spinModel(std::vector<ClothVertex>& verts) {
 
 int swayBalloons(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::string& file, f32 down) {
     const std::string n = bareName(file);
-    if (n.find("\xc7\xb3\xbc\xb1") == std::string::npos && n.find("\xed\x92\x8d\xec\x84\xa0") == std::string::npos) return 0;  // 풍선
+    if (!isBalloonName(n)) return 0;
     const usize tris = idx.size() / 3;
     std::vector<usize> parent(tris);
     std::iota(parent.begin(), parent.end(), usize{0});

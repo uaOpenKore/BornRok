@@ -110,8 +110,9 @@ int swayBalloons(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, c
 // The crystals that hover over Rachel's pillars turn round and round (S. 27.12); the shader leaves the tilted ones, which
 // grow out of a rock, as they are.
 bool isSpinningModel(const std::string& file);
-// Its parts' own slight swing is played, not laid still as a rope bridge's is: the beehive on its stick (S. 01.01).
-bool isSwingingModel(const std::string& file);
+// Its parts' own slight swing by keys is played: bridges, chains, bells, pendulums, a beehive (S. 01.01 «для всех включи»).
+// Not where the wind moves it already: plants, flags, vines, lanterns, balloons, the signs of swaySign.
+bool isSwingingModel(const std::string& file, const std::vector<std::string>& tex);
 void spinModel(std::vector<ClothVertex>& verts);
 
 // Vines (S. 27.12 «лианы на деревьях не качаются»): every upright sheet is cut finer, held by its upper edge and swings to

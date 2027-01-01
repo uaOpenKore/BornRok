@@ -332,6 +332,10 @@ private:
     mutable std::vector<std::vector<Mat4>> treeMats_;  // renderShadow's
     void bindLook(const Model& M, const Mat4* places, u32 count) const;
     bgfx::ProgramHandle programFor(const Batch& b, bool inst) const;
+    mutable std::vector<std::vector<Mat4>> animScratch_;  // per model: those of them with turning or swinging parts
+    mutable std::vector<u32> animUsed_;
+    mutable std::vector<Mat4> animMats_;
+    void flushTurning(u64 state, double time) const;
     mutable std::vector<std::vector<Mat4>> instScratch_;  // per model: this frame's opaque placements
     mutable std::vector<u32> instUsed_;                   // the models with any (to clear them after)
     mutable std::vector<std::vector<Mat4>> instFar_;      // ... those past kNoReliefFar of the player (flat normal)

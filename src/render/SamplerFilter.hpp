@@ -48,6 +48,7 @@ inline bool g_surfaceGloss = false;
 // the soft background far off.
 inline bool g_sunShadows = false;
 inline bool g_wallLamps = false;
+inline bool g_nightWindows = false;  // the towns' windows lit at night (S. 2027-01-01)
 inline bool g_sunRim = false;
 inline bool g_farHaze = false;
 inline bool g_farBlur = false;

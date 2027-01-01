@@ -35,6 +35,7 @@
 #include "render/BgfxCompat.hpp"
 #include "render/TexCompress.hpp"
 #include "world/FountainWater.hpp"
+#include "world/NightWindows.hpp"
 #include "world/ReliefCut.hpp"
 #include "world/ModelMesh.hpp"
 
@@ -505,6 +506,10 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     shadowProg_ = acquire_program(app.assetDir(), "vs_model", "fs_shadow_model");
     if (bgfx::isValid(programInst_)) shadowProgInst_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_shadow_model");
     if (bgfx::isValid(programInst_)) programInstSolid_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_model_solid");
+    if (Application::kSceneLook) winProg_ = acquire_program(app.assetDir(), "vs_model", "fs_window");
+    if (bgfx::isValid(winProg_) && bgfx::isValid(programInst_)) winProgInst_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_window");
+    winSampler_ = bgfx::createUniform("s_win", bgfx::UniformType::Sampler);
+    winParams_ = bgfx::createUniform("u_window", bgfx::UniformType::Vec4);
     if (!bgfx::isValid(program_)) {
         log::warn("ModelRenderer: model shader unavailable; objects not drawn");
         return false;
@@ -864,6 +869,14 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             return g_solid.count(name) != 0 &&
                    std::any_of(sharedRefs_.begin(), sharedRefs_.end(), [&](bgfx::TextureHandle s) { return s.idx == t.idx; });
         };
+        const auto windowIndex = [&](const std::string& name) {  // the towns' windows that burn at night
+            if (!bgfx::isValid(winProg_) || !nightwin::has(name)) return -1;
+            const auto it = std::find(winNames_.begin(), winNames_.end(), name);
+            if (it != winNames_.end()) return static_cast<int>(it - winNames_.begin());
+            winNames_.push_back(name);
+            winTex_.push_back(BGFX_INVALID_HANDLE);
+            return static_cast<int>(winNames_.size()) - 1;
+        };
         auto buildBatches = [&](const std::vector<RawBatch>& rr, std::vector<Batch>& out) {
             for (const RawBatch& rb : rr) {
                 bgfx::TextureHandle t = rb.tex.empty() ? white_ : getTexture(rb.tex);
@@ -871,7 +884,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 // ternary operand (MSVC C2059), so assign it plainly then overwrite.
                 bgfx::TextureHandle n = BGFX_INVALID_HANDLE;  // relief map: buildNormals() fills it in
                 out.push_back({bgfx::isValid(t) ? t : white_, n, rb.start, rb.count, rb.tex,
-                               g_translucent.count(rb.tex) != 0, rb.leaf, residentSolid(rb.tex, t), rb.inner});
+                               g_translucent.count(rb.tex) != 0, rb.leaf, residentSolid(rb.tex, t), rb.inner, windowIndex(rb.tex)});
             }
         };
         if (!verts.empty() && !indices.empty()) {
@@ -1554,7 +1567,91 @@ void ModelRenderer::startUpgrade(Vfs& vfs, const MapData& map) {
     });
 }
 
+void ModelRenderer::freeWindows() {
+    for (bgfx::TextureHandle& t : winTex_) {
+        if (bgfx::isValid(t)) bgfx::destroy(t);
+        t = BGFX_INVALID_HANDLE;
+    }
+    windows_.clear();
+    windowMats_.clear();
+    winNight_ = false;
+}
+
+void ModelRenderer::pumpWindows(bool night) {
+    if (!night || winNames_.empty()) {
+        if (winNight_) freeWindows();
+        return;
+    }
+    if (!winNight_) log::info("night windows: {} texture(s) of this map have some", winNames_.size());
+    winNight_ = true;
+    int left = 2;  // a frame: each is 1-2 ms of work
+    for (usize i = 0; i < winTex_.size() && left > 0; ++i) {
+        if (bgfx::isValid(winTex_[i])) continue;
+        nightwin::Picture p;
+        if (!nightwin::picture(winNames_[i], p)) continue;
+        winTex_[i] = bgfx::createTexture2D(static_cast<u16>(p.width), static_cast<u16>(p.height), p.levels > 1, 1,
+                                           bgfx::TextureFormat::RGBA8, 0, bgfx::copy(p.rgba.data(), static_cast<u32>(p.rgba.size())));
+        --left;
+    }
+}
+
+void ModelRenderer::windowDraw(const Batch& b, bgfx::VertexBufferHandle vbh, bgfx::IndexBufferHandle ibh,
+                               std::pair<u32, u32> run, const Mat4* places, usize count, f32 fade, f32 sway, bool relief) const {
+    if (!winNight_ || b.win < 0 || b.blend || !bgfx::isValid(winTex_[static_cast<usize>(b.win)]) || !bgfx::isValid(b.tex)) return;
+    windows_.push_back({&b, vbh, ibh, run.first, run.second, windowMats_.size(), count, fade, sway, relief});
+    windowMats_.insert(windowMats_.end(), places, places + count);
+}
+
+void ModelRenderer::renderWindows(f32 lit) const {
+    const f32 params[4] = {lit, 0.0f, 0.0f, 0.0f};
+    if (ready_ && lit > 0.0f && bgfx::isValid(winProg_)) {
+        for (const WindowDraw& w : windows_) {
+            const Batch& b = *w.b;
+            const Mat4* const mats = &windowMats_[w.place];
+            const u32 n = static_cast<u32>(w.places);
+            if (n > 1) {  // instanced like the house itself: the other shader's depth is not the same to the bit
+                if (!bgfx::isValid(winProgInst_) || bgfx::getAvailInstanceDataBuffer(n, sizeof(Mat4)) != n) continue;
+                bgfx::InstanceDataBuffer idb{};
+                bgfx::allocInstanceDataBuffer(&idb, n, sizeof(Mat4));
+                std::memcpy(idb.data, mats, static_cast<usize>(n) * sizeof(Mat4));
+                bgfx::setInstanceDataBuffer(&idb);
+            } else {
+                bgfx::setTransform(mats->m);
+            }
+            const bool hasNrm = w.relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
+            const f32 np[4] = {hasNrm ? reliefReach() : 0.0f, g_normalsFactor, surfaceDepth(true), surfaceGloss(true)};
+            const f32 fade[4] = {w.fade, 0.0f, reliefX_, reliefZ_};
+            const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], w.sway};
+            bgfx::setVertexBuffer(0, w.vbh);
+            bgfx::setIndexBuffer(w.ibh, w.first, w.count);
+            bgfx::setTexture(0, sampler_, b.tex);
+            bgfx::setTexture(1, nrmSampler_, hasNrm ? b.nrm : flatNrm_);
+            bgfx::setTexture(3, winSampler_, winTex_[static_cast<usize>(b.win)]);
+            bgfx::setUniform(nrmParams_, np);
+            bgfx::setUniform(lightDir_, light);
+            bgfx::setUniform(fade_, fade);
+            bgfx::setUniform(winParams_, params);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL |
+                           BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA));
+            bgfx::submit(0, n > 1 ? winProgInst_ : winProg_);
+        }
+    }
+    windows_.clear();
+    windowMats_.clear();
+}
+
 void ModelRenderer::destroy() {
+    freeWindows();
+    winNames_.clear();
+    winTex_.clear();
+    for (bgfx::ProgramHandle* p : {&winProg_, &winProgInst_}) {
+        if (bgfx::isValid(*p)) release_program(*p);
+        *p = BGFX_INVALID_HANDLE;
+    }
+    for (bgfx::UniformHandle* u : {&winSampler_, &winParams_}) {
+        if (bgfx::isValid(*u)) bgfx::destroy(*u);
+        *u = BGFX_INVALID_HANDLE;
+    }
     freeCuts();
     cuts_.clear();
     cutHeights_.reset();
@@ -1773,6 +1870,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
                            const Vec3& playerPos, double time, float forceFade, const Mat4* offset,
                            const std::vector<u8>* hidden, const std::function<void()>& ground) const {
     (void)map;  // placements were composed at load (placed_)
+    windows_.clear();
+    windowMats_.clear();
     if (!ready_ || !bgfx::isValid(program_)) {
         if (ground) ground();
         return;
@@ -1882,6 +1981,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             bgfx::setState(b.blend ? fadeState : state);
             bindLook(M, &place, 1);
             bgfx::submit(0, faded ? program_ : programFor(b, false));
+            windowDraw(b, carved ? carved->vbh : M.vbh, carved ? carved->ibh : M.ibh, run, &place, 1, fadeVal, lightCut[3], !noRelief);
         }
 
         // Spinning sub-parts (e.g. airship propellers): each animated node draws with its own
@@ -2214,6 +2314,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
                     g_look.noLamps();
                 }
                 bgfx::submit(view, programFor(b, inst));
+                if (view == 0) windowDraw(b, c ? c->vbh : M.vbh, c ? c->ibh : M.ibh, run, &mats[k], inst ? n : 1, 1.0f, light[3], relief);
             }
         }
         mats.clear();

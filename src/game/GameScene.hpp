@@ -286,6 +286,7 @@ private:
     void updateCutin(Application& app);
     void beginWindows(Application& app, const RenderFrame& rf);
     void beginLayers(Application& app, const RenderFrame& rf);
+    void renderNightWindows(const Mat4& vp);
     void renderNightVeil(Application& app, const RenderFrame& rf);
     void renderUnitMarkers(Application& app, const RenderFrame& rf);
     void renderCastBarsAndSpeech(Application& app, const RenderFrame& rf);
@@ -1526,6 +1527,7 @@ private:
     u16 playerOpt1_ = 0, playerOpt2_ = 0;  // our own ailment state (opt1 body / opt2 health) for the status row
     bool night_ = false;           // server day/night state (SI_NIGHT via clif_status_load)
     float soulDark_ = 0.0f;        // Soul Link darkening, eased 0..1 (SI_SPIRIT 149 on us)
+    bool veilDrawn_ = false;       // this frame's night veil lies in the world already (renderNightWindows)
     float nightLevel_ = 0.0f;      // eased 0..1 dim level toward night_, for a smooth dusk/dawn
     i32 playerSpeed_ = 150;        // our walk speed, ms/cell (ZC_PAR_CHANGE SP_SPEED); mount/buffs
     net::CharStatus cstat_;        // bulk status (6 stats + derived) from ZC_STATUS (0x00bd)

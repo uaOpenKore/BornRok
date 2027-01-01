@@ -128,6 +128,12 @@ public:
     // The models into the sun's shadow map (g_look), after render(); `offset` = a neighbour map's place.
     void renderShadow(const Mat4* offset, double time) const;
 
+    // The towns' windows lit at night (S. 2027-01-01): over the night's veil, once everything of the world is drawn; what the
+    // last render() showed of the houses. `lit` 0..1, by day the pictures are let go (pumpWindows, once a frame).
+    void renderWindows(f32 lit) const;
+    void pumpWindows(bool night);
+    bool hasWindows() const { return !winNames_.empty(); }
+
 private:
     struct PendingTex {
         std::string name;
@@ -168,6 +174,7 @@ private:
         bool leaf = false;    // a plant's leaves: in the wind, never cut (the wood is)
         bool solid = false;   // no see-through texel: drawn without the discard (fs_model_solid)
         u32 inner = 0;        // how many of its last indices are the crown's inner leaves: drawn near the player only
+        int win = -1;         // its lit windows at night: an index of winNames_ / winTex_
     };
     // A node that carries rotation keyframes (rotKeys) — e.g. an airship propeller. Its geometry is
     // baked in the node's REST space (scale/offset/mat3 only, NOT the animated rotation) into its own
@@ -331,6 +338,26 @@ private:
         bool relief = true;
     };
     mutable std::vector<Glass> glass_;
+    // This frame's walls with windows that burn (renderWindows): the draws of render() again, transform for transform.
+    struct WindowDraw {
+        const Batch* b = nullptr;
+        bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;
+        bgfx::IndexBufferHandle ibh = BGFX_INVALID_HANDLE;
+        u32 first = 0, count = 0;      // indices
+        usize place = 0, places = 0;   // of windowMats_; more than one = drawn instanced
+        f32 fade = 1.0f, sway = 0.0f;  // sway = u_lightDir.w
+        bool relief = true;
+    };
+    mutable std::vector<WindowDraw> windows_;
+    mutable std::vector<Mat4> windowMats_;
+    std::vector<std::string> winNames_;            // the map's textures with windows
+    std::vector<bgfx::TextureHandle> winTex_;      // parallel; made as the night comes, a few a frame
+    bool winNight_ = false;
+    void windowDraw(const Batch& b, bgfx::VertexBufferHandle vbh, bgfx::IndexBufferHandle ibh, std::pair<u32, u32> run,
+                    const Mat4* places, usize count, f32 fade, f32 sway, bool relief) const;
+    void freeWindows();
+    bgfx::ProgramHandle winProg_ = BGFX_INVALID_HANDLE, winProgInst_ = BGFX_INVALID_HANDLE;
+    bgfx::UniformHandle winSampler_ = BGFX_INVALID_HANDLE, winParams_ = BGFX_INVALID_HANDLE;
     // This frame's fading placements: drawn after everything opaque and the ground.
     struct SeeThrough {
         const Placed* p = nullptr;

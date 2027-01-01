@@ -85,7 +85,7 @@ target_compile_definitions(client_core_tests PRIVATE UARO_VERSION_STR="${UARO_VE
 # both the resource library and zlib. Added only when resource/ was built.
 if(TARGET uaro::resource)
   target_sources(client_core_tests PRIVATE test_grf.cpp test_vfs.cpp test_assetregistry.cpp test_prepstats.cpp test_texdiskcache.cpp test_zip.cpp test_itemdb.cpp test_langtext.cpp test_contentroute.cpp
-                 test_bodypalremap.cpp test_worldsheet_place.cpp)
+                 test_bodypalremap.cpp test_worldsheet_place.cpp test_nightwindows.cpp)
   target_link_libraries(client_core_tests PRIVATE uaro::resource ZLIB::ZLIB)
 endif()
 

@@ -721,7 +721,11 @@ public:
                 rowLabel(font, sb, cx, wly, 1.1f, ui::color::kWinText, tr("set.wall_lamps"));
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, wly - 4.0f, 90.0f, 26.0f, g_wallLamps ? tr("set.on") : tr("set.off"), 1.2f))
                     app.setWallLamps(!g_wallLamps);
-                const float sry = wly + 34.0f;
+                const float nwy = wly + 34.0f;  // S. 2027-01-01
+                rowLabel(font, sb, cx, nwy, 1.1f, ui::color::kWinText, tr("set.night_windows"));
+                if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, nwy - 4.0f, 90.0f, 26.0f, g_nightWindows ? tr("set.on") : tr("set.off"), 1.2f))
+                    app.setNightWindows(!g_nightWindows);
+                const float sry = nwy + 34.0f;
                 rowLabel(font, sb, cx, sry, 1.1f, ui::color::kWinText, tr("set.sun_edge"));
                 if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 90.0f, sry - 4.0f, 90.0f, 26.0f, g_sunRim ? tr("set.on") : tr("set.off"), 1.2f))
                     app.setSunRim(!g_sunRim);
@@ -1368,7 +1372,7 @@ private:
                               "set.grass_flowers"})
             e.push_back({2, tr(k), enText(k)});
         if (Application::kSceneLook)
-            for (const char* k : {"set.auto_scale", "set.sun_shadows", "set.wall_lamps", "set.sun_edge", "set.far_haze", "set.far_blur"})
+            for (const char* k : {"set.auto_scale", "set.sun_shadows", "set.wall_lamps", "set.night_windows", "set.sun_edge", "set.far_haze", "set.far_blur"})
                 e.push_back({2, tr(k), enText(k)});
         e.push_back({2, "LOD"});
         for (const char* k : {"set.weather_fx", "set.fireflies", "set.smoke", "set.sparkle", "set.butterflies",

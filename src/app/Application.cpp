@@ -359,6 +359,7 @@ int Application::run(const AppConfig& cfg) {
     g_surfaceGloss = surfGloss_ < 0 ? surfAuto : surfGloss_ != 0;
     g_carvedWalls = carvedWalls_ < 0 ? surfAuto : carvedWalls_ != 0;  // on by default (S. 25.12)
     g_wallLamps = wallLamps_ < 0 ? surfAuto : wallLamps_ != 0;  // S. 30.12: on, the edge too
+    g_nightWindows = kSceneLook && (nightWindows_ < 0 ? surfAuto : nightWindows_ != 0);
     g_sunRim = sunRim_ < 0 ? surfAuto : sunRim_ != 0;
     g_farHaze = farHaze_ != 0;
     g_farBlur = farBlur_ != 0;
@@ -1223,14 +1224,15 @@ void Application::applyLowSpecPrefetchDefault() {
         if (carvedWalls_ < 0) g_carvedWalls = false;
         if (aniso_ < 0) g_anisotropic = false;
         if (wallLamps_ < 0) g_wallLamps = false;
+        if (nightWindows_ < 0) g_nightWindows = false;
         if (sunRim_ < 0) g_sunRim = false;
     }
     log::info("settings: surface depth {}, gloss {}, rocky cliffs {}, carved walls {}, anisotropic {}", g_surfaceDepth ? "on" : "off",
               g_surfaceGloss ? "on" : "off", g_rockyCliffs ? "on" : "off", g_carvedWalls ? "on" : "off",
               g_anisotropic ? "on" : "off");
-    log::info("settings: sun shadows {}, lamps on walls {}, sun edge {}, haze {}, blur far off {}",
-              sunShadows_ < 0 ? "auto" : sunShadows_ ? "on" : "off", g_wallLamps ? "on" : "off", g_sunRim ? "on" : "off",
-              g_farHaze ? "on" : "off", g_farBlur ? "on" : "off");
+    log::info("settings: sun shadows {}, lamps on walls {}, windows at night {}, sun edge {}, haze {}, blur far off {}",
+              sunShadows_ < 0 ? "auto" : sunShadows_ ? "on" : "off", g_wallLamps ? "on" : "off", g_nightWindows ? "on" : "off",
+              g_sunRim ? "on" : "off", g_farHaze ? "on" : "off", g_farBlur ? "on" : "off");
     if (!kWarpPrefetchPlatform || warpPrefetchUser_) return;
     // only ever turned off here: a player who switched it off before Settings marked his choice keeps it off
     const bool was = warpPrefetch_;
@@ -1353,6 +1355,7 @@ void Application::loadConfig() {
             else if (key == "autoscale") autoScale_ = v != 0.0f;
             else if (key == "sunshadows") sunShadows_ = v < 0.0f ? -1 : (v != 0.0f) ? 1 : 0;
             else if (key == "walllamps") wallLamps_ = (v != 0.0f) ? 1 : 0;
+            else if (key == "nightwindows") nightWindows_ = (v != 0.0f) ? 1 : 0;
             else if (key == "sunrim") sunRim_ = (v != 0.0f) ? 1 : 0;
             else if (key == "farhaze") farHaze_ = (v != 0.0f) ? 1 : 0;
             else if (key == "farblur") farBlur_ = (v != 0.0f) ? 1 : 0;
@@ -1721,6 +1724,7 @@ void Application::saveConfig() const {
     if (autoScale_ != kPcMacDefaults) out << "autoscale " << (autoScale_ ? 1 : 0) << "\n";
     if (sunShadows_ >= 0) out << "sunshadows " << sunShadows_ << "\n";
     if (wallLamps_ >= 0) out << "walllamps " << wallLamps_ << "\n";
+    if (nightWindows_ >= 0) out << "nightwindows " << nightWindows_ << "\n";
     if (sunRim_ >= 0) out << "sunrim " << sunRim_ << "\n";
     out << "farhaze " << farHaze_ << "\n" << "farblur " << farBlur_ << "\n";
     if (aniso_ >= 0) out << "anisotropic " << aniso_ << "\n";
@@ -2186,6 +2190,12 @@ void Application::setSunShadows(int mode) {
 void Application::setWallLamps(bool on) {
     wallLamps_ = on ? 1 : 0;
     g_wallLamps = on;
+    saveConfig();
+}
+
+void Application::setNightWindows(bool on) {
+    nightWindows_ = on ? 1 : 0;
+    g_nightWindows = on;
     saveConfig();
 }
 

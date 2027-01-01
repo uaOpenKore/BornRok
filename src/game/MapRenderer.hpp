@@ -135,6 +135,14 @@ public:
     // view transform is the current map's (render() set it this frame); camPos/playerPos in the current map's world.
     void renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time, const Vec3& camPos,
                         const Vec3& playerPos, const std::vector<u8>* hiddenModels = nullptr, int drawMask = 15) const;
+    // The windows lit at night (ModelRenderer): the pictures come and go with the night; drawn over its veil.
+    bool hasWindows() const { return ready_ && models_.hasWindows(); }
+    void pumpWindows(bool night) {
+        if (ready_) models_.pumpWindows(night);
+    }
+    void renderWindows(float lit) const {
+        if (ready_) models_.renderWindows(lit);
+    }
     // Its models for the seam test (world/NeighborGround), moved by `offset` (identity: the current map's own).
     int modelAt(const Vec3& pos) const { return ready_ ? models_.modelAt(pos) : -1; }
     float modelShown(int model) const { return models_.shownAt(model); }

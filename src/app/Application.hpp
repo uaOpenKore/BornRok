@@ -231,6 +231,7 @@ public:
     int sunShadows() const { return sunShadows_; }  // -1 auto / 0 / 1
     void setSunShadows(int mode);
     void setWallLamps(bool on);
+    void setNightWindows(bool on);
     void setSunRim(bool on);
     void setFarLook(bool haze, bool blur);
 #if defined(__ANDROID__)
@@ -551,6 +552,7 @@ private:
     int carvedWalls_ = -1;                       // Carved Walls: 0 / 1, -1 = auto (as surface depth)
     bool autoScale_ = kPcMacDefaults;
     int sunShadows_ = -1;                        // the sun's live shadows: 0 / 1, -1 = auto (on until the GPU is busy)
+    int nightWindows_ = -1;                      // the towns' windows lit at night: 0 / 1, -1 = auto (as the lamps)
     int wallLamps_ = -1, sunRim_ = -1;           // lamps on the houses, the figures' bright edge: 0 / 1, -1 = auto (as surface depth)
     int farHaze_ = 0, farBlur_ = 0;              // the haze and the soft background far off
     int aniso_ = -1;                             // Anisotropic Filtering: 0 / 1, -1 = auto (as surface depth)

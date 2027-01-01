@@ -231,7 +231,7 @@ add_library(uaro::world ALIAS client_world)
 # MapLoader pulls assets through the VFS (resource layer), so it is compiled only
 # when zlib/resource are available.
 if(TARGET uaro::resource)
-  target_sources(client_world PRIVATE world/MapLoader.cpp)
+  target_sources(client_world PRIVATE world/MapLoader.cpp world/NightWindows.cpp world/EmbeddedNightWindows.cpp)
   target_link_libraries(client_world PUBLIC uaro::resource)
 endif()
 
@@ -899,6 +899,7 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_model_solid.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/vs_model_inst.sc
       ${UARO_CLIENT_ROOT}/assets/shaders/fs_shadow_model.sc
+      ${UARO_CLIENT_ROOT}/assets/shaders/fs_window.sc
     VARYING ${UARO_CLIENT_ROOT}/assets/shaders/varying_model.def.sc
   )
   # Billboard sprite shaders (vs_model + a depth bias; fs_model + a fade alpha so a
@@ -975,7 +976,7 @@ if(CLIENT_BUILD_SHADERS AND (NOT ANDROID OR CLIENT_HOST_SHADERC))
     fs_spritelit vs_overlay fs_overlay vs_glow fs_glow vs_water fs_water
     vs_fullscreen fs_tonemap fs_fsr_easu fs_fsr_rcas fs_grade fs_godray fs_vollight
     fs_bloom_bright fs_bloom_blur fs_bloom_combine fs_ao
-    fs_far fs_shadow fs_shadow_model fs_grass)
+    fs_far fs_shadow fs_shadow_model fs_window fs_grass)
 endif()
 
 # ---------------------------------------------------------------------------

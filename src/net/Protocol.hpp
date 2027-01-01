@@ -155,6 +155,8 @@ enum : u16 {
     PKT_ZC_PRODUCE_EFFECT     = 0x018f,  // M->C  produce/forge result: flag(W)@2 nameid(W)@4, 6B
     PKT_ZC_REPAIR_EFFECT      = 0x01fe,  // M->C  repair result: nameid(W)@2 flag(B)@4, 5B
     PKT_ZC_HOM_FOOD           = 0x022f,  // M->C  homun feed result: fail(B)@2 foodid(W)@3, 5B
+    PKT_ZC_SKILLMSG           = 0x0215,  // M->C  which bonus a party member's Gospel gave you: type(L)@2, 6B
+    PKT_ZC_CONGRATULATION     = 0x01ea,  // M->C  a wedding: confetti over the unit: gid(L)@2, 6B
     PKT_ZC_MVP_EXP            = 0x010b,  // M->C  MVP exp reward: exp(L)@2, 6B
     PKT_ZC_ACK_REQNAME_BYGID  = 0x0194,  // M->C  name-by-charid: char_id(L)@2 name.24@6, 30B
     PKT_ZC_HOM_SKILLUP        = 0x0239,  // M->C  homun skill up: skillnum(W)@2 lv(W)@4 sp(W)@6 range(W)@8 up(B)@10, 11B

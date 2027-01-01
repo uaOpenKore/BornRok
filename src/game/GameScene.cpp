@@ -9711,6 +9711,38 @@ void GameScene::pumpStream(Application& app) {
                 }
                 break;
             }
+            case net::PKT_ZC_SKILLMSG: {  // 0x215 (clif_gospel_info): what the Gospel gave you, in the client's own words
+                if (rx.size() >= 6) {
+                    static constexpr struct { u32 type; u16 line; const char* text; } kGospel[] = {
+                        {0x15, 889, "All abnormal status effects have been removed."},
+                        {0x16, 890, "You will be immune to abnormal status effects for the next minute."},
+                        {0x17, 891, "Your Max HP will stay increased for the next minute."},
+                        {0x18, 892, "Your Max SP will stay increased for the next minute."},
+                        {0x19, 893, "All of your Stats will stay increased for the next minute."},
+                        {0x1c, 894, "Your weapon will remain blessed with Holy power for the next minute."},
+                        {0x1d, 895, "Your armor will remain blessed with Holy power for the next minute."},
+                        {0x1e, 896, "Your Defense will stay increased for the next 10 seconds."},
+                        {0x1f, 897, "Your Attack strength will be increased for the next minute."},
+                        {0x20, 898, "Your Accuracy and Flee Rate will be increased for the next minute."}};
+                    const u32 type = net::pktU32(rx.data(), 2);
+                    for (const auto& g : kGospel) {
+                        if (g.type != type) continue;
+                        std::string text = g.line < msgTable_.size() && !msgTable_[g.line].empty() ? msgTable_[g.line] : g.text;
+                        if (type == 0x1e)  // the Defense too lasts a minute on our server
+                            if (const auto ten = text.find("10"); ten != std::string::npos) text.replace(ten, 2, "60");
+                        pushChatToast(text, ui::color::kOk);
+                    }
+                }
+                break;
+            }
+            case net::PKT_ZC_CONGRATULATION: {  // 0x1ea (clif_wedding_effect): confetti over the newly-weds
+                if (rx.size() >= 6) {
+                    const u32 gid = net::pktU32(rx.data(), 2);
+                    if (gid == app.session().accountId) playClientEffect(app, 347, gid, playerPos_);
+                    else if (auto it = actors_.find(gid); it != actors_.end()) playClientEffect(app, 347, gid, it->second.pos);
+                }
+                break;
+            }
             case net::PKT_ZC_MVP_EXP: {  // 0x10b: MVP experience reward
                 if (rx.size() >= 6)
                     pushChatToast("MVP! You gained " + std::to_string(net::pktU32(rx.data(), 2)) +
@@ -20764,6 +20796,7 @@ void GameScene::render(Application& app) {
     Mat4 vp;
     bool haveVp = false;
     Vec4 markerClip{0, 0, 0, -1};
+    veilDrawn_ = false;
     renderWorld(app, W, H, vp, haveVp, markerClip);
 
     // 2D overlay on the dedicated UI view (RenderDevice::kUiView = 250), which sits ABOVE the
@@ -21283,6 +21316,7 @@ void GameScene::renderWorld(Application& app, int W, int H, Mat4& vp, bool& have
             renderer_.renderWater(time_, refl);  // no sprite program: still draw the water
             drawPond();
         }
+        renderNightWindows(vp);
     }
 }
 
@@ -24756,6 +24790,48 @@ void GameScene::beginLayers(Application&, const RenderFrame& rf) {
     }
 }
 
+namespace {
+constexpr float kNightPeak = 0.28f;  // deepest tint at full night (S.: brighter, ~20% not 30%)
+}
+
+// The towns' windows lit at night (S. 2027-01-01, as in uaRO-HD). The veil goes over the world first, in the world's own
+// view, then the glass over the veil: so it stays bright. Where no window is about the veil stays the overlay's.
+void GameScene::renderNightWindows(const Mat4& vp) {
+    const bool night = g_nightWindows && nightLevel_ > 0.004f;
+    bool any = night && renderer_.hasWindows();
+    renderer_.pumpWindows(night);
+    for (const StandbyMap& sm : standby_) {
+        if (!sm.r || !sm.r->ready()) continue;
+        sm.r->pumpWindows(night && sm.beside);
+        any = any || (night && sm.beside && sm.r->hasWindows());
+    }
+    if (!any || !bgfx::isValid(overlayProg_)) return;
+    struct V { f32 x, y, z; u32 abgr; };
+    if (bgfx::getAvailTransientVertexBuffer(4, overlayLayout_) < 4 || bgfx::getAvailTransientIndexBuffer(6) < 6) return;
+    bgfx::TransientVertexBuffer tvb;
+    bgfx::TransientIndexBuffer tib;
+    bgfx::allocTransientVertexBuffer(&tvb, 4, overlayLayout_);
+    bgfx::allocTransientIndexBuffer(&tib, 6);
+    const Mat4 inv = vp.inverse();
+    const u32 tint = ui::rgba(20, 45, 115, static_cast<u8>(nightLevel_ * kNightPeak * 255.0f));
+    V* const v = reinterpret_cast<V*>(tvb.data);
+    for (int i = 0; i < 4; ++i) {  // the screen's corners, a little past them, back in the world
+        const Vec4 c = inv * Vec4{(i & 1) ? 1.02f : -1.02f, (i & 2) ? 1.02f : -1.02f, 0.5f, 1.0f};
+        v[i] = {c.x / c.w, c.y / c.w, c.z / c.w, tint};
+    }
+    static constexpr u16 kQuad[6] = {0, 1, 2, 2, 1, 3};
+    std::memcpy(tib.data, kQuad, sizeof kQuad);
+    bgfx::setVertexBuffer(0, &tvb);
+    bgfx::setIndexBuffer(&tib);
+    bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ALPHA | BGFX_STATE_DEPTH_TEST_ALWAYS);
+    bgfx::submit(0, overlayProg_);
+    veilDrawn_ = true;
+    const float lit = std::clamp((nightLevel_ - 0.4f) / 0.4f, 0.0f, 1.0f);
+    renderer_.renderWindows(lit);
+    for (const StandbyMap& sm : standby_)
+        if (sm.beside && sm.r && sm.r->ready()) sm.r->renderWindows(lit);
+}
+
 void GameScene::renderNightVeil(Application&, const RenderFrame& rf) {
     SpriteBatch& sb = rf.sb;
     const int uiW = rf.uiW;
@@ -24767,8 +24843,7 @@ void GameScene::renderNightVeil(Application&, const RenderFrame& rf) {
     // little with a 2D blue veil drawn FIRST in this overlay batch (under every HUD element,
     // so names/bars/windows stay readable) — overall lighting, just a touch dimmer at night,
     // no world-shader change. Kept subtle per "немного тусклее"; kNightPeak is tunable.
-    if (nightLevel_ > 0.004f) {
-        constexpr float kNightPeak = 0.28f;  // deepest tint at full night (S.: brighter, ~20% not 30%)
+    if (nightLevel_ > 0.004f && !veilDrawn_) {
         const u8 a = static_cast<u8>(nightLevel_ * kNightPeak * 255.0f);
         // A clearer blue (more saturated than the old grey-blue) so night reads bluish, not just dim.
         sb.draw(0.0f, 0.0f, static_cast<float>(uiW), static_cast<float>(uiH), ui::rgba(20, 45, 115, a));

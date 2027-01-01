@@ -64,6 +64,7 @@ LeafRule leafRule(const std::string& file) {
         {{"\xc0\xcf\xba\xbb_\xba\xd0\xc0\xe7", "\xec\x9d\xbc\xeb\xb3\xb8_\xeb\xb6\x84\xec\x9e\xac"}, {0.03f, 0.2f, 0.0f}},  // 일본_분재, a bonsai
         {{"\xc8\xd6\xb0\xd6_\xba\xd0\xbc\xf6" "01", "\xed\x9c\x98\xea\xb2\x94_\xeb\xb6\x84\xec\x88\x98" "01"}, {0.03f, 0.65f, 0.0f}},  // 휘겔_분수01, the flowers on Hugel's fountain
         {{"\xc0\xe5\xbd\xc4\xb2\xc9", "\xec\x9e\xa5\xec\x8b\x9d\xea\xbd\x83"}, {0.10f, 0.0f, 0.6f}},  // 장식꽃, a great flower set on another's leaves
+        {{"\xb9\xfa\xc5\xeb", "\xeb\xb2\x8c\xed\x86\xb5"}, {0.05f, 0.0f, 0.0f}},  // 벌통, a beehive on a stick with leaves (S. 01.01)
     };
     for (const Own& o : kOwn)
         for (const char* w : o.name)

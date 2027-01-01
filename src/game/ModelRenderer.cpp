@@ -740,6 +740,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             const auto p = byName.find(nodes[static_cast<usize>(i)].parentName);
             return p != byName.end() && p->second != i ? p->second : -1;
         };
+        const bool swings = mi < modelFile.size() && isSwingingModel(modelFile[mi]);
         std::vector<Vec3> carried;  // where the carried parts are at rest: the model's centre counts them
 
         for (const ModelNodeMesh& nm : mesh.nodes) {
@@ -761,11 +762,14 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 }
                 return minDot < 0.924f;  // 2*acos(0.924) ~= 45deg total sweep -> genuine rotation
             };
+            const auto turns = [&](const RsmNode& k) {
+                return bigSpin(k) || (swings && rsm.animLength() > 0 && k.rotKeys.size() >= 2);
+            };
             std::vector<int> line;  // from the root down to this node
             for (int i = static_cast<int>(nm.nodeIndex); i >= 0 && line.size() < nodes.size(); i = parentOf(i))
                 line.insert(line.begin(), i);
             usize first = 0;  // the first of them that spins
-            while (first < line.size() && !bigSpin(nodes[static_cast<usize>(line[first])])) ++first;
+            while (first < line.size() && !turns(nodes[static_cast<usize>(line[first])])) ++first;
             if (first == line.size()) {
                 // Per-node vertex matrix = world * T(offset) * mat3 (roBrowser order); offset applied
                 // BEFORE mat3 and only for multi-node models (#105 Amatsu guild building fix).

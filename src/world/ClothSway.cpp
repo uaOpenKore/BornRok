@@ -659,6 +659,11 @@ bool isSpinningModel(const std::string& file) {
     return false;
 }
 
+bool isSwingingModel(const std::string& file) {
+    const std::string n = bareName(file);
+    return n == "\xb9\xfa\xc5\xeb" || n == "\xeb\xb2\x8c\xed\x86\xb5";  // 벌통
+}
+
 void spinModel(std::vector<ClothVertex>& verts) {
     for (ClothVertex& v : verts) v.abgr = 0xff00f000u;
 }

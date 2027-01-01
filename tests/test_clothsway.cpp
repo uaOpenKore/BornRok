@@ -181,6 +181,7 @@ TEST_CASE(cloth_vine_is_held_above_and_stays_in_its_sheet) {
 TEST_CASE(cloth_leaves_of_what_is_no_plant) {
     CHECK(isPlantModel("\xec\x9c\xa0\xeb\x85\xb8_\xeb\x8d\xa4\xeb\xb8\x94" "1.rsm") && leafRule("\xec\x9c\xa0\xeb\x85\xb8_\xeb\x8d\xa4\xeb\xb8\x94" "1.rsm").soft == 0.0f);  // a bush, misspelt
     CHECK(isPlantModel("\xb9\xfa\xc5\xeb.rsm") && leafRule("\xb9\xfa\xc5\xeb.rsm").soft > 0.0f);  // a beehive with leaves
+    CHECK(isSwingingModel("x\\\xb9\xfa\xc5\xeb.rsm") && !isSwingingModel("x\\\xb4\xd9\xb8\xae.rsm"));  // it swings, a bridge does not
     const LeafRule pot = leafRule("\xec\x9c\xa0\xeb\x85\xb8_\xed\x99\x94\xeb\xb6\x84.rsm"), face = leafRule("\xec\x9b\x80\xeb\xb0\x9c\xeb\x9d\xbc-\xeb\x8d\x98\xec\xa0\x84\xec\x9e\x85\xea\xb5\xac.rsm");
     CHECK(pot.soft > 0.0f && isPlantModel("\xec\x9c\xa0\xeb\x85\xb8_\xed\x99\x94\xeb\xb6\x84.rsm") && face.hang > 0.0f);
     std::vector<ClothVertex> v;

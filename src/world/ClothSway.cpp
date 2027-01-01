@@ -1063,6 +1063,7 @@ constexpr CanvasRule kCanvas[] = {
     {"sage_entrance01", 0.68f, 1.01f, 0.66f, 1.0f, CanvasRule::Hang},  // the flags on Juno's gate (S. 27.12)
     {"sage_entrance03", 0.50f, 0.84f, 0.66f, 1.0f, CanvasRule::Hang},
     {"st_w006", -0.01f, 0.72f, 0.66f, 1.01f, CanvasRule::Banner},  // the banners on Einbroch's hotel (S. 01.01)
+    {"st_rail", -0.01f, 0.20f, -0.01f, 1.01f, CanvasRule::Stiff},    // the hooks on chains under the overhead rails (S. 01.01)
     {"cc_bank03", 0.01f, 0.53f, 0.11f, 0.62f, CanvasRule::BannerV},  // Lighthalzen (S. 01.01): the bank's two
     {"lt_ka001", 0.57f, 1.01f, 0.23f, 0.99f, CanvasRule::BannerV},   // the merchants' guild
     {"cc_juwel12", 0.59f, 1.01f, -0.01f, 0.99f, CanvasRule::Banner},  // the jeweller's, under its pole

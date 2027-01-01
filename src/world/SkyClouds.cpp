@@ -180,7 +180,7 @@ void SkyClouds::visible(std::vector<Puff>& out) const {
             const f32 corner = s.size * (1.0f + 0.05f * sine(s.breath));  // from the middle; it breathes
             out.push_back({{-s.x / kPerWorld, -s.y / kPerWorld, s.z / kPerWorld},
                            corner * 0.70710678f / kPerWorld,
-                           static_cast<u8>(std::min(s.alpha, 255) / (kind_ == 3 ? 3 : 1)),  // the fog hid the town (S. 2027-01-01)
+                           static_cast<u8>(std::min(s.alpha, 255)),
                            static_cast<u8>(picture)});
         }
 }

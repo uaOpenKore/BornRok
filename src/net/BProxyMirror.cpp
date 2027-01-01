@@ -34,7 +34,7 @@ void BProxyMirror::onPacket(const u8* p, usize n) {
     if (n < 2) return;
     const u32 op = r16(p);
     const u64 id = n >= 6 ? r32(p + 2) : 0;  // the unit / item id of most packets below
-    // a unit's own keys: id << 8 | slot (0 the spawn, 1 the last step, 2 option, 3 name, 16.. look by type)
+    // a unit's own keys: id << 8 | slot (0 the spawn, 1 the last step, 2 option, 3 name, 4 element mark, 16.. look by type)
     auto unit = [&](u64 slot) { put(kUnit, id << 8 | slot, p, n); };
     switch (op) {
         // --- a new map: units and items on the ground go; the server sends the inventory and the cart again
@@ -132,6 +132,10 @@ void BProxyMirror::onPacket(const u8* p, usize n) {
         case 0x95: case 0x194: case 0x195:
             unit(3);
             break;
+        case 0x7b03:
+            if (n >= 7 && p[6]) unit(4);
+            else drop(kUnit, id << 8 | 4, id << 8 | 4);
+            break;
         case 0x1d7:
             if (n >= 7) unit(16ull + p[6]);
             break;
@@ -204,7 +208,7 @@ void BProxyMirror::onPacket(const u8* p, usize n) {
     }
 }
 
-std::vector<u8> BProxyMirror::replay() const {
+std::vector<u8> BProxyMirror::replay(bool marks) const {
     std::vector<u8> out;
     bool items = false;
     for (const auto& [key, pkt] : last_) {
@@ -213,6 +217,7 @@ std::vector<u8> BProxyMirror::replay() const {
             append(out, cart_.data(), cart_.size());
             items = true;
         }
+        if (!marks && r16(pkt.data()) == 0x7b03) continue;
         append(out, pkt.data(), pkt.size());
     }
     if (!items) {

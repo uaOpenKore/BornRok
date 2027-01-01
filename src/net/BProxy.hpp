@@ -18,7 +18,8 @@ namespace uaro::net {
 //                 'S' "key=value\n" text: who and where we are; then 'R' the state (BProxyMirror), then 'E'
 //                 'R' server packets                   'P' u8 Hold        'X' the character left the game
 //                 'C' a command line typed in the bot window (UTF-8; only our own bot takes it)
-//   from the bot: 'L' 16 bytes md5(random + login + "\n" + password)      'R' one client packet
+//   from the bot: 'F' u8 what it knows, before 'L': bit 0 = 0x7b03, the element mark (S. 02.01)
+//                 'L' 16 bytes md5(random + login + "\n" + password)      'R' one client packet
 class BProxy {
 public:
     static constexpr u8 kVersion = 1;
@@ -68,7 +69,7 @@ private:
     std::vector<u8> rx_, tx_;
     std::vector<std::vector<u8>> commands_;
     double now_ = 0.0, botSince_ = 0.0, refuseUntil_ = 0.0;
-    bool attached_ = false, inGame_ = false, snapshotSent_ = false;
+    bool attached_ = false, inGame_ = false, snapshotSent_ = false, marks_ = false;
     Hold hold_ = Hold::Free;
 };
 

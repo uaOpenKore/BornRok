@@ -17,7 +17,7 @@ public:
     void setSelf(u32 accountId) { self_ = accountId; }
     // Every packet from the map-server, one at a time (whole, already framed).
     void onPacket(const u8* p, usize n);
-    std::vector<u8> replay() const;
+    std::vector<u8> replay(bool marks = true) const;  // marks: with the element marks (0x7b03)
     bool storageOpen() const { return storageOpen_; }
 
 private:

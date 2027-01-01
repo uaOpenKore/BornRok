@@ -167,6 +167,55 @@ TEST_CASE(bproxy_mirror_items_and_map_change) {
     CHECK(r.size() == 1 && count(r, 0xb0) == 1);
 }
 
+TEST_CASE(bproxy_mirror_element_mark) {
+    const auto mark = [](u32 id, u8 element) {
+        B b = withId(0x7b03, id);
+        b[6] = element;
+        return b;
+    };
+    BProxyMirror m;
+    m.setSelf(kMe);
+    feed(m, withId(0x7c, 110));
+    feed(m, mark(110, 4));
+    feed(m, mark(110, 3));
+    auto r = split(m.replay());
+    CHECK(r.size() == 2 && r.at(1) == mark(110, 3));  // after the monster itself, the newest
+    CHECK(count(split(m.replay(false)), 0x7b03) == 0 && split(m.replay(false)).size() == 1);
+    feed(m, mark(110, 0));
+    CHECK(count(split(m.replay()), 0x7b03) == 0);
+    feed(m, mark(110, 4));
+    feed(m, withId(0x80, 110));
+    CHECK(m.replay().empty());
+}
+
+TEST_CASE(bproxy_passes_the_element_mark_to_a_bot_that_knows_it) {
+    Socket::globalInit();
+    for (const bool knows : {false, true}) {
+        double now = 100.0;
+        BProxy p;
+        CHECK(p.start("127.0.0.1", 0, "bLogin", "bPassword"));
+        p.enterGame(kMe);
+        Bot bot;
+        bot.c.connect("127.0.0.1", p.port());
+        CHECK(until(p, bot, now, [&] { return bot.last('H') != nullptr; }));
+        if (knows) bot.send('F', B{1});
+        bot.login("bLogin", "bPassword");
+        CHECK(until(p, bot, now, [&] { return p.wantsSnapshot(); }));
+        p.sendSnapshot("name=Test\n");
+        B mark = withId(0x7b03, 110);
+        mark[6] = 4;
+        const B after = stat(5, 80);
+        p.onServerPacket(mark.data(), mark.size());
+        p.onServerPacket(after.data(), after.size());
+        CHECK(until(p, bot, now, [&] { return bot.last('R') && bot.last('R')->data == after; }));
+        int marks = 0;
+        for (const auto& f : bot.frames) marks += f.type == 'R' && f.data == mark;
+        CHECK(marks == (knows ? 1 : 0));
+        p.stop();
+    }
+    Socket::globalShutdown();
+}
+
 TEST_CASE(bproxy_attach_and_commands) {
     Socket::globalInit();
     double now = 100.0;

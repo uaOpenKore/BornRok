@@ -200,6 +200,7 @@ constexpr Condition kConditions[] = {
     {"target_hp", "HP of the target", "< 80%"},
     {"target_deltaHp", "HP the target lost", ""},
     {"target_dead", "The target is dead", "1"},
+    {"target_elementMark", "Element mark: Wind, any, none", "Wind"},
     {"target_whenStatusActive", "The target has this effect", ""},
     {"target_whenStatusInactive", "The target does not have this effect", "Blessing"},
     {"target", "Names of the party members", ""},
@@ -271,8 +272,8 @@ inline std::vector<std::string> blockSchema(const std::string& name) {
     auto add = [&out](const V& v) { out.insert(out.end(), v.begin(), v.end()); };
     if (name == "attackSkillSlot") {
         add({"lvl", "dist", "fromItem", "maxCastTime", "minCastTime"}), add(self);
-        add({"previousDamage", "maxAttempts", "maxUses", "target_hp", "target_deltaHp", "target_whenStatusActive",
-             "target_whenStatusInactive", "isSelfSkill"});
+        add({"previousDamage", "maxAttempts", "maxUses", "target_hp", "target_deltaHp", "target_elementMark",
+             "target_whenStatusActive", "target_whenStatusInactive", "isSelfSkill"});
         for (const std::string& w : wear) out.push_back("equip_" + w);
     } else if (name == "useSelf_skill") {
         add(cast), add(self);
@@ -285,9 +286,9 @@ inline std::vector<std::string> blockSchema(const std::string& name) {
         add(self);
     } else if (name == "attackComboSlot") {
         add({"afterSkill", "waitBeforeUse", "lvl", "dist", "maxUses", "isSelfSkill", "target_hp", "target_deltaHp",
-             "monsters", "notMonsters", "monstersCount"});
+             "target_elementMark", "monsters", "notMonsters", "monstersCount"});
     } else if (name == "equipAuto") {
-        add(wear), add({"whileSitting"}), add(self);
+        add(wear), add({"whileSitting", "target_elementMark"}), add(self);
     } else if (name == "buyAuto") {
         add({"npc", "standpoint", "distance", "price", "minAmount", "maxAmount"});
     } else if (name == "getAuto") {

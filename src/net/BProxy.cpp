@@ -40,7 +40,7 @@ void BProxy::dropBot(const char* why) {
     tx_.clear();
     commands_.clear();
     peer_.clear();
-    attached_ = snapshotSent_ = false;
+    attached_ = snapshotSent_ = marks_ = false;
 }
 
 void BProxy::send(char type, const u8* p, usize n) {
@@ -104,7 +104,9 @@ void BProxy::flush() {
 }
 
 void BProxy::onFrame(char type, const u8* p, usize n) {
-    if (type == 'L' && !attached_) {
+    if (type == 'F' && n >= 1) {
+        marks_ = (p[0] & 1) != 0;
+    } else if (type == 'L' && !attached_) {
         const std::string salt(nonce_.begin(), nonce_.end());
         const std::array<u8, 16> want = md5(salt + login_ + "\n" + password_);
         const u8 ok = n == want.size() && std::equal(want.begin(), want.end(), p) ? 1 : 0;
@@ -128,7 +130,8 @@ void BProxy::onServerPacket(const u8* p, usize n) {
     mirror_.onPacket(p, n);
     if (!attached_ || !snapshotSent_) return;
     const u16 op = static_cast<u16>(p[0] | p[1] << 8);
-    if (op >= 0x7b00) return;  // BornRok's own packets: a bot has no table for them
+    // BornRok's own packets: a bot has no table for them but the element mark's, and that only since 02.01
+    if (op >= 0x7b00 && !(op == 0x7b03 && marks_)) return;
     if (op == 0x92 && n >= 22) {
         // Another map-server: we reconnect, the bot does not. For it this is a plain map change (same first fields).
         std::vector<u8> same(p, p + 22);
@@ -159,7 +162,7 @@ void BProxy::leaveGame() {
 void BProxy::sendSnapshot(const std::string& who) {
     if (!wantsSnapshot()) return;
     send('S', reinterpret_cast<const u8*>(who.data()), who.size());
-    const std::vector<u8> state = mirror_.replay();
+    const std::vector<u8> state = mirror_.replay(marks_);
     send('R', state.data(), state.size());
     send('E', nullptr, 0);
     snapshotSent_ = true;

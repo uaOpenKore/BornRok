@@ -24,6 +24,7 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
             vec3 o = mul(_model, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
             float size = length(mul(_model, vec4(0.0, 1.0, 0.0, 0.0)).xyz);
             if (_color.g < 0.25) {
+                if (_color.g > 0.06) size = length(mul(_model, vec4(1.0, 0.0, 0.0, 0.0)).xyz);  // a fir's branches
                 float w = o.x * 0.35 + o.z * 0.27;  // the gusts go over the land
                 float bend = 0.45 + 0.35 * sin(_time * 0.9 - w) + 0.2 * sin(_time * 1.7 - w * 1.3);
                 float gust = 0.65 + 0.35 * sin(_time * 0.3 - w * 0.2);

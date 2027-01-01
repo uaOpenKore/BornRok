@@ -68,6 +68,10 @@ LeafRule leafRule(const std::string& file) {
     for (const Own& o : kOwn)
         for (const char* w : o.name)
             if (n.rfind(w, 0) == 0) return o.rule;
+    // 필드나무01 and 02, the crowns of the firs round Einbroch: put on 03, a bare trunk, one over another (S. 01.01)
+    for (const char* w : {"\xc7\xca\xb5\xe5\xb3\xaa\xb9\xab" "01", "\xed\x95\x84\xeb\x93\x9c\xeb\x82\x98\xeb\xac\xb4" "01",
+                          "\xc7\xca\xb5\xe5\xb3\xaa\xb9\xab" "02", "\xed\x95\x84\xeb\x93\x9c\xeb\x82\x98\xeb\xac\xb4" "02"})
+        if (n == w) return {0.0f, 0.0f, 0.0f, false, true};
     for (const char* w : {"\xc8\xad\xba\xd0", "\xed\x99\x94\xeb\xb6\x84"})  // 화분, a flower pot (S. 27.12, Juno's)
         if (n.find(w) != std::string::npos) return {0.04f, 0.35f, 0.0f};  // its feet stand
     // low grass and flowers have no wood: a blade without see-through texture bends as well (S. 27.12, Rachel's white ones)
@@ -487,6 +491,13 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x, v.z));
         for (ClothVertex& v : verts) {
             const f32 h = (-v.y * down - lo) / tall;
+            if (own.skirt) {  // as far as a whole tree's leaves; the green: by its width's scale, some are 7 times as high
+                const f32 k = std::hypot(v.x, v.z) / std::max(reach, 0.01f);
+                mark(v, 1.3f * k, 0.8f * k);
+                v.abgr |= 0x20u << 8;
+                dim(v, 0.9f * (1.0f - smooth(0.0f, 0.75f, h)));
+                continue;
+            }
             mark(v, std::min(soft * tall, 6.0f) * std::max(h * std::sqrt(h), own.hang),
                  std::min(0.4f * soft * tall, 1.0f) * smooth(0.15f, 0.6f, std::hypot(v.x, v.z) / std::max(reach, 0.01f)) *
                      std::max(smooth(0.1f, 0.4f, h), own.hang));

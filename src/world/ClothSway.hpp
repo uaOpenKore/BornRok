@@ -45,6 +45,7 @@ struct LeafRule {
     f32 still = 0.0f;  // they move from this part of the height up
     f32 hang = 0.0f;   // so much of it the lowest ones move, however near to the wood or the ground
     bool whole = false;  // it has no stem: all of it bends, if it is low
+    bool skirt = false;  // a fir's branches apart from its trunk, a low cone: held in the middle, the rim moves
 };
 LeafRule leafRule(const std::string& file);
 bool isVineModel(const std::string& file);

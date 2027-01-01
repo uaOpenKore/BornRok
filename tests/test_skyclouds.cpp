@@ -59,6 +59,9 @@ TEST_CASE(skyclouds_airship_fog_and_high_ones) {
     c.visible(seen);
     CHECK_EQ(seen.size(), usize{320});
     for (const SkyClouds::Puff& p : seen) CHECK(p.at.y > 6.99f && p.at.y < 7.41f);  // over its own ground
+    for (int i = 0; i < 200; ++i) c.advance(1.0 / 60.0 + 1e-6, at, nullptr, nullptr);
+    c.visible(seen);
+    for (const SkyClouds::Puff& p : seen) CHECK(p.alpha <= 57);  // thin enough to see the town
 
     c.start(0, at, 3, false, nullptr, nullptr);  // from below there is nothing to see
     for (int i = 0; i < 900; ++i) c.advance(1.0 / 60.0 + 1e-6, at, nullptr, nullptr);

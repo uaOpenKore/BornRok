@@ -23,6 +23,12 @@ bool flatColour(const Image& im) {
     return true;
 }
 
+bool anyAlpha(const Image& im) {
+    for (usize i = 3; i < im.rgba.size(); i += 4)
+        if (im.rgba[i] != 255) return true;
+    return false;
+}
+
 }  // namespace
 
 void setOriginalTextures(const std::string& path) {
@@ -76,7 +82,8 @@ bool restoreOverrideAlpha(Image& img, const std::string& vpath, const Vfs* vfs) 
     }
     if (!orig || !orig->valid()) return false;
     keyAndDespillMagenta(*orig);
-    if (hasTransparentPixels(*orig)) {
+    // any alpha counts: fog2.tga is soft all over and nowhere quite clear, Einbroch's fog came as squares (S. 2027-01-01)
+    if (anyAlpha(*orig)) {
         // bilinear, pixel centres on pixel centres
         const auto a = [&](int x, int y) {
             x = std::clamp(x, 0, static_cast<int>(orig->width) - 1), y = std::clamp(y, 0, static_cast<int>(orig->height) - 1);

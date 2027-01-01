@@ -127,9 +127,9 @@ TEST_CASE(scale_goes_down_only_when_nothing_else_is_left) {
 TEST_CASE(scale_steps_from_a_supersampled_picture_and_stops_at_half) {
     uaro::ScaleGovernor g;
     g.start(2.0f);
-    draw(g, 0.5f, 6.0f);
+    draw(g, 0.5f, 4.0f);
     CHECK(g.scale == 1.5f);
-    draw(g, 0.5f, 6.0f);
+    draw(g, 0.5f, 4.0f);
     CHECK(g.scale == 1.0f);
     draw(g, 9.0f, 60.0f);
     CHECK(g.scale == 0.5f);
@@ -167,4 +167,15 @@ TEST_CASE(scale_does_not_judge_a_map_that_loads) {
     g.mapChanged();
     draw(g, 2.0f, 7.0f);
     CHECK(g.scale == 1.0f);
+}
+
+TEST_CASE(scale_over_the_screens_goes_before_any_detail) {
+    uaro::ScaleGovernor g;
+    g.start(2.0f);
+    draw(g, 0.27f, 3.2f, false, true);  // 108 % at 2, all the detail there
+    CHECK(g.scale == 1.5f);
+    draw(g, 0.27f, 30.0f, false, true);  // 61 %: it holds
+    CHECK(g.scale == 1.5f);
+    draw(g, 1.5f, 30.0f, false, true);
+    CHECK(g.scale == 1.0f);  // under the screen's own only when the detail is gone
 }

@@ -93,9 +93,11 @@ private:
 // The last step for a card that still can't hold the frame rate with the fine detail and the shadows gone (S. 30.12, from
 // uaRO-HD): the 3D view is drawn smaller, the interface stays sharp. It goes down from the player's own render scale by one
 // step at a time, never under half, and comes back when the larger picture would fit the frame.
+// A picture drawn larger than the screen goes first, before any detail (S.'s log 01.01, a 780M at 2: 164 freezes by the GPU
+// at 2, none while it was 1.5; the detail went instead, a second too late each time).
 struct ScaleGovernor {
     static constexpr float kSteps[] = {2.0f, 1.5f, 1.0f, 0.75f, 0.5f};
-    static constexpr float kBusy = 0.95f, kFits = 0.80f, kIdle = 0.72f, kBusyFor = 3.0f, kFitsFor = 5.0f, kIdleFor = 10.0f, kSettle = 8.0f;
+    static constexpr float kBusy = 0.95f, kFits = 0.80f, kIdle = 0.72f, kBusyFor = 3.0f, kLargeBusyFor = 0.7f, kFitsFor = 5.0f, kIdleFor = 10.0f, kSettle = 8.0f;
     float scale = 1.0f;  // drawn now
 
     void start(float chosen) {
@@ -114,13 +116,14 @@ struct ScaleGovernor {
             return;
         }
         pause_ = std::max(0.0f, pause_ - dt);
-        busyFor_ = load > kBusy && detailGone ? busyFor_ + dt : 0.0f;
+        const bool large = scale > 1.001f;
+        busyFor_ = load > kBusy && (large || detailGone) ? busyFor_ + dt : 0.0f;
         const float up = above();
         const float ratio = up / scale;
         fitsFor_ = scale < chosen_ && detailFull && load * ratio * ratio < kFits ? fitsFor_ + dt : 0.0f;
         // An integrated card slows its clock and shows some 67 % under any scene: there a larger picture is only tried.
         idleFor_ = scale < chosen_ && detailFull && load < kIdle ? idleFor_ + dt : 0.0f;
-        if (busyFor_ > kBusyFor && scale > kSteps[4]) {
+        if (busyFor_ > (large ? kLargeBusyFor : kBusyFor) && scale > kSteps[4]) {
             for (const float s : kSteps)
                 if (s < scale - 0.01f) {
                     scale = s;

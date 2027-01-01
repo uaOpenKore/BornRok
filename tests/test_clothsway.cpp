@@ -411,6 +411,21 @@ TEST_CASE(cloth_low_flowers_bend_whole) {
     CHECK(v[0].abgr >> 24 > 5u && v[4].abgr >> 24 > 0u);
 }
 
+// Einbroch's firs: a cone of branches is held in the middle, its rim moves 0.65 of a unit (S. 01.01: half of what it was).
+TEST_CASE(cloth_fir_skirt_moves_at_its_rim) {
+    const LeafRule rule = leafRule("\xed\x95\x84\xeb\x93\x9c\xeb\x82\x98\xeb\xac\xb4" "01.rsm");
+    CHECK(rule.skirt);
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    quad(v, i, 0, -8, 10, 0, 0);
+    std::vector<PlantRun> runs(1);
+    runs[0].count = 6, runs[0].leaf = true;
+    swayPlant(v, i, runs, 1.0f, rule);
+    u32 least = 255, most = 0;
+    for (const ClothVertex& p : v) least = std::min(least, p.abgr >> 24), most = std::max(most, p.abgr >> 24);
+    CHECK(least <= 1u && most >= 20u && most <= 22u);
+}
+
 TEST_CASE(cloth_crystals_spin) {
     CHECK(isSpinningModel("a\\" "\xec\x88\x98\xec\xa0\x95\xec\xb2\xb4\xeb\xb8\x94\xeb\xa3\xa8" "03.rsm") && !isSpinningModel("\xec\x88\x98\xec\xa0\x95\xec\xb2\xb4\xeb\xb8\x94\xeb\xa3\xa8" "01.rsm"));
     std::vector<ClothVertex> v(1);

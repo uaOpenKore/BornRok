@@ -492,9 +492,9 @@ void swayPlant(std::vector<ClothVertex>& verts, const std::vector<u32>& idx, con
         for (const ClothVertex& v : verts) reach = std::max(reach, std::hypot(v.x, v.z));
         for (ClothVertex& v : verts) {
             const f32 h = (-v.y * down - lo) / tall;
-            if (own.skirt) {  // as far as a whole tree's leaves; the green: by its width's scale, some are 7 times as high
+            if (own.skirt) {  // half as far as a whole tree's leaves (S. 01.01); the green: by its width's scale, some are 7 times as high
                 const f32 k = std::hypot(v.x, v.z) / std::max(reach, 0.01f);
-                mark(v, 1.3f * k, 0.8f * k);
+                mark(v, 0.65f * k, 0.4f * k);
                 v.abgr |= 0x20u << 8;
                 dim(v, 0.9f * (1.0f - smooth(0.0f, 0.75f, h)));
                 continue;

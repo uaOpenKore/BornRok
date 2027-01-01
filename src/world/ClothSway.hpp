@@ -49,6 +49,7 @@ struct LeafRule {
 };
 LeafRule leafRule(const std::string& file);
 bool isVineModel(const std::string& file);
+bool isBridgeModel(const std::string& file);  // 다리; not 사다리, a ladder
 bool isHangingModel(const std::string& file);
 // A ship's canvas is on it (S. 25.12 «паруса не колышатся»).
 bool isSailTexture(const std::string& tex);

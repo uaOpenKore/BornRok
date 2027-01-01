@@ -15,6 +15,7 @@ namespace uaro {
 // less and less towards the edge of the 30 cells, so that a house changes without a jump.
 inline constexpr f32 kCutReach = 3.0f;   // model units a full colour channel means; the same number in sway.sh
 inline constexpr f32 kCutFar = 15.0f;    // world units (30 cells) from the player where it ends; the same there
+inline constexpr f32 kCutFarBridge = 2.0f * kCutFar;  // a bridge is seen along its length (S. 01.01)
 
 struct ReliefCut {
     f32 depth = 1.4f;       // the deepest seam, model units

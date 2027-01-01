@@ -994,6 +994,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             src->down = rsm.version() >= 0x202 ? -1.0f : 1.0f;
             src->plant = plantWood;
             cuts_[mi].source = std::move(src);
+            cuts_[mi].upTo = mi < modelFile.size() && isBridgeModel(modelFile[mi]) ? kCutFarBridge : kCutFar;
         }
     }
 
@@ -1863,7 +1864,7 @@ void ModelRenderer::pumpCuts(double time, const Vec3& player) const {
             if (!c.source || c.state == Cut::State::Never) continue;
             const f32 dx = P.center.x - player.x, dz = P.center.z - player.z;
             const f32 d = std::max(0.0f, std::sqrt(dx * dx + dz * dz) - P.radius);
-            if (d > kCutFar) continue;
+            if (d > c.upTo) continue;
             c.near2 = std::min(c.near2, d * d);
             c.wanted = time;
             ++c.around;
@@ -2035,7 +2036,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
             }
             bgfx::setTransform(place.m);
             const Cut* const carved = b.leaf ? nullptr : cut;  // the leaves of a carved tree stay in the wind
-            const f32 lightCut[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], carved ? -carved->amount : lightDirV_[3]};
+            const f32 lightCut[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], carved ? carved->shader() : lightDirV_[3]};
             const std::pair<u32, u32> run = carved ? carved->runs[static_cast<usize>(&b - M.batches.data())]
                                                    : std::pair<u32, u32>{b.indexStart, b.indexCount};
             bgfx::setVertexBuffer(0, carved ? carved->vbh : M.vbh);
@@ -2150,7 +2151,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         const bool noRelief = rx * rx + rz * rz > kNoReliefFar * kNoReliefFar;
         const Cut* cut = nullptr;
         if (static_cast<usize>(P.mi) < cuts_.size() && cuts_[P.mi].amount > 0.0f) {
-            const f32 cdx = P.center.x - playerPos.x, cdz = P.center.z - playerPos.z, reach = kCutFar + P.radius;
+            const f32 cdx = P.center.x - playerPos.x, cdz = P.center.z - playerPos.z, reach = cuts_[P.mi].upTo + P.radius;
             if (cdx * cdx + cdz * cdz < reach * reach && !g_gpuTest.without(GpuTest::Cuts)) cut = &cuts_[P.mi];
         }
         // What fades is blended: after everything opaque and the ground (below).
@@ -2378,7 +2379,7 @@ void ModelRenderer::flushInstanced(bgfx::ViewId view, u64 state, bool relief,
                 continue;
             }
             const Cut* c = cut && !b.leaf ? &cuts_[mi] : nullptr;
-            const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], c ? -c->amount : lightDirV_[3]};
+            const f32 light[4] = {lightDirV_[0], lightDirV_[1], lightDirV_[2], c ? c->shader() : lightDirV_[3]};
             const bool hasNrm = relief && bgfx::isValid(b.nrm) && g_normalsFactor > 0.001f;
             const f32 np[4] = {hasNrm ? reliefReach() : 0.0f, relief ? g_normalsFactor : 0.0f, surfaceDepth(true), surfaceGloss(true)};
             for (u32 k = 0; k < (inst ? 1u : n); ++k) {

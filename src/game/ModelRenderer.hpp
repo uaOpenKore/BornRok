@@ -19,6 +19,7 @@
 #include "resource/TexDiskCache.hpp"  // texcache::Entry (the lazy x2 results)   // RsmRotKey — animated node rotation keyframes (spinning airship propellers etc.)
 #include "world/MapData.hpp"
 #include "world/NeighborGround.hpp"
+#include "world/ReliefCut.hpp"
 
 namespace uaro {
 
@@ -262,6 +263,8 @@ private:
         f32 near2 = 1e30f;     // the nearest one's distance squared, this frame
         u32 around = 0;        // how many stand near, this frame
         f32 amount = 0.0f;     // 0..1, this frame
+        f32 upTo = kCutFar;    // how near the player it is cut: a bridge twice as far
+        f32 shader() const { return upTo > kCutFar ? -2.0f - amount : -amount; }  // u_lightDir.w (sway.sh cutIn)
     };
     struct CutJob {
         std::atomic<bool> done{false}, stop{false};

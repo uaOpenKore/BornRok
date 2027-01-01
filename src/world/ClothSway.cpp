@@ -96,6 +96,14 @@ bool isVineModel(const std::string& file) {
     return false;
 }
 
+bool isBridgeModel(const std::string& file) {
+    const std::string n = bareName(file);
+    for (const auto& [bridge, ladder] : {std::pair{"\xb4\xd9\xb8\xae", "\xbb\xe7\xb4\xd9\xb8\xae"},
+                                         std::pair{"\xeb\x8b\xa4\xeb\xa6\xac", "\xec\x82\xac\xeb\x8b\xa4\xeb\xa6\xac"}})
+        if (n.find(bridge) != std::string::npos && n.find(ladder) == std::string::npos) return true;
+    return false;
+}
+
 // A plant that stands on the ground, by its file's name (the folder does not count: 나무잡초꽃 holds rocks too).
 bool isPlantModel(const std::string& file) {
     const std::string n = bareName(file);

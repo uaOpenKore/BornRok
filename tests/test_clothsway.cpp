@@ -462,3 +462,8 @@ TEST_CASE(cloth_goods_hang_stiff_under_an_awning) {
         CHECK_EQ(v[k].abgr >> 24, v[k].y < -9.0f ? 0u : static_cast<u32>(12.0f / 32.0f * 255.0f + 0.5f));
     }
 }
+
+TEST_CASE(cloth_bridges_by_name) {
+    CHECK(isBridgeModel("a\\" "\xb4\xd9\xb8\xae" "02.rsm") && isBridgeModel("\xeb\x8b\xa4\xeb\xa6\xac" "01.rsm"));
+    CHECK(!isBridgeModel("\xbb\xe7\xb4\xd9\xb8\xae.rsm") && !isBridgeModel("\xec\x82\xac\xeb\x8b\xa4\xeb\xa6\xac.rsm"));  // a ladder
+}

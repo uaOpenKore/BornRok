@@ -18835,16 +18835,7 @@ void GameScene::update(Application& app, double dt) {
             }
         }
     }
-    if (in.keyBuyStore) {  // Alt+B -> buying-store window: Merchant tree only (needs the skill) (#69, S.)
-        const u16 cls = app.session().charClass;
-        const bool merchant = cls == 5 || cls == 10 || cls == 18 ||         // Merchant / Blacksmith / Alchemist
-                              cls == 4007 || cls == 4011 || cls == 4019 ||  // High Merchant / Whitesmith / Creator
-                              cls == 4054 || cls == 4059 || cls == 4067;    // baby variants
-        if (merchant)
-            buyStoreOpen_ = !buyStoreOpen_;
-        else
-            chatLog_.push_back({"Buying store is a Merchant-class feature (needs the skill).", kChatServer});
-    }
+    if (in.keyBuyStore) buyStoreOpen_ = !buyStoreOpen_;  // Alt+B -> buying store: a merchant's own, for the rest selling into one (S. 2027-01-01)
     if (in.keyChatRoom) {                                   // Alt+C -> create chat room window (#78)
         chatRoomOpen_ = !chatRoomOpen_;
         if (chatRoomOpen_) {
@@ -32364,6 +32355,11 @@ void GameScene::renderGuildWindow(Application& app, const RenderFrame& rf) {
     }
 }
 
+// Merchant, Blacksmith, Alchemist, their reborn and baby classes: they open buying stores.
+static bool opensBuyingStore(u16 cls) {
+    return cls == 5 || cls == 10 || cls == 18 || cls == 4006 || cls == 4011 || cls == 4019 || cls == 4028 || cls == 4033 || cls == 4041;
+}
+
 void GameScene::renderBuyStoreWindow(Application& app, const RenderFrame& rf) {
     SpriteBatch& sb = rf.sb;
     Font& font = rf.font;
@@ -32374,7 +32370,8 @@ void GameScene::renderBuyStoreWindow(Application& app, const RenderFrame& rf) {
     // @sellto chat commands (native buying-store packets are no-ops on this PV7 server). Buttons
     // compose the @command; the server's replies show in the chat log.
     if (buyStoreOpen_) {
-        const float bw = 320.0f, bh = ui::kTitleBarH + 250.0f;
+        const bool owner = opensBuyingStore(app.session().charClass);  // the others see the selling half alone
+        const float bw = 320.0f, bh = ui::kTitleBarH + (owner ? 250.0f : 156.0f);
         float bx = (static_cast<float>(uiW) - bw) * 0.5f, by = (static_cast<float>(uiH) - bh) * 0.28f;
         ScopedLayer layerPopup29(*this, sb, uin, 100 + (POPUP_BUY_STORE), false);
         const float ccy = popupWindow(app, rf, POPUP_BUY_STORE, bx, by, bw, bh, tr("win.buying_store"));
@@ -32392,27 +32389,37 @@ void GameScene::renderBuyStoreWindow(Application& app, const RenderFrame& rf) {
         auto cmd = [&](const std::string& s) {
             conn_.send(net::buildGlobalMessage(app.session().charName, s));
         };
-        font.draw(sb, lx, ry, 0.85f, ui::color::kWinTextDim, "-- Owner --");
-        ry += 16.0f;
-        if (uin.keyTab) bsFocus_ = (bsFocus_ + (uin.shift ? 4 : 1)) % 5;  // Tab / Shift+Tab: next / previous field
-        bsField(bsItemId_, "Item ID", 0, "id");
-        bsField(bsAmount_, "Amount", 1, "qty");
-        bsField(bsPrice_, "Price", 2, "zeny");
-        if (ui::button(sb, font, uin, lx, ry, 90.0f, 20.0f, tr("common.add"), 1.0f))
-            cmd("@buystore add " + bsItemId_.value + " " + bsAmount_.value + " " + bsPrice_.value);
-        if (ui::button(sb, font, uin, lx + 96.0f, ry, 90.0f, 20.0f, tr("common.remove"), 1.0f))
-            cmd("@buystore remove " + bsItemId_.value);
-        if (ui::button(sb, font, uin, lx + 192.0f, ry, 90.0f, 20.0f, tr("store.list"), 1.0f))
-            cmd("@buystore list");
-        ry += 24.0f;
-        bsField(bsTitle_, "Title", 3, "store title");
-        if (ui::button(sb, font, uin, lx, ry, 138.0f, 20.0f, tr("store.open"), 1.0f))
-            cmd("@buystore open " + bsTitle_.value);
-        if (ui::button(sb, font, uin, lx + 144.0f, ry, 138.0f, 20.0f, tr("store.close"), 1.0f))
-            cmd("@buystore close");
-        ry += 26.0f;
-        font.draw(sb, lx, ry, 0.85f, ui::color::kWinTextDim, "-- Buyer --");
-        ry += 16.0f;
+        if (!owner && (bsFocus_ == 2 || bsFocus_ == 3)) bsFocus_ = 4;
+        if (uin.keyTab) {  // Tab / Shift+Tab: next / previous field
+            const int step = uin.shift ? 4 : 1;
+            do bsFocus_ = (bsFocus_ + step) % 5;
+            while (!owner && (bsFocus_ == 2 || bsFocus_ == 3));
+        }
+        if (owner) {
+            font.draw(sb, lx, ry, 0.85f, ui::color::kWinTextDim, "-- Owner --");
+            ry += 16.0f;
+            bsField(bsItemId_, "Item ID", 0, "id");
+            bsField(bsAmount_, "Amount", 1, "qty");
+            bsField(bsPrice_, "Price", 2, "zeny");
+            if (ui::button(sb, font, uin, lx, ry, 90.0f, 20.0f, tr("common.add"), 1.0f))
+                cmd("@buystore add " + bsItemId_.value + " " + bsAmount_.value + " " + bsPrice_.value);
+            if (ui::button(sb, font, uin, lx + 96.0f, ry, 90.0f, 20.0f, tr("common.remove"), 1.0f))
+                cmd("@buystore remove " + bsItemId_.value);
+            if (ui::button(sb, font, uin, lx + 192.0f, ry, 90.0f, 20.0f, tr("store.list"), 1.0f))
+                cmd("@buystore list");
+            ry += 24.0f;
+            bsField(bsTitle_, "Title", 3, "store title");
+            if (ui::button(sb, font, uin, lx, ry, 138.0f, 20.0f, tr("store.open"), 1.0f))
+                cmd("@buystore open " + bsTitle_.value);
+            if (ui::button(sb, font, uin, lx + 144.0f, ry, 138.0f, 20.0f, tr("store.close"), 1.0f))
+                cmd("@buystore close");
+            ry += 26.0f;
+            font.draw(sb, lx, ry, 0.85f, ui::color::kWinTextDim, "-- Buyer --");
+            ry += 16.0f;
+        } else {
+            bsField(bsItemId_, "Item ID", 0, "id");
+            bsField(bsAmount_, "Amount", 1, "qty");
+        }
         bsField(bsStoreId_, "Store ID", 4, "id");
         if (ui::button(sb, font, uin, lx, ry, 138.0f, 20.0f, tr("store.find"), 1.0f))
             cmd("@buymarket");

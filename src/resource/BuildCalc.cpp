@@ -1539,7 +1539,7 @@ int maxJobLevel(int j) {  // the server's exp.txt
     if (k.second == 24 || k.second == 25) return 70;
     return k.reborn && k.branch ? 70 : 50;
 }
-static int treeJob(int j) {  // the class whose skill tree it has: the mounted looks have none of their own
+int treeJob(int j) {  // the class whose skill tree it has: the mounted looks have none of their own
     if (j == 13 || j == 21) return j == 13 ? 7 : 14;
     if (j == 4014 || j == 4022) return j == 4014 ? 4008 : 4015;
     return j == 4048 ? 4047 : j;
@@ -1630,22 +1630,63 @@ bool buffWorks(const Build& b, Buff k) {  // status.c sc_start_immune, sc_start_
 int weaponType(const Build& b) {
     return typeOf(item(b.worn[kHandR].id));
 }
+int pointsFor(int stat) { return (stat + 9) / 10 + 1; }  // pc_need_status_point
 int pointsUsed(const Build& b) {
     int n = 0;
     for (int s : b.stats)
-        for (int v = 1; v < s; ++v) n += (v + 9) / 10 + 1;  // pc_need_status_point
+        for (int v = 1; v < s; ++v) n += pointsFor(v);
     return n;
 }
 int pointsAll(const Build& b) { return statPointsAt(b.level) + (jobKind(b.job).reborn ? 52 : 0); }
 
-std::vector<u16> jobSkills(int j, bool passive) {
-    static const int kPassive[] = {
-        sk::SM_SWORD, sk::SM_TWOHAND, sk::AC_OWL, sk::AC_VULTURE, sk::TF_DOUBLE, sk::TF_MISS, sk::AL_DEMONBANE, sk::KN_SPEARMASTERY,
-        sk::KN_CAVALIERMASTERY, sk::PR_MACEMASTERY, sk::BS_HILTBINDING, sk::BS_WEAPONRESEARCH, sk::HT_BEASTBANE, sk::HT_STEELCROW,
-        sk::AS_RIGHT, sk::AS_LEFT, sk::AS_KATAR, sk::AS_SONICACCEL, sk::CR_TRUST, sk::MO_IRONHAND, sk::MO_DODGE, sk::MO_TRIPLEATTACK,
-        sk::SA_ADVANCEDBOOK, sk::SA_DRAGONOLOGY, sk::AM_AXEMASTERY, sk::BA_MUSICALLESSON, sk::DC_DANCINGLESSON, sk::HP_MEDITATIO,
-        sk::HW_SOULDRAIN, sk::ASC_KATAR, sk::TK_RUN, sk::SG_DEVIL, sk::SL_KAINA, sk::GS_SINGLEACTION, sk::GS_SNAKEEYE, sk::GS_CHAINACTION,
-        sk::NJ_TOBIDOUGU};
+static const skilltree::Row* treeRow(int j, int id) {
+    std::size_t n = 0;
+    const skilltree::Row* const rows = skilltree::rows(n);
+    const skilltree::Row* const r = std::find_if(rows, rows + n, [&](const skilltree::Row& x) { return x.job == j && x.id == id; });
+    return r == rows + n ? nullptr : r;
+}
+bool hasFirstClass(int j) {
+    const JobKind k = jobKind(j);
+    return k.branch > 0 && k.second != 23;  // a super novice was a novice only
+}
+int skillPointsAll(const Build& b) {
+    if (jobKind(b.job).second == 0) return b.jobLevel - 1;
+    return 9 + (hasFirstClass(b.job) ? b.firstLv - 1 : 0) + b.jobLevel - 1;  // the novice's 9 first
+}
+int skillPointsUsed(const Build& b) {  // pc_calc_skillpoint
+    int n = 0;
+    const int j = treeJob(b.job);
+    for (const auto& s : b.skills)
+        if (const skilltree::Row* const r = treeRow(j, s.first); r && !r->free) n += s.second;
+    return n;
+}
+void setSkill(Build& b, int id, int lv) {
+    const int j = treeJob(b.job);
+    const skilltree::Row* const r = treeRow(j, id);
+    if (!r) return;
+    lv = std::clamp(lv, id == sk::NV_BASIC && jobKind(b.job).second != 0 ? 9 : 0, static_cast<int>(r->maxLv));
+    const auto levelOf = [&](int i) { const auto it = b.skills.find(static_cast<u16>(i)); return it == b.skills.end() ? 0 : it->second; };
+    const int was = levelOf(id);
+    if (lv) b.skills[static_cast<u16>(id)] = lv; else b.skills.erase(static_cast<u16>(id));
+    if (lv > 0)
+        for (const skilltree::Need& nd : r->need)
+            if (nd.id && nd.id != id && levelOf(nd.id) < nd.lv) setSkill(b, nd.id, nd.lv);
+    if (lv >= was) return;
+    std::size_t n = 0;
+    const skilltree::Row* const rows = skilltree::rows(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (rows[i].job != j || rows[i].id == id || !levelOf(rows[i].id)) continue;
+        for (const skilltree::Need& nd : rows[i].need)
+            if (nd.id == id && nd.lv > lv) { setSkill(b, rows[i].id, 0); break; }
+    }
+}
+void ownSkills(Build& b) {
+    const int j = treeJob(b.job);
+    for (auto it = b.skills.begin(); it != b.skills.end();) it = treeRow(j, it->first) ? std::next(it) : b.skills.erase(it);
+    if (jobKind(b.job).second != 0) b.skills[static_cast<u16>(sk::NV_BASIC)] = 9;
+}
+
+std::vector<u16> jobHits(int j) {
     static const int kHits[] = {
         sk::SM_BASH, sk::SM_MAGNUM, sk::MC_MAMMONITE, sk::HT_POWER, sk::AC_DOUBLE, sk::AC_SHOWER, sk::AC_CHARGEARROW, sk::TF_POISON,
         sk::TF_SPRINKLESAND, sk::TF_THROWSTONE, sk::KN_PIERCE, sk::KN_SPEARSTAB, sk::KN_SPEARBOOMERANG, sk::KN_BRANDISHSPEAR,
@@ -1672,7 +1713,7 @@ std::vector<u16> jobSkills(int j, bool passive) {
     j = treeJob(j);
     const auto in = [](const auto& list, int id) { return std::find(std::begin(list), std::end(list), id) != std::end(list); };
     for (std::size_t i = 0; i < n; ++i)
-        if (rows[i].job == j && (passive ? in(kPassive, rows[i].id) : in(kHits, rows[i].id)) &&
+        if (rows[i].job == j && in(kHits, rows[i].id) &&
             std::find(out.begin(), out.end(), rows[i].id) == out.end())
             out.push_back(rows[i].id);
     return out;
@@ -1730,8 +1771,10 @@ Result compute(const Build& given) {
     r.stats = st;
     r.mob = m;
     r.ignored = std::move(ignored);
-    r.dps = r.useMs > 0 ? r.perUse * 1000.0 / r.useMs : 0;
-    r.hitsToKill = r.perUse > 0 ? std::ceil(m.hp / r.perUse) : 0;
+    // Lex Aeterna doubles the next hit only and ends: it is in the damage of one attack, not in all of them
+    const double plain = b.on(Buff::LexAeterna) ? r.perUse / 2 : r.perUse;
+    r.dps = r.useMs > 0 ? plain * 1000.0 / r.useMs : 0;
+    r.hitsToKill = plain > 0 ? std::ceil(std::max(1.0, (m.hp - r.perUse) / plain + 1.0)) : 0;
     // what would stop it in the game
     const auto trouble = [&](Trouble k) { r.troubles.push_back(k); };
     const ItemRow* const am = item(b.worn[kAmmo].id);
@@ -1777,6 +1820,7 @@ std::string save(const Build& b) {
     }
     for (const auto& s : b.skills)
         if (s.second > 0) line("skill", {s.first, s.second});
+    if (b.firstLv != 50) line("first", {b.firstLv});
     for (const BuffInfo& i : buffs())
         if (b.on(i.id)) line(std::string("buff ") + i.key, {b.on(i.id)});
     line("hit", {b.skill, b.skillLv});
@@ -1817,7 +1861,8 @@ bool load(const std::string& text, Build& out) {
                 w.cards[c] = card && card->type == 6 ? card->id : 0;
             }
             w.forgeEle = static_cast<u8>(num(8, 0, 4)), w.stars = static_cast<u8>(num(9, 0, 3));
-        } else if (f[0] == "skill") {
+        } else if (f[0] == "first") b.firstLv = num(1, 40, 50);
+        else if (f[0] == "skill") {
             const int id = num(1, 0, 65535);
             if (const SkillRow* s = skill(id)) b.skills[static_cast<u16>(id)] = num(2, 0, s->max);
         } else if (f[0] == "buff" && f.size() > 2) {

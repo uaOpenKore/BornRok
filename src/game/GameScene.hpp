@@ -328,6 +328,7 @@ private:
     struct CalcUi;
     std::shared_ptr<CalcUi> calc_;
     void renderCalculator(Application& app, const RenderFrame& rf, float x0, float y0, float w0, float h0);
+    void calcBody(Application& app, const RenderFrame& rf, float x0, float y0, float w0, float h0);
     void calcMine(Application& app);
     static void calcPut(calc::Build& b, int place, const calc::ItemRow& it);
     void renderFriendsWindow(Application& app, const RenderFrame& rf);

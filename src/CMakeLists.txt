@@ -622,6 +622,7 @@ add_library(client_app STATIC
   game/GameSceneBot.cpp
   game/GameSceneRoute.cpp
   game/GameSceneCalc.cpp
+  game/SkillTreeLayout.cpp
   game/GameSceneStats.cpp
   bot/BotWindow.cpp
   bot/EmbeddedNames.cpp

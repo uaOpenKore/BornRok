@@ -55,7 +55,8 @@ struct Build {
     bool male = true, riding = false;
     std::array<int, 6> stats{1, 1, 1, 1, 1, 1};  // STR AGI VIT INT DEX LUK
     std::array<Worn, kPlaces> worn{};            // a thing of several places is in its highest one (see placeFor)
-    std::map<u16, int> skills;                   // passive skills' levels; the ones left out are 0
+    std::map<u16, int> skills;                   // the planned skills of the tree; the ones left out are 0
+    int firstLv = 50;                            // the first class's job level when the second was taken (its skill points)
     std::array<u8, static_cast<usize>(Buff::Count)> buff{};
     int skill = 0, skillLv = 1;                  // what hits: 0 = the normal attack
     int mob = 1002;
@@ -120,7 +121,15 @@ bool buffWorks(const Build& b, Buff k);                       // false: needs an
 int weaponType(const Build& b);                               // W_* in the right hand
 int pointsUsed(const Build& b);
 int pointsAll(const Build& b);
-std::vector<u16> jobSkills(int job, bool passive);            // what the tree of that job has for the calculation
+int treeJob(int job);                                         // the class whose skill tree it has
+int pointsFor(int stat);                                      // stat points the next +1 costs
+int skillPointsUsed(const Build& b);
+int skillPointsAll(const Build& b);                           // by the job levels, as the server gives them
+bool hasFirstClass(int job);                                  // firstLv counts for it
+// Sets a skill's level as a player can: raising it raises what it needs, lowering it drops what needs more of it.
+void setSkill(Build& b, int id, int lv);
+void ownSkills(Build& b);                                     // another class: only its own skills, Basic Skill learnt
+std::vector<u16> jobHits(int job);                            // the skills of its tree that hit
 
 // what the whole build does; `from` = every sampled value of a random roll comes from it
 Result compute(const Build& b);

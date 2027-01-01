@@ -6,6 +6,7 @@
 #include "core/TextFold.hpp"
 #include "game/GameScene.hpp"
 #include "game/RenderFrame.hpp"
+#include "game/SkillTreeLayout.hpp"
 #include "net/JobNames.hpp"
 #include "net/SkillNames.hpp"
 #include "platform/FileSystem.hpp"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -95,9 +97,26 @@ struct GameScene::CalcUi {
     std::string key;  // the build r was made for
     struct Part { int place, slot; double pct; };
     std::vector<Part> parts;
-    u32 open = 1u << kBStats | 1u << kBItems | 1u << kBMob | 1u << kBHit | 1u << kBResult | 1u << kBSheet | 1u << kBParts;
+    u32 open = 1u << kBStats | 1u << kBSkills | 1u << kBItems | 1u << kBMob | 1u << kBHit | 1u << kBResult | 1u << kBSheet | 1u << kBParts;
     int scroll = 0, scrollR = 0;
-    int drag = 0;  // the number whose bar the mouse holds
+    // the numbers: - value +, held buttons repeat, a click on the value opens all values to pick from (S. 2027-01-01)
+    int hold = 0;  // the number whose button is held, negative = its minus
+    double holdAt = 0.0;
+    struct { int id = 0, lo = 0, hi = 0, now = 0; float x = 0, y = 0; } list;  // the open list of values, id 0 = none
+    int picked = 0, pickedValue = 0;  // what was picked in it
+    std::vector<std::string> names;  // the values of the open list by name, empty = the numbers themselves
+    float cellW = 27.0f;
+    static constexpr float kCellH = 19.0f;
+    int listCols() const { return names.empty() ? std::min(10, list.hi - list.lo + 1) : 1; }
+    void listRect(float x0, float y0, float w0, float h0, float& x, float& y, float& w, float& h) const {
+        w = static_cast<float>(listCols()) * cellW + 6.0f;
+        h = static_cast<float>((list.hi - list.lo) / listCols() + 1) * kCellH + 6.0f;
+        x = std::clamp(list.x, x0, std::max(x0, x0 + w0 - w));
+        y = list.y + h > y0 + h0 ? std::max(y0, list.y - h - kRow) : list.y;
+    }
+    std::vector<std::pair<std::string, u32>> tip;  // the skill under the pointer
+    SkillTreeLayout tree;
+    int treeJob = -1;
 
     Pick pick = Pick::None;
     int pickPlace = 0, pickSlot = 0, pickScroll = 0;
@@ -178,9 +197,11 @@ void GameScene::calcMine(Application& app) {  // the player's own character, as 
             break;
         }
     }
-    const std::vector<u16> passive = calc::jobSkills(b.job, true);
     for (const net::SkillInfo& k : skills_)
-        if (k.level && std::find(passive.begin(), passive.end(), k.id) != passive.end()) b.skills[k.id] = k.level;
+        if (k.level) b.skills[k.id] = k.level;
+    calc::ownSkills(b);
+    // the job level at the change, from the points spent and left
+    b.firstLv = std::clamp(calc::skillPointsUsed(b) + skillPoint_ - 9 - (b.jobLevel - 1) + 1, 40, 50);
 }
 
 namespace {
@@ -206,7 +227,7 @@ bool writeBuilds(const std::vector<std::pair<std::string, std::string>>& all) {
 }
 }  // namespace
 
-void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float x0, float y0, float w0, float h0) {
+void GameScene::calcBody(Application& app, const RenderFrame& rf, float x0, float y0, float w0, float h0) {
     SpriteBatch& sb = rf.sb;
     Font& font = rf.font;
     InputState& uin = rf.uin;
@@ -216,6 +237,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
     }
     CalcUi& c = *calc_;
     calc::Build& b = c.b;
+    c.tip.clear();
     const auto itemName = [&](u32 id) -> std::string {
         if (id < 65536)
             if (const std::string n = app.itemDb().name(id); !n.empty() && n[0] != '#') return n;
@@ -293,25 +315,65 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
     };
 
     // ---- small widgets
-    // label [-] ===bar=== [+] value; `id` names the bar while it is dragged
+    if (c.list.id) {  // it is over everything here: its clicks go to nothing else
+        float lx, ly, lw, lh;
+        c.listRect(x0, y0, w0, h0, lx, ly, lw, lh);
+        if (uin.mousePressed) {
+            if (uin.hit(lx, ly, lw, lh)) {
+                const int col = static_cast<int>((static_cast<float>(uin.mouseX) - lx - 3.0f) / c.cellW), row = static_cast<int>((static_cast<float>(uin.mouseY) - ly - 3.0f) / CalcUi::kCellH);
+                const int v = c.list.lo + row * c.listCols() + std::clamp(col, 0, c.listCols() - 1);
+                if (v <= c.list.hi) c.picked = c.list.id, c.pickedValue = v, ui::markButtonClicked();
+                uin.mousePressed = false;
+            }
+            c.list.id = 0;
+        } else if (uin.wheel != 0.0f) {
+            c.list.id = 0;
+        }
+    }
+    if (!uin.mouseDown) c.hold = 0;
+    bool wheelTaken = false;
+    // [-] value [+] in `w`, the value between them; up to 21 values (levels, refining) are a list to open alone
+    const auto stepper = [&](int id, float x, float y, float w, int v, int lo, int hi, const std::string& shown, u32 col, float size = 15.0f) -> int {
+        const auto step = [&](float sx, const char* sign, int by) {
+            const int me = by < 0 ? -id : id;
+            if (ui::glyphButton(sb, font, uin, sx, y, size, sign)) c.hold = me, c.holdAt = time_ + 0.35, v += uin.shift ? by * 10 : by;
+            else if (c.hold == me && uin.hit(sx, y, size, size) && time_ >= c.holdAt) c.holdAt = time_ + 0.05, v += by;
+        };
+        const bool select = hi - lo <= 20;
+        if (!select) step(x, "-", -1), step(x + w - size, "+", 1);
+        const float bx = select ? x : x + size + 1.0f, bw = select ? w : w - size * 2.0f - 2.0f;
+        const bool hov = uin.hit(bx, y, bw, size);
+        ui::panel(sb, bx, y, bw, size, hov ? ui::rgba(232, 240, 255, 255) : ui::color::kWinField);
+        ui::border(sb, bx, y, bw, size, hov || c.list.id == id ? ui::color::kAqua : ui::color::kWinBorder, 1.0f);
+        const std::string s = shown.empty() ? std::to_string(v) : shown;
+        const float arrow = select && bw > 34.0f ? 11.0f : 0.0f, room = bw - 4.0f - arrow;
+        const float scale = std::min(0.95f, 0.95f * room / std::max(1.0f, font.width(s, 0.95f)));
+        font.draw(sb, bx + 2.0f + (room - font.width(s, scale)) * 0.5f, y + (size - 8.0f) * 0.5f, scale, col, s);
+        if (arrow > 0.0f)
+            for (int i = 0; i < 4; ++i) sb.draw(bx + bw - 11.0f + static_cast<float>(i), y + size * 0.5f - 2.0f + static_cast<float>(i), 7.0f - 2.0f * static_cast<float>(i), 1.0f, kDim);
+        if (hov && uin.mousePressed) {
+            c.list.id = id, c.list.lo = lo, c.list.hi = hi, c.list.now = v, c.list.x = bx, c.list.y = y + size + 1.0f;
+            c.names.clear(), c.cellW = 27.0f;
+            ui::markButtonClicked();
+        }
+        if (hov && uin.wheel != 0.0f && !select) v += uin.wheel > 0.0f ? 1 : -1, wheelTaken = true;
+        if (c.picked == id) v = c.pickedValue, c.picked = 0;
+        return std::clamp(v, lo, hi);
+    };
+    // the same list with names for the values, 0 .. names - 1
+    const auto choice = [&](int id, float x, float y, float w, int v, const std::vector<std::string>& names, u32 col) -> int {
+        const int was = c.list.id;
+        v = stepper(id, x, y, w, v, 0, static_cast<int>(names.size()) - 1, names[static_cast<usize>(v)], col, 17.0f);
+        if (c.list.id == id && was != id) {
+            c.names = names, c.cellW = w - 6.0f;
+            for (const std::string& s : names) c.cellW = std::max(c.cellW, font.width(s, 0.95f) + 10.0f);
+        }
+        return v;
+    };
     const auto number = [&](int id, float x, float y, float w, const std::string& label, int v, int lo, int hi, const std::string& shown,
                             float labelW, u32 col = kInk) -> int {
         text(x, y + 3.0f, labelW - 4.0f, col, label);
-        const float valW = 54.0f, bx = x + labelW + 18.0f, bw = std::max(24.0f, w - labelW - 36.0f - valW);
-        if (ui::glyphButton(sb, font, uin, x + labelW, y + 2.0f, 15.0f, "-") && v > lo) --v;
-        if (ui::glyphButton(sb, font, uin, bx + bw + 3.0f, y + 2.0f, 15.0f, "+") && v < hi) ++v;
-        ui::panel(sb, bx, y + 7.0f, bw, 5.0f, ui::rgba(0, 0, 0, 45));
-        if (uin.mousePressed && uin.hit(bx - 2.0f, y + 1.0f, bw + 4.0f, 17.0f)) c.drag = id;
-        if (c.drag == id) {
-            if (!uin.mouseDown) c.drag = 0;
-            else if (uin.mouseX > -50000)
-                v = lo + static_cast<int>(std::clamp((static_cast<float>(uin.mouseX) - bx) / bw, 0.0f, 1.0f) * static_cast<float>(hi - lo) + 0.5f);
-        }
-        const float f = hi > lo ? static_cast<float>(v - lo) / static_cast<float>(hi - lo) : 0.0f;
-        ui::panel(sb, bx, y + 7.0f, bw * f, 5.0f, ui::rgba(0x67, 0x8B, 0xD4, 255));
-        ui::panel(sb, bx + (bw - 5.0f) * f, y + 3.0f, 5.0f, 13.0f, ui::rgba(0x58, 0x70, 0x9E, 255));
-        text(bx + bw + 22.0f, y + 3.0f, valW - 4.0f, col, shown.empty() ? std::to_string(v) : shown);
-        return v;
+        return stepper(id, x + labelW, y + 1.0f, std::clamp(w - labelW, 66.0f, 92.0f), v, lo, hi, shown, col, 17.0f);
     };
     const auto check = [&](float x, float y, float w, const std::string& label, bool on, u32 col = kInk) -> bool {
         const bool hov = uin.hit(x, y, w, kRow - 1.0f);
@@ -379,7 +441,6 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
     float leftEnd = 0.0f;
     {
         const bool over = uin.hit(x0, top, leftW, h);
-        if (over && uin.wheel != 0.0f) c.scroll -= static_cast<int>(uin.wheel * 40.0f);
         c.scroll = std::max(0, c.scroll);
         ui::ClipBody clip(sb, uin, x0, top, leftW, h);
         const float w = leftW - 12.0f, in = x0 + 8.0f, iw = w - 14.0f;
@@ -399,41 +460,125 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             b.level = number(1, in, y, half - 6.0f, tr("ref.level"), b.level, 1, 99, {}, 74.0f);
             b.jobLevel = number(2, in + half, y, half, C("job_level"), b.jobLevel, 1, calc::maxJobLevel(b.job), {}, 74.0f);
             y += kRow + 2.0f;
+            const int freePoints = all - used;
+            text(in, y + 3.0f, iw, freePoints < 0 ? kBad : kHead, C("points_free") + ": " + std::to_string(freePoints) + " / " + std::to_string(all) + (freePoints < 0 ? "  - " + C("points_over") : std::string()), 1.05f);
+            y += kRow + 2.0f;
+            const int per = std::clamp(static_cast<int>(iw / 155.0f), 1, 3);
+            const float sw = iw / static_cast<float>(per);
             for (int i = 0; i < 6; ++i) {
                 int& v = b.stats[static_cast<usize>(i)];
                 const int plus = r.stats.all[static_cast<usize>(i)] - v;
-                v = number(10 + i, in + (i % 2 ? half : 0.0f), y, half - 6.0f, kStatName[i], v, 1, 99,
-                           std::to_string(v) + (plus ? (plus > 0 ? " +" : " ") + std::to_string(plus) : std::string()), 36.0f);
-                if (i % 2) y += kRow;
-            }
-            text(in, y + 3.0f, iw, used > all ? kBad : kDim, C("points") + ": " + std::to_string(used) + " / " + std::to_string(all) + (used > all ? "  - " + C("points_over") : std::string()));
-            y += kRow + 4.0f;
-        }
-
-        // -- the skills that count by themselves
-        const std::vector<u16> passive = calc::jobSkills(b.job, true);
-        for (auto it = b.skills.begin(); it != b.skills.end();)  // another class: only its own
-            it = std::find(passive.begin(), passive.end(), it->first) == passive.end() ? b.skills.erase(it) : std::next(it);
-        if (head(x0, y, w, kBSkills, C("b_skills"), std::to_string(b.skills.size()) + " / " + std::to_string(passive.size()))) {
-            if (passive.empty()) text(in, y + 3.0f, iw, kDim, tr("ref.nothing")), y += kRow;
-            else {
-                if (ui::button(sb, font, uin, in, y, 90.0f, 19.0f, C("all_max"), 0.9f))
-                    for (const u16 id : passive) b.skills[id] = calc::skill(id) ? calc::skill(id)->max : 10;
-                if (ui::button(sb, font, uin, in + 95.0f, y, 90.0f, 19.0f, C("all_zero"), 0.9f)) b.skills.clear();
-                y += 22.0f;
-                const int n2 = iw > 400.0f ? 2 : 1;
-                const float sw = iw / static_cast<float>(n2);
-                for (usize i = 0; i < passive.size(); ++i) {
-                    const int id = passive[i];
-                    const auto it = b.skills.find(static_cast<u16>(id));
-                    const int v0 = it == b.skills.end() ? 0 : it->second;
-                    const int v = number(100 + static_cast<int>(i), in + sw * static_cast<float>(static_cast<int>(i) % n2), y, sw - 6.0f, skillName(id), v0, 0,
-                                         calc::skill(id) ? calc::skill(id)->max : 10, {}, sw * 0.42f);
-                    if (v != v0) { if (v) b.skills[static_cast<u16>(id)] = v; else b.skills.erase(static_cast<u16>(id)); }
-                    if (static_cast<int>(i) % n2 == n2 - 1 || i + 1 == passive.size()) y += kRow;
+                const float sx = in + sw * static_cast<float>(i % per);
+                v = number(10 + i, sx, y, 120.0f, kStatName[i], v, 1, 99,
+                           std::to_string(v) + (plus ? (plus > 0 ? "+" : "") + std::to_string(plus) : std::string()), 34.0f);
+                if (v < 99) {  // what the next one costs
+                    const int cost = calc::pointsFor(v);
+                    text(sx + 124.0f, y + 3.0f, sw - 126.0f, cost <= freePoints ? kGood : kBad, "+1: " + std::to_string(cost), 0.9f);
                 }
+                if (i % per == per - 1) y += kRow;
             }
             y += 4.0f;
+        }
+
+        // -- the skill tree: what is learnt is what the character has, the rest is the plan
+        calc::ownSkills(b);
+        const int skUsed = calc::skillPointsUsed(b), skAll = calc::skillPointsAll(b), skFree = skAll - skUsed;
+        if (head(x0, y, w, kBSkills, tr("merc.skills"), C("skills_free") + ": " + std::to_string(skFree) + " / " + std::to_string(skAll))) {
+            if (calc::hasFirstClass(b.job)) {
+                const float lw = std::min(iw - 96.0f, font.width(C("first_job"), 0.95f) + 8.0f);
+                b.firstLv = number(6, in, y, lw + 92.0f, C("first_job"), b.firstLv, 40, 50, {}, lw);
+                y += kRow + 2.0f;
+            }
+            text(in, y + 3.0f, iw - 96.0f, skFree < 0 ? kBad : kHead, C("skills_free") + ": " + std::to_string(skFree) + " / " + std::to_string(skAll) + (skFree < 0 ? "  - " + C("points_over") : std::string()), 1.05f);
+            if (ui::button(sb, font, uin, in + iw - 90.0f, y, 90.0f, 19.0f, C("all_zero"), 0.9f)) b.skills.clear(), calc::ownSkills(b);
+            y += kRow + 4.0f;
+            const int treeJob = calc::treeJob(b.job);
+            if (c.treeJob != treeJob) c.treeJob = treeJob, c.tree = skillTreeLayout(static_cast<u16>(treeJob), app.grfData(), {});
+            const bool mine = calc::treeJob(app.session().charClass) == treeJob;
+            const auto planned = [&](u16 id) { const auto it = b.skills.find(id); return it == b.skills.end() ? 0 : it->second; };
+            const auto learnt = [&](u16 id) {
+                for (const net::SkillInfo& k : skills_)
+                    if (k.id == id) return static_cast<int>(k.level);
+                return 0;
+            };
+            const float cs = std::min(62.0f, iw / static_cast<float>(c.tree.cols)), ch = 54.0f, gap = 8.0f;
+            const float gx = in + (iw - cs * static_cast<float>(c.tree.cols)) * 0.5f, gy = y;
+            const auto rowY = [&](int row) {
+                int gaps = 0;
+                for (usize k = 1; k < c.tree.secStart.size(); ++k) gaps += row >= c.tree.secStart[k] ? 1 : 0;
+                return gy + static_cast<float>(row) * ch + static_cast<float>(gaps) * gap;
+            };
+            const auto cellOf = [&](u16 id) -> const SkillTreeCell* {
+                for (const SkillTreeCell& q : c.tree.cells)
+                    if (q.id == id) return &q;
+                return nullptr;
+            };
+            const auto link = [&](const SkillTreeCell& from, const SkillTreeCell& to, float th, u32 col) {
+                const float ax = gx + (static_cast<float>(from.col) + 0.5f) * cs, ay = rowY(from.row) + 18.0f;
+                const float dx = gx + (static_cast<float>(to.col) + 0.5f) * cs - ax, dy = rowY(to.row) + 18.0f - ay;
+                const float len = std::sqrt(dx * dx + dy * dy);
+                if (len >= 1.0f) sb.drawRotated(ax + dx * 0.5f, ay + dy * 0.5f, len, th, std::atan2(dy, dx), col, sb.whiteTexture());
+            };
+            for (usize k = 1; k < c.tree.secStart.size(); ++k) sb.draw(in, rowY(c.tree.secStart[k]) - gap * 0.5f - 1.0f, iw, 1.0f, ui::rgba(0x82, 0x94, 0xC8, 160));
+            const SkillTreeCell* hovered = nullptr;
+            for (const SkillTreeCell& q : c.tree.cells)
+                if (uin.hit(gx + static_cast<float>(q.col) * cs, rowY(q.row), cs, ch)) hovered = &q;
+            for (const SkillTreeCell& q : c.tree.cells)
+                for (const skilltree::Need& nd : q.need)
+                    if (const SkillTreeCell* from = nd.id ? cellOf(nd.id) : nullptr)
+                        link(*from, q, 1.5f, planned(nd.id) >= nd.lv ? ui::rgba(40, 165, 75, 150) : ui::rgba(120, 130, 155, 120));
+            std::vector<std::pair<u16, bool>> needs;  // of the one under the pointer, with theirs; true = met
+            if (hovered) {
+                std::vector<const SkillTreeCell*> todo{hovered};
+                while (!todo.empty()) {
+                    const SkillTreeCell* const q = todo.back();
+                    todo.pop_back();
+                    for (const skilltree::Need& nd : q->need) {
+                        const SkillTreeCell* const from = nd.id ? cellOf(nd.id) : nullptr;
+                        if (!from) continue;
+                        const bool met = planned(nd.id) >= nd.lv;
+                        link(*from, *q, 3.0f, met ? ui::rgba(40, 165, 75, 255) : ui::rgba(230, 80, 150, 255));
+                        const auto seen = std::find_if(needs.begin(), needs.end(), [&](const auto& e) { return e.first == nd.id; });
+                        if (seen != needs.end()) { seen->second = seen->second && met; continue; }
+                        needs.push_back({nd.id, met});
+                        todo.push_back(from);
+                    }
+                }
+            }
+            for (const SkillTreeCell& q : c.tree.cells) {
+                const float qx = gx + static_cast<float>(q.col) * cs, qy = rowY(q.row), ix = qx + (cs - 30.0f) * 0.5f, iy = qy + 3.0f;
+                if (qy > top + h || qy + ch < top) continue;
+                const int v0 = planned(q.id), has = mine ? learnt(q.id) : 0;
+                if (&q == hovered) ui::panel(sb, qx + 1.0f, qy, cs - 2.0f, ch - 1.0f, ui::rgba(0, 0, 0, 22));
+                for (const auto& nd : needs)
+                    if (nd.first == q.id) ui::border(sb, ix - 3.0f, iy - 3.0f, 36.0f, 36.0f, nd.second ? ui::rgba(40, 165, 75, 255) : ui::rgba(230, 80, 150, 255), 2.0f);
+                if (const ui::UiImage* icon = skillIcon(app, q.name)) ui::imageScaled(sb, *icon, ix, iy, 30.0f, 30.0f, v0 ? ui::color::kWhite : ui::rgba(255, 255, 255, 95));
+                else ui::panel(sb, ix, iy, 30.0f, 30.0f, ui::rgba(0, 0, 0, 28));
+                int v = v0;
+                if (uin.hit(ix, iy, 30.0f, 30.0f)) {
+                    if (uin.mousePressed && v < q.maxLv) ++v, ui::markButtonClicked();
+                    if (uin.rightDown) skillDescName_ = q.name, skillDescScroll_ = 0, layerZ_[100 + POPUP_SKILL_DESC] = ++layerTop_;
+                }
+                // green: more than the character has now, red: less
+                const u32 col = !mine || v0 == has ? (v0 ? kInk : kDim) : v0 > has ? kGood : kBad;
+                v = stepper(1000 + q.id, qx + 2.0f, qy + 36.0f, cs - 4.0f, v, 0, q.maxLv, cs >= 40.0f ? std::to_string(v) + "/" + std::to_string(q.maxLv) : std::string(), col, 15.0f);
+                if (v != v0) {
+                    calc::setSkill(b, q.id, v);
+                    if (b.skill == q.id && planned(q.id)) b.skillLv = planned(q.id);
+                }
+            }
+            if (hovered && uin.hit(x0, top, leftW, h)) {
+                c.tip.emplace_back(skillName(hovered->id), kInk);
+                c.tip.emplace_back("Lv " + std::to_string(planned(hovered->id)) + "/" + std::to_string(hovered->maxLv) +
+                                     (mine ? "   " + C("now") + ": " + std::to_string(learnt(hovered->id)) : std::string()), kDim);
+                bool any = false;
+                for (const skilltree::Need& nd : hovered->need) {
+                    if (!nd.id) continue;
+                    if (!any) c.tip.emplace_back(tr("skill.requires") + ":", kDim), any = true;
+                    c.tip.emplace_back("  " + skillName(nd.id) + " " + std::to_string(nd.lv) + "  (" + std::to_string(planned(nd.id)) + ")", planned(nd.id) >= nd.lv ? kGood : kBad);
+                }
+            }
+            y = rowY(c.tree.rows) + 6.0f;
         }
 
         // -- the items
@@ -451,14 +596,14 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                     if (const ui::UiImage* icon = itemIcon(app, e.id); icon && icon->valid()) ui::imageScaled(sb, *icon, fx, y, 18.0f, 18.0f);
                 const calc::Worn& seen = covered ? b.worn[static_cast<usize>(by)] : e;
                 info(fx, y, fw, kRow - 2.0f, seen.id, &seen);
+                const float refineW = it && it->refineable ? 52.0f : 0.0f;  // the refining next to the name
+                if (refineW > 0.0f) e.refine = static_cast<u8>(stepper(200 + p, fx + fw - refineW + 4.0f, y, refineW - 4.0f, e.refine, 0, 20, "+" + std::to_string(e.refine), kInk, 18.0f));
                 const u32 col = !it ? kDim : calc::canWear(b, *it) ? kInk : kBad;
-                if (field(fx + 21.0f, y, fw - 21.0f, covered ? "(" + itemName(b.worn[static_cast<usize>(by)].id) + ")" : it ? wornName(e) : "-",
+                if (field(fx + 21.0f, y, fw - 21.0f - refineW, covered ? "(" + itemName(b.worn[static_cast<usize>(by)].id) + ")" : it ? wornName(e) : "-",
                           c.pick == Pick::Item && c.pickPlace == p, col)) openPick(Pick::Item, p);
                 if (it && ui::glyphButton(sb, font, uin, fx + fw + 4.0f, y + 1.0f, 15.0f, "x")) { e = calc::Worn{}; it = nullptr; }
                 y += kRow;
                 if (!it || it->type == 10) continue;
-                if (it->refineable)
-                    e.refine = static_cast<u8>(number(200 + p, fx, y, fw, tr("win.craft.refine"), e.refine, 0, 20, "+" + std::to_string(e.refine), 60.0f)), y += kRow;
                 // a weapon a smith can forge: its element and star crumbs instead of the cards
                 bool forgeable = false;
                 if (it->type == 4)
@@ -466,10 +611,9 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 if (forgeable) {
                     const float third = fw / 3.0f;
                     text(fx, y + 2.0f, third - 6.0f, kInk, C("forged"));
-                    if (ui::button(sb, font, uin, fx + third, y, third - 6.0f, 18.0f, tr("ref.element") + ": " + (e.forgeEle ? eleName(e.forgeEle) : tr("ref.none")), 0.85f))
-                        e.forgeEle = static_cast<u8>((e.forgeEle + 1) % 5), e.cards = {};
-                    if (ui::button(sb, font, uin, fx + third * 2.0f, y, third, 18.0f, C("stars") + ": " + std::to_string(e.stars), 0.85f))
-                        e.stars = static_cast<u8>((e.stars + 1) % 4), e.cards = {};
+                    const int ele = choice(220 + p, fx + third, y, third - 6.0f, e.forgeEle, {tr("ref.element") + ": " + tr("ref.none"), eleName(1), eleName(2), eleName(3), eleName(4)}, kInk);
+                    const int stars = choice(240 + p, fx + third * 2.0f, y, third, e.stars, {C("stars") + ": 0", C("stars") + ": 1", C("stars") + ": 2", C("stars") + ": 3"}, kInk);
+                    if (ele != e.forgeEle || stars != e.stars) e.forgeEle = static_cast<u8>(ele), e.stars = static_cast<u8>(stars), e.cards = {};
                     y += kRow;
                 }
                 if (!e.forgeEle && !e.stars) {
@@ -517,9 +661,10 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                     if (i.id == Buff::AspdPotion || i.id == Buff::WeaponElement) {
                         static constexpr u32 kAspd[4] = {0, 645, 656, 657};
                         text(bx, y + 2.0f, bw * 0.42f - 4.0f, col, name);
-                        const std::string val = !v ? tr("ref.none") : i.id == Buff::AspdPotion ? itemName(kAspd[v & 3]) : eleName(v);
+                        std::vector<std::string> names;
+                        for (int k = 0; k <= i.max; ++k) names.push_back(!k ? tr("ref.none") : i.id == Buff::AspdPotion ? itemName(kAspd[k & 3]) : eleName(k));
                         if (i.id == Buff::AspdPotion) info(bx, y, bw - 8.0f, kRow - 1.0f, kAspd[v & 3]);
-                        if (ui::button(sb, font, uin, bx + bw * 0.42f, y, bw * 0.58f - 8.0f, 18.0f, val, 0.85f)) v = (v + 1) % (i.max + 1);
+                        v = choice(300 + static_cast<int>(i.id), bx + bw * 0.42f, y, bw * 0.58f - 8.0f, v, names, col);
                     } else if (i.max == 1) {
                         v = check(bx, y, bw - 8.0f, name, v != 0, col) ? 1 : 0;
                     } else {
@@ -575,8 +720,9 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         rw.dex = r.stats.all[4], rw.luk = r.stats.all[5], rw.jobLevel = b.jobLevel;
         if (head(x0, y, w, kBRefine, C("b_refine"), "+" + std::to_string(c.refFrom) + " > +" + std::to_string(c.refTo))) {
             const float third = iw / 3.0f;
-            if (ui::button(sb, font, uin, in, y, third - 5.0f, 19.0f, rw.weaponLv ? C("weapon_lv") + " " + std::to_string(rw.weaponLv) : tr("ref.type5"), 0.9f))
-                rw.weaponLv = (rw.weaponLv + 4) % 5;  // 4 3 2 1 armor
+            std::vector<std::string> what{tr("ref.type5")};
+            for (int k = 1; k <= 4; ++k) what.push_back(C("weapon_lv") + " " + std::to_string(k));
+            rw.weaponLv = choice(7, in, y, third - 5.0f, rw.weaponLv, what, kInk);
             if (!calc::hasSkill(b.job, calc::sk::WS_WEAPONREFINE)) rw.bySkill = false;  // a Whitesmith's only
             else rw.bySkill = check(in + third, y, third - 5.0f, C("by_skill"), rw.bySkill, rw.weaponLv ? kInk : kDim) && rw.weaponLv;
             rw.protection = check(in + third * 2.0f, y, third, C("hd"), rw.protection, rw.bySkill ? kDim : kInk);
@@ -632,18 +778,19 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             if (k == 0) {
                 const float third = iw / 3.0f;
                 static constexpr u32 kAnvil[4] = {986, 987, 988, 989};
-                if (ui::button(sb, font, uin, in, y, third - 5.0f, 19.0f, tr("ref.element") + ": " + (cw2.element ? eleName(cw2.element) : tr("ref.none")), 0.9f)) {
-                    cw2.element = (cw2.element + 1) % 5;
-                    if (cw2.element) cw2.stars = std::min(cw2.stars, 2);  // three places for the stone and the crumbs
-                }
-                if (ui::button(sb, font, uin, in + third, y, third - 5.0f, 19.0f, C("stars") + ": " + std::to_string(cw2.stars), 0.9f))
-                    cw2.stars = (cw2.stars + 1) % (cw2.element ? 3 : 4);
+                cw2.element = choice(8, in, y, third - 5.0f, cw2.element, {tr("ref.element") + ": " + tr("ref.none"), eleName(1), eleName(2), eleName(3), eleName(4)}, kInk);
+                if (cw2.element) cw2.stars = std::min(cw2.stars, 2);  // three places for the stone and the crumbs
+                std::vector<std::string> crumbs;
+                for (int n = 0; n <= (cw2.element ? 2 : 3); ++n) crumbs.push_back(C("stars") + ": " + std::to_string(n));
+                cw2.stars = choice(9, in + third, y, third - 5.0f, cw2.stars, crumbs, kInk);
                 info(in + third * 2.0f, y, third, 19.0f, kAnvil[cw2.anvil & 3]);
-                if (ui::button(sb, font, uin, in + third * 2.0f, y, third, 19.0f, itemName(kAnvil[cw2.anvil & 3]), 0.9f)) cw2.anvil = (cw2.anvil + 1) % 4;
+                cw2.anvil = choice(30, in + third * 2.0f, y, third, cw2.anvil & 3, {itemName(kAnvil[0]), itemName(kAnvil[1]), itemName(kAnvil[2]), itemName(kAnvil[3])}, kInk);
                 y += 23.0f;
             } else if (k == 2) {
                 info(in, y, iw * 0.6f, 19.0f, 12124u + static_cast<u32>(cw2.kit));
-                if (ui::button(sb, font, uin, in, y, iw * 0.6f, 19.0f, itemName(12124u + static_cast<u32>(cw2.kit)), 0.9f)) cw2.kit = cw2.kit % 5 + 1;
+                std::vector<std::string> kits;
+                for (u32 n = 1; n <= 5; ++n) kits.push_back(itemName(12124u + n));
+                cw2.kit = choice(31, in, y, iw * 0.6f, std::clamp(cw2.kit, 1, 5) - 1, kits, kInk) + 1;
                 y += 23.0f;
             }
             int at = 0;
@@ -670,6 +817,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         }
         (void)cw;
         leftEnd = y + static_cast<float>(c.scroll) - top + 6.0f;
+        if (over && uin.wheel != 0.0f && !wheelTaken) c.scroll -= static_cast<int>(uin.wheel * 40.0f);  // not over a number
     }
     bar(x0 + leftW - 9.0f, top, h, leftEnd, c.scroll);
 
@@ -854,7 +1002,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             }
             case Pick::Skill:
                 add(0, C("normal"), {});
-                for (const u16 id : calc::jobSkills(b.job, false)) add(id, skillName(id), calc::skill(id) ? calc::skill(id)->title : "");
+                for (const u16 id : calc::jobHits(b.job)) add(id, skillName(id), calc::skill(id) ? calc::skill(id)->title : "");
                 break;
             case Pick::Recipe: {
                 const auto list = calc::recipes(static_cast<calc::CraftKind>(c.pickPlace), b.job);
@@ -967,7 +1115,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             b.job = static_cast<int>(id);
             b.jobLevel = calc::maxJobLevel(b.job);
             calc::dropForeign(b);
-            const std::vector<u16> can = calc::jobSkills(b.job, false);
+            const std::vector<u16> can = calc::jobHits(b.job);
             if (std::find(can.begin(), can.end(), static_cast<u16>(b.skill)) == can.end()) b.skill = 0;
             break;
         }
@@ -978,6 +1126,32 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         default: break;
     }
     if (close) c.pick = Pick::None, refSearchFocused_ = false;
+}
+
+void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float x0, float y0, float w0, float h0) {
+    calcBody(app, rf, x0, y0, w0, h0);
+    // over both columns: the open list of values, or the skill under the pointer
+    SpriteBatch& sb = rf.sb;
+    const CalcUi& c = *calc_;
+    if (c.list.id) {
+        float x, y, w, h;
+        c.listRect(x0, y0, w0, h0, x, y, w, h);
+        ui::frame(sb, x, y, w, h);
+        for (int v = c.list.lo; v <= c.list.hi; ++v) {
+            const float cx = x + 3.0f + static_cast<float>((v - c.list.lo) % c.listCols()) * c.cellW, cy = y + 3.0f + static_cast<float>((v - c.list.lo) / c.listCols()) * CalcUi::kCellH;
+            const bool hov = rf.uin.hit(cx, cy, c.cellW, CalcUi::kCellH);
+            if (hov || v == c.list.now) ui::panel(sb, cx, cy, c.cellW, CalcUi::kCellH, hov ? ui::color::kWinSelect : ui::color::kWinTitle);
+            const std::string s = c.names.empty() ? std::to_string(v) : c.names[static_cast<usize>(v)];
+            rf.font.draw(sb, c.names.empty() ? cx + (c.cellW - rf.font.width(s, 0.95f)) * 0.5f : cx + 4.0f, cy + 5.0f, 0.95f, kInk, s);
+        }
+    } else if (!c.tip.empty()) {
+        float w = 0.0f;
+        for (const auto& line : c.tip) w = std::max(w, rf.font.width(line.first, 0.9f));
+        const float h = 14.0f * static_cast<float>(c.tip.size()) + 8.0f;
+        const float x = std::min(static_cast<float>(rf.uin.mouseX) + 16.0f, x0 + w0 - w - 12.0f), y = std::min(static_cast<float>(rf.uin.mouseY) + 14.0f, y0 + h0 - h);
+        ui::frame(sb, x, y, w + 12.0f, h);
+        for (usize i = 0; i < c.tip.size(); ++i) rf.font.draw(sb, x + 6.0f, y + 5.0f + 14.0f * static_cast<float>(i), 0.9f, c.tip[i].second, c.tip[i].first);
+    }
 }
 
 // Puts a thing into its place: what stood in the places it takes goes away; the refine level and the cards that fit stay.

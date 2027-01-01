@@ -301,3 +301,29 @@ TEST_CASE(buildcalc_offers_by_class) {
     for (const int id : {1103, 4243, 1174}) CHECK(!calc::item(static_cast<u32>(id))->found);
     CHECK(!calc::item(1599) && !calc::item(2199));  // the GMs' gear is not offered
 }
+
+TEST_CASE(buildcalc_skill_plan) {
+    calc::Build b;
+    b.job = 4008, b.jobLevel = 70;  // Lord Knight
+    calc::ownSkills(b);
+    CHECK_EQ(b.skills.at(1), 9);  // Basic Skill
+    CHECK_EQ(calc::skillPointsAll(b), 9 + 49 + 69);
+    b.firstLv = 40;
+    CHECK_EQ(calc::skillPointsAll(b), 9 + 39 + 69);
+    calc::setSkill(b, 7, 3);  // Magnum Break needs Bash 5
+    CHECK_EQ(b.skills.at(5), 5);
+    CHECK_EQ(calc::skillPointsUsed(b), 9 + 3 + 5);
+    calc::setSkill(b, 145, 1);  // Fatal Blow: a quest skill costs nothing
+    CHECK_EQ(calc::skillPointsUsed(b), 9 + 3 + 5);
+    calc::setSkill(b, 5, 4);  // too low for Magnum Break now
+    CHECK(!b.skills.count(7));
+    CHECK_EQ(b.skills.at(5), 4);
+    calc::setSkill(b, 1, 0);  // a 2nd class cannot be without it
+    CHECK_EQ(b.skills.at(1), 9);
+    calc::Build again;
+    CHECK(calc::load(calc::save(b), again));
+    CHECK(again.skills == b.skills && again.firstLv == 40);
+    b.job = 4010;  // another class keeps only what it has too
+    calc::ownSkills(b);
+    CHECK(!b.skills.count(5));
+}

@@ -42,7 +42,11 @@ const Pet* pets(std::size_t& n);
 struct Produce { std::uint32_t item; std::uint16_t skill; };
 const Produce* produce(std::size_t& n);
 
-struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t kind; std::uint16_t cls; std::uint8_t part; };  // kind 1 = shop; cls = sprite (view) id
+struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t kind; std::uint16_t cls; std::uint8_t part; std::uint16_t sell0, sellN; };  // kind 1 = shop; cls = sprite (view) id; sell0, sellN: its goods in sales()
+struct Sale { std::uint32_t item; std::int32_t price; };  // what an NPC sells, in zeny before a discount
+const Sale* sales();
+struct MapSize { const char* map; std::int16_t xs, ys; };  // in cells, of every map with an NPC; sorted by map
+const MapSize* mapSizes(std::size_t& n);
 // part, toPart: which walkable part of the map the cell is in (1 = the largest, 0 = not known): the rooms of a house map
 // have no way between them. talk: an NPC takes there, not a portal. Sorted by map.
 struct Warp { const char* map; std::uint16_t x, y; const char* to; std::uint16_t tx, ty; std::uint8_t part, toPart, talk; };

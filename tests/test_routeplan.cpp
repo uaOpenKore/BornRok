@@ -1,6 +1,7 @@
 #include "microtest.hpp"
 #include "world/RoutePlan.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -107,4 +108,27 @@ TEST_CASE(walk_field_goes_round_walls_and_cuts_no_corners) {
     CHECK(!way.empty() && way.back().first == 0 && way.back().second == 1);
     f.way(0, 1, way);
     CHECK(way.empty());
+}
+
+TEST_CASE(reference_npcs_goods_and_map_sizes) {
+    std::size_t nn = 0, ns = 0, ni = 0;
+    const ref::Npc* npc = ref::npcs(nn);
+    const ref::MapSize* ms = ref::mapSizes(ns);
+    const ref::Item* it = ref::items(ni);
+    int sellers = 0;
+    bool quiver = false;
+    for (std::size_t i = 0; i < nn; ++i) {
+        if (!npc[i].sellN) continue;
+        ++sellers;
+        quiver = quiver || std::strcmp(npc[i].name, "Quiver Maker") == 0;  // a script's shop, a sprite given by its name
+        for (int k = 0; k < npc[i].sellN; ++k) {
+            const ref::Sale& g = ref::sales()[npc[i].sell0 + k];
+            CHECK(g.price >= 0);
+            CHECK(std::any_of(it, it + ni, [&](const ref::Item& x) { return x.id == g.item; }));
+        }
+        const ref::MapSize* m = std::lower_bound(ms, ms + ns, npc[i].map, [](const ref::MapSize& a, const char* v) { return std::strcmp(a.map, v) < 0; });
+        CHECK((m != ms + ns && std::strcmp(m->map, npc[i].map) == 0 && npc[i].x < m->xs && npc[i].y < m->ys));
+    }
+    CHECK(sellers > 200);
+    CHECK(quiver);
 }

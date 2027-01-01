@@ -38,6 +38,7 @@
 #include <regex>
 #include <sstream>
 #include <mutex>
+#include <tuple>
 #include <unordered_map>
 #include <map>
 #include <unordered_set>
@@ -29917,9 +29918,11 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         winBlock(bx, by, bw, bh);
         float ty = by + kSkinTitleH + 6.0f;
         // tabs + search
-        const std::string kTabs[5] = {T("tab_mobs"), T("tab_items"), T("tab_maps"), T("tab_ele"), T("tab_world")};
-        for (int t = 0; t < 5; ++t) {
-            const float tx = bx + 8.0f + t * 78.0f;
+        const std::string kTabs[6] = {T("tab_mobs"), T("tab_items"), T("tab_maps"), T("tab_ele"), T("tab_world"), T("npcs")};
+        for (int place = 0; place < 6; ++place) {
+            static constexpr int kOrder[6] = {0, 1, 5, 2, 3, 4};  // the NPCs beside what they sell (S. 2027-01-01)
+            const int t = kOrder[place];
+            const float tx = bx + 8.0f + static_cast<float>(place) * 78.0f;
             const float tsc = std::min(0.95f, 66.0f / std::max(1.0f, font.width(kTabs[t], 1.0f)));  // a long translation fits
             if (ui::button(sb, font, uin, tx, ty, 74.0f, 24.0f, kTabs[t], tsc, true) && refTab_ != t) {
                 refTab_ = t; refScroll_ = 0.0f; refSel_ = 0;
@@ -29927,7 +29930,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             }
             if (refTab_ == t) sb.draw(tx, ty + 23.0f, 74.0f, 2.0f, ui::rgba(0, 110, 70, 255));  // emerald (S. 18.12)
         }
-        const float sx0 = bx + 402.0f, sw0 = bw - 410.0f;
+        const float sx0 = bx + 480.0f, sw0 = bw - 488.0f;
         if (uin.mousePressed) refSearchFocused_ = uin.hit(sx0, ty, sw0, 24.0f);
         refSearch_.maxLen = 30;
         refSearch_.draw(sb, font, sx0, ty, sw0, 24.0f, refSearchFocused_, time_,
@@ -29966,6 +29969,11 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         const std::string q = lowerA(cyr.empty() ? refSearch_.value : cyr);
         if (!cyr.empty()) font.draw(sb, bx + 120.0f, by + 5.0f, 0.85f, ui::rgba(0, 110, 70, 255), T("cyr") + " \"" + q + "\"");
         const u32 qid = static_cast<u32>(std::strtoul(refSearch_.value.c_str(), nullptr, 10));
+        auto itemMatches = [&](u32 id) {  // the search names this item
+            if (qid && id == qid) return true;
+            const ref::Item* it = findItem(id);
+            return (it && lowerA(it->name).find(q) != std::string::npos) || lowerA(itemLabel(id)).find(q) != std::string::npos;
+        };
         std::vector<u32> rows;
         static std::size_t nNpc = 0, nWarp = 0;
         static const ref::Npc* kN = ref::npcs(nNpc);
@@ -29983,6 +29991,36 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         if (refTab_ == 2) {
             for (u32 i = 0; i < kMaps.size(); ++i)
                 if (q.empty() || lowerA(kMaps[i]).find(q) != std::string::npos) rows.push_back(i);
+        } else if (refTab_ == 5) {
+            // the NPCs of that name, then who sells such an item, then all of such a map; those of this map first
+            static std::string rowsFor;
+            static std::vector<u32> npcRows;
+            if (const std::string key = q + '\n' + mapBase_ + '\n' + T("title"); rowsFor != key) {  // the title: another language
+                rowsFor = key;
+                npcRows.clear();
+                std::unordered_set<u32> goods;
+                if (!q.empty())
+                    for (std::size_t i = 0; i < nNpc; ++i)
+                        for (int k = 0; k < kN[i].sellN; ++k)
+                            if (const u32 id = ref::sales()[kN[i].sell0 + k].item; !goods.count(id) && itemMatches(id)) goods.insert(id);
+                std::vector<std::pair<int, u32>> found;
+                for (std::size_t i = 0; i < nNpc; ++i) {
+                    if (kN[i].cls == 45) continue;  // a portal
+                    int rank = 4;
+                    if (lowerA(kN[i].name).find(q) != std::string::npos) rank = 0;
+                    else if (std::any_of(ref::sales() + kN[i].sell0, ref::sales() + kN[i].sell0 + kN[i].sellN,
+                                         [&](const ref::Sale& g) { return goods.count(g.item) != 0; })) rank = 2;
+                    else if (lowerA(kN[i].map).find(q) == std::string::npos) continue;
+                    found.push_back({rank + (mapBase_ == kN[i].map ? 0 : 1), static_cast<u32>(i)});
+                }
+                std::sort(found.begin(), found.end(), [&](const auto& a, const auto& b) {
+                    if (a.first != b.first) return a.first < b.first;
+                    const int c = std::strcmp(kN[a.second].name, kN[b.second].name);
+                    return c != 0 ? c < 0 : a.second < b.second;
+                });
+                for (const auto& f : found) npcRows.push_back(f.second + 1);
+            }
+            rows = npcRows;
         } else if (refTab_ == 3 || refTab_ == 4) {
             // the element table and the world map have no list
         } else if (refTab_ == 0) {
@@ -30027,12 +30065,14 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             std::string lbl;
             if (refTab_ == 0) { const ref::Mob* m = findMob(id); lbl = "Lv." + std::to_string(m->lv) + "  " + m->name; }
             else if (refTab_ == 2) lbl = kMaps[id] + (kMaps[id] == mapBase_ ? "  (" + T("here") + ")" : std::string());
+            else if (refTab_ == 5) lbl = std::string(kN[id - 1].name) + "  (" + kN[id - 1].map + ")";
             else lbl = itemLabel(id);
             const bool hov = uin.hit(listX, ry, listW, rowH);
             const bool sel = refTab_ == 2 ? kMaps[id] == refMap_ : id == refSel_;
             if (sel) ui::panel(sb, listX + 1.0f, ry, listW - 2.0f, rowH, ui::rgba(0, 140, 90, 50));
             else if (hov) ui::panel(sb, listX + 1.0f, ry, listW - 2.0f, rowH, ui::rgba(255, 255, 255, 25));
-            font.draw(sb, listX + 5.0f, ry + 2.0f, 0.95f, ui::color::kWinText, lbl);
+            const float lsc = refTab_ == 5 ? std::min(0.95f, (listW - 18.0f) / std::max(1.0f, font.width(lbl, 1.0f))) : 0.95f;
+            font.draw(sb, listX + 5.0f, ry + 2.0f, lsc, ui::color::kWinText, lbl);
             if (hov && uin.mousePressed) {
                 if (refTab_ == 2) refMap_ = kMaps[id]; else refSel_ = id;
                 refCardScroll_ = 0.0f;
@@ -30048,18 +30088,52 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         // the picture at the card's top right (S. 19.12): the monster's sprite, the item's collection art, the
         // location's minimap; it stays put while the card scrolls, the lines beside it shrink to pass it
         // a location's minimap twice the size (S. 19.12); left of the card's scrollbar
-        const float picBox = refTab_ == 2 ? std::min(300.0f, cardW * 0.45f) : std::min(150.0f, cardW * 0.35f);
+        const ref::Npc* npc = refTab_ == 5 && refSel_ > 0 && refSel_ <= nNpc ? &kN[refSel_ - 1] : nullptr;
+        const float picBox = refTab_ == 2 || refTab_ == 5 ? std::min(300.0f, cardW * 0.45f) : std::min(150.0f, cardW * 0.35f);
         const float picX = cardX + cardW - 14.0f - picBox;
         float picY = cardTop;
         if (refTab_ != 2) refColEnd_ = 0.0f;
         bool picShown = false;
-        if (refTab_ == 0 && refSel_ != 0) {
-            if (refMobActorId_ != refSel_) {
-                refMobActorId_ = refSel_;
-                refMobActor_ = std::make_unique<CharacterActor>();
-                if (const std::string& sn = app.grfData().npcSpriteName(refSel_); !sn.empty())
-                    refMobActor_->loadActorAsync(app.vfs(), sn, static_cast<int>(refSel_));
+        static const std::string kRefMapDir =
+            "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
+        auto mapPic = [&](const std::string& m) {
+            return refMapImgs_.get(app.vfs(), m, [&] { return std::vector<std::string>{kRefMapDir + m + ".bmp"}; },
+                                   /*magenta=*/true);
+        };
+        float npcPicH = 0.0f;  // an NPC: the minimap with its place, its sprite under it
+        auto wantActor = [&](u32 cls) {
+            if (refMobActorId_ == cls) return;
+            refMobActorId_ = cls;
+            refMobActor_ = std::make_unique<CharacterActor>();
+            if (isHiddenNpc(cls) || cls <= 45) return;
+            const char* known = actorSpriteName(cls);
+            if (const std::string sn = known ? known : app.grfData().npcSpriteName(cls); !sn.empty())
+                refMobActor_->loadActorAsync(app.vfs(), sn, static_cast<int>(cls));
+        };
+        if (npc) {
+            static std::size_t nSize = 0;
+            static const ref::MapSize* kSizes = ref::mapSizes(nSize);
+            const float mapBox = std::min(picBox, (cardBot - cardTop) * 0.6f), mapX = picX + picBox - mapBox;
+            if (const ui::UiImage* pic = mapPic(npc->map); pic && pic->valid()) {
+                sb.draw(mapX, picY, mapBox, mapBox, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, pic->tex);
+                const ref::MapSize* ms = std::lower_bound(kSizes, kSizes + nSize, npc->map,
+                    [](const ref::MapSize& a, const char* v) { return std::strcmp(a.map, v) < 0; });
+                if (ms != kSizes + nSize && std::strcmp(ms->map, npc->map) == 0) {  // as on the minimap: the picture is the whole map
+                    const float dx = mapX + (static_cast<float>(npc->x) + 0.5f) / static_cast<float>(ms->xs) * mapBox;
+                    const float dy = picY + (1.0f - (static_cast<float>(npc->y) + 0.5f) / static_cast<float>(ms->ys)) * mapBox;
+                    const float ring = 7.0f + 3.0f * static_cast<float>(std::sin(time_ * 5.0));
+                    ui::border(sb, dx - ring, dy - ring, ring * 2.0f, ring * 2.0f, ui::rgba(255, 70, 70, 255), 2.0f);
+                    sb.draw(dx - 3.0f, dy - 3.0f, 6.0f, 6.0f, ui::rgba(255, 255, 255, 255));
+                    sb.draw(dx - 2.0f, dy - 2.0f, 4.0f, 4.0f, ui::rgba(255, 70, 70, 255));
+                }
+                npcPicH = mapBox + 6.0f;
             }
+            wantActor(npc->cls);
+            const float room = std::min(150.0f, cardBot - picY - npcPicH);
+            if (room > 60.0f && refMobActor_->ready() &&
+                refMobActor_->renderFit(sb, picX + picBox - (mapBox + room) * 0.5f, picY + npcPicH, room, room, 2.0f)) npcPicH += room + 4.0f;
+        } else if (refTab_ == 0 && refSel_ != 0) {
+            wantActor(refSel_);
             if (refMobActor_ && refMobActor_->ready()) {
                 sb.draw(picX, picY, picBox, picBox, ui::rgba(0, 0, 0, 30));
                 picShown = refMobActor_->renderFit(sb, picX + 4.0f, picY + 4.0f, picBox - 8.0f, picBox - 8.0f, 2.0f);
@@ -30067,12 +30141,6 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         } else if (refTab_ == 2 && !refMap_.empty()) {
             // a location: its minimap, then "Neighbours:" -- each neighbour's name and a 150 px minimap, in a
             // column under it (S. 19.12); the column scrolls with the card, cut at its edges
-            static const std::string kRefMapDir =
-                "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
-            auto mapPic = [&](const std::string& m) {
-                return refMapImgs_.get(app.vfs(), m, [&] { return std::vector<std::string>{kRefMapDir + m + ".bmp"}; },
-                                       /*magenta=*/true);
-            };
             auto clipImg = [&](const ui::UiImage& img, float x, float y, float w, float h) {
                 const float y0 = std::max(y, cardTop), y1 = std::min(y + h, cardBot);
                 if (y1 <= y0 || h <= 0.0f) return;
@@ -30136,7 +30204,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                 picShown = true;
             }
         }
-        const float picBot = refTab_ == 2 ? refColEnd_ - refCardScroll_ : picShown ? picY + picBox + 4.0f : cardTop;
+        const float picBot = refTab_ == 2 ? refColEnd_ - refCardScroll_ : npc ? picY + npcPicH : picShown ? picY + picBox + 4.0f : cardTop;
         auto line = [&](const std::string& s, u32 col, float sc = 1.0f, int linkTab = -1, u32 linkId = 0) {
             // beside the picture: a line too long for the room left shrinks to fit
             if (cy2 < picBot && cy2 + 16.0f * sc > picY) {
@@ -30240,7 +30308,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                     if (mp == kN[i].map) {
                         anyN = true;
                         if (leadLine("  " + std::string(kN[i].name) + "  (" + std::to_string(kN[i].x) + ", " + std::to_string(kN[i].y) + ")" +
-                                     (kN[i].kind == 1 ? "  " + T("shop") : std::string()))) {
+                                     (kN[i].sellN ? "  " + T("shop") : std::string()))) {
                             routeToNpc(kN[i].map, kN[i].x, kN[i].y);
                             refOpen_ = false;
                         }
@@ -30722,8 +30790,34 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             cy2 += 6.0f;
             line(T("ele_legend"), dim);
         } else if (refSel_ == 0) {
-            line(refTab_ == 0 ? T("pick_mob") : T("pick_item"), dim);
-            line(T("hint"), dim);
+            line(T(refTab_ == 0 ? "pick_mob" : refTab_ == 5 ? "pick_npc" : "pick_item"), dim);
+            line(T(refTab_ == 5 ? "hint_npc" : "hint"), dim);
+        } else if (npc) {
+            line(npc->name, gold, 1.3f);
+            if (leadLine(std::string(npc->map) + "  (" + std::to_string(npc->x) + ", " + std::to_string(npc->y) + ")" +
+                         (mapBase_ == npc->map ? "  - " + T("here") : std::string()))) {  // the location's card
+                refTab_ = 2;
+                refMap_ = npc->map;
+                refCardScroll_ = refScroll_ = 0.0f;
+                refSearch_.value.clear();
+                refSearch_.caret = 0;
+            }
+            if (leadLine("> " + tr("route.lead"))) {
+                routeToNpc(npc->map, npc->x, npc->y);
+                refOpen_ = false;
+            }
+            if (npc->sellN) {
+                cy2 += 6.0f;
+                line(T("sells"), gold);
+                std::vector<std::pair<bool, const ref::Sale*>> goods;  // what the search is after first
+                for (int k = 0; k < npc->sellN; ++k) {
+                    const ref::Sale* g = ref::sales() + npc->sell0 + k;
+                    goods.push_back({!q.empty() && itemMatches(g->item), g});
+                }
+                std::stable_partition(goods.begin(), goods.end(), [](const auto& g) { return g.first; });
+                for (const auto& [hit, g] : goods)
+                    line((hit ? "> " : "  ") + itemLabel(g->item) + "   " + std::to_string(g->price) + " z", tc, 1.0f, 1, g->item);
+            }
         } else if (refTab_ == 0) {
             if (const ref::Mob* m = findMob(refSel_)) {
                 line(std::string(m->name) + (m->mvp ? "   [MVP]" : ""), gold, 1.3f);
@@ -30782,6 +30876,24 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                 if (it->elv) s2 += T("req_level") + " " + std::to_string(it->elv);
                 if (!s2.empty()) line(s2, tc);
                 if (it->effect && it->effect[0]) line(it->effect, ui::rgba(150, 220, 150, 255));
+            }
+            struct Seller { int price; bool away; u32 row; };
+            std::vector<Seller> sellers;
+            for (std::size_t i = 0; i < nNpc; ++i)
+                for (int k = 0; k < kN[i].sellN; ++k)
+                    if (const ref::Sale& g = ref::sales()[kN[i].sell0 + k]; g.item == refSel_)
+                        sellers.push_back({g.price, mapBase_ != kN[i].map, static_cast<u32>(i + 1)});
+            if (!sellers.empty()) {
+                std::sort(sellers.begin(), sellers.end(), [](const Seller& a, const Seller& b) {
+                    return std::tie(a.price, a.away, a.row) < std::tie(b.price, b.away, b.row);
+                });
+                cy2 += 6.0f;
+                line(T("sold_by"), gold);
+                for (const Seller& e : sellers) {
+                    const ref::Npc& n = kN[e.row - 1];
+                    line("  " + std::string(n.name) + "  " + n.map + " (" + std::to_string(n.x) + ", " + std::to_string(n.y) + ")   " +
+                             std::to_string(e.price) + " z" + (e.away ? std::string() : "  - " + T("here")), tc, 1.0f, 5, e.row);
+                }
             }
             cy2 += 6.0f;
             line(T("dropped_by"), gold);

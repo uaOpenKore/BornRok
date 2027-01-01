@@ -167,7 +167,18 @@ for line in open(os.path.join(root, "db/produce_db.txt"), encoding="utf-8", erro
 assert len(refine_rows) == 5 and all(len(r) >= 13 for r in refine_rows), "refine_db.txt: 5 rows of 13 numbers"
 
 spawns = {}  # mob -> {map: [count, delay]}
-npcs = []     # (map, name, x, y, kind 0 npc / 1 shop, sprite class)
+npcs = []     # (map, name, x, y, kind 0 npc / 1 shop, sprite class, key of what it sells)
+sells = {}    # key (a shop's or a script's unique name) -> [(item, price, -1 = the item's own)]
+script_shops = {}  # a script's unique name -> the shops it opens (callshop)
+SPRITE = {}   # an NPC's sprite may be a name (4_M_SAGE_A)
+if os.path.exists(os.path.join(root, "db/npc_sprite_db.txt")):
+    for line in open(os.path.join(root, "db/npc_sprite_db.txt"), encoding="utf-8", errors="replace"):
+        f = line.split("//")[0].strip().split(",")
+        if len(f) >= 2 and re.match(r"-?\d+$", f[0]):
+            SPRITE[f[1].strip().upper()] = int(f[0])
+UNSEEN = {-1, 111, 139}
+def unique(n):  # "Shown#x::unique", or the whole name
+    return n.split("::")[-1].strip()
 warps = []    # (map, x, y, to, tx, ty, 1 = an NPC to talk to)
 shop_items = {}  # item id -> "npc name (map x,y)" of the first shop selling it
 hidden_shops = []  # (unique name, shown name, item ids) of the shops without a place on a map, opened by a script (callshop)
@@ -196,11 +207,14 @@ def flush_script_warps(cur):
             if cur[0] == "new_zone01":  # Shion throws out those who are no novices: no way for a novice
                 continue
             warps.append((cur[0], cur[1], cur[2], to, tx, ty, 1))
+def sprite_id(s):  # -1 = none, or a name nobody knows
+    return int(s) if re.match(r"-?\d+$", s) else SPRITE.get(s.upper(), -1)
 def load_npc(path):
     p = os.path.join(root, path)
     if not os.path.exists(p):
         return
     cur = None  # (map, x, y, {to: (tx, ty)}) of the placed script NPC being read
+    script = None  # the unique name of the script being read
     for line in open(p, encoding="utf-8", errors="replace"):
         if line.lstrip().startswith("//"):
             continue
@@ -210,9 +224,13 @@ def load_npc(path):
                 or len(parts) >= 3 and parts[1].startswith("duplicate("):
             flush_script_warps(cur)
             cur = None
+            script = unique(parts[2]) if parts[1] == "script" else None
             a = parts[0].split(",")
             if parts[1] == "script" and len(a) >= 3 and a[0].strip() != "-":
                 cur = (a[0].replace(".gat", "").strip(), num(a[1]), num(a[2]), {})
+        if script:
+            for name in re.findall(r'\bcallshop\s*\(?\s*"([^"]+)"', line.split("//")[0]):
+                script_shops.setdefault(script, []).append(name)
         if cur is not None:
             for to, tx, ty in SCRIPT_WARP.findall(line):
                 if to != cur[0] and to not in ("SavePoint", "Random"):
@@ -228,16 +246,18 @@ def load_npc(path):
             if parts[1] in ("shop", "cashshop"):
                 ids = [tok.split(":")[0].strip() for tok in parts[3].split(",")[1:]]
                 ids = [int(i) for i in ids if i.isdigit()]
+                sells[unique(parts[2])] = [(int(i), int(v)) for i, v in re.findall(r"(?:^|,)\s*(\d+)\s*:\s*(-?\d+)", parts[3])]
                 if a[0].strip() == "-":
                     hidden_shops.append((parts[2].split("::")[-1].strip(), npc_name(parts[2]), ids))
                     ids = []
                 for iid in ids:
                     if iid not in shop_items:
                         shop_items[iid] = "%s (%s %s,%s)" % (npc_name(parts[2]), a[0].replace(".gat", "").strip(), a[1].strip() if len(a) > 1 else "", a[2].strip() if len(a) > 2 else "")
-            if len(a) >= 3 and a[0] != "-" and spr.lstrip("-").isdigit() and int(spr) not in (-1, 111, 139):
+            if len(a) >= 3 and a[0] != "-" and sprite_id(spr) not in UNSEEN:
                 nm = npc_name(parts[2])
                 if nm:
-                    npcs.append((a[0].replace(".gat", "").strip(), nm, num(a[1]), num(a[2]), 0 if parts[1] in ("script",) or parts[1].startswith("duplicate(") else 1, int(spr)))
+                    npcs.append((a[0].replace(".gat", "").strip(), nm, num(a[1]), num(a[2]), 0 if parts[1] in ("script",) or parts[1].startswith("duplicate(") else 1, sprite_id(spr),
+                                 parts[1][10:].rstrip(") ") if parts[1].startswith("duplicate(") else unique(parts[2])))
             continue
         if len(parts) < 4 or parts[1] not in ("monster", "boss_monster"):
             continue
@@ -379,9 +399,26 @@ with open(OUT, "w", encoding="utf-8") as o:
         o.write("    {%d, %d},\n" % (iid, produce[iid]))
     o.write("};\nconst Produce* produce(std::size_t& n) { n = sizeof(kProduce) / sizeof(kProduce[0]); return kProduce; }\n\n")
     o.write("static const Npc kNpcs[] = {\n")
-    for mp, nm, x, y, k, cls in npcs:
-        o.write("    {%s, %s, %d, %d, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k, cls, part_at(mp, x, y)))
-    o.write('    {"", "", 0, 0, 0, 0, 0}};\nstatic const Warp kWarps[] = {\n')
+    sales, sale_at = [], {}  # the same goods are written once
+    for mp, nm, x, y, k, cls, key in npcs:
+        goods = []
+        for iid, price in [g for n in ([key] if k == 1 else script_shops.get(key, [])) for g in sells.get(n, [])]:
+            if iid in items and iid not in [g[0] for g in goods]:  # the server leaves out what its item db has not
+                it = items[iid]
+                goods.append((iid, price if price >= 0 else it["buy"] or it["sell"] * 2))
+        goods = tuple(goods)
+        if goods and goods not in sale_at:
+            sale_at[goods] = len(sales)
+            sales.extend(goods)
+        o.write("    {%s, %s, %d, %d, %d, %d, %d, %d, %d},\n" % (cstr(mp), cstr(nm), x, y, k, cls, part_at(mp, x, y), sale_at.get(goods, 0), len(goods)))
+    assert len(sales) < 65536
+    o.write('    {"", "", 0, 0, 0, 0, 0, 0, 0}};\nstatic const Sale kSales[] = {\n')
+    for g in sales:
+        o.write("    {%d, %d},\n" % g)
+    o.write("    {0, 0}};\nstatic const MapSize kMapSizes[] = {\n")
+    for mp in sorted({n[0] for n in npcs if n[0] in gats}):
+        o.write("    {%s, %d, %d},\n" % (cstr(mp), gats[mp][0], gats[mp][1]))
+    o.write('    {"", 0, 0}};\nstatic const Warp kWarps[] = {\n')
     for mp, x, y, to, tx, ty, talk in warps:
         o.write("    {%s, %d, %d, %s, %d, %d, %d, %d, %d},\n" % (cstr(mp), x, y, cstr(to), tx, ty, part_at(mp, x, y), part_at(to, tx, ty), talk))
     o.write('    {"", 0, 0, "", 0, 0, 0, 0, 0}};\nstatic const short kAttr[400] = {\n')
@@ -394,10 +431,13 @@ with open(OUT, "w", encoding="utf-8") as o:
     o.write('    {0, ""}};\n')
     o.write("const ShopItem* shopItems(std::size_t& n) { n = sizeof(kShopItems) / sizeof(kShopItems[0]) - 1; return kShopItems; }\n")
     o.write("const Npc* npcs(std::size_t& n) { n = sizeof(kNpcs) / sizeof(kNpcs[0]) - 1; return kNpcs; }\n")
+    o.write("const Sale* sales() { return kSales; }\n")
+    o.write("const MapSize* mapSizes(std::size_t& n) { n = sizeof(kMapSizes) / sizeof(kMapSizes[0]) - 1; return kMapSizes; }\n")
     o.write("const Warp* warps(std::size_t& n) { n = sizeof(kWarps) / sizeof(kWarps[0]) - 1; return kWarps; }\n")
     o.write("int attrFix(int level, int atk, int def) { return kAttr[((level - 1) * 10 + atk) * 10 + def]; }\n")
     o.write("const Mob* mobs(std::size_t& n) { n = sizeof(kMobs) / sizeof(kMobs[0]); return kMobs; }\n")
     o.write("const Item* items(std::size_t& n) { n = sizeof(kItems) / sizeof(kItems[0]); return kItems; }\n")
     o.write("const Drop* drops() { return kDrops; }\n")
     o.write("const Spawn* spawns() { return kSpawns; }\n\n}  // namespace uaro::ref\n")
-print("%s: %d monsters, %d spawned, %d items, %d npcs, %d warps, %d shop items" % (OUT, len(mob_ids), len(spawns), len(item_ids), len(npcs), len(warps), len(shop_items)))
+print("%s: %d monsters, %d spawned, %d items, %d npcs, %d warps, %d shop items, %d sellers" % (OUT, len(mob_ids), len(spawns), len(item_ids), len(npcs), len(warps), len(shop_items),
+      sum(1 for n in npcs if n[4] == 1 or n[6] in script_shops)))

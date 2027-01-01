@@ -5,7 +5,7 @@
 using namespace uaro;
 
 TEST_CASE(nightwindows_known_by_name) {
-    CHECK(nightwin::count() == 773);
+    CHECK(nightwin::count() == 779);
     const std::string inn = "\xb1\xe2\xc5\xb8\xb8\xb6\xc0\xbb\\al-01.bmp";  // other towns\al-01.bmp: 100,66-149,196
     CHECK(nightwin::has(inn));
     CHECK(nightwin::has("\xb1\xe2\xc5\xb8\xb8\xb6\xc0\xbb/AL-01.BMP"));
@@ -39,5 +39,11 @@ TEST_CASE(townlamps_known_by_model) {
     CHECK(lampHeads("\xec\x99\xb8\xeb\xb6\x80\xec\x86\x8c\xed\x92\x88/\xea\xb0\x80\xeb\xa1\x9c\xeb\x93\xb1" "01.RSM").size() == 3);  // in UTF-8
     for (const LampHead& h : lampHeads(lamp)) CHECK(h.y < -25.0f && h.r > 0.0f);
     CHECK(lampHeads("house.rsm").empty());
+    const std::string chapel = "\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xbf\xb9\xb9\xe8\xb4\xe7.rsm";  // Veins: lamps on its walls, crystals above
+    CHECK(lampHeads(chapel).size() == 4);
+    CHECK(crystalHeads(chapel).heads.size() == 4);
+    CHECK(crystalHeads(chapel).colour.z > 0.5f);
+    CHECK(crystalHeads(lamp).heads.empty());
+    CHECK(lampHeads("\xb6\xf3\xc7\xef\\\xbf\xa9\xb0\xfc.rsm").size() == 12);  // Rachel's inn
     CHECK(nightwin::has("\xc7\xc1\xb7\xd0\xc5\xd7\xb6\xf3\\pron-lamp1.bmp"));  // its glass burns like a window
 }

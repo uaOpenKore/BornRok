@@ -3,6 +3,7 @@
 #include <string>
 
 #include "core/Types.hpp"
+#include "core/math/Math.hpp"
 
 namespace uaro {
 
@@ -12,6 +13,13 @@ namespace uaro {
 struct LampHead {
     f32 x = 0, y = 0, z = 0, r = 0;
 };
-std::span<const LampHead> lampHeads(std::string model);  // none = not a lamp
+std::span<const LampHead> lampHeads(const std::string& model);  // none = no lamp; a house gives the lamps on its walls
+
+// Rachel's and Veins' turning crystals: they shine all the time, by day too (S. 2027-01-01).
+struct CrystalHeads {
+    std::span<const LampHead> heads;
+    Vec3 colour;
+};
+CrystalHeads crystalHeads(const std::string& model);
 
 }  // namespace uaro

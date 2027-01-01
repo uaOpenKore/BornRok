@@ -11,7 +11,7 @@ namespace {
 struct Row {
     const char* model;  // as the map names it: CP949, lower case
     int heads;
-    LampHead head[3];
+    LampHead head[12];
 };
 constexpr Row kRows[] = {
     {"\xc7\xc1\xb7\xd0\xc5\xd7\xb6\xf3\\\xc8\xd6\xc0\xe5\xb0\xa1\xb7\xce\xb5\xee.rsm", 1, {{0.1f, -52.5f, 0.0f, 2.9f}}},  // 프론테라\휘장가로등: Prontera's with the banners
@@ -46,21 +46,58 @@ constexpr Row kRows[] = {
     {"eclage\\\xb3\xaa\xb9\xab\xb0\xa1\xb7\xce\xb5\xee" "01.rsm", 1, {{0.0f, -56.8f, 0.0f, 1.9f}}},  // eclage\나무가로등01: Eclage
     {"malaya\\\xb0\xa1\xb7\xce\xb5\xee.rsm", 2, {{-3.7f, -38.0f, 0.0f, 2.3f}, {4.1f, -28.4f, 0.0f, 1.2f}}},  // malaya\가로등: Port Malaya
     {"manuk\\\xb0\xa1\xb7\xce\xb5\xee" "01.rsm", 2, {{2.1f, -34.5f, 0.0f, 2.7f}, {-5.1f, -27.5f, 0.0f, 1.0f}}},  // manuk\가로등01: Manuk
+    // on the walls of houses and arches (S. 2027-01-01)
+    {"\xb6\xf3\xc7\xef\\\xb9\xce\xb0\xa1" "01.rsm", 1, {{15.6f, -19.4f, -13.0f, 1.3f}}},  // 라헬\민가01.rsm: Rachel's house
+    {"\xb6\xf3\xc7\xef\\\xb9\xce\xb0\xa1" "03.rsm", 1, {{-2.1f, -20.9f, -14.9f, 1.3f}}},  // 라헬\민가03.rsm: Rachel's house with the arches
+    {"\xb6\xf3\xc7\xef\\\xbd\xc5\xc0\xfc\xc0\xd4\xb1\xb8" "01.rsm", 2, {{10.8f, -17.2f, 0.0f, 0.5f}, {-10.8f, -17.2f, 0.0f, 0.5f}}},  // 라헬\신전입구01.rsm: the great arch of Rachel's temple
+    {"\xb6\xf3\xc7\xef\\\xbd\xc5\xc0\xfc\xc0\xd4\xb1\xb8" "05.rsm", 2, {{-5.7f, -16.8f, -1.5f, 0.5f}, {5.7f, -16.8f, -1.5f, 0.5f}}},  // 라헬\신전입구05.rsm: its lesser arch
+    {"\xb6\xf3\xc7\xef\\\xbf\xa9\xb0\xfc.rsm", 12, {{-11.2f, -36.9f, -80.7f, 0.7f}, {2.1f, -36.9f, -80.7f, 0.7f}, {33.4f, -36.9f, -80.7f, 0.7f}, {46.7f, -36.9f, -80.7f, 0.7f}, {62.5f, -36.9f, -61.4f, 0.7f}, {62.5f, -36.9f, -48.2f, 0.7f}, {62.5f, -36.9f, -6.8f, 0.7f}, {62.5f, -36.9f, 6.4f, 0.7f}, {-54.9f, -36.9f, -16.4f, 0.7f}, {-54.8f, -36.9f, -3.2f, 0.7f}, {-54.9f, -36.9f, -60.9f, 0.7f}, {-54.8f, -36.9f, -47.7f, 0.7f}}},  // 라헬\여관.rsm: Rachel's inn
+    {"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xbf\xb9\xb9\xe8\xb4\xe7.rsm", 4, {{54.0f, -42.5f, -47.8f, 3.9f}, {54.0f, -42.5f, 60.3f, 3.9f}, {-54.0f, -42.5f, 60.3f, 3.9f}, {-54.0f, -42.5f, -47.7f, 3.9f}}},  // 사막도시\예배당.rsm: Veins' chapel
+    {"\xbe\xc6\xbf\xe4\xc5\xb8\xbe\xdf\\\xc1\xd6\xc1\xa1.rsm", 5, {{-39.5f, -63.2f, -27.3f, 1.7f}, {39.5f, -63.2f, -27.3f, 1.7f}, {-39.5f, -63.2f, 51.8f, 1.7f}, {39.5f, -63.2f, 51.8f, 1.7f}, {0.0f, -68.2f, -44.6f, 1.7f}}},  // 아요타야\주점.rsm: Ayothaya's tavern
+    {"\xc5\xa9\xb8\xae\xbd\xba\xb8\xb6\xbd\xba\xb8\xb6\xc0\xbb\\xmas_\xbc\xb1\xb9\xb0\xb0\xa1\xb0\xd4.rsm", 3, {{-7.7f, -14.9f, -18.7f, 3.9f}, {-7.7f, -14.9f, 18.6f, 3.9f}, {24.6f, -14.9f, 0.0f, 3.9f}}},  // 크리스마스마을\xmas_선물가게.rsm: Lutie's gift shop
+    {"\xb7\xaf\xbd\xc3\xbe\xc6\\\xbf\xa9\xb0\xfc.rsm", 4, {{-15.9f, -29.1f, 4.2f, 1.3f}, {-15.9f, -29.1f, -11.1f, 1.3f}, {16.6f, -29.1f, 4.2f, 1.3f}, {16.6f, -29.1f, -11.1f, 1.3f}}},  // 러시아\여관.rsm: Moscovia's inn
 };
 
-const Row* find(const std::string& name) {
-    const auto it = std::find_if(std::begin(kRows), std::end(kRows), [&](const Row& r) { return name == r.model; });
-    return it == std::end(kRows) ? nullptr : &*it;
+struct Crystal {
+    Row row;
+    Vec3 colour;
+};
+const Crystal kCrystals[] = {
+    {{"\xb6\xf3\xc7\xef\\\xb3\xbb\xba\xce\xb1\xe2\xb5\xd5" "01.rsm", 1, {{0.0f, -15.6f, 0.0f, 2.0f}}}, {0.50f, 0.55f, 1.00f}},  // 라헬\내부기둥01.rsm: a column of Rachel's temple
+    {{"\xb6\xf3\xc7\xef\\\xb3\xbb\xba\xce\xb1\xe2\xb5\xd5" "02.rsm", 1, {{0.0f, -15.0f, 0.0f, 3.4f}}}, {0.50f, 0.55f, 1.00f}},  // 라헬\내부기둥02.rsm: a column of Rachel
+    {{"\xb6\xf3\xc7\xef\\\xba\xd0\xbc\xf6.rsm", 1, {{-0.2f, -25.2f, -0.3f, 5.3f}}}, {1.00f, 0.40f, 0.90f}},  // 라헬\분수.rsm: Rachel's fountain
+    {{"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xc1\xfd\xc1\xa4\xb0\xfc.rsm", 3, {{-50.2f, -34.3f, -30.8f, 6.8f}, {-50.7f, -43.5f, -13.2f, 6.8f}, {49.3f, -32.8f, 23.1f, 6.8f}}}, {0.30f, 0.70f, 1.00f}},  // 사막도시\집정관.rsm: Veins' consulate
+    {{"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xbf\xb9\xb9\xe8\xb4\xe7.rsm", 4, {{22.0f, -90.1f, -15.8f, 6.8f}, {-22.4f, -90.0f, -16.7f, 6.8f}, {-22.0f, -90.1f, 28.2f, 6.8f}, {23.1f, -90.1f, 27.4f, 6.8f}}}, {0.30f, 0.70f, 1.00f}},  // 사막도시\예배당.rsm: Veins' chapel
+};
+
+const Row& rowOf(const Row& r) { return r; }
+const Row& rowOf(const Crystal& c) { return c.row; }
+
+template <typename T, usize N>
+const T* find(const T (&table)[N], std::string model) {
+    for (char& c : model) c = c == '/' ? '\\' : c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+    const auto named = [&](const std::string& name) -> const T* {
+        for (const T& t : table)
+            if (name == rowOf(t).model) return &t;
+        return nullptr;
+    };
+    const T* const t = named(model);
+    if (t || std::none_of(model.begin(), model.end(), [](char c) { return (c & 0x80) != 0; })) return t;
+    return named(utf8ToCp949Portable(model));  // a pack with UTF-8 names
 }
+
+std::span<const LampHead> headsOf(const Row& r) { return {r.head, static_cast<usize>(r.heads)}; }
 
 }  // namespace
 
-std::span<const LampHead> lampHeads(std::string model) {
-    for (char& c : model) c = c == '/' ? '\\' : c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-    const Row* r = find(model);
-    if (!r && std::any_of(model.begin(), model.end(), [](char c) { return (c & 0x80) != 0; }))
-        r = find(utf8ToCp949Portable(model));  // a pack with UTF-8 names
-    return r ? std::span<const LampHead>(r->head, static_cast<usize>(r->heads)) : std::span<const LampHead>();
+std::span<const LampHead> lampHeads(const std::string& model) {
+    const Row* const r = find(kRows, model);
+    return r ? headsOf(*r) : std::span<const LampHead>();
+}
+
+CrystalHeads crystalHeads(const std::string& model) {
+    const Crystal* const c = find(kCrystals, model);
+    return c ? CrystalHeads{headsOf(c->row), c->colour} : CrystalHeads{};
 }
 
 }  // namespace uaro

@@ -995,14 +995,30 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             pl.radius = M.boundRadius * std::max({colLen(0), colLen(1), colLen(2)});
             pl.cull = M.cullable;
             placed_.push_back(pl);
-            if (const auto heads = lampHeads(static_cast<usize>(mi) < modelFile.size() ? modelFile[static_cast<usize>(mi)] : std::string()); !heads.empty()) {
-                TownLamp lamp;
+            // a post's heads are one light, a house's lamps and crystals each their own
+            const auto light = [&](std::span<const LampHead> heads, const Vec3& always) {
+                constexpr f32 kOneLight = 3.0f;  // cells
+                const usize first = townLamps_.size();
                 for (const LampHead& h : heads) {
                     const Vec4 g = pl.place * Vec4{h.x, h.y, h.z, 1.0f};
-                    lamp.glass.push_back({{g.x, g.y, g.z}, h.r * std::max({colLen(0), colLen(1), colLen(2)})});
-                    lamp.pos = lamp.pos + lamp.glass.back().first * (1.0f / static_cast<f32>(heads.size()));
+                    const Vec3 at{g.x, g.y, g.z};
+                    TownLamp* lamp = nullptr;
+                    for (usize k = first; k < townLamps_.size() && !lamp; ++k) {
+                        const Vec3 d = townLamps_[k].glass.front().first - at;
+                        if (d.x * d.x + d.y * d.y + d.z * d.z < kOneLight * kOneLight) lamp = &townLamps_[k];
+                    }
+                    if (!lamp) lamp = &townLamps_.emplace_back();
+                    lamp->always = always;
+                    lamp->glass.push_back({at, h.r * std::max({colLen(0), colLen(1), colLen(2)})});
                 }
-                townLamps_.push_back(std::move(lamp));
+                for (usize k = first; k < townLamps_.size(); ++k)
+                    for (const auto& gl : townLamps_[k].glass)
+                        townLamps_[k].pos = townLamps_[k].pos + gl.first * (1.0f / static_cast<f32>(townLamps_[k].glass.size()));
+            };
+            if (static_cast<usize>(mi) < modelFile.size()) {
+                light(lampHeads(modelFile[static_cast<usize>(mi)]), {});
+                const CrystalHeads cr = crystalHeads(modelFile[static_cast<usize>(mi)]);
+                light(cr.heads, cr.colour);
             }
         }
     }

@@ -137,6 +137,7 @@ public:
     struct TownLamp {
         Vec3 pos;  // the middle of its glasses, world
         std::vector<std::pair<Vec3, f32>> glass;  // each one's middle and half size, world
+        Vec3 always;                              // a crystal: shines in this colour by day too; zero = a lamp
     };
     const std::vector<TownLamp>& townLamps() const { return townLamps_; }
 

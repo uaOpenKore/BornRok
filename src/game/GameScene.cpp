@@ -17592,8 +17592,7 @@ float GameScene::nightLit() const { return std::clamp((nightLevel_ - 0.4f) / 0.4
 void GameScene::gatherTownLamps(const Vec3& around) {
     townLights_.clear();
     townGlows_.clear();
-    const float lit = nightLit();
-    if (lit <= 0.0f) return;
+    const float night = nightLit();
     constexpr float kNear = 50.0f, kGlowFar = 200.0f;  // cells
     const auto add = [&](const MapRenderer& r, const Mat4* xf) {
         const auto at = [xf](const Vec3& p) {
@@ -17602,9 +17601,24 @@ void GameScene::gatherTownLamps(const Vec3& around) {
             return Vec3{v.x, v.y, v.z};
         };
         for (const auto& lamp : r.townLamps()) {
+            // Rachel's and Veins' turning crystals shine by day too (S. 2027-01-01)
+            const bool crystal = lamp.always.x + lamp.always.y + lamp.always.z > 0.0f;
+            const float lit = crystal ? 1.0f : night;
+            if (lit <= 0.0f) continue;
             const Vec3 pos = at(lamp.pos);
             const float d = std::hypot(pos.x - around.x, pos.z - around.z);
             if (d > kGlowFar) continue;
+            if (crystal) {
+                const float t = static_cast<float>(std::fmod(time_, 1000.0)) + pos.x * 1.7f + pos.z;
+                const Vec3 c = lamp.always * (0.9f + 0.1f * std::sin(t * 1.6f));
+                for (const auto& [p, half] : lamp.glass) {
+                    townGlows_.push_back({at(p), 0.5f * c.x, 0.5f * c.y, 0.5f * c.z, 1.8f * half});  // the stone itself
+                    townGlows_.push_back({at(p), 0.3f * c.x, 0.3f * c.y, 0.3f * c.z, 2.0f + 2.5f * half});
+                }
+                const float reachC = std::clamp(1.6f * (pos.y - renderer_.heightAt(pos.x, pos.z)), kTorchReach, 11.0f);
+                if (d < kNear + reachC) townLights_.push_back({pos, c * 0.8f, reachC, false, 0.0f});
+                continue;
+            }
             for (const auto& [p, half] : lamp.glass)  // a torch's own halo in the dungeons' maps: 0.3 0.2 0.1, 2 cells
                 townGlows_.push_back({at(p), 0.3f * lit, 0.2f * lit, 0.1f * lit, 1.6f + half});
             // a tall post's light reaches the ground too
@@ -24830,7 +24844,11 @@ void GameScene::renderNightWindows(const Mat4& vp, const Vec3& eye, const Vec3& 
         sm.r->pumpWindows(night && sm.beside);
         any = any || (night && sm.beside && sm.r->hasWindows());
     }
-    if (nightLevel_ <= 0.004f || (!any && townGlows_.empty()) || !bgfx::isValid(overlayProg_)) return;
+    const auto halos = [&] {
+        if (!townGlows_.empty()) glow_.render(0, right, up, townGlows_.data(), static_cast<u32>(townGlows_.size()), &eye, false);
+    };
+    if (nightLevel_ <= 0.004f) return halos();  // by day the crystals alone
+    if ((!any && townGlows_.empty()) || !bgfx::isValid(overlayProg_)) return;
     struct V { f32 x, y, z; u32 abgr; };
     if (bgfx::getAvailTransientVertexBuffer(4, overlayLayout_) < 4 || bgfx::getAvailTransientIndexBuffer(6) < 6) return;
     bgfx::TransientVertexBuffer tvb;
@@ -24855,8 +24873,7 @@ void GameScene::renderNightWindows(const Mat4& vp, const Vec3& eye, const Vec3& 
     renderer_.renderWindows(lit);
     for (const StandbyMap& sm : standby_)
         if (sm.beside && sm.r && sm.r->ready()) sm.r->renderWindows(lit);
-    if (!townGlows_.empty())  // the lamps' halos, over the veil like the glass
-        glow_.render(0, right, up, townGlows_.data(), static_cast<u32>(townGlows_.size()), &eye, false);
+    halos();  // over the veil like the glass
 }
 
 void GameScene::renderNightVeil(Application&, const RenderFrame& rf) {

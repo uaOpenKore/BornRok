@@ -44,8 +44,11 @@ for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"
         size, lamps[name] = (int(w), int(hh)), []
         lamps[name].append(struct.pack("<2H", *size))
 for name, (head, *panes) in lamps.items():
-    assert name not in out, name
-    out[name] = head + bytes([len(panes)]) + b"".join(panes)
+    if name in out:  # a wall with windows and a lamp
+        assert out[name][:4] == head, name
+        out[name] = head + bytes([out[name][4] + len(panes)]) + out[name][5:] + b"".join(panes)
+    else:
+        out[name] = head + bytes([len(panes)]) + b"".join(panes)
     panes_all += len(panes)
 blob = struct.pack("<H", len(out)) + b"".join(bytes([len(n)]) + n + out[n] for n in sorted(out))
 z = zlib.compress(blob, 9)

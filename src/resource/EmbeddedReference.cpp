@@ -22506,7 +22506,7 @@ static const Npc kNpcs[] = {
     {"aldebaran", "Alchemy Guy", 121, 231, 0, 49, 1, 0, 0},
     {"aldebaran", "Bell Keeper", 143, 136, 0, 89, 1, 0, 0},
     {"aldebaran", "Bill Thayer", 178, 239, 0, 712, 1, 0, 0},
-    {"aldebaran", "Blessing Master", 122, 125, 0, 862, 1, 0, 0},
+    {"aldebaran", "Blessing Master", 145, 112, 0, 862, 1, 0, 0},
     {"aldebaran", "Bulletin Board", 136, 133, 0, 837, 1, 0, 0},
     {"aldebaran", "Bulletin Board", 145, 105, 0, 837, 1, 0, 0},
     {"aldebaran", "Canal Guy", 46, 129, 0, 97, 1, 0, 0},

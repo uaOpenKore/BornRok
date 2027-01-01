@@ -19,6 +19,9 @@ enum { W_FIST, W_DAGGER, W_1HSWORD, W_2HSWORD, W_1HSPEAR, W_2HSPEAR, W_1HAXE, W_
        W_KNUCKLE, W_MUSICAL, W_WHIP, W_BOOK, W_KATAR, W_REVOLVER, W_RIFLE, W_SHOTGUN, W_GATLING, W_GRENADE, W_HUUMA, W_N };
 constexpr int kMasks[kPlaces] = {0x8, 0x80, 0x40, 0x4, 0x1, 0x200, 0x100, 0x10, 0x20, 0x2, 0x8000};
 constexpr int kHeads = 0x301;
+int typeOf(const ItemRow* w) {  // W_*; the two-handed staffs have the look 23, the server counts them as staffs
+    return !w || w->type != 4 ? static_cast<int>(W_FIST) : w->view == W_N ? static_cast<int>(W_STAFF) : std::min<int>(w->view, W_HUUMA);
+}
 constexpr int kMaxDef = 99, kMinAmotion = 100, kCastDex = 150;  // conf/battle: max_def, max_aspd 190, castrate_dex_scale
 constexpr int kStreakStep = 15, kStreakMax = 200;
 
@@ -627,8 +630,8 @@ Self character(const Build& b, Stats& out, std::vector<Ignored>& ignored) {
     const JobRow* const jr = job(b.job);
     const ItemRow* const right = item(b.worn[kHandR].id);
     const ItemRow* const left = item(b.worn[kHandL].id);
-    c.type1 = right && right->type == 4 ? std::min<int>(right->view, W_HUUMA) : 0;
-    c.type2 = left && left->type == 4 ? std::min<int>(left->view, W_HUUMA) : 0;
+    c.type1 = typeOf(right);
+    c.type2 = typeOf(left);
     // pc_calcweapontype: two of a dagger, a sword and an axe are a pair; else the one in the right hand counts
     const auto pairs = [](int w) { return w == W_DAGGER || w == W_1HSWORD || w == W_1HAXE; };
     c.dual = pairs(c.type1) && pairs(c.type2);
@@ -789,9 +792,6 @@ Self character(const Build& b, Stats& out, std::vector<Ignored>& ignored) {
     // attack speed
     if (jr) {
         int am = c.dual ? (jr->aspd[c.type1] + jr->aspd[c.type2]) * 7 / 10 : jr->aspd[c.weapon];
-        // the two-handed staffs (view 23) are past the server's table: it reads the next job's bare hand instead
-        if (const ItemRow* const hand = item(b.worn[kHandR].id); hand && hand->type == 4 && hand->view == W_N)
-            if (const JobRow* const next = job(b.job + 1)) am = (next->aspd[0] + jr->aspd[0]) * 7 / 10;
         am -= am * (4 * p[1] + p[4]) / 1000;
         am += s.aspdAdd;
         int rate = s.aspdRate;
@@ -1599,8 +1599,7 @@ bool buffWorks(const Build& b, Buff k) {  // status.c sc_start_immune, sc_start_
     }
 }
 int weaponType(const Build& b) {
-    const ItemRow* w = item(b.worn[kHandR].id);
-    return w && w->type == 4 ? w->view : 0;
+    return typeOf(item(b.worn[kHandR].id));
 }
 int pointsUsed(const Build& b) {
     int n = 0;

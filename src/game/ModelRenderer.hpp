@@ -185,15 +185,19 @@ private:
     };
     // A node that carries rotation keyframes (rotKeys) — e.g. an airship propeller. Its geometry is
     // baked in the node's REST space (scale/offset/mat3 only, NOT the animated rotation) into its own
-    // buffer, and drawn each frame with matrix = place * basePart * animRot(time). Kept out of the
-    // static bake so the rest of the model stays a single static draw.
+    // buffer, and drawn each frame with matrix = place * before * animRot(time), a step for each turning node from
+    // the root down to it. Kept out of the static bake so the rest of the model stays a single static draw.
+    struct AnimStep {
+        Mat4 before = Mat4::identity();  // the first: T(-modelCenter) * worldOf(parent) * T(node.pos)
+        std::vector<RsmRotKey> keys;     // keyframed quaternions (frame-sorted)
+    };
+    static Mat4 turnAt(const std::vector<AnimStep>& steps, i32 animLength, double time);
     struct AnimNode {
         bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;
         bgfx::IndexBufferHandle ibh = BGFX_INVALID_HANDLE;
         std::vector<Batch> batches;
-        Mat4 basePart = Mat4::identity();  // T(-modelCenter) * worldOf(parent) * T(node.pos)
-        std::vector<RsmRotKey> rotKeys;    // keyframed quaternions (frame-sorted)
-        i32 animLength = 0;                // model animation length in frames (loop period)
+        std::vector<AnimStep> steps;  // never empty
+        i32 animLength = 0;           // model animation length in frames (loop period)
     };
     struct Model {
         bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;

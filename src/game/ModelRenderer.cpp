@@ -500,6 +500,12 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::v
     return out;
 }
 
+Mat4 ModelRenderer::turnAt(const std::vector<AnimStep>& steps, i32 animLength, double time) {
+    Mat4 m = Mat4::identity();
+    for (const AnimStep& s : steps) m = m * s.before * animRotAt(s.keys, animLength, time);
+    return m;
+}
+
 bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep) {
     program_ = acquire_program(app.assetDir(), "vs_model", "fs_model");
     if (bgfxc::hasInstancing(bgfx::getCaps())) programInst_ = acquire_program(app.assetDir(), "vs_model_inst", "fs_model");
@@ -725,10 +731,16 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
 
         // A node with >=2 rotation keyframes (and the model animates) SPINS -- e.g. an airship
         // propeller. Bake it in its REST space (scale/offset/mat3, its animated rotation applied per
-        // frame at draw), keeping its parent-world*T(pos) as basePart; everything else bakes statically.
+        // frame at draw), keeping its parent-world*T(pos) as the step before. What hangs on such a node goes with it, turning by
+        // its own keys too (S. 01.01 «краны крутятся - а тросы с грузами на месте стоят»); the rest bakes statically.
         struct PendingAnim { std::vector<GpuVertex> v; std::vector<u32> i; std::vector<RawBatch> r;
-                             Mat4 basePart; std::vector<RsmRotKey> keys; i32 animLen; };
+                             std::vector<AnimStep> steps; i32 animLen; };
         std::vector<PendingAnim> pending;
+        const auto parentOf = [&](int i) {
+            const auto p = byName.find(nodes[static_cast<usize>(i)].parentName);
+            return p != byName.end() && p->second != i ? p->second : -1;
+        };
+        std::vector<Vec3> carried;  // where the carried parts are at rest: the model's centre counts them
 
         for (const ModelNodeMesh& nm : mesh.nodes) {
             const RsmNode& n = nodes[nm.nodeIndex];
@@ -739,18 +751,22 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             // -> it renders offset by its geometry-vs-origin (~0.5*length + width). Bake the sway
             // statically (its rotAngle/rotAxis already equals the rest orientation) so it centres +
             // places correctly; it just won't wobble. (S. gef_fild13 bridge — char walked on air.)
-            bool bigSpin = false;
-            if (rsm.animLength() > 0 && n.rotKeys.size() >= 2) {
-                const f32* q0 = n.rotKeys[0].q;
+            const auto bigSpin = [&rsm](const RsmNode& k) {
+                if (rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
+                const f32* q0 = k.rotKeys[0].q;
                 f32 minDot = 1.0f;
-                for (const auto& k : n.rotKeys) {
-                    const f32 dot = std::fabs(q0[0] * k.q[0] + q0[1] * k.q[1] + q0[2] * k.q[2] + q0[3] * k.q[3]);
+                for (const auto& r : k.rotKeys) {
+                    const f32 dot = std::fabs(q0[0] * r.q[0] + q0[1] * r.q[1] + q0[2] * r.q[2] + q0[3] * r.q[3]);
                     minDot = std::min(minDot, dot);
                 }
-                bigSpin = (minDot < 0.924f);  // 2*acos(0.924) ~= 45deg total sweep -> genuine rotation
-            }
-            const bool animated = bigSpin;
-            if (!animated) {
+                return minDot < 0.924f;  // 2*acos(0.924) ~= 45deg total sweep -> genuine rotation
+            };
+            std::vector<int> line;  // from the root down to this node
+            for (int i = static_cast<int>(nm.nodeIndex); i >= 0 && line.size() < nodes.size(); i = parentOf(i))
+                line.insert(line.begin(), i);
+            usize first = 0;  // the first of them that spins
+            while (first < line.size() && !bigSpin(nodes[static_cast<usize>(line[first])])) ++first;
+            if (first == line.size()) {
                 // Per-node vertex matrix = world * T(offset) * mat3 (roBrowser order); offset applied
                 // BEFORE mat3 and only for multi-node models (#105 Amatsu guild building fix).
                 Mat4 vm = worldOf(static_cast<int>(nm.nodeIndex));
@@ -759,21 +775,32 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 vm = vm * mat3to4(n.mat3);
                 bakeInto(nm, vm, verts, indices, raw);
             } else {
-                // animatedVm(t) = worldOf(parent) * T(pos) * animRot(t) * S * [T(offset)] * mat3.
-                // basePart = worldOf(parent) * T(pos); tail (baked into the node buffer) = the rest.
-                Mat4 parentWorld = Mat4::identity();
-                auto pit = byName.find(n.parentName);
-                if (pit != byName.end() && pit->second != static_cast<int>(nm.nodeIndex))
-                    parentWorld = worldOf(pit->second);
-                Mat4 tail = Mat4::scaling({n.scale[0], n.scale[1], n.scale[2]});
-                if (nodes.size() > 1)
-                    tail = tail * Mat4::translation({n.offset[0], n.offset[1], n.offset[2]});
-                tail = tail * mat3to4(n.mat3);
+                // animatedVm(t) = the locals from the root on, T(pos) * rot(t) * S each, * [T(offset)] * mat3. A step ends
+                // with a turning rotation; what follows the last (baked into the node buffer) = the tail.
                 PendingAnim pa;
-                pa.basePart = parentWorld * Mat4::translation({n.pos[0], n.pos[1], n.pos[2]});
-                pa.keys = n.rotKeys;
                 pa.animLen = rsm.animLength();
-                bakeInto(nm, tail, pa.v, pa.i, pa.r);
+                Mat4 m = first > 0 ? worldOf(line[first - 1]) : Mat4::identity();
+                for (usize i = first; i < line.size(); ++i) {
+                    const RsmNode& k = nodes[static_cast<usize>(line[i])];
+                    m = m * Mat4::translation({k.pos[0], k.pos[1], k.pos[2]});
+                    if (k.rotKeys.size() >= 2) {  // below a spinning one a slight swing counts too: a load on its rope
+                        pa.steps.push_back({m, k.rotKeys});
+                        m = Mat4::identity();
+                    } else if (k.rotAngle != 0.0f) {
+                        m = m * Mat4::rotationAxis(k.rotAngle, {k.rotAxis[0], k.rotAxis[1], k.rotAxis[2]});
+                    }
+                    m = m * Mat4::scaling({k.scale[0], k.scale[1], k.scale[2]});
+                }
+                Mat4 own = mat3to4(n.mat3);
+                if (nodes.size() > 1) own = Mat4::translation({n.offset[0], n.offset[1], n.offset[2]}) * own;
+                bakeInto(nm, m * own, pa.v, pa.i, pa.r);
+                if (!bigSpin(n)) {
+                    const Mat4 rest = worldOf(static_cast<int>(nm.nodeIndex)) * own;
+                    for (const ModelVertex& v : nm.vertices) {
+                        const Vec4 r = rest * Vec4{v.x, v.y, v.z, 1.0f};
+                        carried.push_back({r.x, r.y, r.z});
+                    }
+                }
                 if (!pa.v.empty() && !pa.i.empty()) pending.push_back(std::move(pa));
             }
         }
@@ -783,9 +810,14 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         // STATIC geometry; the same offset is folded into each animated node so it stays aligned to
         // the body (a small propeller's absence from the bbox shifts the airship centre negligibly).
         f32 cx = 0.0f, cz = 0.0f, by = 0.0f, hx = 0.0f, hy = 0.0f, hz = 0.0f;
-        if (!verts.empty()) {
+        if (!verts.empty() || !carried.empty()) {
             Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
             for (const auto& v : verts) {
+                mn.x = std::min(mn.x, v.x); mx.x = std::max(mx.x, v.x);
+                mn.y = std::min(mn.y, v.y); mx.y = std::max(mx.y, v.y);
+                mn.z = std::min(mn.z, v.z); mx.z = std::max(mx.z, v.z);
+            }
+            for (const Vec3& v : carried) {
                 mn.x = std::min(mn.x, v.x); mx.x = std::max(mx.x, v.x);
                 mn.y = std::min(mn.y, v.y); mx.y = std::max(mx.y, v.y);
                 mn.z = std::min(mn.z, v.z); mx.z = std::max(mx.z, v.z);
@@ -928,7 +960,7 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 }
             }
         }
-        // Animated (spinning) sub-parts: own buffer + basePart with the model centre folded in.
+        // Animated (spinning) sub-parts: own buffer + steps with the model centre folded in.
         const Mat4 unCentre = Mat4::translation({-cx, -by, -cz});
         for (PendingAnim& pa : pending) {
             AnimNode an;
@@ -936,8 +968,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 bgfx::copy(pa.v.data(), static_cast<u32>(pa.v.size() * sizeof(GpuVertex))), layout);
             an.ibh = bgfx::createIndexBuffer(
                 bgfx::copy(pa.i.data(), static_cast<u32>(pa.i.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
-            an.basePart = unCentre * pa.basePart;
-            an.rotKeys = std::move(pa.keys);
+            an.steps = std::move(pa.steps);
+            an.steps.front().before = unCentre * an.steps.front().before;
             an.animLength = pa.animLen;
             buildBatches(pa.r, an.batches);
             M.animNodes.push_back(std::move(an));
@@ -2013,9 +2045,9 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         }
 
         // Spinning sub-parts (e.g. airship propellers): each animated node draws with its own
-        // per-frame matrix = place * basePart * animRot(time), on top of the static body above.
+        // per-frame matrix = place * turnAt(time), on top of the static body above.
         for (const AnimNode& an : M.animNodes) {
-            const Mat4 nodeMat = place * an.basePart * animRotAt(an.rotKeys, an.animLength, time);
+            const Mat4 nodeMat = place * turnAt(an.steps, an.animLength, time);
             for (const Batch& b : an.batches) {
                 if (b.blend && !faded) {  // see-through: with the glass, after the ground
                     const f32 dx = nodeMat.m[12] - camPos.x, dy = nodeMat.m[13] - camPos.y, dz = nodeMat.m[14] - camPos.z;
@@ -2226,7 +2258,7 @@ void ModelRenderer::renderShadow(const Mat4* offset, double time) const {
             }
         }
         for (const AnimNode& an : M.animNodes) {  // the sails of a mill
-            const Mat4 turned = an.basePart * animRotAt(an.rotKeys, an.animLength, time);
+            const Mat4 turned = turnAt(an.steps, an.animLength, time);
             for (const Mat4& place : mats) {
                 const Mat4 at = place * turned;
                 for (const Batch& b : an.batches) {
@@ -2489,7 +2521,7 @@ int ModelRenderer::renderReflection(const MapData& map, const Mat4& mirrorView, 
             bgfx::submit(view, program_);
         }
         for (const AnimNode& an : M.animNodes) {
-            const Mat4 nodeMat = place * an.basePart * animRotAt(an.rotKeys, an.animLength, time);
+            const Mat4 nodeMat = place * turnAt(an.steps, an.animLength, time);
             for (const Batch& b : an.batches) {
                 bgfx::setTransform(nodeMat.m);
                 bgfx::setVertexBuffer(0, an.vbh);

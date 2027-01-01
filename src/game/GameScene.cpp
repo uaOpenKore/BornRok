@@ -311,23 +311,6 @@ std::vector<std::string> vendTitleLines(const std::string& s) {
 
 // RO UI bitmaps key transparency on pure magenta (255,0,255) -> alpha 0; the item
 // icons under data/texture/<유저인터페이스>/item/ follow the same convention.
-void halveImage(Image& img) {  // 2x2 box
-    const u32 nw = std::max<u32>(1, img.width / 2), nh = std::max<u32>(1, img.height / 2);
-    std::vector<u8> half(static_cast<usize>(nw) * nh * 4);
-    const auto px = [&img](u32 x, u32 y, u32 c) {
-        x = std::min<u32>(x, img.width - 1), y = std::min<u32>(y, img.height - 1);
-        return static_cast<u32>(img.rgba[(static_cast<usize>(y) * img.width + x) * 4 + c]);
-    };
-    for (u32 y = 0; y < nh; ++y)
-        for (u32 x = 0; x < nw; ++x)
-            for (u32 c = 0; c < 4; ++c)
-                half[(static_cast<usize>(y) * nw + x) * 4 + c] = static_cast<u8>(
-                    (px(x * 2, y * 2, c) + px(x * 2 + 1, y * 2, c) + px(x * 2, y * 2 + 1, c) + px(x * 2 + 1, y * 2 + 1, c) + 2) / 4);
-    img.rgba.swap(half);
-    img.width = nw;
-    img.height = nh;
-}
-
 void applyMagentaKey(Image& img) {
     // Key + PROPAGATED despill (shared with textures/skins): item/skill .bmp icons store anti-aliased
     // near-magenta edges; the strict key alone left a pink halo around icons in windows / hotbar / item
@@ -29758,6 +29741,122 @@ void GameScene::drawStats(Application& app, const RenderFrame& rf) {
     }
 }
 
+namespace {
+constexpr int kSheetW = 1280, kSheetH = 1024;  // the game's world map pictures, and the boxes' pixels on them
+}
+
+// One sheet of the world map: the game's picture (`back`, under the interface's textures) with every map's own minimap in its
+// box. On a worker: 38 s froze the window once (S. 2026-12-05), 183 HD minimaps. Kept in the disk texture cache by every
+// file's bytes and the layout, so a changed pack builds anew (S. 19.12).
+GameScene::WorldSheetBuild GameScene::buildWorldSheet(Vfs* vfs, std::string back, std::vector<SheetTile> tiles) {
+    prof::g_background = true;  // not a frame's work
+    static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
+    constexpr int kScale = 2;
+    WorldSheetBuild out;
+    out.w = kSheetW * kScale;
+    out.h = kSheetH * kScale;
+    const usize n = tiles.size();
+    std::vector<std::vector<u8>> files(n + 1);  // the last = the picture
+    for (usize t = 0; t <= n; ++t)
+        if (auto bytes = vfs->readPreferPng(t < n ? kUi + "map/" + tiles[t].map + ".bmp" : kUi + back)) files[t] = std::move(*bytes);
+    out.back = !files[n].empty();
+    std::vector<u64> parts;
+    for (usize t = 0; t <= n; ++t) parts.push_back(files[t].empty() ? 0 : texcache::keyOf('w', files[t].data(), files[t].size(), t));
+    for (const SheetTile& t : tiles)
+        parts.push_back(static_cast<u64>(static_cast<u16>(t.l)) << 48 | static_cast<u64>(static_cast<u16>(t.t)) << 32 |
+                        static_cast<u64>(static_cast<u16>(t.w)) << 16 | static_cast<u16>(t.h));
+    parts.push_back(static_cast<u64>(out.w) << 32 | static_cast<u32>(out.h));
+    const u64 sheetKey = texcache::keyOf('W', reinterpret_cast<const u8*>(parts.data()), parts.size() * sizeof(u64), 2);
+    if (auto hit = texcache::global().get(sheetKey);
+        hit && hit->w == out.w && hit->h == out.h && hit->rgba.size() == static_cast<usize>(out.w) * static_cast<usize>(out.h) * 4) {
+        out.px = std::move(hit->rgba);
+        out.got = static_cast<int>(hit->keyed);
+        out.cached = true;
+        return out;
+    }
+    // a picture brought to w x h: a box filter when it is larger, between its texels when it is smaller
+    const auto fit = [](const Image& in, int w, int h) {
+        std::vector<u8> px(static_cast<usize>(w) * static_cast<usize>(h) * 4);
+        const int iw = static_cast<int>(in.width), ih = static_cast<int>(in.height);
+        const auto at = [&](int x, int y, int c) {
+            return static_cast<u32>(in.rgba[(static_cast<usize>(y) * static_cast<usize>(iw) + static_cast<usize>(x)) * 4 + static_cast<usize>(c)]);
+        };
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                u8* o = &px[(static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x)) * 4];
+                if (iw < w || ih < h) {
+                    const float fx = std::clamp((static_cast<float>(x) + 0.5f) * static_cast<float>(iw) / static_cast<float>(w) - 0.5f, 0.0f, static_cast<float>(iw - 1));
+                    const float fy = std::clamp((static_cast<float>(y) + 0.5f) * static_cast<float>(ih) / static_cast<float>(h) - 0.5f, 0.0f, static_cast<float>(ih - 1));
+                    const int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy), x1 = std::min(x0 + 1, iw - 1), y1 = std::min(y0 + 1, ih - 1);
+                    const float ax = fx - static_cast<float>(x0), ay = fy - static_cast<float>(y0);
+                    for (int c = 0; c < 4; ++c) {
+                        const float top = static_cast<float>(at(x0, y0, c)) * (1.0f - ax) + static_cast<float>(at(x1, y0, c)) * ax;
+                        const float low = static_cast<float>(at(x0, y1, c)) * (1.0f - ax) + static_cast<float>(at(x1, y1, c)) * ax;
+                        o[c] = static_cast<u8>(top * (1.0f - ay) + low * ay + 0.5f);
+                    }
+                    continue;
+                }
+                const int x0 = x * iw / w, x1 = std::max(x0 + 1, (x + 1) * iw / w), y0 = y * ih / h, y1 = std::max(y0 + 1, (y + 1) * ih / h);
+                u32 acc[4] = {0, 0, 0, 0};
+                for (int sy = y0; sy < y1; ++sy)
+                    for (int sx = x0; sx < x1; ++sx)
+                        for (int c = 0; c < 4; ++c) acc[c] += c < 3 ? at(sx, sy, c) * at(sx, sy, 3) / 255u : at(sx, sy, 3);
+                const u32 a = acc[3] / 255u;  // the cut-out's own colour stays out of the rim
+                for (int c = 0; c < 3; ++c) o[c] = a ? static_cast<u8>(std::min(255u, acc[c] / a)) : 0;
+                o[3] = static_cast<u8>(acc[3] / static_cast<u32>((x1 - x0) * (y1 - y0)));
+            }
+        return px;
+    };
+    std::vector<std::vector<u8>> small(n + 1);
+    std::atomic<usize> next{0};
+    const auto work = [&] {
+        prof::g_background = true;
+        for (usize i; (i = next.fetch_add(1)) <= n;) {
+            const usize t = n - i;  // the picture first: the longest
+            if (files[t].empty()) continue;
+            auto dec = decodeImage(files[t]);
+            std::vector<u8>().swap(files[t]);
+            if (!dec || !dec->valid()) continue;
+            if (t < n)
+                for (usize k = 0; k + 3 < dec->rgba.size(); k += 4)
+                    if (dec->rgba[k] >= 200 && dec->rgba[k + 1] <= 70 && dec->rgba[k + 2] >= 200) dec->rgba[k + 3] = 0;  // magenta
+            small[t] = t < n ? fit(*dec, tiles[t].w * kScale, tiles[t].h * kScale) : fit(*dec, out.w, out.h);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned k = 1; k < std::clamp(std::thread::hardware_concurrency(), 1u, 8u); ++k) pool.emplace_back(work);
+    work();
+    for (auto& th : pool) th.join();
+    out.px = std::move(small[n]);
+    if (out.px.empty()) {  // no picture: the colour of the sea
+        out.back = false;
+        out.px.resize(static_cast<usize>(out.w) * static_cast<usize>(out.h) * 4);
+        for (usize i = 0; i < out.px.size(); i += 4) out.px[i] = 18, out.px[i + 1] = 34, out.px[i + 2] = 52;
+    }
+    for (usize i = 3; i < out.px.size(); i += 4) out.px[i] = 255;
+    for (usize t = 0; t < n; ++t) {  // in the tiles' order where they overlap
+        if (small[t].empty()) continue;
+        ++out.got;
+        const int w = tiles[t].w * kScale, h = tiles[t].h * kScale;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int px = tiles[t].l * kScale + x, py = tiles[t].t * kScale + y;
+                if (px < 0 || py < 0 || px >= out.w || py >= out.h) continue;
+                const u8* in = &small[t][(static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x)) * 4];
+                u8* o = &out.px[(static_cast<usize>(py) * static_cast<usize>(out.w) + static_cast<usize>(px)) * 4];
+                const u32 a = in[3];
+                for (int c = 0; c < 3; ++c) o[c] = static_cast<u8>((in[c] * a + o[c] * (255u - a)) / 255u);
+            }
+    }
+    texcache::Entry e;
+    e.w = static_cast<u16>(out.w);
+    e.h = static_cast<u16>(out.h);
+    e.keyed = static_cast<u32>(out.got);
+    e.rgba = out.px;
+    texcache::global().put(sheetKey, e);
+    return out;
+}
+
 void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
     SpriteBatch& sb = rf.sb;
     Font& font = rf.font;
@@ -30344,31 +30443,22 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                 auto& imgFut = worldAtlasFut_[std::min(worldSheet_, 7)];
                 if (!worldAtlasTried_[std::min(worldSheet_, 7)]) {
                     worldAtlasTried_[std::min(worldSheet_, 7)] = true;
+                    std::vector<SheetTile> boxes;  // the maps' minimaps in their boxes (S. 2027-01-01)
+                    for (int b = 0; b < sh.nBoxes; ++b) {
+                        const ref::AtlasBox& a = sh.boxes[b];
+                        boxes.push_back({a.map, a.l, a.t, a.r - a.l, a.b - a.t});
+                    }
                     // on a worker: 360-380 ms of a frame here (S. 25.12 log)
-                    imgFut = std::async(std::launch::async, [vfs = &app.vfs(), file = std::string(sh.image)]() -> std::optional<Image> {
-                        prof::g_background = true;  // not a frame's work
-                        static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
-                        auto bytes = vfs->readPreferPng(kUi + file);
-                        if (!bytes) return std::nullopt;
-                        auto dec = decodeImage(*bytes);
-                        if (!dec || !dec->valid()) return std::nullopt;
-                        // the HD pack's sheets are 4x the game's 1280x1024: over 4096 they were refused, and three
-                        // sheets stayed empty (S. 25.12)
-                        while (dec->width > 4096 || dec->height > 4096) halveImage(*dec);
-                        return dec;
-                    });
+                    imgFut = std::async(std::launch::async, buildWorldSheet, &app.vfs(), std::string(sh.image), std::move(boxes));
                 }
                 if (imgFut.valid() && imgFut.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-                    if (std::optional<Image> dec = imgFut.get()) {
-                        img.w = static_cast<int>(dec->width);
-                        img.h = static_cast<int>(dec->height);
-                        if (dec->width >= 2048)  // more than the window shows already: no neural x2
-                            img.tex.create(static_cast<u16>(dec->width), static_cast<u16>(dec->height), std::move(dec->rgba), true);
-                        else
-                            img.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true,
-                                             upscale::sourceId(std::string("ui:") + sh.image));
-                    }
-                    if (!img.valid()) log::warn("reference: the world map sheet {} not found in the content", sh.image);
+                    WorldSheetBuild built = imgFut.get();
+                    if (!built.back) log::warn("reference: the world map sheet {} not found in the content", sh.image);
+                    log::info("reference: the sheet {} - {} maps, {} with the game's minimaps{}", sh.title, sh.nBoxes, built.got,
+                              built.cached ? " (from the disk cache)" : "");
+                    img.w = built.w;
+                    img.h = built.h;
+                    img.tex.create(static_cast<u16>(built.w), static_cast<u16>(built.h), std::move(built.px), true);
                 }
                 const float baseW = 1280.0f, baseH = 1024.0f;  // motr's boxes are in the game's 1280x1024 sheet px
                 const float aw = bx + bw - 8.0f - wmLeft, ah = listBot - wmTop;
@@ -30436,159 +30526,49 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             std::size_t nTile = 0;
             int shW = 0, shH = 0;
             const ref::WorldTile* tiles = ref::worldSheet(nTile, shW, shH);
-            if (!worldMapTried_ && nTile == 0) {  // the old worldmap.jpg: only without a sheet
-                worldMapTried_ = true;
-                static const std::string kUi = "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/";
-                if (auto bytes = app.vfs().readPreferPng(kUi + "worldmap.jpg"))
-                    if (auto dec = decodeImage(*bytes); dec && dec->valid()) {
-                        // the HD pack's copy is 5120x4096: halve (2x2 box) until it fits a 2048 texture
-                        while (dec->width > 2048 || dec->height > 2048) {
-                            halveImage(*dec);
-                        }
-                        worldMapImg_.w = static_cast<int>(dec->width);
-                        worldMapImg_.h = static_cast<int>(dec->height);
-                        worldMapImg_.tex.createUp(static_cast<u16>(dec->width), static_cast<u16>(dec->height), dec->rgba.data(), true,
-                                                                  upscale::sourceId("ui:worldmap.jpg"));
-                    }
-            }
-            // S. 2026-12-04 "на карте мира нету миниатюр локаций": the world made of the maps' own minimaps, laid
-            // out like the site's / uaRO-HD's (ref::worldSheet). Built once into one texture (<= 2048 px); the old
-            // worldmap.jpg with its lub boxes stays as the fallback when the sheet has no tiles.
-            // S. 2026-12-05 "загрузка карты мира идёт долго": 38 s frozen on the render thread (183 HD minimaps
-            // decoded, despilled and box-filtered one by one). Now: the reads, the decode + key + box filter run
-            // on workers behind a future, the tab shows "Building..." meanwhile.
-            if (nTile && !worldSheetTried_) {
+            // What lies on the game's own picture, 1280x1024, whose pixels the layout's are: the towns overseas stand
+            // past its edge or in its open sea, and have their own sheets.
+            static const std::vector<SheetTile> shown = [&] {
+                std::unordered_set<std::string_view> overseas;
+                for (std::size_t k = 1; k < nSheet; ++k)
+                    for (int b = 0; b < kSheets[k].nBoxes; ++b) overseas.insert(kSheets[k].boxes[b].map);
+                std::vector<SheetTile> v;
+                for (std::size_t t = 0; t < nTile; ++t)
+                    if (!overseas.count(tiles[t].map) && tiles[t].l + tiles[t].w <= kSheetW && tiles[t].t + tiles[t].h <= kSheetH)
+                        v.push_back({tiles[t].map, tiles[t].l, tiles[t].t, tiles[t].w, tiles[t].h});
+                return v;
+            }();
+            // The world made of the maps' own minimaps (S. 2026-12-04) over the game's picture (S. 2027-01-01, as at motr's)
+            if (!worldSheetTried_) {
                 worldSheetTried_ = true;
-                static const std::string kMapDir =
-                    "data/texture/\xc0\xaf\xc0\xfa\xc0\xce\xc5\xcd\xc6\xe4\xc0\xcc\xbd\xba/map/";
-                // S. 18.12 log: the reads alone still froze the frame 0.24 s (186 files, 97 MB) -> on the worker
-                // too (the VFS is read from the map prepare threads all the time)
-                Vfs* vfs = &app.vfs();
-                worldSheetFuture_ = std::async(std::launch::async, [vfs, tiles, nTile, shW, shH]() {
-                    std::vector<std::vector<u8>> files(nTile);
-                    for (std::size_t t = 0; t < nTile; ++t)
-                        if (auto bytes = vfs->readPreferPng(kMapDir + tiles[t].map + ".bmp")) files[t] = std::move(*bytes);
-                    const float d = std::min(2048.0f / shW, 2048.0f / shH);
-                    WorldSheetBuild out;
-                    out.w = static_cast<int>(shW * d);
-                    out.h = static_cast<int>(shH * d);
-                    // the built sheet kept in the disk texture cache (S. 19.12 «на карту мира тоже нужно сделать
-                    // кеширование»): keyed by every minimap's bytes and the layout, so a changed pack builds anew
-                    std::vector<u64> parts;
-                    parts.reserve(nTile * 2 + 2);
-                    for (std::size_t t = 0; t < nTile; ++t) {
-                        parts.push_back(files[t].empty() ? 0 : texcache::keyOf('w', files[t].data(), files[t].size(), t));
-                        parts.push_back((static_cast<u64>(static_cast<u32>(tiles[t].l * 8.0f)) << 32) ^
-                                        static_cast<u32>(tiles[t].t * 8.0f) ^ (static_cast<u64>(static_cast<u32>(tiles[t].w)) << 48));
-                    }
-                    parts.push_back(static_cast<u64>(out.w) << 32 | static_cast<u32>(out.h));
-                    const u64 sheetKey = texcache::keyOf('W', reinterpret_cast<const u8*>(parts.data()), parts.size() * sizeof(u64), 1);
-                    if (auto hit = texcache::global().get(sheetKey);
-                        hit && hit->w == out.w && hit->h == out.h && hit->rgba.size() == static_cast<std::size_t>(out.w) * out.h * 4) {
-                        out.px = std::move(hit->rgba);
-                        out.got = static_cast<int>(hit->keyed);
-                        out.cached = true;
-                        return out;
-                    }
-                    struct Small { int x = 0, y = 0, w = 0, h = 0; std::vector<u8> rgba; };  // one tile, box-filtered
-                    std::vector<Small> small(nTile);
-                    std::atomic<std::size_t> next{0};
-                    auto work = [&] {
-                        for (std::size_t t; (t = next.fetch_add(1)) < nTile;) {
-                            if (files[t].empty()) continue;
-                            auto dec = decodeImage(files[t]);
-                            files[t].clear();
-                            files[t].shrink_to_fit();
-                            if (!dec || !dec->valid()) continue;
-                            // strict magenta key only: at a few dozen px per tile the despilled rim is invisible,
-                            // and keyAndDespillMagenta over a full HD minimap was most of the old cost
-                            for (std::size_t i = 0; i + 3 < dec->rgba.size(); i += 4)
-                                if (dec->rgba[i] >= 250 && dec->rgba[i + 1] <= 5 && dec->rgba[i + 2] >= 250) dec->rgba[i + 3] = 0;
-                            const ref::WorldTile& wt = tiles[t];
-                            Small& sm = small[t];
-                            sm.x = static_cast<int>(wt.l * d);
-                            sm.y = static_cast<int>(wt.t * d);
-                            sm.w = std::max(1, static_cast<int>((wt.l + wt.w) * d) - sm.x);
-                            sm.h = std::max(1, static_cast<int>((wt.t + wt.h) * d) - sm.y);
-                            sm.rgba.assign(static_cast<std::size_t>(sm.w) * sm.h * 4, 0);
-                            const u32 iw = dec->width, ih = dec->height;
-                            for (int yy = 0; yy < sm.h; ++yy) {
-                                const u32 sy0 = static_cast<u32>(static_cast<u64>(yy) * ih / sm.h);
-                                const u32 sy1 = std::max(sy0 + 1, static_cast<u32>(static_cast<u64>(yy + 1) * ih / sm.h));
-                                for (int xx = 0; xx < sm.w; ++xx) {
-                                    const u32 sxa = static_cast<u32>(static_cast<u64>(xx) * iw / sm.w);
-                                    const u32 sx1 = std::max(sxa + 1, static_cast<u32>(static_cast<u64>(xx + 1) * iw / sm.w));
-                                    u32 acc[4] = {0, 0, 0, 0}, n = 0;  // box filter: the minimap is ~4-8x bigger than its tile
-                                    for (u32 sy = sy0; sy < sy1 && sy < ih; ++sy)
-                                        for (u32 sx = sxa; sx < sx1 && sx < iw; ++sx, ++n)
-                                            for (int c = 0; c < 4; ++c) acc[c] += dec->rgba[(static_cast<std::size_t>(sy) * iw + sx) * 4 + c];
-                                    if (!n) continue;
-                                    u8* o = &sm.rgba[(static_cast<std::size_t>(yy) * sm.w + xx) * 4];
-                                    for (int c = 0; c < 4; ++c) o[c] = static_cast<u8>(acc[c] / n);
-                                }
-                            }
-                        }
-                    };
-                    const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
-                    std::vector<std::thread> pool;
-                    for (unsigned k = 1; k < nThreads && k < nTile; ++k) pool.emplace_back(work);
-                    work();
-                    for (auto& th : pool) th.join();
-                    // compose in tile order (overlaps blend the same way as before)
-                    out.px.resize(static_cast<std::size_t>(out.w) * out.h * 4);
-                    for (std::size_t i = 0; i < out.px.size(); i += 4) { out.px[i] = 18; out.px[i + 1] = 34; out.px[i + 2] = 52; out.px[i + 3] = 255; }
-                    for (const Small& sm : small) {
-                        if (sm.rgba.empty()) continue;
-                        ++out.got;
-                        for (int yy = 0; yy < sm.h; ++yy) {
-                            const int py = sm.y + yy;
-                            if (py < 0 || py >= out.h) continue;
-                            for (int xx = 0; xx < sm.w; ++xx) {
-                                const int pxx = sm.x + xx;
-                                if (pxx < 0 || pxx >= out.w) continue;
-                                const u8* in = &sm.rgba[(static_cast<std::size_t>(yy) * sm.w + xx) * 4];
-                                const u32 a = in[3];
-                                u8* o = &out.px[(static_cast<std::size_t>(py) * out.w + pxx) * 4];
-                                for (int c = 0; c < 3; ++c)  // over the sea colour (keyed magenta = transparent)
-                                    o[c] = static_cast<u8>((in[c] * a + o[c] * (255 - a)) / 255);
-                            }
-                        }
-                    }
-                    texcache::Entry e;
-                    e.w = static_cast<u16>(out.w);
-                    e.h = static_cast<u16>(out.h);
-                    e.keyed = static_cast<u32>(out.got);
-                    e.rgba = out.px;
-                    texcache::global().put(sheetKey, e);
-                    return out;
-                });
+                worldSheetFuture_ = std::async(std::launch::async, buildWorldSheet, &app.vfs(), std::string("worldmap.jpg"), shown);
             }
             if (worldSheetFuture_.valid() && worldSheetFuture_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
                 WorldSheetBuild built = worldSheetFuture_.get();
                 worldSheetImg_.w = built.w;
                 worldSheetImg_.h = built.h;
                 worldSheetImg_.tex.create(static_cast<u16>(built.w), static_cast<u16>(built.h), std::move(built.px), true);
-                log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps{}", nTile, built.got,
+                if (!built.back) log::warn("reference: worldmap.jpg not found in the content");
+                log::info("reference: the world map - {} maps on the sheet, {} with the game's minimaps{}", shown.size(), built.got,
                           built.cached ? " (from the disk cache)" : "");
             }
-            const bool sheet = nTile && worldSheetImg_.valid();
-            const float baseW = sheet ? static_cast<float>(shW) : 1280.0f, baseH = sheet ? static_cast<float>(shH) : 1024.0f;
+            const bool sheet = worldSheetImg_.valid();
+            const float baseW = kSheetW, baseH = kSheetH;
             const float ax = wmLeft, aw = bx + bw - 8.0f - wmLeft, ah = listBot - wmTop;
-            const float sc = std::min(aw / baseW, ah / baseH);  // sheet px, or the lub's 1280x1024 px
+            const float sc = std::min(aw / baseW, ah / baseH);
             const float mw = baseW * sc, mh = baseH * sc, mx = ax + (aw - mw) * 0.5f, my = wmTop;
             if (sheet) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldSheetImg_.tex);
-            else if (worldMapImg_.valid()) sb.draw(mx, my, mw, mh, 0.0f, 0.0f, 1.0f, 1.0f, ui::color::kWhite, worldMapImg_.tex);
             else ui::panel(sb, mx, my, mw, mh, ui::rgba(20, 30, 45, 255));
             if (worldSheetFuture_.valid())
                 font.draw(sb, mx + 8.0f, my + 8.0f, 1.0f, kOnDark, T("building"));
             const auto& lubAreas = app.grfData().worldMap();
             std::vector<GrfData::WorldArea> sheetAreas;
             if (sheet) {  // the sheet's boxes, with the lub's title / monster level where it knows the map
-                sheetAreas.reserve(nTile);
-                for (std::size_t t = 0; t < nTile; ++t) {
+                sheetAreas.reserve(shown.size());
+                for (const SheetTile& t : shown) {
                     GrfData::WorldArea a;
-                    a.map = tiles[t].map;
-                    a.x1 = tiles[t].l; a.y1 = tiles[t].t; a.x2 = tiles[t].l + tiles[t].w; a.y2 = tiles[t].t + tiles[t].h;
+                    a.map = t.map;
+                    a.x1 = t.l; a.y1 = t.t; a.x2 = t.l + t.w; a.y2 = t.t + t.h;
                     if (const auto it = std::find_if(lubAreas.begin(), lubAreas.end(), [&](const auto& b) { return b.map == a.map; });
                         it != lubAreas.end()) { a.level = it->level; a.title = it->title; }
                     sheetAreas.push_back(std::move(a));
@@ -30633,6 +30613,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
                 };
                 for (std::size_t t = 0; t < nTile; ++t) {
                     const ref::WorldTile& wt = tiles[t];
+                    if (std::none_of(shown.begin(), shown.end(), [&](const SheetTile& o) { return o.map == wt.map; })) continue;
                     std::vector<std::string> seen;
                     const auto add = [&](const ref::Warp& w, const char* to, int lo, int hi) {
                         if (std::find(seen.begin(), seen.end(), to) != seen.end()) return;

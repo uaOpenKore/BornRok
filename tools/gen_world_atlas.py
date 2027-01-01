@@ -36,6 +36,9 @@ RAW = {"arug_dun": "Arunafeltz Guild Dungeon", "schg_dun": "Schwarzwald Guild Du
        "dic_dun": "Scaraba Hole", "bra_dun": "Brasilis Dungeon", "dew_dun": "Dewata Dungeon",
        "ma_dun": "Bangungot Hospital", "mal_dun": "Star Plain"}
 
+# a map of ours motr leaves out: east of the other field, as on the site's sheet
+motr["localizing1"]["maps"]["ayo_fild02"] = {"position": [1014, 736, 1098, 820]}
+
 ugroup = {}
 for g in uaro["dungeons"]:
     for m in g["maps"]:

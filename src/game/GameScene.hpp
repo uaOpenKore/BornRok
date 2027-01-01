@@ -1744,21 +1744,21 @@ private:
     float zoomPend_ = 0.0f;  // smooth camera: zoom still to go
     float orbitMaxPitch_ = 0.5236f;                     // the tilt limit of the last drag (30 deg)
     int refEleLv_ = 1;             // the element table's defense level (tab 3)
-    ui::UiImage worldMapImg_;      // worldmap.jpg (tab 4), loaded on the tab's first draw, shrunk to <= 2048 px
-    bool worldMapTried_ = false;
     ui::UiImage worldSheetImg_;    // the world made of the maps' minimaps (ref::worldSheet), built on the tab's first draw
     bool worldSheetTried_ = false;
     // the world map's other sheets and the dungeon list (S. 22.12: renewal content, motr layout, uaro list first)
     int worldSheet_ = 0;               // 0 Midgard (the minimap sheet), 1.. ref::atlasSheets()
     ui::UiImage worldAtlasImg_[8];     // the game's sheet images, loaded on first view
     bool worldAtlasTried_[8] = {};
-    std::future<std::optional<Image>> worldAtlasFut_[8];
     bool worldDunList_ = false;        // the dungeon list beside the map
     float worldDunScroll_ = 0.0f;
     int worldDunOpen_ = -1;            // the expanded dungeon
     int worldFlash_ = -1;              // the dungeon whose entrance pulses on the map ...
     double worldFlashUntil_ = 0.0;     // ... until then
-    struct WorldSheetBuild { int w = 0, h = 0, got = 0; bool cached = false; std::vector<u8> px; };
+    struct WorldSheetBuild { int w = 0, h = 0, got = 0; bool cached = false, back = false; std::vector<u8> px; };
+    struct SheetTile { std::string map; int l, t, w, h; };  // a map's box on a sheet
+    static WorldSheetBuild buildWorldSheet(Vfs* vfs, std::string back, std::vector<SheetTile> tiles);
+    std::future<WorldSheetBuild> worldAtlasFut_[8];
     std::future<WorldSheetBuild> worldSheetFuture_;  // the sheet being built on worker threads (S. 05.12: 38 s freeze)
     u32 refSel_ = 0;               // selected mob / item id
     float refScroll_ = 0.0f, refCardScroll_ = 0.0f;

@@ -30,6 +30,7 @@ static const AtlasBox kBox2[] = {
     {"ama_fild01", 334, 167, 417, 251},
     {"amatsu", 282, 258, 366, 343},
     {"ayo_fild01", 921, 736, 1005, 820},
+    {"ayo_fild02", 1014, 736, 1098, 820},
     {"ayothaya", 829, 727, 912, 810},
     {"gon_dun02", 1031, 102, 1115, 185},
     {"gon_fild01", 912, 270, 996, 353},
@@ -57,7 +58,7 @@ static const AtlasBox kBox3[] = {
 static const AtlasSheet kSheets[] = {
     {"Midgard", "", kBox0, 0},
     {"Another Dimension", "worldmap_dimension.bmp", kBox1, 17},
-    {"Overseas I", "worldmap_localizing1.bmp", kBox2, 10},
+    {"Overseas I", "worldmap_localizing1.bmp", kBox2, 11},
     {"Overseas II", "worldmap_localizing2.bmp", kBox3, 14},
 };
 static const AtlasFloor kF0[] = {{"abyss_01", "Abyss Lake 01"}, {"abyss_02", "Abyss Lake 02"}, {"abyss_03", "Abyss Lake 03"}};

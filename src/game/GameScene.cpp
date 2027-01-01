@@ -29930,7 +29930,7 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
         float ty = by + kSkinTitleH + 6.0f;
         // tabs + search
         const std::string kTabs[8] = {T("tab_mobs"), T("tab_items"), T("tab_maps"), T("tab_ele"), T("tab_world"), T("npcs"), tr("calc.tab"), T("tab_boxes")};
-        const float kTabW = std::clamp((bw - 220.0f) / 8.0f - 3.0f, 64.0f, 74.0f);  // a narrow window keeps room for the search
+        const float kTabW = std::clamp((bw - 220.0f) / 9.0f - 3.0f, 56.0f, 74.0f);  // a narrow window keeps room for the search
         for (int place = 0; place < 8; ++place) {
             static constexpr int kOrder[8] = {0, 1, 7, 5, 2, 3, 4, 6};  // the NPCs beside what they sell (S. 2027-01-01)
             const int t = kOrder[place];
@@ -29942,11 +29942,20 @@ void GameScene::renderReferenceWindow(Application& app, const RenderFrame& rf) {
             }
             if (refTab_ == t) sb.draw(tx, ty + 23.0f, kTabW, 2.0f, ui::rgba(0, 110, 70, 255));  // emerald (S. 18.12)
         }
+        {  // not a page: the talk with the NPC "Guide of UaRO", wherever the player stands (S. 2027-01-01; the server's @guide)
+            const std::string guide = T("tab_guide");
+            const float gsc = std::min(0.95f, (kTabW - 8.0f) / std::max(1.0f, font.width(guide, 1.0f)));
+            if (ui::button(sb, font, uin, bx + 8.0f + 8.0f * (kTabW + 3.0f), ty, kTabW, 24.0f, guide, gsc, true)) {
+                conn_.send(net::buildGlobalMessage(app.session().charName, "@guide"));
+                refOpen_ = refSearchFocused_ = false;
+                return;
+            }
+        }
         if (refTab_ == 6) {  // the build calculator has lists of its own
             renderCalculator(app, rf, bx + 8.0f, ty + 32.0f, bw - 16.0f, by + bh - 8.0f - (ty + 32.0f));
             return;
         }
-        const float sx0 = bx + 8.0f * (kTabW + 3.0f) + 12.0f, sw0 = bx + bw - 8.0f - sx0;
+        const float sx0 = bx + 9.0f * (kTabW + 3.0f) + 12.0f, sw0 = bx + bw - 8.0f - sx0;
         if (uin.mousePressed) refSearchFocused_ = uin.hit(sx0, ty, sw0, 24.0f);
         refSearch_.maxLen = 30;
         refSearch_.draw(sb, font, sx0, ty, sw0, 24.0f, refSearchFocused_, time_,

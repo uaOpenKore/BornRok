@@ -18438,7 +18438,8 @@ void GameScene::update(Application& app, double dt) {
             chatConsumedKey = !in.escape;
         } else if (refSearchFocused_ && refOpen_) {  // typing the Reference search
             chatConsumedKey = true;
-            if (in.escape) {  // Esc while typing the search closes the whole Reference (S.), one press
+            if (in.escape && refTab_ == 6 && descItemId_) {  // the calculator's item description first (it closes itself)
+            } else if (in.escape) {  // Esc while typing the search closes the whole Reference (S.), one press
                 refSearchFocused_ = false;
                 refOpen_ = false;
             } else if (refSearch_.update(in, true)) {
@@ -18898,6 +18899,7 @@ void GameScene::update(Application& app, double dt) {
             bproxyFocus_ = -1;
         } else if (statsOpen_) {
             statsOpen_ = false;
+        } else if (refOpen_ && refTab_ == 6 && descItemId_) {  // the calculator's item description first (it closes itself)
         } else if (refOpen_) {  // ESC closes the Reference, on every tab incl. the world map (S.)
             refOpen_ = false;
             refSearchFocused_ = false;
@@ -28729,7 +28731,7 @@ void GameScene::renderItemInfo(Application& app, const RenderFrame& rf) {
     // immediately after this block for the windows that follow; the popup's own dismiss guard below
     // (which already exempts shop/bag windows) keeps it alive while the shop is up.
     if (!dead_ && !menuOpen_ && !dialogOpen_ && descItemId_ != 0) {
-            if (!inventoryOpen_ && !cartOpen_ && !storageOpen_ && !vendingOpen_ && !equipOpen_ &&
+            if (!inventoryOpen_ && !cartOpen_ && !storageOpen_ && !vendingOpen_ && !equipOpen_ && !(refOpen_ && refTab_ == 6) &&
                 shopMode_ == ShopMode::None) {  // NPC shop RMB-description also keeps the popup alive (S.)
                 descItemId_ = 0;
                 cardDescId_ = 0;  // parent gone -> drop the nested card window too

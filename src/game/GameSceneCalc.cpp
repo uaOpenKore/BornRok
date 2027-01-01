@@ -251,6 +251,16 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         font.draw(sb, right - font.width(s, scale), y + 2.0f, scale, col, s);
     };
 
+    if (uin.mousePressed) descItemId_ = cardDescId_ = 0;  // a press here leaves the item's description
+    // the right button on an item: its description (S. 2027-01-01), over this window
+    const auto info = [&](float x, float y, float w, float h, u32 id, const calc::Worn* worn = nullptr) {
+        if (!uin.rightDown || !id || id == descItemId_ || !uin.hit(x, y, w, h)) return;
+        descItemId_ = id, cardDescId_ = 0;
+        descRefine_ = -1, descBagIndex_ = 0;
+        for (usize k = 0; k < 4; ++k) descCards_[k] = worn ? static_cast<u16>(worn->cards[k]) : static_cast<u16>(0);
+        layerZ_[100 + POPUP_ITEM_DESC] = ++layerTop_;
+    };
+
     // ---- the result, made again when the build changed
     b.jobLevel = std::min(b.jobLevel, calc::maxJobLevel(b.job));
     if (const std::string key = calc::save(b); key != c.key) {
@@ -438,6 +448,8 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 const float fx = in + 80.0f, fw = iw - 80.0f - 24.0f;
                 if (it)
                     if (const ui::UiImage* icon = itemIcon(app, e.id); icon && icon->valid()) ui::imageScaled(sb, *icon, fx, y, 18.0f, 18.0f);
+                const calc::Worn& seen = covered ? b.worn[static_cast<usize>(by)] : e;
+                info(fx, y, fw, kRow - 2.0f, seen.id, &seen);
                 const u32 col = !it ? kDim : calc::canWear(b, *it) ? kInk : kBad;
                 if (field(fx + 21.0f, y, fw - 21.0f, covered ? "(" + itemName(b.worn[static_cast<usize>(by)].id) + ")" : it ? wornName(e) : "-",
                           c.pick == Pick::Item && c.pickPlace == p, col)) openPick(Pick::Item, p);
@@ -469,6 +481,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                         if (card)
                             if (const ui::UiImage* icon = itemIcon(app, card); icon && icon->valid()) ui::imageScaled(sb, *icon, sx, y, 18.0f, 18.0f);
                         const float pic = card ? 20.0f : 0.0f;
+                        info(sx, y, sw, kRow - 2.0f, card);
                         if (field(sx + pic, y, sw - pic - (card ? 18.0f : 0.0f), card ? itemName(card) : slot ? tr("ref.type6") : C("enchant_slot"),
                                   c.pick == Pick::Card && c.pickPlace == p && c.pickSlot == s, card ? kInk : kDim)) openPick(Pick::Card, p, s);
                         if (card && ui::glyphButton(sb, font, uin, sx + sw - 15.0f, y + 1.0f, 15.0f, "x")) card = 0;
@@ -504,6 +517,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                         static constexpr u32 kAspd[4] = {0, 645, 656, 657};
                         text(bx, y + 2.0f, bw * 0.42f - 4.0f, col, name);
                         const std::string val = !v ? tr("ref.none") : i.id == Buff::AspdPotion ? itemName(kAspd[v & 3]) : eleName(v);
+                        if (i.id == Buff::AspdPotion) info(bx, y, bw - 8.0f, kRow - 1.0f, kAspd[v & 3]);
                         if (ui::button(sb, font, uin, bx + bw * 0.42f, y, bw * 0.58f - 8.0f, 18.0f, val, 0.85f)) v = (v + 1) % (i.max + 1);
                     } else if (i.max == 1) {
                         v = check(bx, y, bw - 8.0f, name, v != 0, col) ? 1 : 0;
@@ -511,6 +525,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                         const std::string val = i.id == Buff::Onslaught ? "+" + std::to_string(v * 15) + "%" : std::to_string(v);
                         v = number(300 + static_cast<int>(i.id), bx, y, bw - 8.0f, name, v, 0, i.max, val, bw * 0.42f, col);
                     }
+                    info(bx, y, bw - 8.0f, kRow - 1.0f, i.item);
                     if (v != v0) b.set(i.id, v);
                     if (++at % n2 == 0) y += kRow;
                 }
@@ -587,10 +602,12 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             y += 19.0f;
             line(C("tries"), big(q.tries));
             line(C("items_used"), big(q.items));
-            if (q.ore > 0) line(itemName(q.oreId), big(q.ore));
-            if (q.extra > 0) line(itemName(q.extraId), big(q.extra));
-            if (q.hdOre > 0) line(itemName(q.hdOreId), big(q.hdOre));
-            if (q.hdExtra > 0) line(itemName(q.hdExtraId), big(q.hdExtra));
+            const auto ore = [&](u32 id, double n) {
+                if (n <= 0) return;
+                info(in, y, iw, 17.0f, id);
+                line(itemName(id), big(n));
+            };
+            ore(q.oreId, q.ore), ore(q.extraId, q.extra), ore(q.hdOreId, q.hdOre), ore(q.hdExtraId, q.hdExtra);
             if (q.zeny > 0) line(C("fee"), big(q.zeny) + " z");
             y += 4.0f;
         }
@@ -608,6 +625,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             const double chance = calc::craftChance(*q, cw2) / 100.0;
             if (!head(x0, y, w, static_cast<Block>(kBForge + k), C(kCraft[k]), itemName(q->item) + "  " + pct(chance))) continue;
             if (const ui::UiImage* icon = itemIcon(app, q->item); icon && icon->valid()) ui::imageScaled(sb, *icon, in, y, 18.0f, 18.0f);
+            info(in, y, iw - 4.0f, kRow - 2.0f, q->item);
             if (field(in + 22.0f, y, iw - 26.0f, itemName(q->item), c.pick == Pick::Recipe && c.pickPlace == k)) openPick(Pick::Recipe, k);
             y += kRow + 2.0f;
             if (k == 0) {
@@ -619,9 +637,11 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 }
                 if (ui::button(sb, font, uin, in + third, y, third - 5.0f, 19.0f, C("stars") + ": " + std::to_string(cw2.stars), 0.9f))
                     cw2.stars = (cw2.stars + 1) % (cw2.element ? 3 : 4);
+                info(in + third * 2.0f, y, third, 19.0f, kAnvil[cw2.anvil & 3]);
                 if (ui::button(sb, font, uin, in + third * 2.0f, y, third, 19.0f, itemName(kAnvil[cw2.anvil & 3]), 0.9f)) cw2.anvil = (cw2.anvil + 1) % 4;
                 y += 23.0f;
             } else if (k == 2) {
+                info(in, y, iw * 0.6f, 19.0f, 12124u + static_cast<u32>(cw2.kit));
                 if (ui::button(sb, font, uin, in, y, iw * 0.6f, 19.0f, itemName(12124u + static_cast<u32>(cw2.kit)), 0.9f)) cw2.kit = cw2.kit % 5 + 1;
                 y += 23.0f;
             }
@@ -635,11 +655,16 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             y += kRow;
             for (const calc::Material& m : calc::materials(*q)) {
                 if (const ui::UiImage* icon = itemIcon(app, m.item); icon && icon->valid()) ui::imageScaled(sb, *icon, in, y, 16.0f, 16.0f);
+                info(in, y, iw, 18.0f, m.item);
                 text(in + 20.0f, y + 2.0f, iw - 24.0f, kInk, itemName(m.item) + (m.amount ? "  x" + std::to_string(m.amount) : "  (" + C("kept") + ")"));
                 y += 18.0f;
             }
-            if (k == 0 && cw2.element) text(in + 20.0f, y + 2.0f, iw - 24.0f, kInk, itemName(cw2.element == 3 ? 994 : cw2.element == 1 ? 995 : cw2.element == 4 ? 996 : 997) + "  x1"), y += 18.0f;
-            if (k == 0 && cw2.stars) text(in + 20.0f, y + 2.0f, iw - 24.0f, kInk, itemName(1000) + "  x" + std::to_string(cw2.stars)), y += 18.0f;
+            if (k == 0 && cw2.element) {
+                const u32 stone = cw2.element == 3 ? 994 : cw2.element == 1 ? 995 : cw2.element == 4 ? 996 : 997;
+                info(in, y, iw, 18.0f, stone);
+                text(in + 20.0f, y + 2.0f, iw - 24.0f, kInk, itemName(stone) + "  x1"), y += 18.0f;
+            }
+            if (k == 0 && cw2.stars) info(in, y, iw, 18.0f, 1000), text(in + 20.0f, y + 2.0f, iw - 24.0f, kInk, itemName(1000) + "  x" + std::to_string(cw2.stars)), y += 18.0f;
             y += 4.0f;
         }
         (void)cw;
@@ -721,6 +746,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                     const u32 id = p.slot < 0 ? e.id : e.cards[static_cast<usize>(p.slot)];
                     const float ix = rx + (p.slot < 0 ? 6.0f : 22.0f), vw = font.width(v, 0.95f);
                     if (const ui::UiImage* icon = itemIcon(app, id); icon && icon->valid()) ui::imageScaled(sb, *icon, ix, y, 16.0f, 16.0f);
+                    info(rx, y, w, 18.0f, id, p.slot < 0 ? &e : nullptr);
                     text(ix + 20.0f, y + 2.0f, rx + w - vw - 14.0f - ix - 20.0f, kInk, p.slot < 0 ? wornName(e) : itemName(id));
                     textR(rx + w - 4.0f, y + 2.0f, p.pct >= 0.05 ? kGood : p.pct <= -0.05 ? kBad : kDim, v);
                     y += 18.0f;
@@ -728,7 +754,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 y += 4.0f;
             }
             if (!r.ignored.empty() && head(rx, y, w, kBLeft, C("b_left"), std::to_string(r.ignored.size()))) {
-                for (const calc::Ignored& g : r.ignored) text(rx + 8.0f, y + 2.0f, w - 14.0f, kDim, itemName(g.item) + ": " + g.what, 0.85f), y += 16.0f;
+                for (const calc::Ignored& g : r.ignored) info(rx, y, w, 16.0f, static_cast<u32>(g.item)), text(rx + 8.0f, y + 2.0f, w - 14.0f, kDim, itemName(g.item) + ": " + g.what, 0.85f), y += 16.0f;
                 y += 4.0f;
             }
             end = y + static_cast<float>(c.scrollR) - ry + 6.0f;
@@ -898,8 +924,11 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             if (hov) ui::panel(sb, rx, y, rightW - 10.0f, kRow, ui::color::kWinSelect);
             float tx = rx + 5.0f;
             const ui::UiImage* icon = nullptr;
-            if (c.pick == Pick::Item || c.pick == Pick::Card) icon = itemIcon(app, row.id);
-            else if (c.pick == Pick::Recipe) icon = itemIcon(app, calc::recipes(static_cast<calc::CraftKind>(c.pickPlace))[row.id]->item);
+            if (c.pick == Pick::Item || c.pick == Pick::Card || c.pick == Pick::Recipe) {
+                const u32 item = c.pick == Pick::Recipe ? calc::recipes(static_cast<calc::CraftKind>(c.pickPlace), b.job)[row.id]->item : row.id;
+                icon = itemIcon(app, item);
+                info(rx, y, rightW - 10.0f, kRow, item);
+            }
             else if (c.pick == Pick::Skill)
                 if (const calc::SkillRow* s = calc::skill(static_cast<int>(row.id))) icon = skillIcon(app, s->name);
             if (c.pick != Pick::Job && c.pick != Pick::Monster) {

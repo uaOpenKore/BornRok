@@ -118,13 +118,14 @@ def summary(script):
         if m:
             out.append("Effect: %s (%d s)" % (m.group(1).replace("_", " ").title(), int(m.group(2)) // 1000))
             continue
-        if st.startswith(("if", "else", "set ", "end", "{", "}", "specialeffect", "misceffect")) or len(st) > 70:
+        if st.startswith(("getitem", "if", "else", "set ", "end", "{", "}", "specialeffect", "misceffect")) or len(st) > 70:
             continue
         out.append(st)
         if len(out) >= 8:
             break
     return "; ".join(out)[:300]
 items = {}
+use_script = {}
 for name in ("db/item_db.txt", "db/item_db2.txt"):
     p = os.path.join(root, name)
     if not os.path.exists(p):
@@ -138,11 +139,78 @@ for name in ("db/item_db.txt", "db/item_db2.txt"):
             continue
         sc = ""
         if len(f) > 19:
+            use_script[int(f[0])] = f[19].split("},{")[0].strip().lstrip("{") if num(f[3]) in (0, 2, 11, 18) else ""
             m = re.match(r"\s*\{(.*?)\}", f[19])
             if m: sc = summary(m.group(1))
         items[int(f[0])] = dict(name=f[2].strip(), type=num(f[3]), buy=num(f[4]), sell=num(f[5]),
                                 w=num(f[6]), atk=num(f[7]), df=num(f[8]), slots=num(f[10]), elv=num(f[16]), sc=sc,
                                 wlv=num(f[15]), refineable=1 if f[17].strip() in ("", "1") else 0)
+
+# What opening an item gives: {box: [(item, amount, chance %)]}
+const = {}
+for line in open(os.path.join(root, "db/const.txt"), encoding="utf-8", errors="replace"):
+    f = line.split("//")[0].split()
+    if len(f) >= 2 and re.fullmatch(r"-?\d+", f[1]):
+        const[f[0]] = int(f[1])
+groups = {}  # group -> {item: its share of the draws}, as itemdb_read_itemgroup_sub reads them
+def read_group(path):
+    for line in open(os.path.join(root, path), encoding="utf-8", errors="replace"):
+        if line.startswith("//"):
+            continue
+        m = re.match(r"import:\s*(\S+)", line)
+        if m:
+            read_group(m.group(1))
+            continue
+        f = line.split(",")
+        if len(f) >= 3 and f[0].strip().isdigit() and num(f[1]) in items:
+            g = groups.setdefault(int(f[0]), {})
+            g[num(f[1])] = g.get(num(f[1]), 0) + num(re.match(r"\s*(\d*)", f[2]).group(1))
+read_group("db/item_group_db.txt")
+def drawn(x):
+    """The item expression of a getitem -> {item: chance}"""
+    x = x.strip()
+    if x.isdigit():
+        return {int(x): 1.0}
+    m = re.fullmatch(r"groupranditem\s*\(\s*(\w+)\s*\)", x)
+    if m:
+        g = groups.get(int(m[1]) if m[1].isdigit() else const.get(m[1], 0), {})
+        return {i: c / sum(g.values()) for i, c in g.items() if c}
+    m = re.fullmatch(r"rand\(\s*(\d+)\s*,\s*(\d+)\s*\)", x)
+    ids = range(int(m[1]), int(m[2]) + 1) if m else []
+    m = re.fullmatch(r'callfunc\s*\(\s*"F_RandMes"\s*,\s*(\d+)\s*,([\d\s,]+)\)', x)
+    if m:
+        ids = [int(v) for v in m[2].split(",")][:int(m[1])]
+    return {i: ids.count(i) / len(ids) for i in ids}
+boxes = {}
+for iid, script in use_script.items():
+    if iid not in items:
+        continue
+    gives = {}  # (item, amount) -> the chance that no statement gives it
+    sides = re.search(r"set\s+(\.@\w+)\s*,\s*rand\(1,(\d+)\)", script)
+    for st in script.split(";"):
+        m = re.search(r"(?:^|\s|\))getitem\s+(.+)$", st.strip())
+        if not m:
+            continue
+        a = args2(m[1])
+        if not a[1].strip().isdigit():
+            print("a box with an amount not understood:", iid, st.strip()); continue
+        odds = 1.0
+        if re.match(r"(else\s+)?if\b", st.strip()):  # the joke boxes: if (.@r == 6) getitem ...
+            if not (sides and re.search(re.escape(sides[1]) + r"\s*==\s*\d+\s*\)\s*getitem", st)):
+                print("a box with a condition not understood:", iid, st.strip()); continue
+            odds = 1.0 / int(sides[2])
+        got = drawn(a[0])
+        if not got:
+            print("a box with contents not understood:", iid, st.strip())
+        for i, p in got.items():
+            if i in items and i != iid:
+                k = (i, int(a[1]))
+                gives[k] = gives.get(k, 1.0) * (1.0 - p * odds)
+    if gives:
+        boxes[iid] = sorted(((i, n, 100.0 * (1.0 - no)) for (i, n), no in gives.items()), key=lambda c: (-round(c[2], 6), c[0]))
+sys.dont_write_bytecode = True
+import item_sources
+box_found = item_sources.sources(root)[0]
 
 refine_rows = []
 for line in open(os.path.join(root, "db/refine_db.txt"), encoding="utf-8", errors="replace"):
@@ -398,6 +466,18 @@ with open(OUT, "w", encoding="utf-8") as o:
     for iid in sorted(produce):
         o.write("    {%d, %d},\n" % (iid, produce[iid]))
     o.write("};\nconst Produce* produce(std::size_t& n) { n = sizeof(kProduce) / sizeof(kProduce[0]); return kProduce; }\n\n")
+    o.write("static const Content kContents[] = {\n")
+    at = 0
+    first = {}
+    for iid in sorted(boxes):
+        first[iid] = at
+        for i, n_, p in boxes[iid]:
+            o.write("    {%d, %d, %sf},\n" % (i, n_, ("%.6g" % p) if "." in "%.6g" % p else "%.6g.0" % p)); at += 1
+    o.write("};\nconst Content* contents() { return kContents; }\nstatic const Box kBoxes[] = {\n")
+    for iid in sorted(boxes):
+        o.write("    {%d, %d, %d, %s},\n" % (iid, first[iid], len(boxes[iid]), "true" if iid in box_found else "false"))
+    o.write("};\nconst Box* boxes(std::size_t& n) { n = sizeof(kBoxes) / sizeof(kBoxes[0]); return kBoxes; }\n\n")
+    print("%d boxes (%d a player can get), %d contents" % (len(boxes), sum(i in box_found for i in boxes), at))
     o.write("static const Npc kNpcs[] = {\n")
     sales, sale_at = [], {}  # the same goods are written once
     for mp, nm, x, y, k, cls, key in npcs:

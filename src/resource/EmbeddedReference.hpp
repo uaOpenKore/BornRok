@@ -42,6 +42,12 @@ const Pet* pets(std::size_t& n);
 struct Produce { std::uint32_t item; std::uint16_t skill; };
 const Produce* produce(std::size_t& n);
 
+// What opens and gives items (boxes, albums, scrolls, quivers), from the item scripts and db/item_group_db.txt, sorted by box
+struct Content { std::uint32_t item; std::uint16_t amount; float pct; };  // pct: the chance that one opening gives it
+struct Box { std::uint32_t item; std::uint32_t first; std::uint16_t n; bool found; };  // contents()[first .. first + n), likeliest first; found: a player can get the box
+const Box* boxes(std::size_t& n);
+const Content* contents();
+
 struct Npc { const char* map; const char* name; std::uint16_t x, y; std::uint8_t kind; std::uint16_t cls; std::uint8_t part; std::uint16_t sell0, sellN; };  // kind 1 = shop; cls = sprite (view) id; sell0, sellN: its goods in sales()
 struct Sale { std::uint32_t item; std::int32_t price; };  // what an NPC sells, in zeny before a discount
 const Sale* sales();

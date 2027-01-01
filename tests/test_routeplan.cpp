@@ -1,4 +1,5 @@
 #include "microtest.hpp"
+#include "resource/EmbeddedReference.hpp"
 #include "world/RoutePlan.hpp"
 
 #include <algorithm>
@@ -131,4 +132,24 @@ TEST_CASE(reference_npcs_goods_and_map_sizes) {
     }
     CHECK(sellers > 200);
     CHECK(quiver);
+}
+
+// The Reference's boxes: sorted, every one with contents we know, the likeliest first
+TEST_CASE(reference_boxes) {
+    namespace r = uaro::ref;
+    std::size_t nBox = 0, nItem = 0;
+    const r::Box* b = r::boxes(nBox);
+    const r::Item* it = r::items(nItem);
+    auto known = [&](std::uint32_t id) { return std::any_of(it, it + nItem, [&](const r::Item& i) { return i.id == id; }); };
+    CHECK(nBox > 700);
+    for (std::size_t i = 0; i < nBox; ++i) {
+        CHECK(known(b[i].item) && b[i].n > 0);
+        if (i) CHECK(b[i - 1].item < b[i].item);
+        const r::Content* c = r::contents() + b[i].first;
+        for (int k = 0; k < b[i].n; ++k) CHECK(c[k].pct > 0.0f && c[k].pct <= 100.0f && (!k || c[k].pct <= c[k - 1].pct));
+        if (b[i].item != 616) continue;  // Old Card Album: one card of its list
+        float sum = 0.0f;
+        for (int k = 0; k < b[i].n; ++k) sum += c[k].pct;
+        CHECK(b[i].found && sum > 99.9f && sum < 100.1f);
+    }
 }

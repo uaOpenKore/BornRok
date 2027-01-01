@@ -1741,7 +1741,7 @@ private:
     std::vector<StatRow> statsRows_;
     void gatherStats(Application& app);  // GameSceneStats.cpp
     void drawStats(Application& app, const RenderFrame& rf);
-    int refTab_ = 0;               // 0 monsters, 1 items, 2 locations, 3 elements, 4 world map, 5 NPCs, 6 the build calculator (refSel_ = its row in ref::npcs + 1)
+    int refTab_ = 0;               // 0 monsters, 1 items, 2 locations, 3 elements, 4 world map, 5 NPCs, 6 the build calculator, 7 boxes (refSel_ of 5 = its row in ref::npcs + 1)
     std::string refMap_;           // selected location (tab 2)
     // the card's picture (S. 19.12): the selected monster's sprite, the locations' minimaps
     std::unique_ptr<CharacterActor> refMobActor_;

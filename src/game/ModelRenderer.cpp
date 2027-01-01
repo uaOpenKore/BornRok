@@ -1034,6 +1034,13 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
                 for (const LampHead& h : heads) {
                     const Vec4 g = pl.place * Vec4{h.x, h.y, h.z, 1.0f};
                     const Vec3 at{g.x, g.y, g.z};
+                    // a heap of small crystals (Thanatos, Lutie) shines as one, not as their sum
+                    const auto heaped = [&](const TownLamp& l) {
+                        const Vec3 d = l.glass.front().first - at;
+                        return l.always.z > 0.0f && d.x * d.x + d.y * d.y + d.z * d.z < 2.0f * 2.0f;
+                    };
+                    if (always.z > 0.0f && std::any_of(townLamps_.begin(), townLamps_.begin() + static_cast<std::ptrdiff_t>(first), heaped))
+                        continue;
                     TownLamp* lamp = nullptr;
                     for (usize k = first; k < townLamps_.size() && !lamp; ++k) {
                         const Vec3 d = townLamps_[k].glass.front().first - at;

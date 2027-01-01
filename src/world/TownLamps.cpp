@@ -69,6 +69,7 @@ const Crystal kCrystals[] = {
     {{"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xc1\xfd\xc1\xa4\xb0\xfc.rsm", 3, {{-50.2f, -34.3f, -30.8f, 6.8f}, {-50.7f, -43.5f, -13.2f, 6.8f}, {49.3f, -32.8f, 23.1f, 6.8f}}}, {0.30f, 0.70f, 1.00f}},  // 사막도시\집정관.rsm: Veins' consulate
     {{"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xbf\xb9\xb9\xe8\xb4\xe7.rsm", 4, {{22.0f, -90.1f, -15.8f, 6.8f}, {-22.4f, -90.0f, -16.7f, 6.8f}, {-22.0f, -90.1f, 28.2f, 6.8f}, {23.1f, -90.1f, 27.4f, 6.8f}}}, {0.30f, 0.70f, 1.00f}},  // 사막도시\예배당.rsm: Veins' chapel
     {{"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xb0\xa1\xb7\xce\xb5\xee.rsm", 1, {{2.4f, -18.6f, 0.0f, 3.2f}}}, {0.30f, 0.70f, 1.00f}},  // 사막도시\가로등.rsm: a post with a still crystal on a chain, aru_gld
+    {{"\xb0\xd4\xc6\xe4\xb4\xcf\xbe\xc6\\\xc5\xa9\xb8\xae\xbd\xba\xc5\xbb.rsm", 1, {{0.0f, -20.0f, 0.0f, 12.0f}}}, {0.70f, 0.85f, 1.00f}},  // 게페니아\크리스탈.rsm: the white one of Geffen, the guild rooms, Thanatos, ein_fild09
 };
 
 const Row& rowOf(const Row& r) { return r; }

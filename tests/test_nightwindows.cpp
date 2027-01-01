@@ -45,6 +45,7 @@ TEST_CASE(townlamps_known_by_model) {
     CHECK(crystalHeads(chapel).colour.z > 0.5f);
     CHECK(crystalHeads(lamp).heads.empty());
     CHECK(crystalHeads("\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xb0\xa1\xb7\xce\xb5\xee.rsm").heads.size() == 1);  // the desert's post
+    CHECK(crystalHeads("\xb0\xd4\xc6\xe4\xb4\xcf\xbe\xc6\\\xc5\xa9\xb8\xae\xbd\xba\xc5\xbb.rsm").heads.size() == 1);  // Geffen's white crystal
     CHECK(lampHeads("\xb6\xf3\xc7\xef\\\xbf\xa9\xb0\xfc.rsm").size() == 12);  // Rachel's inn
     CHECK(nightwin::has("\xc7\xc1\xb7\xd0\xc5\xd7\xb6\xf3\\pron-lamp1.bmp"));  // its glass burns like a window
 }

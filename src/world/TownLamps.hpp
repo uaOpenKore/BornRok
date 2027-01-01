@@ -15,7 +15,7 @@ struct LampHead {
 };
 std::span<const LampHead> lampHeads(const std::string& model);  // none = no lamp; a house gives the lamps on its walls
 
-// Rachel's and Veins' turning crystals: they shine all the time, by day too (S. 2027-01-01).
+// Rachel's and Veins' turning crystals, Geffen's white ones: they shine all the time, by day too (S. 2027-01-01).
 struct CrystalHeads {
     std::span<const LampHead> heads;
     Vec3 colour;

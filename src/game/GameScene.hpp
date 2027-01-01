@@ -462,6 +462,7 @@ private:
         GroundMesh mesh;
         bool blended = false;
         usize cells = 0;
+        std::vector<u8> cut;  // cut_from_under: a neighbour's models there are left out
         std::shared_ptr<GrassRenderer::Prepared> grass;  // its tufts set on the new ground (null: no grass)
         std::vector<u8> lightmap;  // MapRenderer::lightmapChain of the new tops
         int lmW = 0, lmH = 0;

@@ -282,3 +282,18 @@ TEST_CASE(neighborground_docked_rim_under_real_ground_goes) {
     // our last real cell's east corner and their first cell's west corner: one height
     CHECK(std::fabs(ours.cubes()[3].height[1] - theirs.cubes()[0].height[0]) < 1e-3f);
 }
+
+// S. 01.01: trees of ein_fild07 hung in the air over ein_fild10, their ground cut at the seam
+TEST_CASE(neighborground_models_go_with_the_ground_cut_from_under_them) {
+    Gnd ours = makeGnd(4, 1, {"grass.bmp"}, {0, 0, 0, 0}, {0.0f, 0.0f, -95.0f, 0.0f});  // world y 0, 0, 9.5, 0
+    const Gnd loaded = makeGnd(6, 1, {"grass.bmp"}, {0, 0, 0, 0, 0, 0}, std::vector<float>(6, -100.0f));  // world y 10
+    Gnd now = loaded;
+    for (usize i : {0, 1, 2, 5}) now.cubesMutable()[i].tileUp = -1;
+    const std::vector<u8> cut = cut_from_under(loaded, now, {{&ours, 0, 0, 0.0f}});
+    CHECK_EQ(cut[0], 1);  // the other ground is 10 lower
+    CHECK_EQ(cut[2], 0);  // it goes on at about the height
+    CHECK_EQ(cut[3], 0);  // its own ground is there
+    CHECK_EQ(cut[5], 1);  // nothing at all there
+    CHECK_EQ(cut_from_under(loaded, now, {{&ours, 1, 0, 0.0f}})[1], 0);   // our cell 2
+    CHECK_EQ(cut_from_under(loaded, now, {{&ours, 0, 0, 10.0f}})[0], 0);  // ours raised
+}

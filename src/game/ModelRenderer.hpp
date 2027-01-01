@@ -80,6 +80,8 @@ public:
     // Seamless warps' seam test (world/NeighborGround): each drawable placement's file, middle, long way and size
     // in this map's world, moved by `offset` (parallel to the `hidden` mask render() takes).
     std::vector<SeamModel> seamModels(const MapData& map, const Mat4& offset) const;
+    // Which placements stand on the ground's cells marked 1 (w x h), for that mask; empty = none does.
+    std::vector<u8> onCells(const std::vector<u8>& cells, int w, int h) const;
 
     // Planar-reflection pass (#water): draw every placement OPAQUE into `view` with the mirror
     // camera (mirrorView = main view * reflection matrix), same projection as the scene. No
@@ -126,7 +128,7 @@ public:
     void pumpNormals(u64& budgetBytes);  // the background relief maps (buildNormals), when they are done
 
     // The models into the sun's shadow map (g_look), after render(); `offset` = a neighbour map's place.
-    void renderShadow(const Mat4* offset, double time) const;
+    void renderShadow(const Mat4* offset, double time, const std::vector<u8>* hidden = nullptr) const;
 
     // The towns' windows lit at night (S. 2027-01-01): over the night's veil, once everything of the world is drawn; what the
     // last render() showed of the houses. `lit` 0..1, by day the pictures are let go (pumpWindows, once a frame).

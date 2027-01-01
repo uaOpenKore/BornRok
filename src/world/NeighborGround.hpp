@@ -66,6 +66,18 @@ int rim_side_depth(const std::vector<u8>& rim, int w, int h, u8 side);
 usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const std::vector<u8>& theirRim, int sx,
                  int sy, float lift, int reach = 2 * kRimMax + 4);
 
+// Where a map's ground was cut away at the seams and what is left there lies lower (or nothing does), its models hang in
+// the air (S. 01.01: «если земля обрезана, то объекты нужно тоже убирать»): 1 for such a cell. Where another map's ground
+// goes on at about the same height (a town's wall on its rim) the cell stays 0. `loaded` / `now`: its cells before and
+// after blend_seam. A cell (x, y) of it is the other's (x + sx, y + sy); `lift`: the other's height over it (world y).
+struct OtherGround {
+    const Gnd* ground = nullptr;
+    int sx = 0, sy = 0;
+    float lift = 0.0f;
+};
+constexpr float kHangs = 1.0f;  // world units the ground may drop
+std::vector<u8> cut_from_under(const Gnd& loaded, const Gnd& now, const std::vector<OtherGround>& others);
+
 // S. 15.12 («высоты свести по одному общему уровню точек телепортации»): the lift (world y) that puts the
 // neighbour's landing cell (tx, ty) level with our portal cell (px, py), by the .gat heights (the ground one walks
 // on; each cell's corners' mean). False (lift untouched) when either cell is off its map.

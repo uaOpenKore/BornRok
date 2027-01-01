@@ -1227,6 +1227,7 @@ u8 MapRenderer::groundKind(float wx, float wz) const {
 
 void MapRenderer::destroy() {
     groundBlended_ = false;  // the next map loaded into this one has its own ground
+    cutAway_.clear();
     deferExtras_ = extrasPending_ = extrasWaterDone_ = false;
     deferredWater_.clear();
     deferredWaterMesh_.reset();
@@ -1414,6 +1415,12 @@ Vec3 MapRenderer::lightAt(float wx, float wz) const {
     return cellLight_[static_cast<usize>(iy) * W + ix];
 }
 
+void MapRenderer::setCutAway(const std::vector<u8>& cells) {
+    cutAway_ = models_.onCells(cells, static_cast<int>(map_.gnd.width()), static_cast<int>(map_.gnd.height()));
+    if (const auto n = std::count(cutAway_.begin(), cutAway_.end(), u8{1}))
+        log::info("[seamless] '{}': {} of {} models left out, their ground is cut away", map_.name, n, cutAway_.size());
+}
+
 void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4& offset, double time,
                                  const Vec3& camPos, const Vec3& playerPos, const std::vector<u8>* hiddenModels,
                                  int drawMask) const {
@@ -1483,8 +1490,15 @@ void MapRenderer::renderNeighbor(const Mat4& view, const Mat4& proj, const Mat4&
     }
     // The models: culled and faded in this map's own coordinates.
     const Vec3 camLocal = toLocal(camPos);
-    if (dm & 2) models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
-    if (dm & 2) models_.renderShadow(&offset, time);
+    if (dm & 2) {
+        if (!cutAway_.empty()) {
+            leftOut_ = cutAway_;
+            for (usize i = 0; hiddenModels && i < leftOut_.size() && i < hiddenModels->size(); ++i) leftOut_[i] |= (*hiddenModels)[i];
+            hiddenModels = &leftOut_;
+        }
+        models_.render(map_, view, proj, camLocal, playerLocal, time, 1.0f, &offset, hiddenModels);
+        models_.renderShadow(&offset, time, hiddenModels);
+    }
     // its grass too (S. 15.12), LOD-faded as ours; nearer on a busy GPU (g_neighborDetail, S. 21.12)
     if (dm & 4)
         grass_.render(time, playerLocal.x, playerLocal.z, offset.m, &nfr, kFarDetail * std::clamp(g_neighborDetail, 0.25f, 1.0f));
@@ -1581,7 +1595,7 @@ void MapRenderer::render(const Mat4& view, const Mat4& proj, double time, const 
 
     models_.render(map_, view, proj, camPos, playerPos, time, worldFade, nullptr,
                    ownHidden_.empty() ? nullptr : &ownHidden_, drawGround);  // RSM objects (faded too in x-ray; time spins animated nodes)
-    models_.renderShadow(nullptr, time);
+    models_.renderShadow(nullptr, time, ownHidden_.empty() ? nullptr : &ownHidden_);
     grass_.render(time, playerPos.x, playerPos.z, nullptr, &fr);  // ground-grass (#grass); LOD radius + camera culled
 
     // Planar water reflection pass (#water): re-render the terrain from the mirror camera into the
@@ -1706,7 +1720,7 @@ u64 MapRenderer::cpuBytes(std::string* parts) const {
     const u64 gnd = vb(m.gnd.cubes()) + vb(m.gnd.surfaces()) + vb(m.gnd.lightmap());
     const u64 seam = vb(m.cubesLoaded) + vb(m.rim);
     const u64 gat = m.gat ? vb(m.gat->cells()) : 0;
-    const u64 cells = vb(cellLight_) + vb(sandCells_) + vb(ownHidden_);
+    const u64 cells = vb(cellLight_) + vb(sandCells_) + vb(ownHidden_) + vb(cutAway_);
     const u64 models = models_.cpuBytes(), water = water_.cpuBytes(), grass = grass_.cpuBytes();
     const u64 total = mesh + gnd + seam + gat + cells + texDecoded + rsm + pend + models + water + grass;
     if (parts) {

@@ -12184,6 +12184,20 @@ void GameScene::startSeams() {
             cells[a] += n;
             cells[b] += n;
         }
+        // the neighbours' models whose ground went (the current map's all stay)
+        std::vector<std::vector<u8>> cut(jobs.size());
+        for (usize i = 1; i < jobs.size(); ++i) {
+            const Job& A = jobs[i];
+            if (!A.beside || A.skip) continue;
+            std::vector<OtherGround> others;
+            for (usize k = 0; k < jobs.size(); ++k)
+                if (k != i && jobs[k].beside)
+                    others.push_back({&jobs[k].gnd,
+                                      static_cast<int>(std::lround(jobs[k].ox - A.ox)) + static_cast<int>(jobs[k].gnd.width()) -
+                                          static_cast<int>(A.gnd.width()),
+                                      static_cast<int>(std::lround(A.oz - jobs[k].oz)), jobs[k].lift - A.lift});
+            cut[i] = cut_from_under(*A.base, A.gnd, others);
+        }
         // Each map's mesh, lightmap and grass on its own thread (S. 16.12: «после перехода, на новой основной карте
         // подгрузка земли происходит долго» -- 8 maps one after another took the worker 2.4 s); the current map first
         // in the list, so it is applied first.
@@ -12209,6 +12223,7 @@ void GameScene::startSeams() {
                 g.surfaces = std::move(jobs[i].gnd.surfacesMutable());
                 g.blended = cells[i] > 0;
                 g.cells = cells[i];
+                g.cut = std::move(cut[i]);
             }
         };
         const unsigned nThreads = std::clamp(std::thread::hardware_concurrency(), 1u, 4u);
@@ -12331,6 +12346,7 @@ void GameScene::pumpSeams() {
     if (r && r->ready() && (g.blended || r->groundBlended())) {
         r->applyGround(std::move(g.cubes), std::move(g.surfaces), std::move(g.mesh), g.blended, g.grass.get(), &g.lightmap,
                        g.lmW, g.lmH);
+        r->setCutAway(g.cut);
         seamSig_[g.name] = g.sig;
         seamWhat_ += " '" + g.name + "' " + std::to_string(g.cells);
     }

@@ -2235,13 +2235,14 @@ void ModelRenderer::bindLook(const Model& M, const Mat4* places, u32 count) cons
 
 // The models in the sun's shadow map (all of them since S. 30.12 «не хватает теней от объектов»: on the ground a live shadow
 // never adds to the one the map has there). After render() (the wind's clock).
-void ModelRenderer::renderShadow(const Mat4* offset, double time) const {
+void ModelRenderer::renderShadow(const Mat4* offset, double time, const std::vector<u8>* hidden) const {
     constexpr f32 kTooBig = 30.0f;  // skies and rock walls round a map would shade all of it
     if (!ready_ || !g_look.on || !bgfx::isValid(shadowProg_)) return;
     if (treeMats_.size() != models_.size()) treeMats_.assign(models_.size(), {});
     std::vector<u32> used;
-    for (const Placed& P : placed_) {
-        if (P.radius > kTooBig) continue;
+    for (usize pi = 0; pi < placed_.size(); ++pi) {
+        const Placed& P = placed_[pi];
+        if (P.radius > kTooBig || (hidden && pi < hidden->size() && (*hidden)[pi])) continue;
         const Mat4 at = offset ? *offset * P.place : P.place;
         const Vec4 c = offset ? *offset * Vec4{P.center.x, P.center.y, P.center.z, 1.0f} : Vec4{P.center.x, P.center.y, P.center.z, 1.0f};
         // a tall tree's shadow runs into the square from outside
@@ -2647,6 +2648,18 @@ std::vector<SeamModel> ModelRenderer::seamModels(const MapData& map, const Mat4&
         s.length = std::max(ex, ez);
         s.width = std::min(ex, ez);
         out.push_back(std::move(s));
+    }
+    return out;
+}
+std::vector<u8> ModelRenderer::onCells(const std::vector<u8>& cells, int w, int h) const {
+    std::vector<u8> out;
+    if (w <= 0 || h <= 0 || cells.size() < static_cast<usize>(w) * static_cast<usize>(h)) return out;
+    for (usize i = 0; i < placed_.size(); ++i) {
+        const Mat4& p = placed_[i].place;
+        const int x = static_cast<int>(std::floor(static_cast<f32>(w) - p.m[12])), y = static_cast<int>(std::floor(p.m[14]));  // X mirrored
+        if (x < 0 || y < 0 || x >= w || y >= h || !cells[static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x)]) continue;
+        if (out.empty()) out.assign(placed_.size(), 0);
+        out[i] = 1;
     }
     return out;
 }

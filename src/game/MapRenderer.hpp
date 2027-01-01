@@ -180,6 +180,9 @@ public:
     }
     // Seamless warps: its models left out (under a docked town's ground), by placement; empty = all drawn.
     void setOwnHidden(std::vector<u8> hidden) { ownHidden_ = std::move(hidden); }
+    // Drawn beside another map: its models on these of its ground's cells (1) are left out, the ground was cut away from
+    // under them (world/NeighborGround cut_from_under); as the current map all of them are drawn. Empty = none.
+    void setCutAway(const std::vector<u8>& cells);
     bool groundBlended() const { return groundBlended_; }
     Vec3 center() const { return center_; }
     // World Y of the ground vertex nearest to (wx,wz); centre height if no mesh.
@@ -242,6 +245,8 @@ private:
     u8 waterEdgeBlock_ = 0;       // setWaterEdgeBlock
     std::optional<float> neighborWaterY_;  // setNeighborWaterY
     std::vector<u8> ownHidden_;   // setOwnHidden
+    std::vector<u8> cutAway_;     // setCutAway, by placement
+    mutable std::vector<u8> leftOut_;  // renderNeighbor's: the caller's and cutAway_
     bool groundBlended_ = false;  // applyGround(blended=true) in effect
     bgfx::VertexBufferHandle vbh_ = BGFX_INVALID_HANDLE;
     // The ground buffers handed to bgfx by reference after a seam rebuild (no copy on the game thread, S. 21.12: 20-25 ms

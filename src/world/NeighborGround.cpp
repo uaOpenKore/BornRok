@@ -219,6 +219,32 @@ namespace {
 constexpr int kJointSpan = 8;  // the widest gap between the two maps' walkable ground a slope fills (cells)
 }  // namespace
 
+std::vector<u8> cut_from_under(const Gnd& loaded, const Gnd& now, const std::vector<OtherGround>& others) {
+    const int w = static_cast<int>(loaded.width()), h = static_cast<int>(loaded.height());
+    const usize n = static_cast<usize>(w) * static_cast<usize>(h);
+    std::vector<u8> out(n, 0);
+    if (loaded.cubes().size() < n || now.cubes().size() < n) return out;
+    const auto top = [](const GndCube& c) { return -(c.height[0] + c.height[1] + c.height[2] + c.height[3]) * 0.025f; };
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const usize i = static_cast<usize>(y) * static_cast<usize>(w) + static_cast<usize>(x);
+            if (loaded.cubes()[i].tileUp < 0 || now.cubes()[i].tileUp >= 0) continue;  // never had ground, or has it still
+            const float was = top(loaded.cubes()[i]);
+            out[i] = 1;
+            for (const OtherGround& o : others) {
+                const int ox = x + o.sx, oy = y + o.sy;
+                const int ow = static_cast<int>(o.ground->width()), oh = static_cast<int>(o.ground->height());
+                if (ox < 0 || oy < 0 || ox >= ow || oy >= oh) continue;
+                const GndCube& c = o.ground->cubes()[static_cast<usize>(oy) * static_cast<usize>(ow) + static_cast<usize>(ox)];
+                if (c.tileUp >= 0 && top(c) + o.lift >= was - kHangs) {
+                    out[i] = 0;
+                    break;
+                }
+            }
+        }
+    return out;
+}
+
 usize blend_seam(Gnd& ours, const std::vector<u8>& ourRim, Gnd& theirs, const std::vector<u8>& theirRim, int sx,
                  int sy, float lift, int reach) {
     const int wo = static_cast<int>(ours.width()), ho = static_cast<int>(ours.height());

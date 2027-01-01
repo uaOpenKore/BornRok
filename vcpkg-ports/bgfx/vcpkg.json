@@ -1,7 +1,6 @@
 {
   "name": "bgfx",
-  "version": "1.178.9699-627",
-  "port-version": 7,
+  "version": "1.178.9709-628",
   "maintainers": "Sandy Carter <bwrsandman@users.noreply.github.com>",
   "description": "Cross-platform, graphics API agnostic, Bring Your Own Engine/Framework style rendering library.",
   "homepage": "https://bkaradzic.github.io/bgfx/overview.html",
@@ -39,5 +38,5 @@
       "description": "Shader compiler (shaderc) and bin2c for bgfx."
     }
   },
-  "$comment": "BornRok overlay: bgfx.cmake v1.178.9699-627 (bgfx 991098b5, 2026-12-17: VK bound-framebuffer destroy layouts, swap chain without framebuffer, window swap chain vsync; Stats::gpuMemoryUsedByType replaces textureMemoryUsed/rtMemoryUsed -> src/render/BgfxCompat.hpp), port files from microsoft/vcpkg PR 54281. Vulkan descriptor pools grow on demand upstream (bgfx 6b89babd), so the old uaro-vk-descriptor-sets.patch is gone."
+  "$comment": "BornRok overlay: bgfx.cmake v1.178.9709-628 (bgfx 71b9195f, 2026-12-30: our Android API 28 build fix #4250 is in, VK shading-rate query, out-of-bounds read of swap chain attachments, view uniforms of unused views), port files from microsoft/vcpkg PR 54281. Stats::gpuMemoryUsedByType -> src/render/BgfxCompat.hpp. Our own patch left: vk-memory-slab-ahead (bgfx discussion 4251)."
 }

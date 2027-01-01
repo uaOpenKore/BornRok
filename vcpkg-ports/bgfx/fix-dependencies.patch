@@ -1,6 +1,6 @@
 --- a/bimg/src/image_decode.cpp
 +++ b/bimg/src/image_decode.cpp
-@@ -22,13 +22,7 @@
+@@ -59,13 +59,7 @@
  BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4389) // warning C4389 : '==' : signed / unsigned mismatch
  BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4505) // warning C4505: 'tinyexr::miniz::def_realloc_func': unreferenced local function has been removed
  BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4702) // warning C4702: unreachable code
@@ -15,7 +15,7 @@
  BX_PRAGMA_DIAGNOSTIC_POP()
  #endif // BIMG_CONFIG_PARSE_EXR
  
-@@ -37,12 +31,7 @@
+@@ -74,12 +68,7 @@
  BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4127) // warning C4127: conditional expression is constant
  BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4267) // warning C4267: '=' : conversion from 'size_t' to 'unsigned short', possible loss of data
  BX_PRAGMA_DIAGNOSTIC_IGNORED_MSVC(4334) // warning C4334: '<<' : result of 32 - bit shift implicitly converted to 64 bits(was 64 - bit shift intended ? )
@@ -29,7 +29,7 @@
  BX_PRAGMA_DIAGNOSTIC_POP();
  #endif // BIMG_CONFIG_PARSE_PNG && !BIMG_CONFIG_USE_WIC
  
-@@ -145,7 +134,7 @@
+@@ -182,7 +171,7 @@
  #	define STBI_NO_PNM
  #endif // !BIMG_CONFIG_PARSE_PNM
  
@@ -49,9 +49,9 @@
  #include <etc1/etc1.h>
  #include <etcpak/ProcessRGB.hpp>
  #include <nvtt/nvtt.h>
-@@ -20,7 +20,7 @@
- BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wunused-parameter") // warning: unused parameter ‘alloc_context’ [-Wunused-parameter]
- BX_PRAGMA_DIAGNOSTIC_IGNORED_CLANG_GCC("-Wundef") // warning: "__ARM_NEON_FP" is not defined, evaluates to 0 [-Wundef]
+@@ -22,7 +22,7 @@
+ #define STBIR_MALLOC(_size, _userData) bx::alloc( (bx::AllocatorI*)(_userData), _size)
+ #define STBIR_FREE(_ptr, _userData)    bx::free( (bx::AllocatorI*)(_userData), _ptr)
  #define STB_IMAGE_RESIZE_IMPLEMENTATION
 -#include <stb/stb_image_resize2.h>
 +#include <stb_image_resize2.h>

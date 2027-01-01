@@ -49,7 +49,7 @@
  		bool m_persistentMap;
 --- a/bgfx/src/renderer_vk.cpp
 +++ b/bgfx/src/renderer_vk.cpp
-@@ -6908,6 +6908,12 @@
+@@ -6916,6 +6916,12 @@
  					memory->memoryType = _type;
  					memory->data = NULL;
  					result = vkAllocateMemory(m_device, &ma, m_allocatorCb, &memory->mem);
@@ -62,7 +62,7 @@
  				}
  			}
  			while (result != VK_SUCCESS
-@@ -6966,7 +6972,7 @@
+@@ -6974,7 +6980,7 @@
  		{
  			BGFX_PROFILER_SCOPE("RendererContextVK::allocateDeviceLocalMemory", kColorResource);
  
@@ -71,7 +71,7 @@
  			{
  				const int32_t memoryType = selectMemoryType(_requirements->memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
  
-@@ -7590,10 +7596,235 @@
+@@ -7598,10 +7604,235 @@
  		bx::memSet(m_allocator, 0, sizeof(m_allocator) );
  		bx::memSet(m_numSlabs, 0, sizeof(m_numSlabs) );
  		m_persistentMap = true;
@@ -307,7 +307,7 @@
  		for (uint32_t ii = 0; ii < VK_MAX_MEMORY_TYPES; ++ii)
  		{
  			for (uint32_t jj = 0; jj < MemoryKindVK::Count; ++jj)
-@@ -7626,16 +7857,39 @@
+@@ -7634,16 +7865,39 @@
  
  		Slab& slab = m_slab[slabIdx];
  
@@ -351,7 +351,7 @@
  		if (MemoryKindVK::Host == _kind
  		&&  VK_SUCCESS != vkMapMemory(s_renderVK->m_device, slab.mem, 0, _size, 0, (void**)&slab.data) )
  		{
-@@ -7677,7 +7931,8 @@
+@@ -7685,7 +7939,8 @@
  		s_renderVK->m_heapAllocated[s_renderVK->m_memoryProperties.memoryTypes[slab.memoryTypeIndex].heapIndex] -= slab.size;
  		s_renderVK->memoryTrack(MemoryType::Internal, -int64_t(slab.size) );
  

@@ -6,7 +6,7 @@ vcpkg_download_distfile(
   ARCHIVE_FILE
   URLS https://github.com/bkaradzic/bgfx.cmake/releases/download/v${VERSION}/bgfx.cmake.v${VERSION}.tar.gz
   FILENAME bgfx.cmake.v${VERSION}.tar.gz
-  SHA512 d8fb711bd7d6b75dfcd7e8058211a5efc5b89c70b907d47919a8cd939d630a7b9e17cb6f9bbeaa3330705853ffcd9a1adc56f2a297a022aabe7fbb55ca77b212
+  SHA512 833f50421b8caa1a193b810abbdd04c8c2afec4dd0a95815324a2b7c2afd5cde31800ab46d325897031f7b9dd6a837c87c7aa32151ccd58a76cb8c385794cae4
 )
 
 vcpkg_extract_source_archive(
@@ -14,9 +14,6 @@ vcpkg_extract_source_archive(
   ARCHIVE "${ARCHIVE_FILE}"
   PATCHES
     fix-dependencies.patch
-    android-addchdir-api34.patch  # bx process.cpp: posix_spawn_file_actions_addchdir_np is bionic API 34+ (we target 28)
-    android-mediacodec-api31.patch  # bgfx video_mediacodec.cpp: AHardwareBuffer_getId is API 31+, loaded by hand (we target 28)
-    vk-shading-rate-query.patch  # bgfx master 480b3045 (#4236): no FSR properties in the chain without the extension (Android emulator / strict drivers abort)
     vk-memory-slab-ahead.patch  # ours: the next 64 MiB slabs of video memory are allocated ahead on a thread, textures up to 32 MiB live in them, and given back on it (45-110 ms on the render thread, S. 25.12)
 )
 # The PC builds time bgfx's own steps (texture creation, vkAllocateMemory, vkQueuePresent...): the hitch line of the

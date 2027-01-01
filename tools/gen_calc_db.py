@@ -77,11 +77,12 @@ def first_block(s):  # the text of the first {...}
             if d == 0: return s[st:i]
     return ""
 
+GM_ONLY = {1599, 2199}  # Angra Manyu, Ahura Mazdah: the GMs' own gear, no player can get it (S. 2027-01-01)
 items, names = {}, {}
 for name in ("item_db.txt", "item_db2.txt"):
     for s in rows(name):
         f = s.split(",", 19)
-        if len(f) < 20 or not f[0].strip().isdigit() or int(f[0]) > MAX_ID:
+        if len(f) < 20 or not f[0].strip().isdigit() or int(f[0]) > MAX_ID or int(f[0]) in GM_ONLY:
             continue
         items.pop(int(f[0]), None)
         t = num(f[3])

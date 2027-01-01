@@ -296,4 +296,5 @@ TEST_CASE(buildcalc_offers_by_class) {
     CHECK_EQ(static_cast<int>(b.worn[calc::kHandR].id), 0);
     b.job = 4008;
     CHECK(calc::hasSkill(4014, 57) == calc::hasSkill(4008, 57));
+    CHECK(!calc::item(1599) && !calc::item(2199));  // the GMs' gear is not offered
 }

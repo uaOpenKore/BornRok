@@ -988,8 +988,8 @@ struct CanvasRule {
     f32 u0, u1, v0, v1;         // the triangles that lie in here
     // a line of flags runs along u or v (held at both ends); a pennant is held at u0 (which may be the right one); what
     // hangs, at v0; stiff: hangs so too, but swings as a board; solid: not cloth; banner: a pennant that swings as far
-    // as a flag of its length
-    enum : char { Tent, LineU, LineV, Pennant, Hang, Stiff, Solid, Banner } kind = Tent;
+    // as a flag of its length; banner v: the same, held at v0
+    enum : char { Tent, LineU, LineV, Pennant, Hang, Stiff, Solid, Banner, BannerV } kind = Tent;
 };
 constexpr CanvasRule kCanvas[] = {
     {"pron-frm2", -0.01f, 1.01f, 0.61f, 1.01f},    // the stalls of Prontera, Izlude, Alberta: fruit
@@ -1052,6 +1052,10 @@ constexpr CanvasRule kCanvas[] = {
     {"sage_entrance01", 0.68f, 1.01f, 0.66f, 1.0f, CanvasRule::Hang},  // the flags on Juno's gate (S. 27.12)
     {"sage_entrance03", 0.50f, 0.84f, 0.66f, 1.0f, CanvasRule::Hang},
     {"st_w006", -0.01f, 0.72f, 0.66f, 1.01f, CanvasRule::Banner},  // the banners on Einbroch's hotel (S. 01.01)
+    {"cc_bank03", 0.01f, 0.53f, 0.11f, 0.62f, CanvasRule::BannerV},  // Lighthalzen (S. 01.01): the bank's two
+    {"lt_ka001", 0.57f, 1.01f, 0.23f, 0.99f, CanvasRule::BannerV},   // the merchants' guild
+    {"cc_juwel12", 0.59f, 1.01f, -0.01f, 0.99f, CanvasRule::Banner},  // the jeweller's, under its pole
+    {"lt_m006", 0.40f, 0.83f, 0.03f, 0.26f, CanvasRule::Hang},       // the slums' washing
     {"des_min08", -0.01f, 0.71f, -0.01f, 0.25f},     // Veins: the awnings of its houses (S. 27.12)
     {"des_min207", 0.49f, 1.01f, -0.01f, 0.51f},
     {"des_inn00", -0.01f, 0.51f, -0.01f, 0.51f},
@@ -1252,9 +1256,10 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                             smooth(0.02f, 0.25f, (h - lo) / tall);
                 } else if (p.rule->kind == CanvasRule::Pennant) {
                     reach = 1.0f * std::clamp((v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0), 0.0f, 1.0f);
-                } else if (p.rule->kind == CanvasRule::Banner) {
-                    reach = std::min(0.2f * (above - below), kSwayReach) *
-                            std::clamp((v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0), 0.0f, 1.0f);
+                } else if (p.rule->kind == CanvasRule::Banner || p.rule->kind == CanvasRule::BannerV) {
+                    const f32 k = p.rule->kind == CanvasRule::Banner ? (v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0)
+                                                                     : (v.v - p.rule->v0) / (p.rule->v1 - p.rule->v0);
+                    reach = std::min(0.2f * (above - below), kSwayReach) * std::clamp(k, 0.0f, 1.0f);
                 } else if (p.rule->kind == CanvasRule::Hang) {
                     reach = 1.3f * std::clamp((v.v - p.rule->v0) / (p.rule->v1 - p.rule->v0), 0.0f, 1.0f);
                 } else {  // held at both ends

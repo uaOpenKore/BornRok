@@ -664,7 +664,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         cell(rx + half, top + 4.0f, C("dps"), num(static_cast<i64>(r.dps + 0.5)), kHead);
         const double secs = r.dps > 0 ? r.hitsToKill * r.useMs / 1000.0 : 0;
         cell(rx + 8.0f, top + 34.0f, C("kill_hits"), r.hitsToKill > 0 ? num(static_cast<i64>(r.hitsToKill)) : "-", kInk);
-        cell(rx + half, top + 34.0f, C("kill_time"), secs > 0 ? dec(secs) + " " + C("sec") : "-", kInk);
+        cell(rx + half, top + 34.0f, C("kill_time"), secs > 0 ? dec(secs, 2) + " " + C("sec") : "-", kInk);
     }
     const float ry = top + sumH + 6.0f, rh = h - sumH - 6.0f;
 

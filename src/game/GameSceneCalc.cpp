@@ -104,7 +104,8 @@ struct GameScene::CalcUi {
     bool best = false;  // the list by what it gives
     struct Row { u32 id = 0; std::string label, low; double gain = 0; bool known = false, dim = false; };
     std::vector<Row> rows;
-    std::vector<u32> shown;  // the rows the search leaves, in the order of the list
+    std::vector<u32> shown;  // the rows the search leaves, in the order of the list; kHeading = the line over the last part
+    static constexpr u32 kHeading = ~0u;
     std::string rowsFor, shownFor;
     usize gainAt = 0;
 
@@ -830,7 +831,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 const calc::ItemRow* const t = calc::itemRows(n);
                 for (std::size_t i = 0; i < n; ++i)
                     if (calc::fits(b, t[i], c.pickPlace) && calc::canWear(b, t[i]))
-                        add(t[i].id, itemName(t[i].id) + (t[i].slots ? " [" + std::to_string(t[i].slots) + "]" : ""), enName(t[i].id));
+                        add(t[i].id, itemName(t[i].id) + (t[i].slots ? " [" + std::to_string(t[i].slots) + "]" : ""), enName(t[i].id), !t[i].found);
                 break;
             }
             case Pick::Card: {
@@ -839,7 +840,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
                 const calc::ItemRow* const t = calc::itemRows(n);
                 if (into)
                     for (std::size_t i = 0; i < n; ++i)
-                        if (calc::offered(b, t[i], *into, c.pickPlace, c.pickSlot)) add(t[i].id, itemName(t[i].id), enName(t[i].id));
+                        if (calc::offered(b, t[i], *into, c.pickPlace, c.pickSlot)) add(t[i].id, itemName(t[i].id), enName(t[i].id), !t[i].found);
                 break;
             }
             case Pick::Monster: {
@@ -899,7 +900,7 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         if (done && c.shownFor.find("\x01" "done") == std::string::npos) c.shownFor.clear();
     }
     const std::string shownKey = refSearch_.value + (c.best ? "\x01" "best" : "") + (!gains || c.gainAt >= c.rows.size() ? "\x01" "done" : "");
-    if (shownKey != c.shownFor || c.shown.size() > c.rows.size()) {
+    if (shownKey != c.shownFor || c.shown.size() > c.rows.size() + 1) {
         if (c.shownFor.substr(0, c.shownFor.find('\x01')) != refSearch_.value) c.pickScroll = 0;
         c.shownFor = shownKey;
         const std::string q = foldCase(refSearch_.value), q2 = foldCase(latinKeys(refSearch_.value));
@@ -908,6 +909,10 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
             if (q.empty() || c.rows[i].low.find(q) != std::string::npos || (!q2.empty() && c.rows[i].low.find(q2) != std::string::npos)) c.shown.push_back(static_cast<u32>(i));
         if (gains && c.best && c.gainAt >= c.rows.size())
             std::stable_sort(c.shown.begin(), c.shown.end(), [&](u32 p, u32 q3) { return c.rows[p].gain > c.rows[q3].gain; });
+        if (c.pick == Pick::Item || c.pick == Pick::Card) {  // what no player can get goes last, under a line of its own (S. 2027-01-01)
+            const auto last = std::stable_partition(c.shown.begin(), c.shown.end(), [&](u32 p) { return !c.rows[p].dim; });
+            if (last != c.shown.end()) c.shown.insert(last, CalcUi::kHeading);
+        }
     }
     const float room = ry + rh - ly;
     ui::panel(sb, rx, ly, rightW, room, ui::rgba(0, 0, 0, 18));
@@ -919,6 +924,11 @@ void GameScene::renderCalculator(Application& app, const RenderFrame& rf, float 
         for (usize i = static_cast<usize>(static_cast<float>(c.pickScroll) / kRow); i < c.shown.size(); ++i) {
             const float y = ly + static_cast<float>(i) * kRow - static_cast<float>(c.pickScroll);
             if (y > ly + room) break;
+            if (c.shown[i] == CalcUi::kHeading) {
+                ui::panel(sb, rx, y, rightW - 10.0f, kRow, ui::rgba(0, 0, 0, 25));
+                text(rx + 5.0f, y + 3.0f, rightW - 20.0f, kHead, C("no_source"));
+                continue;
+            }
             const CalcUi::Row& row = c.rows[c.shown[i]];
             const bool hov = uin.hit(rx, y, rightW - 10.0f, kRow);
             if (hov) ui::panel(sb, rx, y, rightW - 10.0f, kRow, ui::color::kWinSelect);

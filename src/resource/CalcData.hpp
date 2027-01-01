@@ -17,6 +17,7 @@ struct ItemRow {
     std::uint16_t loc;   // EQP_*: where it is worn (a card: what it goes into, 0 = an enchant stone)
     std::uint16_t view;  // weapon type W_*, ammo type A_*; of a card 1 = an enchant stone
     std::uint8_t range;
+    bool found;  // a player can get it on our server (tools/item_sources.py)
     const char* script;  // the bonus script, the names of constants and skills already numbers
 };
 struct MobRow { std::uint16_t id, str, agi, vit, int_, dex, luk; std::uint32_t mode; std::uint8_t race2; };

@@ -296,5 +296,8 @@ TEST_CASE(buildcalc_offers_by_class) {
     CHECK_EQ(static_cast<int>(b.worn[calc::kHandR].id), 0);
     b.job = 4008;
     CHECK(calc::hasSkill(4014, 57) == calc::hasSkill(4008, 57));
+    // Baphomet's card, a Pike [4], stones, Full Plate [1]; then a sword and a card nobody drops
+    for (const int id : {4147, 1408, 8000, 8215, 4700, 2317}) CHECK(calc::item(static_cast<u32>(id))->found);
+    for (const int id : {1103, 4243, 1174}) CHECK(!calc::item(static_cast<u32>(id))->found);
     CHECK(!calc::item(1599) && !calc::item(2199));  // the GMs' gear is not offered
 }

@@ -12,7 +12,7 @@ namespace uaro {
 // wave itself is the vertex shader's (sway.sh). The amount rides in the vertex colour, which the model shaders do not use:
 // rgb = the way (model space, 0.5 = none), a = how far (kSwayReach at 1). 0 = still. The green says what it is, for the
 // way is level: 0x80 a flag, 0xa0 a sail (4 times the reach, a broad slow belly), 0xb4 a tent (its way also goes up: what
-// is missing to a length of 1), 0 a plant (a = how far the wind bends
+// is missing to a length of 1), 0xbb the same, but it rattles, 0 a plant (a = how far the wind bends
 // it, red = how far its leaves shake), 0xff a thing that hangs (a = how deep below its hook, 4 times the reach),
 // 0xd0 a stiff sign (the same, rgb = the way it swings), 0xe0 a large one (16 times the reach), 0xf0 it turns about itself.
 struct ClothVertex {  // the model renderers' vertex

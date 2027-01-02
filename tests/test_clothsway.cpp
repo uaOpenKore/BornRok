@@ -463,6 +463,76 @@ TEST_CASE(cloth_goods_hang_stiff_under_an_awning) {
     }
 }
 
+namespace {
+// As quad(), its picture from (u0, v0) to (u1, v1).
+void sheet(std::vector<ClothVertex>& v, std::vector<u32>& i, f32 x0, f32 y0, f32 x1, f32 y1, f32 z, f32 u0, f32 v0, f32 u1, f32 v1) {
+    quad(v, i, x0, y0, x1, y1, z);
+    for (int k = 0; k < 4; ++k) {
+        ClothVertex& q = v[v.size() - 4 + static_cast<usize>(k)];
+        q.u = k & 1 ? u1 : u0, q.v = k & 2 ? v1 : v0;
+    }
+}
+}  // namespace
+
+TEST_CASE(cloth_lantern_and_its_chain_hang_on_one_hook) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    sheet(v, i, 0, 0, 10, 2, 0, 0.0f, 0.5f, 1.0f, 0.9f);        // the wall
+    sheet(v, i, 4, 2, 5, 8, 0, 0.35f, 0.02f, 0.6f, 0.12f);      // the chain, y grows downwards
+    sheet(v, i, 3, 8, 6, 12, 0.2f, 0.83f, 0.02f, 0.93f, 0.28f);  // the lantern under it
+    sheet(v, i, 20, 0, 23, 4, 0, 0.83f, 0.02f, 0.93f, 0.28f);   // one more, but part of a larger piece: it stands
+    sheet(v, i, 23, 0, 26, 4, 0, 0.93f, 0.02f, 1.0f, 0.28f);
+    stillCloth(v);
+    std::vector<PlantRun> runs{{0, static_cast<u32>(i.size())}};
+    CHECK(swayCanvas(v, i, runs, {"a\\prihouse01.bmp"}, 1.0f) == 4);
+    bool hung = false;
+    for (const PlantRun& r : runs)
+        for (u32 t = r.start; t < r.start + r.count; ++t) {
+            const ClothVertex& q = v[i[t]];
+            const u32 a = q.abgr >> 24;
+            if (!r.leaf) {
+                CHECK(a == 0);
+                continue;
+            }
+            hung = true;
+            CHECK(((q.abgr >> 8) & 0xff) == 0xff);
+            CHECK(std::fabs(static_cast<f32>(a) / 255.0f * 32.0f - (q.y - 2.0f)) < 0.1f);  // as deep as it is under the chain's top
+        }
+    CHECK(hung);
+}
+
+TEST_CASE(cloth_beads_hang_each_to_its_own_time) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    sheet(v, i, 0, 9, 12, 0, 0, 0.5f, 0.65f, 0.5f, 0.98f);
+    for (ClothVertex& q : v) q.u = q.y > 1.0f ? 0.5f : 0.87f, q.v = q.x > 1.0f ? 0.98f : 0.65f;  // the strings lie along u
+    stillCloth(v);
+    std::vector<PlantRun> runs{{0, 6}};
+    CHECK(swayCanvas(v, i, runs, {"rc_st007.bmp"}, 1.0f) == 2);
+    u32 lo = 255, hi = 0;
+    for (const u32 k : i) {
+        const ClothVertex& q = v[k];
+        CHECK(std::fabs(static_cast<f32>(q.abgr >> 24) / 255.0f * 32.0f - q.y) < 0.1f);
+        if (q.y < 0.01f) lo = std::min(lo, q.abgr & 0xff), hi = std::max(hi, q.abgr & 0xff);
+    }
+    CHECK(hi > lo + 10);
+}
+
+TEST_CASE(cloth_awning_and_wall_flag_rattle) {
+    std::vector<ClothVertex> v;
+    std::vector<u32> i;
+    sheet(v, i, 0, 0, 11, 8, 0, 0.0f, 0.0f, 0.0f, 0.0f);
+    for (ClothVertex& q : v) q.u = q.y > 1.0f ? 0.30f : 0.01f, q.v = q.x > 1.0f ? 0.88f : 0.53f;
+    stillCloth(v);
+    std::vector<PlantRun> runs{{0, 6}};
+    CHECK(swayCanvas(v, i, runs, {"lt_o002.bmp"}, 1.0f) == 2);
+    for (const u32 k : i) {
+        CHECK(((v[k].abgr >> 8) & 0xff) == 0xbb);
+        if (v[k].x < 0.01f) CHECK((v[k].abgr >> 24) <= 2);   // at the pole
+        if (v[k].x > 10.9f) CHECK((v[k].abgr >> 24) > 40);
+    }
+}
+
 TEST_CASE(cloth_bridges_by_name) {
     CHECK(isBridgeModel("a\\" "\xb4\xd9\xb8\xae" "02.rsm") && isBridgeModel("\xeb\x8b\xa4\xeb\xa6\xac" "01.rsm"));
     CHECK(!isBridgeModel("\xbb\xe7\xb4\xd9\xb8\xae.rsm") && !isBridgeModel("\xec\x82\xac\xeb\x8b\xa4\xeb\xa6\xac.rsm"));  // a ladder

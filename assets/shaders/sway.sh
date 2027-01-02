@@ -60,6 +60,11 @@ void swayCloth(vec4 _color, float _time, mat4 _model, inout vec3 _pos, inout vec
             float gust = 0.7 + 0.3 * sin(_time * 0.4 + (_pos.x + _pos.z) * 0.05);
             float wave = 0.5 + 0.32 * sin(_time * 1.8 + p) + 0.18 * sin(_time * 3.1 + q);
             float slope = 0.32 * cos(_time * 1.8 + p) + 0.306 * cos(_time * 3.1 + q);
+            if (_color.g > 0.72) {  // an awning, a flag on a wall: it rattles as well
+                float a = _time * 8.3 + p * 2.9, b = _time * 13.1 + q * 2.3;
+                wave = 0.8 * wave + 0.1 + 0.13 * sin(a) + 0.07 * sin(b);
+                slope = 0.8 * slope + 0.377 * cos(a) + 0.274 * cos(b);
+            }
             _pos += d * (wave * gust);
             vec3 n = normalize(_normal);
             vec3 along = k - n * dot(k, n);  // the wave's rise along the cloth

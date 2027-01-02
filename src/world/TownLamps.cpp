@@ -70,6 +70,7 @@ const Crystal kCrystals[] = {
     {{"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xbf\xb9\xb9\xe8\xb4\xe7.rsm", 4, {{22.0f, -90.1f, -15.8f, 6.8f}, {-22.4f, -90.0f, -16.7f, 6.8f}, {-22.0f, -90.1f, 28.2f, 6.8f}, {23.1f, -90.1f, 27.4f, 6.8f}}}, {0.30f, 0.70f, 1.00f}},  // 사막도시\예배당.rsm: Veins' chapel
     {{"\xbb\xe7\xb8\xb7\xb5\xb5\xbd\xc3\\\xb0\xa1\xb7\xce\xb5\xee.rsm", 1, {{2.4f, -18.6f, 0.0f, 3.2f}}}, {0.30f, 0.70f, 1.00f}},  // 사막도시\가로등.rsm: a post with a still crystal on a chain, aru_gld
     {{"\xb0\xd4\xc6\xe4\xb4\xcf\xbe\xc6\\\xc5\xa9\xb8\xae\xbd\xba\xc5\xbb.rsm", 1, {{0.0f, -20.0f, 0.0f, 12.0f}}}, {0.70f, 0.85f, 1.00f}},  // 게페니아\크리스탈.rsm: the white one of Geffen, the guild rooms, Thanatos, ein_fild09
+    {{"\xb8\xae\xc8\xf7\xc5\xb8\xb8\xa3\xc1\xa8\\\xba\xb8\xbc\xae\xbb\xf3\xc1\xa1.rsm", 4, {{0.0f, -75.0f, 9.3f, 8.0f}, {17.4f, -32.0f, -8.7f, 2.6f}, {-17.4f, -32.0f, -8.7f, 2.6f}, {0.0f, -32.0f, 33.3f, 2.6f}}}, {0.25f, 0.80f, 0.95f}},  // 리히타르젠\보석상점.rsm: Lighthalzen's jeweller: the gem on the roof, the three in its niches (S. 2027-01-02)
 };
 
 const Row& rowOf(const Row& r) { return r; }

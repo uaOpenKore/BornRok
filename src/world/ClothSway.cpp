@@ -1022,8 +1022,11 @@ struct CanvasRule {
     f32 u0, u1, v0, v1;         // the triangles that lie in here
     // a line of flags runs along u or v (held at both ends); a pennant is held at u0 (which may be the right one); what
     // hangs, at v0; stiff: hangs so too, but swings as a board; solid: not cloth; banner: a pennant that swings as far
-    // as a flag of its length; banner v: the same, held at v0
-    enum : char { Tent, LineU, LineV, Pennant, Hang, Stiff, Solid, Banner, BannerV } kind = Tent;
+    // as a flag of its length; banner v: the same, held at v0; awning: a tent over a window, it rattles; flag v: a banner v
+    // that rattles; load: a lantern with its chain, a plate, a string of fish: hangs from its top as one piece, and only
+    // what lies wholly in the place counts; beads: strings of them, held at u0, each swings by itself
+    enum : char { Tent, LineU, LineV, Pennant, Hang, Stiff, Solid, Banner, BannerV, Awning, FlagV, Load, Beads } kind = Tent;
+    f32 hook = -1.0f;           // a load: the v its bracket ends at, if that is on the same sheet
 };
 constexpr CanvasRule kCanvas[] = {
     {"pron-frm2", -0.01f, 1.01f, 0.61f, 1.01f},    // the stalls of Prontera, Izlude, Alberta: fruit
@@ -1050,7 +1053,20 @@ constexpr CanvasRule kCanvas[] = {
     {"pe_j_01", -0.01f, 1.01f, -0.01f, 1.01f, CanvasRule::LineU},  // its ropes with rags
     {"al-hou-w4", -0.01f, 0.80f, -0.01f, 0.23f},     // the blue awning on Prontera's houses
     {"rct_012", -0.01f, 1.01f, -0.01f, 0.505f},      // Rachel's tool shop: the carpets for a roof
-    {"rc_st007", 0.475f, 1.01f, -0.01f, 0.37f},      // a shop's awning
+    {"rc_st007", 0.475f, 1.01f, -0.01f, 0.37f, CanvasRule::Awning},  // a shop's awning
+    {"rc_st007", 0.88f, 0.49f, 0.64f, 0.99f, CanvasRule::Beads},     // the beads before its front (S. 2027-01-02)
+    {"rc_st007", 1.01f, 0.68f, 0.64f, 0.91f, CanvasRule::Beads},     // and in its window
+    {"prihouse05", 0.27f, 0.54f, 0.48f, 1.01f, CanvasRule::Awning},  // the awnings on her houses, their sides
+    {"prihouse01", 0.88f, 1.01f, 0.24f, 0.44f, CanvasRule::Awning},
+    {"prihouse01", 0.29f, 0.64f, -0.01f, 0.14f, CanvasRule::Load},   // the lamp over the door, its chain
+    {"prihouse01", 0.81f, 0.95f, -0.01f, 0.30f, CanvasRule::Load},
+    {"rc_wall005", 0.84f, 0.92f, 0.70f, 1.01f, CanvasRule::Load},    // the cloister's lanterns
+    {"rc_wall005", 0.77f, 0.84f, 0.42f, 0.61f, CanvasRule::Load},
+    {"aru_boardws", -0.01f, 0.04f, 0.59f, 0.83f, CanvasRule::Load},  // the signpost's four letters on their chains
+    {"aru_boardws", 0.74f, 1.01f, -0.01f, 0.44f, CanvasRule::Load},
+    {"aru_boardws02", 0.20f, 1.01f, -0.01f, 0.86f, CanvasRule::Load},
+    {"pron-fishm2", -0.01f, 0.20f, 0.62f, 1.01f, CanvasRule::Load},  // the fishmonger's strings of fish
+    {"taipepper_01", -0.01f, 1.01f, -0.01f, 1.01f, CanvasRule::Load},  // and of peppers
     {"rc_ob001", -0.01f, 1.01f, -0.01f, 1.01f, CanvasRule::LineU},
     {"tru_mo6 copy", 0.45f, 0.82f, 0.76f, 0.98f},    // the inn's awning and its two signs
     {"tru_mo6 copy", -0.01f, 0.38f, 0.69f, 0.99f, CanvasRule::Stiff},
@@ -1090,6 +1106,13 @@ constexpr CanvasRule kCanvas[] = {
     {"cc_bank03", 0.01f, 0.53f, 0.11f, 0.62f, CanvasRule::BannerV},  // Lighthalzen (S. 01.01): the bank's two
     {"lt_ka001", 0.57f, 1.01f, 0.23f, 0.99f, CanvasRule::BannerV},   // the merchants' guild
     {"cc_juwel12", 0.59f, 1.01f, -0.01f, 0.99f, CanvasRule::Banner},  // the jeweller's, under its pole
+    {"cc_juwel12", -0.01f, 0.61f, -0.01f, 0.87f, CanvasRule::Load, 0.15f},  // his ring (S. 2027-01-02)
+    {"cc_weapon16", -0.01f, 0.95f, -0.01f, 0.49f, CanvasRule::Awning},  // the weapon shop's awning
+    {"cc_misc08", -0.01f, 1.01f, -0.01f, 0.505f, CanvasRule::Awning},   // the patched one in the slums
+    {"cc_misc08", 0.49f, 1.01f, 0.89f, 1.01f, CanvasRule::Awning},
+    {"cc_alchemy03", -0.01f, 0.80f, -0.01f, 0.38f, CanvasRule::Load},   // the alchemists' board
+    {"lt_o002", -0.01f, 0.32f, 0.52f, 0.89f, CanvasRule::FlagV},     // the flags on the walls
+    {"lh_bw005", 0.48f, 0.81f, 0.52f, 0.89f, CanvasRule::FlagV},
     {"lt_m006", 0.40f, 0.83f, 0.03f, 0.26f, CanvasRule::Hang},       // the slums' washing
     {"des_min08", -0.01f, 0.71f, -0.01f, 0.25f},     // Veins: the awnings of its houses (S. 27.12)
     {"des_min207", 0.49f, 1.01f, -0.01f, 0.51f},
@@ -1151,6 +1174,46 @@ constexpr CanvasRule kCanvas[] = {
     {"ni_mar03", -0.01f, 1.01f, 0.195f, 1.01f},
     {"ni_mar04", -0.01f, 0.88f, 0.185f, 1.01f},
 };
+// What hangs as one piece and has no way of its own off the cloth.
+bool hangs(const CanvasRule& r) {
+    return r.kind == CanvasRule::Stiff || r.kind == CanvasRule::Load || r.kind == CanvasRule::Beads;
+}
+
+// The pieces of triangles (`at` = their first places in `idx`) that share a corner: which piece each is of.
+std::vector<usize> piecesOf(const std::vector<ClothVertex>& verts, const std::vector<u32>& idx, const std::vector<usize>& at) {
+    std::vector<usize> parent(at.size());
+    std::iota(parent.begin(), parent.end(), usize{0});
+    const auto find = [&parent](usize i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    std::map<std::tuple<i64, i64, i64>, usize> corner;
+    for (usize i = 0; i < at.size() * 3; ++i) {
+        const ClothVertex& v = verts[idx[at[i / 3] + i % 3]];
+        const auto [it, fresh] = corner.emplace(std::make_tuple(std::llround(static_cast<f64>(v.x) * 100.0),
+                                                                std::llround(static_cast<f64>(v.y) * 100.0),
+                                                                std::llround(static_cast<f64>(v.z) * 100.0)), i / 3);
+        if (!fresh) parent[find(i / 3)] = find(it->second);
+    }
+    for (usize i = 0; i < parent.size(); ++i) parent[i] = find(i);
+    return parent;
+}
+
+struct Bounds {
+    f32 lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    void add(const ClothVertex& v) {
+        const f32 p[3] = {v.x, v.y, v.z};
+        for (int k = 0; k < 3; ++k) lo[k] = std::min(lo[k], p[k]), hi[k] = std::max(hi[k], p[k]);
+    }
+    bool touches(const Bounds& o, f32 gap) const {
+        for (int k = 0; k < 3; ++k)
+            if (lo[k] > o.hi[k] + gap || o.lo[k] > hi[k] + gap) return false;
+        return true;
+    }
+    void join(const Bounds& o) {
+        for (int k = 0; k < 3; ++k) lo[k] = std::min(lo[k], o.lo[k]), hi[k] = std::max(hi[k], o.hi[k]);
+    }
+};
 }  // namespace
 
 bool isCanvasTexture(const std::string& tex) {
@@ -1172,6 +1235,8 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
         std::vector<Part> mine(1);
         mine[0].from = r;
         const std::string name = r < tex.size() ? bareName(tex[r]) : std::string();
+        std::vector<usize> at;
+        std::vector<const CanvasRule*> ruleOf;
         for (u32 t = runs[r].start; t + 2 < runs[r].start + runs[r].count; t += 3) {
             const CanvasRule* is = nullptr;
             for (const CanvasRule& rule : kCanvas) {
@@ -1183,6 +1248,19 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                 }
                 if (in) is = rule.kind == CanvasRule::Solid ? nullptr : &rule;
             }
+            at.push_back(t), ruleOf.push_back(is);
+        }
+        if (std::any_of(ruleOf.begin(), ruleOf.end(), [](const CanvasRule* q) { return q && q->kind == CanvasRule::Load; })) {
+            const std::vector<usize> piece = piecesOf(verts, idx, at);
+            std::vector<bool> whole(at.size(), true);
+            for (usize i = 0; i < at.size(); ++i)
+                if (!ruleOf[i] || ruleOf[i]->kind != CanvasRule::Load) whole[piece[i]] = false;
+            for (usize i = 0; i < at.size(); ++i)
+                if (ruleOf[i] && ruleOf[i]->kind == CanvasRule::Load && !whole[piece[i]]) ruleOf[i] = nullptr;
+        }
+        for (usize i = 0; i < at.size(); ++i) {
+            const u32 t = static_cast<u32>(at[i]);
+            const CanvasRule* const is = ruleOf[i];
             Part* p = nullptr;
             for (Part& m : mine)
                 if (m.rule == is) p = &m;
@@ -1193,7 +1271,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                 if (!is) frame.push_back({v.x, v.y, v.z});
             }
             if (is) ++canvas;
-            if (is && is->kind == CanvasRule::Stiff) ++boards;
+            if (is && hangs(*is)) ++boards;
         }
         for (Part& m : mine)
             if (!m.idx.empty()) parts.push_back(std::move(m));
@@ -1219,7 +1297,7 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
     std::map<Place, P3> way;
     f32 top = -1e30f, hem = 1e30f;  // of the tents' cloth
     for (const Part& p : parts) {
-        if (!p.rule || p.rule->kind == CanvasRule::Stiff) continue;
+        if (!p.rule || hangs(*p.rule)) continue;
         for (usize t = 0; t + 2 < p.idx.size(); t += 3) {
             const ClothVertex &a = verts[p.idx[t]], &b = verts[p.idx[t + 1]], &d = verts[p.idx[t + 2]];
             const P3 e = sub({b.x, b.y, b.z}, {a.x, a.y, a.z}), f = sub({d.x, d.y, d.z}, {a.x, a.y, a.z});
@@ -1238,6 +1316,27 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
     while (cuts < 3 && ((canvas - boards) << (2 * (cuts + 1))) <= 2000) ++cuts;
     // the stall's height, but on a house the awning's own: it would be a hem's breadth of it, and stand still
     const f32 tall = std::max(std::min(hi - lo, 3.0f * std::max(top - hem, 0.0f)), 0.1f);
+    // The loads: what touches hangs on one hook, whatever its texture.
+    std::vector<Bounds> loads;
+    for (const Part& p : parts) {
+        if (!p.rule || p.rule->kind != CanvasRule::Load) continue;
+        std::vector<usize> at(p.idx.size() / 3);
+        for (usize i = 0; i < at.size(); ++i) at[i] = i * 3;
+        const std::vector<usize> piece = piecesOf(verts, p.idx, at);
+        std::map<usize, Bounds> box;
+        for (usize i = 0; i < p.idx.size(); ++i) box[piece[i / 3]].add(verts[p.idx[i]]);
+        for (const auto& [id, b] : box) loads.push_back(b);
+    }
+    constexpr f32 kGap = 0.4f;
+    for (usize i = 0; i < loads.size(); ++i)
+        for (usize j = i + 1; j < loads.size();)
+            if (loads[i].touches(loads[j], kGap)) {
+                loads[i].join(loads[j]);
+                loads.erase(loads.begin() + static_cast<std::ptrdiff_t>(j));
+                j = i + 1;
+            } else {
+                ++j;
+            }
     std::vector<u32> laid;
     std::vector<PlantRun> cut;
     for (Part& p : parts) {
@@ -1261,6 +1360,35 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                     p.idx[t + k] = static_cast<u32>(verts.size());
                     verts.push_back(q[k]);
                 }
+            }
+        } else if (p.rule && hangs(*p.rule)) {
+            const bool beads = p.rule->kind == CanvasRule::Beads;
+            std::vector<usize> tris(p.idx.size() / 3);
+            std::iota(tris.begin(), tris.end(), usize{0});
+            std::vector<usize> own(tris.size());  // the load each triangle is of
+            for (usize t = 0; t < tris.size(); ++t) {
+                Bounds b;
+                for (usize k = 0; k < 3; ++k) b.add(verts[p.idx[t * 3 + k]]);
+                for (usize l = 0; l < loads.size(); ++l)
+                    if (loads[l].touches(b, 0.01f)) own[t] = l;
+            }
+            const usize n = beads || p.rule->hook >= 0.0f ? 8 : 1;
+            cutCloth(verts, p.idx, tris, n);
+            const usize each = (n + 1) * (n + 2) / 2;  // the corners of one cut triangle, in the order of `tris`
+            f32 v0 = 1e30f, v1 = -1e30f;
+            for (usize i = first; i < verts.size(); ++i) v0 = std::min(v0, verts[i].v), v1 = std::max(v1, verts[i].v);
+            for (usize i = first; i < verts.size(); ++i) {
+                ClothVertex& v = verts[i];
+                f32 hook = above, when = 0.0f;  // when: its own time, 25 a whole round of the byte (sway.sh)
+                if (beads) {  // a string stands at one place of the row; its end comes a little later than its top
+                    when = 0.08f + 0.06f * std::sin(0.45f * (v.x + v.z)) + 0.003f * (above + v.y * down);
+                } else {
+                    const usize l = own[(i - first) / each];
+                    if (l < loads.size()) hook = std::max(-loads[l].lo[1] * down, -loads[l].hi[1] * down);
+                    if (p.rule->hook >= 0.0f) hook = above - (above - below) * (p.rule->hook - v0) / std::max(v1 - v0, 0.01f);
+                    when = static_cast<f32>(l % 7) * 0.09f;
+                }
+                v.abgr = byteOf(when) | 0x0000ff00u | (byteOf(std::max(hook + v.y * down, 0.0f) / (4.0f * kSwayReach)) << 24);
             }
         } else if (p.rule) {
             // the way rides through the cutting in the tangent's place, which is put back after
@@ -1289,9 +1417,14 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                     const f32 h = -v.y * down;
                     reach = std::min(0.14f * std::sqrt(d2), 1.6f) * smooth(0.0f, 0.2f, (top - h) / tall) *
                             smooth(0.02f, 0.25f, (h - lo) / tall);
+                } else if (p.rule->kind == CanvasRule::Awning) {  // held by the wall and its poles, free at the hem
+                    f32 d2 = 1e30f;
+                    for (usize t = 0; t + 2 < frame.size(); t += 3)
+                        d2 = std::min(d2, toTriangle2({v.x, v.y, v.z}, frame[t], frame[t + 1], frame[t + 2]));
+                    reach = std::min(0.22f * std::sqrt(d2), 1.8f);
                 } else if (p.rule->kind == CanvasRule::Pennant) {
                     reach = 1.0f * std::clamp((v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0), 0.0f, 1.0f);
-                } else if (p.rule->kind == CanvasRule::Banner || p.rule->kind == CanvasRule::BannerV) {
+                } else if (p.rule->kind == CanvasRule::Banner || p.rule->kind == CanvasRule::BannerV || p.rule->kind == CanvasRule::FlagV) {
                     const f32 k = p.rule->kind == CanvasRule::Banner ? (v.u - p.rule->u0) / (p.rule->u1 - p.rule->u0)
                                                                      : (v.v - p.rule->v0) / (p.rule->v1 - p.rule->v0);
                     reach = std::min(0.2f * (above - below), kSwayReach) * std::clamp(k, 0.0f, 1.0f);
@@ -1303,7 +1436,8 @@ int swayCanvas(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
                     reach = 1.8f * std::sin(3.14159f * std::clamp(k, 0.0f, 1.0f));
                 }
                 const f32 len = std::max(std::hypot(q.tx, q.ty, q.tz), 1e-6f);
-                v.abgr = byteOf(q.tx / len * 0.5f + 0.5f) | (0xb4u << 8) | (byteOf(q.tz / len * 0.5f + 0.5f) << 16) |
+                const bool rattles = p.rule->kind == CanvasRule::Awning || p.rule->kind == CanvasRule::FlagV;
+                v.abgr = byteOf(q.tx / len * 0.5f + 0.5f) | ((rattles ? 0xbbu : 0xb4u) << 8) | (byteOf(q.tz / len * 0.5f + 0.5f) << 16) |
                          (byteOf(reach / kSwayReach) << 24);
             }
         }

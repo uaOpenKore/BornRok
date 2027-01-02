@@ -366,6 +366,8 @@ public:
     u8 cardExtras() const { return cardExtras_; }  // uaRO-HD target card: 1 whom it hits, 2 boss frame
     bool partyFrames() const { return partyFrames_; }  // uaRO-HD: RMB on a party member pulls out its frame
     bool equipCompare() const { return equipCmp_; }  // uaRO-HD: a bag equip's card shows its bonuses vs the worn one
+    bool expNumbers() const { return expNumbers_; }  // the experience gained, over the killed monster
+    void setExpNumbers(bool on) { expNumbers_ = on; saveConfig(); }
     void setEquipCompare(bool on) { equipCmp_ = on; saveConfig(); }
     void setPartyFrames(bool on) { partyFrames_ = on; saveConfig(); }
     void setCardExtras(u8 m) { cardExtras_ = m; saveConfig(); }
@@ -627,6 +629,7 @@ private:
     bool tabSkipPassive_ = false, nextAfterKill_ = false;
     bool healLowest_ = false;
     u8 allNames_ = 0, overBars_ = 0, cardExtras_ = 0;
+    bool expNumbers_ = true;
     bool partyFrames_ = false, equipCmp_ = false;  // uaRO-HD: Heal / Potion Pitcher keys go to the lowest-HP party member
     int maxRamPct_ = 95, maxVramPct_ = 95;
     bool texCompress_ = true;  // uaRO-HD: Tab skips passive monsters / next target on a kill

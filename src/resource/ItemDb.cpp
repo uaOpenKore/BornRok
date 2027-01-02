@@ -313,15 +313,53 @@ static std::string lowerAscii(std::string s) {
     return s;
 }
 
+// A name as it stands in a chat link: no brackets of its own ("[Not For Sale] Blade"), no slot suffix.
+static std::string linkForm(std::string s) {
+    if (const auto b = s.rfind(" ["); b != std::string::npos && s.back() == ']') s.resize(b);
+    std::string o;
+    for (char c : s)
+        if (c != '"') o += c == '[' ? '(' : c == ']' ? ')' : c;
+    while (!o.empty() && o.back() == ' ') o.pop_back();
+    return o;
+}
+
 u32 ItemDb::idByName(const std::string& name) const {
-    if (byName_.empty())
-        for (const auto& [id, nm] : names_)
-            if (!nm.empty()) byName_.emplace(lowerAscii(nm), id);  // the first id of a name wins
-    std::string k = name;
-    if (const auto b = k.rfind(" ["); b != std::string::npos && !k.empty() && k.back() == ']') k.resize(b);
+    if (byName_.empty()) {
+        // A thing with slots by "name [n]", one without by the bare name, as linkName writes them; the bare name finds
+        // one with slots too if there is none without. Of several alike the lowest id. The client's own names come
+        // first, then the server's: a link from a client in another language.
+        using Names = std::unordered_map<std::string, u32>;
+        auto low = [](Names& into, const std::string& key, u32 id) {
+            const auto r = into.emplace(key, id);
+            if (!r.second && id < r.first->second) r.first->second = id;
+        };
+        Names bare, server, serverBare;
+        auto put = [&](const std::string& nm, u32 id, Names& exact, Names& loose) {
+            const std::string key = lowerAscii(linkForm(nm));
+            if (key.empty()) return;
+            const int sl = slots(id);
+            low(exact, sl > 0 ? key + " [" + std::to_string(sl) + "]" : key, id);
+            if (sl > 0) low(loose, key, id);
+        };
+        for (const auto& [id, nm] : names_) put(nm, id, byName_, bare);
+        std::size_t n = 0;
+        const ref::Item* const t = ref::items(n);
+        for (std::size_t i = 0; i < n; ++i)
+            if (t[i].name) put(t[i].name, t[i].id, server, serverBare);
+        for (const Names* m : {&bare, &server, &serverBare}) byName_.insert(m->begin(), m->end());
+    }
+    std::string k = lowerAscii(name);
     while (!k.empty() && k.back() == ' ') k.pop_back();
-    const auto it = byName_.find(lowerAscii(k));
+    auto it = byName_.find(k);
+    if (it == byName_.end()) it = byName_.find(lowerAscii(linkForm(name)));
     return it != byName_.end() ? it->second : 0;
+}
+
+std::string ItemDb::linkName(u32 id) const {
+    const ref::Item* const si = serverItem(id);
+    std::string nm = linkForm(si && si->name ? std::string(si->name) : name(id));
+    if (const int sl = slots(id); sl > 0) nm += " [" + std::to_string(sl) + "]";
+    return nm;
 }
 
 int ItemDb::slots(u32 id) const {

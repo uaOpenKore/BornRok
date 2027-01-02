@@ -227,6 +227,19 @@ bool writeBuilds(const std::vector<std::pair<std::string, std::string>>& all) {
 }
 }  // namespace
 
+// Can I put this thing of the bag on that empty place now? The server tells where it goes, the item tables whose it is.
+bool GameScene::eqFits(Application& app, const net::InvItem& it, u16 bit) {
+    if (it.equipPos != 0 || it.identified == 0 || !(it.equipMask & bit) || (it.type != 4 && it.type != 5)) return false;
+    const calc::ItemRow* const row = calc::item(it.nameid);
+    if (!row) return true;
+    calc::Build b;
+    b.job = app.session().charClass;
+    if (!calc::job(b.job)) return true;
+    b.male = app.session().sex != 0;
+    b.level = std::clamp<int>(baseLevel_, 1, 99);
+    return calc::canWear(b, *row);
+}
+
 void GameScene::calcBody(Application& app, const RenderFrame& rf, float x0, float y0, float w0, float h0) {
     SpriteBatch& sb = rf.sb;
     Font& font = rf.font;

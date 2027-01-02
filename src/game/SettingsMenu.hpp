@@ -1169,6 +1169,11 @@ public:
                                                    app.equipCompare() ? tr("set.on") : tr("set.off"), 1.1f))
                         app.setEquipCompare(!app.equipCompare());
                     y += 30.0f;
+                    rowLabel(font, sb, cx + 16.0f, y + 4.0f, 1.1f, ui::color::kWinText, tr("set.exp_numbers"));
+                    if (selOpen_ < 0 && ui::button(sb, font, uin, cx + cw - 70.0f, y, 70.0f, 24.0f,
+                                                   app.expNumbers() ? tr("set.on") : tr("set.off"), 1.1f))
+                        app.setExpNumbers(!app.expNumbers());
+                    y += 30.0f;
                 }
                 {  // memory limits (S. 17.12): Max = 95 % of the PC's RAM / the GPU's memory, or 65 / 35 / 20 %
                     auto pctText = [&](int pct, double totalBytes) {
@@ -1388,7 +1393,7 @@ private:
         for (const char* k : {"set.language", "set.game_mode", "set.camera_lock", "set.scale_ui", "set.control",
                               "set.quality_content", "set.camera", "set.mouse_smooth", "set.smooth_camera", "set.camera_fade", "set.novice_card", "set.red_cell",
                               "set.dmg_style", "set.dmg_short", "set.dmg_nomiss", "set.dmg_alpha", "set.dmg_motion",
-                              "set.tab_not_others", "set.tab_skip_plants", "set.tab_mvp_first", "set.tab_skip_passive", "set.next_after_kill", "set.heal_lowest", "set.names_mobs", "set.names_npcs", "set.names_players", "set.names_companions", "set.bars_mine", "set.bars_party", "set.bars_numbers", "set.bars_ticks", "set.bars_hide_full", "set.card_hits", "set.card_boss", "set.party_frames", "set.equip_compare", "set.tex_compress", "set.max_ram", "set.max_vram", "set.party_marks", "set.server_ring", "set.mob_casts", "set.clock", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.neighbour_maps", "set.footprints"})
+                              "set.tab_not_others", "set.tab_skip_plants", "set.tab_mvp_first", "set.tab_skip_passive", "set.next_after_kill", "set.heal_lowest", "set.names_mobs", "set.names_npcs", "set.names_players", "set.names_companions", "set.bars_mine", "set.bars_party", "set.bars_numbers", "set.bars_ticks", "set.bars_hide_full", "set.card_hits", "set.card_boss", "set.party_frames", "set.equip_compare", "set.exp_numbers", "set.tex_compress", "set.max_ram", "set.max_vram", "set.party_marks", "set.server_ring", "set.mob_casts", "set.clock", "set.party_buffs", "set.skill_cursor", "set.seamless_warp", "set.neighbour_maps", "set.footprints"})
             e.push_back({3, tr(k), enText(k)});
         if (app.gamepadMode())
             for (const char* k : {"set.left_stick", "set.right_stick", "set.swap_strafe_turn", "set.rotate_sens", "set.vibration"})

@@ -50,6 +50,8 @@ struct InputState {
     bool wHeld = false, aHeld = false, sHeld = false, dHeld = false;  // by scancode, any layout
     bool keyHome = false;
     bool keyEnd = false;
+    bool keyPageUp = false;    // edge (repeats): scroll the chat log
+    bool keyPageDown = false;
     bool keyInsert = false;  // Insert pressed this frame (in-game: toggle sit/stand)
     bool shift = false;  // a shift modifier is held this frame
     bool ctrl = false;   // a ctrl modifier is held this frame

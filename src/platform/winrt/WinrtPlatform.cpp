@@ -70,7 +70,7 @@ struct WinrtState {
     bool closed = false, escape = false, resized = false;
     bool keyBackspace = false, keyEnter = false, keyTab = false, keyDelete = false;
     bool keyLeft = false, keyRight = false, keyUp = false, keyDown = false;
-    bool keyHome = false, keyEnd = false, keyInsert = false;
+    bool keyHome = false, keyEnd = false, keyInsert = false, keyPageUp = false, keyPageDown = false;
     bool mousePressed = false, mouseReleased = false;
     int mousePrevX = 0, mousePrevY = 0, mouseDX = 0, mouseDY = 0;
     float wheel = 0.0f;
@@ -163,6 +163,8 @@ void onKeyDown(VirtualKey vk) {
         case VirtualKey::Insert:  g.keyInsert = true; return;
         case VirtualKey::Home:    g.keyHome = true; return;
         case VirtualKey::End:     g.keyEnd = true; return;
+        case VirtualKey::PageUp:   g.keyPageUp = true; return;
+        case VirtualKey::PageDown: g.keyPageDown = true; return;
         case VirtualKey::Left:    g.keyLeft = true;  g.leftHeld = true;  return;
         case VirtualKey::Right:   g.keyRight = true; g.rightHeld = true; return;
         case VirtualKey::Up:      g.keyUp = true;    g.upHeld = true;    return;
@@ -487,6 +489,8 @@ bool Platform::pump(InputState& state) {
     state.keyDown = g.keyDown;
     state.keyHome = g.keyHome;
     state.keyEnd = g.keyEnd;
+    state.keyPageUp = g.keyPageUp;
+    state.keyPageDown = g.keyPageDown;
     state.keyInsert = g.keyInsert;
     state.leftHeld = g.leftHeld;
     state.rightHeld = g.rightHeld;
@@ -538,6 +542,7 @@ bool Platform::pump(InputState& state) {
     g.keyBackspace = g.keyEnter = g.keyTab = g.keyDelete = false;
     g.keyLeft = g.keyRight = g.keyUp = g.keyDown = false;
     g.keyHome = g.keyEnd = g.keyInsert = false;
+    g.keyPageUp = g.keyPageDown = false;
     g.mousePressed = g.mouseReleased = false;
     g.wheel = 0.0f;
     for (bool& b : g.hk) b = false;

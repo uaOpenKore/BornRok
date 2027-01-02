@@ -17,6 +17,7 @@
 #include "core/math/Math.hpp"
 #include "game/CharacterActor.hpp"
 #include "game/DriverMem.hpp"
+#include "game/ExpFloat.hpp"
 #include "game/MapRenderer.hpp"
 #include "game/AsyncUiImages.hpp"
 #include "game/StrEffect.hpp"
@@ -1399,6 +1400,12 @@ private:
         bool fromSelf = false;  // WE are the attacker (src==us) -> a miss WE made shows red
     };
     std::vector<DamageText> dmgTexts_;
+    // The experience gained, over the monster that gave it (see ExpFloat.hpp).
+    struct ExpText { Vec3 pos; u32 base, job; double born; int row; };
+    std::vector<ExpText> expTexts_;
+    ExpMatcher expMatch_;
+    int baseUps_ = 0, jobUps_ = 0;              // levels gained since the last experience packet
+    u32 baseOldNext_ = 0, jobOldNext_ = 0;      // ... and what the level that ended needed
     int dmgSeq_ = 0;  // rotates the per-hit horizontal scatter so stacked hits fan out
 
     // Flying arrows for the player's own bow shots (S.). Only the player spawns them, so ranged
@@ -2232,6 +2239,13 @@ private:
     // Card-insert picker: double-click a card -> 0x17a -> server 0x17b lists the equippable bag items
     // it fits (inventory only, equipped excluded). cardTargets_ holds their InvItem.index values.
     bool cardOpen_ = false;
+    // An empty equipment slot was clicked: the things of the bag that go there (0 = closed)
+    u16 eqPick_ = 0;
+    float eqPickX_ = 0.0f, eqPickY_ = 0.0f;
+    int eqPickScroll_ = 0;
+    void openEqPick(u16 bit, float x, float y) { eqPick_ = bit; eqPickX_ = x; eqPickY_ = y; eqPickScroll_ = 0; }
+    bool eqFits(Application& app, const net::InvItem& it, u16 bit);
+    void renderEqPick(Application& app, const RenderFrame& rf);
     u16 cardIdx_ = 0;                  // InvItem.index of the card being inserted (from the double-click)
     std::vector<u16> cardTargets_;     // InvItem.index of each candidate equip; last picker row = Cancel
     int cardSel_ = 0;                  // keyboard/gamepad focus row in the card-insert picker
@@ -2308,6 +2322,10 @@ private:
     void chatBarRect(float H, float& x, float& y, float& w, float& h);  // current bottom-bar rect
     std::vector<std::string> whisperNames_;  // recent PM partners (newest first) for the whisper select
     bool whisperSelectOpen_ = false;    // the whisper-target dropdown is open (S.: кнопка селекта шёпота)
+    void startWhisper(const std::string& name);  // the chat bar writes to this player; the keyboard goes to the message
+    // "[Item]" into the message being typed; false = it is not one to link (unidentified) or the line is full
+    bool chatLinkItem(Application& app, const net::InvItem& it);
+    double partyCastAt_ = -10.0;  // a skill went to a party row just now: the click after it is no double click
     void addWhisperName(const std::string& name);  // push a PM partner to the front of the history
     ui::TextField chatWhisperField_;    // bottom-bar whisper target; non-empty -> messages go as PMs
     bool chatWhisperFocused_ = false;   // the whisper-name field has keyboard focus (vs the message)

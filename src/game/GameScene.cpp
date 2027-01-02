@@ -5283,7 +5283,9 @@ void GameScene::pumpStream(Application& app) {
                     if (reason == 1 && app.nextAfterKill() && gid != app.session().accountId && isMobActor(gid) &&
                         (gid == padTarget_ || gid == attackTarget_ || gid == plateGid_))
                         pickNextAfterKill(app, gid);  // uaRO-HD option: our target died -> the next one, picked
-                    if (killTouched_.erase(gid) && reason == 1)  // a monster I hit died: an all-time kill
+                    const bool touched = killTouched_.erase(gid) != 0;
+                    if (reason == 1 && isMobActor(gid)) expMatch_.death(gid, touched, time_);
+                    if (touched && reason == 1)  // a monster I hit died: an all-time kill
                         if (auto ait = actors_.find(gid); ait != actors_.end() && isMobActor(gid)) {
                             ++killsByMob_[ait->second.info.class_];
                             collDirty_ = true;
@@ -10505,22 +10507,37 @@ void GameScene::pumpStream(Application& app) {
                         // The rest feed the status window (level/job/zeny/weight + live stats).
                         case net::SP_BASELEVEL:
                             if (baseLevel_ > 0 && v > baseLevel_) lvlStat_ = true;
+                            if (baseLevel_ > 0) baseUps_ += v - baseLevel_;
                             baseLevel_ = v;
                             break;
                         case net::SP_JOBLEVEL:
                             if (jobLevel_ > 0 && v > jobLevel_) lvlSkill_ = true;
+                            if (jobLevel_ > 0) jobUps_ += v - jobLevel_;
                             jobLevel_ = v;
                             break;
-                        case net::SP_BASEEXP:
-                            if (huntOpen_)  // a drop below = a level-up: the rest of the old level + the new value
-                                huntExp_ += value >= baseExp_ ? static_cast<double>(value - baseExp_)
-                                                              : static_cast<double>(value) +
-                                                                    (nextBaseExp_ > baseExp_ ? nextBaseExp_ - baseExp_ : 0);
+                        case net::SP_BASEEXP: {
+                            const u32 gain = expGain(baseExp_, value, baseUps_, baseOldNext_);
+                            if (huntOpen_) huntExp_ += static_cast<double>(gain);
+                            // (several levels at once: how much is not known; at the last level it counts for nothing)
+                            expMatch_.base(baseUps_ > 1 || nextBaseExp_ == 0 ? 0 : gain, time_);
+                            baseUps_ = 0;
                             baseExp_ = value;
                             break;
-                        case net::SP_JOBEXP: jobExp_ = value; break;
-                        case net::SP_NEXTBASEEXP: nextBaseExp_ = value; break;
-                        case net::SP_NEXTJOBEXP: nextJobExp_ = value; break;
+                        }
+                        case net::SP_JOBEXP:
+                            expMatch_.job(jobUps_ > 1 || nextJobExp_ == 0 ? 0 : expGain(jobExp_, value, jobUps_, jobOldNext_),
+                                          time_);
+                            jobUps_ = 0;
+                            jobExp_ = value;
+                            break;
+                        case net::SP_NEXTBASEEXP:  // (a level-up sends it before the new total)
+                            if (value != nextBaseExp_) baseOldNext_ = nextBaseExp_;
+                            nextBaseExp_ = value;
+                            break;
+                        case net::SP_NEXTJOBEXP:
+                            if (value != nextJobExp_) jobOldNext_ = nextJobExp_;
+                            nextJobExp_ = value;
+                            break;
                         case net::SP_ZENY:
                             if (huntOpen_) huntZeny_ += static_cast<long long>(value) - static_cast<long long>(zeny_);
                             zeny_ = value;
@@ -11112,6 +11129,8 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     plateGid_ = 0;
     attackTarget_ = 0;
     dmgTexts_.clear();
+    expTexts_.clear();
+    expMatch_.clear();
     // Drop ALL walk/prediction state across the warp: a walk still in flight when the map changed
     // otherwise carried its old-map target onto the new map and glided the char off the server's
     // spawn cell (S.: "при смене карты забрасывает не в те координаты, которые говорит сервер").
@@ -13090,6 +13109,33 @@ void GameScene::chatBarRect(float H, float& x, float& y, float& w, float& h) {
     x = chatBarX_;
     y = chatBarY_;
     w = chatWidth_;
+}
+
+void GameScene::startWhisper(const std::string& name) {
+    if (name.empty()) return;
+    chatWhisperField_.value = name;
+    chatWhisperField_.caret = name.size();
+    chatWhisperFocused_ = false;
+    chatSearchFocused_ = false;
+    chatCollapsed_ = false;
+    chatFocused_ = true;
+}
+
+bool GameScene::chatLinkItem(Application& app, const net::InvItem& it) {
+    if (it.identified == 0) return false;
+    const std::string nm = app.itemDb().linkName(it.nameid);
+    if (nm.empty() || nm[0] == '#') return false;
+    std::string s = (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : std::string()) + "[" + nm + "] ";
+    chatInput_.caret = std::min(chatInput_.caret, chatInput_.value.size());
+    if (chatInput_.caret > 0 && chatInput_.value[chatInput_.caret - 1] != ' ') s.insert(0, " ");
+    if (chatInput_.value.size() + s.size() > chatInput_.maxLen) return false;
+    chatInput_.value.insert(chatInput_.caret, s);
+    chatInput_.caret += s.size();
+    chatWhisperFocused_ = false;
+    chatSearchFocused_ = false;
+    chatCollapsed_ = false;
+    chatFocused_ = true;
+    return true;
 }
 
 // Remember a recent PM partner at the front of the whisper-select history (deduped, capped).
@@ -18751,6 +18797,8 @@ void GameScene::update(Application& app, double dt) {
             dialogMode_ = DialogMode::None;
             cutinImage_.clear();  // the aborted script won't clear its portrait (S. 20.12)
             cutinType_ = 255;
+        } else if (eqPick_) {  // ESC closes the list of an empty equipment slot
+            eqPick_ = 0;
         } else if (cardOpen_) {  // ESC closes the card-insert picker (no server reply needed; just abandon it)
             cardOpen_ = false;
             cardIdx_ = 0;
@@ -20133,6 +20181,17 @@ void GameScene::update(Application& app, double dt) {
         }
     }
 
+    for (const ExpMatcher::Out& o : expMatch_.take()) {
+        const auto it = actors_.find(o.gid);
+        if (it == actors_.end() || !app.expNumbers()) continue;
+        const Vec3 p = it->second.pos;
+        int row = 0;  // several killed on one spot: one above the other
+        for (const ExpText& t : expTexts_)
+            if (time_ - t.born < 1.0 && std::fabs(t.pos.x - p.x) + std::fabs(t.pos.z - p.z) < 6.0f) ++row;
+        expTexts_.push_back({p, o.base, o.job, time_, row % 6});
+    }
+    std::erase_if(expTexts_, [&](const ExpText& t) { return time_ - t.born > 1.8; });
+
     // Expire floating damage numbers (~0.8 s lifetime).
     if (!dmgTexts_.empty())
         dmgTexts_.erase(std::remove_if(dmgTexts_.begin(), dmgTexts_.end(),
@@ -20715,7 +20774,8 @@ void GameScene::render(Application& app) {
     // [modal] A quantity / price dialog, the connection-lost box or the ESC menu is on top of everything: the
     // windows and the HUD get no pointer events while one is up (S. 2026-11-23); see [layers] below.
     layerModalUp_ = dropDialogOpen_ || vendAddOpen_ || phase_ == Phase::Failed || menuOpen_ || cardOpen_ ||
-                    emblemPickerOpen_ || homunRenameOpen_ || identifyOpen_ || slotOpen_ || warpOpen_ || whisperSelectOpen_;
+                    emblemPickerOpen_ || homunRenameOpen_ || identifyOpen_ || slotOpen_ || warpOpen_ || whisperSelectOpen_ ||
+                    eqPick_ != 0;
 
     updateCutin(app);
 
@@ -25481,6 +25541,21 @@ void GameScene::renderPlaques(Application& app, const RenderFrame& rf) {
             // (No "Critical !!" caption — S.: "надпись critical!! на дамаге убрать"; the red star
             // burst behind the enlarged digits already reads as a crit.)
         }
+        for (const ExpText& e : expTexts_) {
+            const Vec4 ec = vp * Vec4{e.pos.x, e.pos.y + 2.2f, e.pos.z, 1.0f};
+            if (ec.w <= 0.0f) continue;
+            const float t = std::clamp(static_cast<float>(time_ - e.born) / 1.8f, 0.0f, 1.0f);
+            const u8 a = static_cast<u8>(255.0f * (t < 0.6f ? 1.0f : 1.0f - (t - 0.6f) / 0.4f));
+            const std::string bt = e.base ? "+" + std::to_string(e.base) + " Exp" : std::string();
+            const std::string jt = e.job ? "+" + std::to_string(e.job) + " Job" : std::string();
+            const float gap = bt.empty() || jt.empty() ? 0.0f : 8.0f, es = 1.3f;
+            const float bw = bt.empty() ? 0.0f : font.width(bt, es), jw = jt.empty() ? 0.0f : font.width(jt, es);
+            const float ex = (ec.x / ec.w * 0.5f + 0.5f) * uiW - (bw + gap + jw) * 0.5f;
+            const float ey = (1.0f - (ec.y / ec.w * 0.5f + 0.5f)) * uiH - 6.0f - 24.0f * t - static_cast<float>(e.row) * 17.0f;
+            const u32 edge = ui::rgba(0, 0, 0, a);
+            if (!bt.empty()) font.drawOutlined(sb, ex, ey, es, ui::rgba(255, 225, 130, a), edge, bt);
+            if (!jt.empty()) font.drawOutlined(sb, ex + bw + gap, ey, es, ui::rgba(150, 210, 255, a), edge, jt);
+        }
     }
 }
 
@@ -26013,6 +26088,8 @@ void GameScene::renderChat(Application& app, const RenderFrame& rf) {
             const int maxScroll = std::max(0, total - kVis);
             if (uin.hit(cbx - 2.0f, areaY, cbw + 4.0f, areaH) && uin.wheel != 0.0f)
                 chatScroll_ += static_cast<int>(uin.wheel);  // wheel up = older lines (S.: скролл)
+            if (uin.keyPageUp) chatScroll_ += std::max(1, kVis - 1);  // a page, one line of it stays in sight
+            if (uin.keyPageDown) chatScroll_ -= std::max(1, kVis - 1);
             chatScroll_ = std::clamp(chatScroll_, 0, maxScroll);
             const int end = total - chatScroll_;  // one past the last visible line
             // Coloured text with a black outline so it reads over any backdrop (S.: контрастная обводка).
@@ -26040,8 +26117,10 @@ void GameScene::renderChat(Application& app, const RenderFrame& rf) {
                 drawOutlined(cbx + 4.0f, ly, wl.text, readable(wl.color));
                 // "[Item name]" -> a link to the item's card (underlined, brighter under the mouse)
                 for (usize p = wl.text.find('['); p != std::string::npos; p = wl.text.find('[', p + 1)) {
-                    const usize q = wl.text.find(']', p + 1);
+                    usize q = wl.text.find(']', p + 1);
                     if (q == std::string::npos) break;
+                    if (const usize in2 = wl.text.find('[', p + 1); in2 < q && q + 1 < wl.text.size() && wl.text[q + 1] == ']')
+                        ++q;  // "[Blade [4]]"
                     const u32 id = app.itemDb().idByName(wl.text.substr(p + 1, q - p - 1));
                     if (id == 0) continue;
                     const float lx = cbx + 4.0f + font.width(wl.text.substr(0, p), sc);
@@ -27528,6 +27607,7 @@ void GameScene::renderBagWindow(Application& app, const RenderFrame& rf) {
                       itemNameColor(it.nameid, it.cards, it.identified != 0), label);  // element colour, grey if unidentified
             drawMakerSuffix(sb, font, bx + 6.0f + isz + 8.0f + font.width(label, 1.2f), ry + 8.0f, 1.2f, it.cards);
             if (hov && uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_ && !starClick) {
+                if (uin.shift && chatFocused_ && chatLinkItem(app, it)) continue;  // typing in the chat: Shift = its link
                 if (multiClick(1, it.index, uin)) continue;  // Ctrl/Shift: select, no drag
                 dragSrc_ = 1;  // bag -> drag onto equip = wear, onto storage = store, onto map = drop
                 dragIndex_ = it.index;
@@ -27728,6 +27808,7 @@ void GameScene::renderStorageWindow(Application& app, const RenderFrame& rf) {
                       itemNameColor(it.nameid, it.cards, it.identified != 0), label);  // element colour, grey if unidentified
             drawMakerSuffix(sb, font, bx + 6.0f + isz + 8.0f + font.width(label, 1.2f), ry + 8.0f, 1.2f, it.cards);
             if (hov && uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_) {
+                if (uin.shift && chatFocused_ && chatLinkItem(app, it)) continue;  // typing in the chat: Shift = its link
                 if (multiClick(3, it.index, uin)) continue;  // Ctrl/Shift: select, no drag
                 dragSrc_ = 3;  // storage -> drag onto the bag to retrieve
                 dragIndex_ = it.index;
@@ -27845,6 +27926,7 @@ void GameScene::renderCartWindow(Application& app, const RenderFrame& rf) {
                       itemNameColor(it.nameid, it.cards, it.identified != 0), label);
             drawMakerSuffix(sb, font, bx + 6.0f + isz + 8.0f + font.width(label, 1.2f), ry + 8.0f, 1.2f, it.cards);
             if (hov && uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_) {
+                if (uin.shift && chatFocused_ && chatLinkItem(app, it)) continue;  // typing in the chat: Shift = its link
                 if (multiClick(4, it.index, uin)) continue;  // Ctrl/Shift: select, no drag
                 dragSrc_ = 4;  // cart -> drag onto the bag to take out
                 dragIndex_ = it.index;
@@ -28023,6 +28105,8 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
     const float fW = static_cast<float>(rf.uiW);
     // Equipment window: the worn items by slot (EQP_* worn position from the equip
     // list), icon + name like roBrowser's equip panel. "-" for an empty slot.
+    if (!equipOpen_) eqPick_ = 0;
+    const bool pickWasOpen = eqPick_ != 0;  // (the click that opens it is not a click beside it)
     if (equipOpen_) {
         const ui::UiImage* eqBg = app.uiSkin().get("equipwin_bg.bmp");
         if (eqBg && eqBg->valid()) {
@@ -28148,7 +28232,26 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
                     (void)idx;
                     if (it.equipPos & s.bit) { worn = &it; break; }
                 }
-                if (!worn) continue;
+                if (!worn) {  // an empty slot: a click lists what the bag has for it (uaRO-HD)
+                    const float ps = std::min(32.0f, rowStep - 4.0f);
+                    const float px = bx + s.cx * S - ps * 0.5f, py = slotY(s.row) - ps * 0.5f;
+                    bool open = false;
+                    if (uin.hit(px, py, ps, ps)) {
+                        if (!pickWasOpen) ui::style::roundedRing(sb, px, py, ps, ps, 7.0f, 2.0f, ui::color::kWinAccent);
+                        open = uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_;
+                    }
+                    if (ui::nav().enabled && !pickWasOpen) {
+                        ui::Nav& n = ui::nav();
+                        const ui::Nav::R r{px, py, ps, ps};
+                        n.widgets.push_back(r);
+                        if (n.fx >= 0.0f && n.contains(r)) {
+                            ui::border(sb, px - 2.0f, py - 2.0f, ps + 4.0f, ps + 4.0f, ui::rgba(255, 0, 255, 255));
+                            open = open || n.confirm;
+                        }
+                    }
+                    if (open) openEqPick(s.bit, s.cx < 140.0f ? px + ps + 4.0f : px - 4.0f - 250.0f, py);
+                    continue;
+                }
                 // Icon is 1.5x SMALLER than the window scale (S.: "иконки меньше в 1.5 раза, чтобы
                 // расставить правильно") -> 24px at the original size, CENTERED on the scaled oval.
                 const float isz = 24.0f;
@@ -28175,8 +28278,9 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
                         descRefine_ = worn->refine;
                         for (int k = 0; k < 4; ++k) descCards_[k] = worn->cards[k];
                     }
+                    if (uin.mousePressed && uin.shift && !uin.mouseDoubleClick) chatLinkItem(app, *worn);  // Shift+click: its link into the chat
                     // Press starts a drag (drop onto the bag = unequip).
-                    if (uin.mousePressed && dragSrc_ == 0 && !dropDialogOpen_) {
+                    if (uin.mousePressed && !uin.shift && dragSrc_ == 0 && !dropDialogOpen_) {
                         dragSrc_ = 2;  // equip
                         dragIndex_ = worn->index;
                         dragNameid_ = worn->nameid;
@@ -28186,7 +28290,7 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
                         dragStartY_ = uin.mouseY;
                         dragActive_ = false;
                     }
-                    if (app.input().mouseDoubleClick)  // double-click a worn slot -> take it off
+                    if (app.input().mouseDoubleClick && !uin.shift)  // double-click a worn slot -> take it off
                         conn_.send(net::buildTakeoffEquip(worn->index));
                 }
                 // Gamepad (S.): register each worn slot as a focus target so the pad can land on it;
@@ -28195,7 +28299,7 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
                     ui::Nav& n = ui::nav();
                     const ui::Nav::R r{ix, iy, isz, isz};
                     n.widgets.push_back(r);
-                    if (n.fx >= 0.0f && n.contains(r)) {
+                    if (n.fx >= 0.0f && n.contains(r) && !pickWasOpen) {
                         ui::border(sb, ix - 4.0f * S, iy - 4.0f * S, isz + 8.0f * S, isz + 8.0f * S,
                                    ui::rgba(255, 0, 255, 255));
                         hov = full;  // show the focused item's name too
@@ -28285,6 +28389,7 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
                                   app.itemDb().name(worn->nameid));
                 } else {
                     font.draw(sb, bx + 132.0f, y + 5.0f, 1.2f, ui::color::kWinTextDim, "-");
+                    if (uin.mousePressed && uin.hit(bx + 128.0f, y, bw - 140.0f, 26.0f)) openEqPick(s.bit, bx + 128.0f, y + 26.0f);
                 }
                 y += 30.0f;
             }
@@ -28333,6 +28438,66 @@ void GameScene::renderEquipWindow(Application& app, const RenderFrame& rf) {
                 equipOpen_ = false;
         }
     }
+    if (pickWasOpen && eqPick_) renderEqPick(app, rf);
+}
+
+// What the bag has for the clicked empty slot: a click wears it, RMB shows its card.
+void GameScene::renderEqPick(Application& app, const RenderFrame& rf) {
+    SpriteBatch& sb = rf.sb;
+    Font& font = rf.font;
+    InputState& uin = rf.uin;
+    ScopedLayer layerPicker(*this, sb, uin, kLayerModal, true);  // [layers] a picker: over every window, owns the mouse
+    std::vector<const net::InvItem*> list;
+    for (const auto& [idx, it] : inventory_)
+        if (eqFits(app, it, eqPick_)) list.push_back(&it);
+    std::sort(list.begin(), list.end(), [](const net::InvItem* a, const net::InvItem* b) { return a->index < b->index; });
+    const int n = static_cast<int>(list.size()), rows = std::clamp(n, 1, 8);
+    const float w = 250.0f, rowH = 28.0f, h = static_cast<float>(rows) * rowH + 6.0f;
+    const float x = std::clamp(eqPickX_, 2.0f, std::max(2.0f, static_cast<float>(rf.uiW) - w - 2.0f));
+    const float y = std::clamp(eqPickY_, 2.0f, std::max(2.0f, static_cast<float>(rf.uiH) - h - 2.0f));
+    ui::frame(sb, x, y, w, h);
+    winBlock(x, y, w, h);
+    if (uin.wheel != 0.0f) eqPickScroll_ -= static_cast<int>(uin.wheel);
+    eqPickScroll_ = std::clamp(eqPickScroll_, 0, std::max(0, n - rows));
+    if (n == 0) font.draw(sb, x + 10.0f, y + 10.0f, 1.0f, ui::color::kWinTextDim, tr("equip.nothing_fits"));
+    u16 wear = 0, mask = 0;
+    for (int r = 0; r < rows && eqPickScroll_ + r < n; ++r) {
+        const net::InvItem& it = *list[static_cast<usize>(eqPickScroll_ + r)];
+        const float ry = y + 3.0f + static_cast<float>(r) * rowH;
+        const bool hov = uin.hit(x + 3.0f, ry, w - 14.0f, rowH);
+        if (hov) ui::panel(sb, x + 3.0f, ry, w - 14.0f, rowH, ui::color::kWinSelect);
+        if (const ui::UiImage* ic = itemIcon(app, it.nameid)) ui::imageScaled(sb, *ic, x + 6.0f, ry + 2.0f, 24.0f, 24.0f);
+        const std::string full = (it.refine > 0 ? "+" + std::to_string(it.refine) + " " : "") + itemTitle(app, it.nameid, it.cards);
+        std::string label = full;
+        while (!label.empty() && font.width(label, 1.0f) > w - 52.0f) ui::popUtf8(label);
+        font.draw(sb, x + 36.0f, ry + 9.0f, 1.0f, itemNameColor(it.nameid, it.cards, true), label);
+        bool take = hov && uin.mousePressed;
+        if (hov && uin.rightDown) {
+            descItemId_ = it.nameid;
+            descRefine_ = it.refine;
+            for (int k = 0; k < 4; ++k) descCards_[k] = it.cards[k];
+            descBagIndex_ = it.index;
+            eqPick_ = 0;
+        }
+        if (ui::nav().enabled) {
+            ui::Nav& nv = ui::nav();
+            const ui::Nav::R fr{x + 3.0f, ry, w - 14.0f, rowH};
+            nv.widgets.push_back(fr);
+            if (nv.fx >= 0.0f && nv.contains(fr)) {
+                ui::border(sb, fr.x, fr.y, fr.w, fr.h, ui::rgba(255, 0, 255, 255));
+                take = take || nv.confirm;
+            }
+        }
+        if (take) wear = it.index, mask = static_cast<u16>(it.equipMask & eqPick_);
+    }
+    if (n > rows) {
+        const float th = std::max(16.0f, (h - 6.0f) * static_cast<float>(rows) / static_cast<float>(n));
+        const float ty = y + 3.0f + (h - 6.0f - th) * static_cast<float>(eqPickScroll_) / static_cast<float>(n - rows);
+        ui::panel(sb, x + w - 8.0f, ty, 4.0f, th, ui::color::kWinSelectStrong);
+    }
+    if (wear) conn_.send(net::buildWearEquip(wear, mask));
+    const bool beside = uin.mousePressed && !uin.mouseDoubleClick && !uin.hit(x, y, w, h);
+    if (wear || beside || (app.gamepadMode() && uin.pad.east)) eqPick_ = 0;
 }
 
 void GameScene::renderSkillsWindow(Application& app, const RenderFrame& rf) {
@@ -30942,6 +31107,7 @@ void GameScene::renderFriendsWindow(Application& app, const RenderFrame& rf) {
                           f.online ? ui::rgba(60, 200, 80, 255) : ui::rgba(210, 60, 60, 255));
                 font.draw(sb, cx + 18.0f, ry + 3.0f, 1.0f, ui::color::kWinText, f.name);
                 if (uin.mousePressed && uin.hit(cx, ry, fw - 12.0f, rowH)) friendSel_ = idx;
+                if (uin.mouseDoubleClick && uin.hit(cx, ry, fw - 12.0f, rowH)) startWhisper(f.name);
             }
             if (n == 0)
                 font.draw(sb, cx + 8.0f, cy + 6.0f, 1.0f, ui::color::kWinTextDim, "(no friends yet)");
@@ -30995,6 +31161,10 @@ void GameScene::renderFriendsWindow(Application& app, const RenderFrame& rf) {
                             conn_.send(net::buildUseSkill(skillTargetLevel_, skillTargetId_, m.accountId));
                             startSkillCooldown(skillTargetId_);
                             skillTargeting_ = false;
+                            partyCastAt_ = time_;
+                        } else if (uin.mouseDoubleClick && time_ - partyCastAt_ > 0.6 &&
+                                   m.accountId != app.session().accountId) {
+                            startWhisper(m.name);
                         }
                     }
                 }
@@ -33246,6 +33416,10 @@ void GameScene::drawPartyFrames(Application& app) {
                     conn_.send(net::buildUseSkill(skillTargetLevel_, skillTargetId_, f.aid));
                     startSkillCooldown(skillTargetId_);
                     skillTargeting_ = false;
+                    partyCastAt_ = time_;
+                } else if (in.mouseDoubleClick && time_ - partyCastAt_ > 0.6) {
+                    pfDrag_ = -1;
+                    startWhisper(m->name);
                 } else if (pfDrag_ < 0) {
                     pfDrag_ = static_cast<int>(i);
                     pfGrabX_ = static_cast<float>(in.mouseX) - x;

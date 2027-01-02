@@ -467,6 +467,7 @@ bool Platform::pump(InputState& state) {
     state.altEnter = false;
     state.keyLeft = state.keyRight = state.keyUp = state.keyDown = false;
     state.keyHome = state.keyEnd = state.keyInsert = false;
+    state.keyPageUp = state.keyPageDown = false;
     state.hotkeyRow = state.hotkeyCol = -1;
     state.keyInventory = state.keyEquip = state.keyStatus = state.keySkills = false;
     state.keyBasicInfo = state.keyCart = state.keyBinds = state.keyFriends = false;
@@ -550,6 +551,8 @@ bool Platform::pump(InputState& state) {
                     case SDLK_DOWN:      state.keyDown = true; state.downHeld = true; break;
                     case SDLK_HOME:      state.keyHome = true; break;
                     case SDLK_END:       state.keyEnd = true; break;
+                    case SDLK_PAGEUP:    state.keyPageUp = true; break;
+                    case SDLK_PAGEDOWN:  state.keyPageDown = true; break;
                     case SDLK_INSERT:    state.keyInsert = true; break;
                     default: break;  // window hotkeys handled by scancode below
                 }

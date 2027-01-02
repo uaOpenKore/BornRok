@@ -46,9 +46,11 @@ public:
     // Card-slot count for an item (data/itemslotcounttable.txt), or 0 if unslotted/unknown.
     int slots(u32 id) const;
 
-    // The id of the item with this display name (case-insensitive, a trailing " [N]" ignored), or 0. For the
+    // The id of the item with this display name (case-insensitive; a trailing " [N]" picks the one with N slots, if there is one), or 0. For the
     // "[Item]" links in chat (S. 2026-11-23).
     u32 idByName(const std::string& name) const;
+    // The name to put into a chat link: the server's (English) one, which every client finds whatever its language.
+    std::string linkName(u32 id) const;
 
     // VFS path of the item's small inventory-icon BMP
     // (data/texture/<유저인터페이스>/item/<resname>.bmp), or "" if the resname is

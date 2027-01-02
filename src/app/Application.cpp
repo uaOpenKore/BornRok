@@ -1441,6 +1441,7 @@ void Application::loadConfig() {
             else if (key == "cardextras") cardExtras_ = static_cast<u8>(std::clamp(static_cast<int>(v + 0.5f), 0, 3));
             else if (key == "partyframes") partyFrames_ = (v != 0.0f);
             else if (key == "equipcmp") equipCmp_ = (v != 0.0f);
+            else if (key == "expnumbers") expNumbers_ = (v != 0.0f);
             else if (key == "texcompress") texCompress_ = (v != 0.0f);
             else if (key == "maxram") maxRamPct_ = v <= 27.0f ? 20 : v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
             else if (key == "maxvram") maxVramPct_ = v <= 27.0f ? 20 : v <= 40.0f ? 35 : v <= 70.0f ? 65 : 95;
@@ -1790,6 +1791,7 @@ void Application::saveConfig() const {
         << "cardextras " << static_cast<int>(cardExtras_) << "\n"
         << "partyframes " << (partyFrames_ ? 1 : 0) << "\n"
         << "equipcmp " << (equipCmp_ ? 1 : 0) << "\n"
+        << "expnumbers " << (expNumbers_ ? 1 : 0) << "\n"
         << "texcompress " << (texCompress_ ? 1 : 0) << "\n"
         << "maxram " << maxRamPct_ << "\n"
         << "maxvram " << maxVramPct_ << "\n"

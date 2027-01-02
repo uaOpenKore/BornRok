@@ -1,6 +1,7 @@
 // Unit tests for ItemDb::parseTable — the pure parser behind the shop's item names
 // and icon resnames (idnum2itemdisplaynametable.txt / idnum2itemresnametable.txt).
 #include "microtest.hpp"
+#include "resource/EmbeddedReference.hpp"
 
 #include <string>
 #include <vector>
@@ -91,4 +92,22 @@ TEST_CASE(itemdb_embedded_server_item_icon) {
         CHECK_EQ(db.iconPath(22508), "data/texture/" + ui + "/item/" + mark + ".bmp");
     }
     sfs::remove_all(root);
+}
+
+// Every item the server has can be linked in chat and is found again by its link, whatever the client's language.
+TEST_CASE(itemdb_link_name_found_again) {
+    ItemDb db;
+    std::size_t n = 0, lost = 0;
+    const ref::Item* const t = ref::items(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::string nm = db.linkName(t[i].id);
+        const u32 back = db.idByName(nm);
+        auto low = [](std::string x) {
+            for (char& c : x) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+            return x;
+        };
+        if (back == 0 || low(db.linkName(back)) != low(nm) || db.slots(back) != db.slots(t[i].id)) ++lost;
+    }
+    CHECK(n > 1000);
+    CHECK_EQ(lost, 0u);
 }

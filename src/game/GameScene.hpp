@@ -449,6 +449,8 @@ private:
         bool receding = false;
         bool idleUp = false;  // its x2 started because the queue ran empty (S. 21.12): not stopped by distance
         bool idleTried = false;  // ... asked once (a half-size neighbour takes none)
+        mutable std::string kindFor;  // drawNeighbours: the current map `kind` is for
+        mutable int kind = 2;         // 0 a portal joins them, 1 only corners meet, 2 a side with no portal
     };
     double placeMsLift_ = 0.0, placeMsCopies_ = 0.0, placeMsModels_ = 0.0, placeMsPlace_ = 0.0, placeMsDock_ = 0.0, placeMsWater_ = 0.0, placeMsLog_ = 0.0;  // placeNeighbors' parts (log)
     int standbyUploadTick_ = 0;    // frames since the last standby upload (kStandbyUploadEvery)

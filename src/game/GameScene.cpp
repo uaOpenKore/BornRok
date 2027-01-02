@@ -12471,10 +12471,15 @@ void GameScene::drawNeighbours(Application& app, const Mat4& view, const Mat4& p
     const int n = static_cast<int>(order.size());
     if (n > 0) {
         const std::string srv = asciiLower(stripExt(app.session().mapName));
-        const std::vector<std::string> portal = warp_neighbors(srv);
-        auto kind = [&](const StandbyMap* sm) {  // 2 first to go
-            if (std::find(portal.begin(), portal.end(), sm->srv) != portal.end()) return 0;
-            return sheet_corner_only(srv, sm->srv) ? 1 : 2;
+        auto kind = [&](const StandbyMap* sm) {  // 2 first to go; the tables are searched once for each pair of maps
+            if (sm->kindFor != srv) {
+                const std::vector<std::string> portal = warp_neighbors(srv);
+                sm->kind = std::find(portal.begin(), portal.end(), sm->srv) != portal.end() ? 0
+                           : sheet_corner_only(srv, sm->srv)                                ? 1
+                                                                                            : 2;
+                sm->kindFor = srv;
+            }
+            return sm->kind;
         };
         std::vector<std::pair<int, float>> key(standby_.size());
         for (const StandbyMap* sm : order) key[static_cast<usize>(sm - standby_.data())] = {kind(sm), standbyGap(*sm)};

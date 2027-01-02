@@ -1,6 +1,7 @@
 #include "world/GroundMesh.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include "core/math/Math.hpp"
@@ -96,26 +97,47 @@ f32 rockRnd(i32 x, i32 y, i32 z) {
     return static_cast<f32>((h ^ (h >> 16)) & 0xffffu) / 65535.0f;
 }
 
-f32 rockNoise(f32 x, f32 y, f32 z) {  // smooth, 0..1
-    const f32 fx = std::floor(x), fy = std::floor(y), fz = std::floor(z);
-    const i32 ix = static_cast<i32>(fx), iy = static_cast<i32>(fy), iz = static_cast<i32>(fz);
-    const auto ease = [](f32 t) { return t * t * (3.0f - 2.0f * t); };
-    const f32 a = ease(x - fx), b = ease(y - fy), c = ease(z - fz);
-    const auto row = [&](i32 j, i32 k) { return rockRnd(ix, j, k) * (1.0f - a) + rockRnd(ix + 1, j, k) * a; };
-    const f32 lo = row(iy, iz) * (1.0f - b) + row(iy + 1, iz) * b;
-    const f32 hi = row(iy, iz + 1) * (1.0f - b) + row(iy + 1, iz + 1) * b;
-    return lo * (1.0f - c) + hi * c;
-}
+// Smooth noise, 0..1. It remembers the cube of its grid it was asked in last: the points of a cliff's cell and the slopes
+// taken round each lie in the same one nearly always.
+class RockNoise {
+public:
+    f32 operator()(f32 x, f32 y, f32 z) {
+        const i32 ix = below(x), iy = below(y), iz = below(z);
+        if (!known_ || ix != x_ || iy != y_ || iz != z_) {
+            known_ = true, x_ = ix, y_ = iy, z_ = iz;
+            for (i32 k = 0; k < 8; ++k) at_[k] = rockRnd(ix + (k & 1), iy + ((k >> 1) & 1), iz + (k >> 2));
+        }
+        const auto ease = [](f32 t) { return t * t * (3.0f - 2.0f * t); };
+        const f32 a = ease(x - static_cast<f32>(ix)), b = ease(y - static_cast<f32>(iy)), c = ease(z - static_cast<f32>(iz));
+        const auto row = [&](i32 k) { return at_[k] * (1.0f - a) + at_[k + 1] * a; };
+        const f32 lo = row(0) * (1.0f - b) + row(2) * b;
+        const f32 hi = row(4) * (1.0f - b) + row(6) * b;
+        return lo * (1.0f - c) + hi * c;
+    }
+
+private:
+    static i32 below(f32 v) {
+        const i32 whole = static_cast<i32>(v);
+        return static_cast<f32>(whole) > v ? whole - 1 : whole;
+    }
+    bool known_ = false;
+    i32 x_ = 0, y_ = 0, z_ = 0;
+    f32 at_[8] = {};
+};
 
 // How far the rock stands out at a point of the map, in cells: crags with sharp ridges, smaller ones on them, over broad
 // bulges. Mostly inward: a cliff that grew over the path would hide who stands at its foot.
-f32 rockPush(f32 x, f32 y, f32 z) {
+struct Rock {
+    RockNoise crags, small, bulges;
+    f32 push(f32 x, f32 y, f32 z);
+};
+f32 Rock::push(f32 x, f32 y, f32 z) {
     x *= 0.5f, y *= 0.5f, z *= 0.5f;
     const auto ridge = [](f32 v) { return 1.0f - std::fabs(v * 2.0f - 1.0f) * 2.0f; };
-    const f32 crag = ridge(rockNoise(x, y * 1.3f, z));
-    const f32 small = ridge(rockNoise(x * 2.3f + 9.0f, y * 2.7f, z * 2.3f));
-    const f32 bulge = rockNoise(x * 0.45f, y * 0.45f + 3.0f, z * 0.45f) * 2.0f - 1.0f;
-    return std::clamp(1.4f * (crag * 0.55f + small * 0.28f + bulge * 0.45f) - 0.35f, -1.6f, 0.3f);
+    const f32 crag = ridge(crags(x, y * 1.3f, z));
+    const f32 fine = ridge(small(x * 2.3f + 9.0f, y * 2.7f, z * 2.3f));
+    const f32 bulge = bulges(x * 0.45f, y * 0.45f + 3.0f, z * 0.45f) * 2.0f - 1.0f;
+    return std::clamp(1.4f * (crag * 0.55f + fine * 0.28f + bulge * 0.45f) - 0.35f, -1.6f, 0.3f);
 }
 
 constexpr u32 kRockCut = 3;  // a cliff's quad becomes 3 x 3
@@ -198,6 +220,7 @@ Patches roughenCliffs(const std::vector<Quad>& quads, u32 W, u32 H, const std::v
         const usize a = std::min(indexOf(p), indexOf(r)), b = std::max(indexOf(p), indexOf(r));
         return {a, b == a + 1 ? u8{1} : b == a + W + 1 ? u8{2} : u8{0}};
     };
+    Rock rock;
     constexpr usize kEdges[4][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}};  // around the quad, wound as its triangles
     for (usize qi = 0; qi < quads.size(); ++qi) {
         const Quad& q = quads[qi];
@@ -229,9 +252,9 @@ Patches roughenCliffs(const std::vector<Quad>& quads, u32 W, u32 H, const std::v
                 unit(o);
                 if (weight > 0.0f) {
                     constexpr f32 e = 0.12f;
-                    const f32 h = rockPush(o.x, o.y, o.z);
-                    const f32 gx = (rockPush(o.x + e, o.y, o.z) - h) / e, gy = (rockPush(o.x, o.y + e, o.z) - h) / e,
-                              gz = (rockPush(o.x, o.y, o.z + e) - h) / e;
+                    const f32 h = rock.push(o.x, o.y, o.z);
+                    const f32 gx = (rock.push(o.x + e, o.y, o.z) - h) / e, gy = (rock.push(o.x, o.y + e, o.z) - h) / e,
+                              gz = (rock.push(o.x, o.y, o.z + e) - h) / e;
                     const f32 along = gx * o.nx + gy * o.ny + gz * o.nz;
                     const Vec3 n{o.nx, o.ny, o.nz};
                     o.x += n.x * h * weight, o.y += n.y * h * weight, o.z += n.z * h * weight;
@@ -626,6 +649,8 @@ std::vector<u8> GroundMesh::buildLightmap(const Gnd& gnd, int& outW, int& outH) 
         if (avg > 40.0f) colorScale = 20.0f / avg;
     }
 
+    std::array<u8, 256> dimmed{};  // a colour channel under colorScale
+    for (usize i = 0; i < dimmed.size(); ++i) dimmed[i] = static_cast<u8>(static_cast<float>(i) * colorScale);
     for (int y = 0; y < H; ++y) {
         for (int x = 0; x < W; ++x) {
             const GndCube& c = cubes[static_cast<usize>(y) * W + x];
@@ -634,8 +659,8 @@ std::vector<u8> GroundMesh::buildLightmap(const Gnd& gnd, int& outW, int& outH) 
                 lid = surfs[c.tileUp].lightmapId;
             const bool ok =
                 lid >= 0 && static_cast<usize>(lid) * tileStride + tileStride <= lm.size();
-            const usize tb = ok ? static_cast<usize>(lid) * tileStride : 0;
-            const usize cb = tb + static_cast<usize>(lmW) * lmH;  // RGB block start
+            const u8* const bright = ok ? lm.data() + static_cast<usize>(lid) * tileStride : nullptr;
+            const u8* rgb = ok ? bright + static_cast<usize>(lmW) * lmH : nullptr;  // the RGB block
             // RO bakes scattered "unlit" texels to brightness 0 (the lightmap A is binary:
             // 0 or >=80, nothing between), and they render as hard black dots at tile
             // corners. Fill each 0 with the cell's average LIT brightness so it blends in;
@@ -644,28 +669,25 @@ std::vector<u8> GroundMesh::buildLightmap(const Gnd& gnd, int& outW, int& outH) 
             if (ok) {
                 u32 sum = 0, cnt = 0;
                 for (int k = 0; k < lmW * lmH; ++k) {
-                    const u8 a = lm[tb + static_cast<usize>(k)];
-                    if (a) { sum += a; ++cnt; }
+                    sum += bright[k];
+                    cnt += bright[k] != 0;
                 }
                 if (cnt) fillA = static_cast<u8>(sum / cnt);
             }
+            const u8* a = bright;
             for (int sy = 0; sy < lmH; ++sy) {
-                for (int sx = 0; sx < lmW; ++sx) {
-                    const usize dst =
-                        (static_cast<usize>(y * lmH + sy) * outW + (x * lmW + sx)) * 4;
-                    const usize t = static_cast<usize>(sy) * lmW + sx;
-                    if (ok) {
-                        img[dst + 0] = static_cast<u8>(lm[cb + t * 3 + 0] * colorScale);
-                        img[dst + 1] = static_cast<u8>(lm[cb + t * 3 + 1] * colorScale);
-                        img[dst + 2] = static_cast<u8>(lm[cb + t * 3 + 2] * colorScale);
-                        const u8 a = lm[tb + t];
-                        img[dst + 3] = a ? a : fillA;  // fill the 0 "unlit" dots with the cell avg
-                    } else {
-                        img[dst + 0] = 0;  // neutral: no coloured light
-                        img[dst + 1] = 0;
-                        img[dst + 2] = 0;
-                        img[dst + 3] = 255;  // full brightness (no shadow)
+                u8* q = img.data() + (static_cast<usize>(y * lmH + sy) * outW + static_cast<usize>(x) * lmW) * 4;
+                for (int sx = 0; sx < lmW; ++sx, q += 4) {
+                    if (!ok) {  // neutral: no coloured light, full brightness (no shadow)
+                        q[3] = 255;
+                        continue;
                     }
+                    q[0] = dimmed[rgb[0]];
+                    q[1] = dimmed[rgb[1]];
+                    q[2] = dimmed[rgb[2]];
+                    q[3] = *a ? *a : fillA;  // fill the 0 "unlit" dots with the cell avg
+                    rgb += 3;
+                    ++a;
                 }
             }
         }
@@ -682,43 +704,11 @@ std::vector<u8> GroundMesh::buildLightmap(const Gnd& gnd, int& outW, int& outH) 
     // kBlurMix 0 = crisp/jagged, 1 = fully soft. GRF Editor's shadows are smooth, so ~0.5.
     constexpr int kBlurR = 2;         // wider kernel = the actual edge smoothing (upsampling was a no-op)
     constexpr float kBlurMix = 0.3f;  // S.: "сильно размывает, уменьши в 2 раза" — halved 0.6 -> 0.3
-    {
-        const std::vector<u8> sharp = img;  // keep the crisp version to blend the blur back into
-        const int N = 2 * kBlurR + 1;
-        std::vector<u8> tmp(img.size());
-        for (int y = 0; y < outH; ++y)  // horizontal pass: img -> tmp (sliding window)
-            for (int c = 0; c < 4; ++c) {
-                int sum = 0;
-                for (int k = -kBlurR; k <= kBlurR; ++k)
-                    sum += img[(static_cast<usize>(y) * outW + std::clamp(k, 0, outW - 1)) * 4 + c];
-                for (int x = 0; x < outW; ++x) {
-                    tmp[(static_cast<usize>(y) * outW + x) * 4 + c] = static_cast<u8>(sum / N);
-                    sum += img[(static_cast<usize>(y) * outW + std::clamp(x + kBlurR + 1, 0, outW - 1)) * 4 + c] -
-                           img[(static_cast<usize>(y) * outW + std::clamp(x - kBlurR, 0, outW - 1)) * 4 + c];
-                }
-            }
-        for (int x = 0; x < outW; ++x)  // vertical pass: tmp -> img (sliding window)
-            for (int c = 0; c < 4; ++c) {
-                int sum = 0;
-                for (int k = -kBlurR; k <= kBlurR; ++k)
-                    sum += tmp[(static_cast<usize>(std::clamp(k, 0, outH - 1)) * outW + x) * 4 + c];
-                for (int y = 0; y < outH; ++y) {
-                    img[(static_cast<usize>(y) * outW + x) * 4 + c] = static_cast<u8>(sum / N);
-                    sum += tmp[(static_cast<usize>(std::clamp(y + kBlurR + 1, 0, outH - 1)) * outW + x) * 4 + c] -
-                           tmp[(static_cast<usize>(std::clamp(y - kBlurR, 0, outH - 1)) * outW + x) * 4 + c];
-                }
-            }
-        // Blend the blur back per channel: keep the SHADOW (alpha) crisp (light kBlurMix), but blur the
-        // COLOURED LIGHT (rgb, torches/lamps) heavily — RO bakes it as a sparse dither, and the gaps
-        // between the dithered orange texels are what show as "чёрные точки в канализации" (S.); a soft
-        // glow has no gaps. Colour is meant to be a smooth glow anyway, so heavy blur only helps.
-        constexpr float kBlurMixColor = 0.9f;
-        for (usize i = 0; i < img.size(); ++i) {
-            const float mix = ((i & 3u) == 3u) ? kBlurMix : kBlurMixColor;  // alpha vs rgb
-            img[i] = static_cast<u8>(std::lround(sharp[i] * (1.0f - mix) + img[i] * mix));
-        }
-    }
-
+    // Blend the blur back per channel: keep the SHADOW (alpha) crisp (light kBlurMix), but blur the
+    // COLOURED LIGHT (rgb, torches/lamps) heavily — RO bakes it as a sparse dither, and the gaps
+    // between the dithered orange texels are what show as "чёрные точки в канализации" (S.); a soft
+    // glow has no gaps. Colour is meant to be a smooth glow anyway, so heavy blur only helps.
+    constexpr float kBlurMixColor = 0.9f;
     // Deepen the baked shadows so they read DARK and crisp like GRF Editor's map preview instead of
     // the pale wash (S.: "тени сильнее, чётче, как в GRF Editor"). This is the real lever — the shader
     // faithfully renders whatever the lightmap holds, and the blur+fill above smooth RO's dither but
@@ -731,11 +721,59 @@ std::vector<u8> GroundMesh::buildLightmap(const Gnd& gnd, int& outW, int& outH) 
     // ~0.26+), so towns keep their accepted darkness; it only lifts the near-0 dither/baked-a=0 texels
     // off black so they read as dark grey, not speckle.
     constexpr float kMinShadow = 0.12f;
-    const u8 minA = static_cast<u8>(kMinShadow * 255.0f + 0.5f);
-    for (usize i = 3; i < img.size(); i += 4) {
-        const float a = static_cast<float>(img[i]) / 255.0f;
-        const u8 g = static_cast<u8>(std::pow(a, kShadowGamma) * 255.0f + 0.5f);
-        img[i] = g < minA ? minA : g;
+    // What a texel becomes from its sharp value (the row) and the blurred one (the column): the same few sums for the
+    // 2.5 million texels of a map, looked up instead.
+    struct Mix {
+        std::vector<u8> color = std::vector<u8>(256 * 256), shadow = std::vector<u8>(256 * 256);
+        Mix() {
+            const auto minA = static_cast<u8>(kMinShadow * 255.0f + 0.5f);
+            for (usize s = 0; s < 256; ++s)
+                for (usize b = 0; b < 256; ++b) {
+                    const auto mixed = [&](float mix) {
+                        return static_cast<u8>(std::lround(static_cast<float>(s) * (1.0f - mix) + static_cast<float>(b) * mix));
+                    };
+                    color[s * 256 + b] = mixed(kBlurMixColor);
+                    const float a = static_cast<float>(mixed(kBlurMix)) / 255.0f;
+                    shadow[s * 256 + b] = std::max(minA, static_cast<u8>(std::pow(a, kShadowGamma) * 255.0f + 0.5f));
+                }
+        }
+    };
+    static const Mix mix;
+    {
+        constexpr int N = 2 * kBlurR + 1;
+        const usize row = static_cast<usize>(outW) * 4;
+        std::vector<u8> tmp(img.size());
+        for (int y = 0; y < outH; ++y) {  // along the rows: img -> tmp (sliding window)
+            const u8* const in = img.data() + static_cast<usize>(y) * row;
+            u8* const out = tmp.data() + static_cast<usize>(y) * row;
+            const auto at = [&](int x) { return in + static_cast<usize>(std::clamp(x, 0, outW - 1)) * 4; };
+            int sum[4] = {0, 0, 0, 0};
+            for (int k = -kBlurR; k <= kBlurR; ++k)
+                for (int c = 0; c < 4; ++c) sum[c] += at(k)[c];
+            for (int x = 0; x < outW; ++x) {
+                const u8 *const more = at(x + kBlurR + 1), *const less = at(x - kBlurR);
+                for (int c = 0; c < 4; ++c) {
+                    out[static_cast<usize>(x) * 4 + static_cast<usize>(c)] = static_cast<u8>(sum[c] / N);
+                    sum[c] += more[c] - less[c];
+                }
+            }
+        }
+        // down the columns, a whole row at a time (a column of 1600 rows of 6 KB missed the cache at every step)
+        const auto at = [&](int y) { return tmp.data() + static_cast<usize>(std::clamp(y, 0, outH - 1)) * row; };
+        std::vector<i32> sums(row, 0);
+        for (int k = -kBlurR; k <= kBlurR; ++k) {
+            const u8* const in = at(k);
+            for (usize i = 0; i < row; ++i) sums[i] += in[i];
+        }
+        for (int y = 0; y < outH; ++y) {
+            u8* const out = img.data() + static_cast<usize>(y) * row;
+            const u8 *const more = at(y + kBlurR + 1), *const less = at(y - kBlurR);
+            for (usize i = 0; i < row; i += 4) {
+                for (usize c = 0; c < 3; ++c) out[i + c] = mix.color[static_cast<usize>(out[i + c]) * 256 + static_cast<usize>(sums[i + c] / N)];
+                out[i + 3] = mix.shadow[static_cast<usize>(out[i + 3]) * 256 + static_cast<usize>(sums[i + 3] / N)];
+            }
+            for (usize i = 0; i < row; ++i) sums[i] += more[i] - less[i];
+        }
     }
 
     return img;

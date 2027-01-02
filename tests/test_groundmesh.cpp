@@ -297,3 +297,75 @@ TEST_CASE(watershore_depth_slope_and_walls) {
     CHECK(!t[1].wallLeft);
     CHECK_NEAR(t[0].slope[1], 0.0, 1e-5);
 }
+
+TEST_CASE(groundmesh_lightmap_as_by_the_book) {
+    // three cells of light made up, against the same steps done texel by texel
+    std::vector<u8> b = {'G', 'R', 'G', 'N', 1, 7};
+    pu32(b, 3), pu32(b, 1), pf32(b, 10.0f), pu32(b, 1), pu32(b, 40), pname(b, "t.bmp", 40);
+    pi32(b, 2), pi32(b, 8), pi32(b, 8), pi32(b, 1);
+    std::vector<u8> light;
+    u32 seed = 7;
+    for (int i = 0; i < 2 * 8 * 8 * 4; ++i) {
+        seed = seed * 1103515245u + 12345u;
+        const u8 v = static_cast<u8>(seed >> 16);
+        const bool shadow = i % 256 < 64;
+        light.push_back(shadow ? (v < 60 ? 0 : v) : static_cast<u8>(v / 2));  // bright enough to be dimmed
+    }
+    b.insert(b.end(), light.begin(), light.end());
+    pu32(b, 2);
+    for (int s = 0; s < 2; ++s) {
+        for (int k = 0; k < 8; ++k) pf32(b, static_cast<f32>(k & 1));
+        pi16(b, 0), pi16(b, static_cast<i16>(s)), pu32(b, 0xffffffffu);
+    }
+    for (const i32 top : {0, 1, -1}) {
+        for (int k = 0; k < 4; ++k) pf32(b, 0.0f);
+        pi32(b, top), pi32(b, -1), pi32(b, -1);
+    }
+    const auto gnd = Gnd::parse(b);
+    CHECK(gnd.has_value());
+    if (!gnd) return;
+    int w = 0, h = 0;
+    const std::vector<u8> got = GroundMesh::buildLightmap(*gnd, w, h);
+    CHECK(w == 24);
+    CHECK(h == 8);
+    u64 sum = 0;
+    for (int t = 0; t < 2; ++t)
+        for (int i = 64; i < 256; ++i) sum += light[static_cast<usize>(t * 256 + i)];
+    const float avg = static_cast<float>(sum) / (2.0f * 64.0f * 3.0f), dim = avg > 40.0f ? 20.0f / avg : 1.0f;
+    CHECK(dim < 1.0f);
+    std::vector<int> sharp(24 * 8 * 4, 0);
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 24; ++x) {
+            int* q = &sharp[static_cast<usize>((y * 24 + x) * 4)];
+            q[3] = 255;
+            if (x >= 16) continue;
+            const u8* tile = &light[static_cast<usize>(x / 8) * 256];
+            int lit = 0, n = 0;
+            for (int k = 0; k < 64; ++k) lit += tile[k], n += tile[k] != 0;
+            const int k = y * 8 + x % 8;
+            q[3] = tile[k] ? tile[k] : lit / n;
+            for (int c = 0; c < 3; ++c) q[c] = static_cast<int>(static_cast<float>(tile[64 + k * 3 + c]) * dim);
+        }
+    const auto blur = [](const std::vector<int>& in, int dx, int dy) {
+        std::vector<int> out(in.size());
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 24; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    int s = 0;
+                    for (int k = -2; k <= 2; ++k)
+                        s += in[static_cast<usize>((std::clamp(y + k * dy, 0, 7) * 24 + std::clamp(x + k * dx, 0, 23)) * 4 + c)];
+                    out[static_cast<usize>((y * 24 + x) * 4 + c)] = s / 5;
+                }
+        return out;
+    };
+    const std::vector<int> soft = blur(blur(sharp, 1, 0), 0, 1);
+    int wrong = 0;
+    for (usize i = 0; i < got.size(); ++i) {
+        const bool shade = i % 4 == 3;
+        const float mix = shade ? 0.3f : 0.9f;
+        int v = static_cast<int>(std::lround(static_cast<float>(sharp[i]) * (1.0f - mix) + static_cast<float>(soft[i]) * mix));
+        if (shade) v = std::max(31, static_cast<int>(std::pow(static_cast<float>(v) / 255.0f, 1.9f) * 255.0f + 0.5f));
+        wrong += v != got[i];
+    }
+    CHECK(wrong == 0);
+}

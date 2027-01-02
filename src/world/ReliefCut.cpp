@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <tuple>
 #include <unordered_map>
 
 #include "core/math/Math.hpp"
@@ -20,13 +19,32 @@ struct Tri {
     f32 depth;   // how deep it may go
 };
 
-// How far from the middle of `t`, going in, the model's other side is (or `far`).
-f32 thickness(const std::vector<ClothVertex>& verts, const std::vector<Tri>& tris, usize t, f32 far) {
+struct Box {
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    void add(const Vec3& p) {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    void grow(f32 by) { lo = lo - Vec3{by, by, by}, hi = hi + Vec3{by, by, by}; }
+    bool meets(const Box& o) const {
+        return lo.x <= o.hi.x && o.lo.x <= hi.x && lo.y <= o.hi.y && o.lo.y <= hi.y && lo.z <= o.hi.z && o.lo.z <= hi.z;
+    }
+    bool has(const Vec3& p) const {
+        return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z;
+    }
+};
+
+// How far from the middle of `t`, going in, the model's other side is (or `most`). `boxes`: each triangle's, a little wider.
+f32 thickness(const std::vector<ClothVertex>& verts, const std::vector<Tri>& tris, const std::vector<Box>& boxes, usize t,
+              f32 most) {
     const Tri& me = tris[t];
     const Vec3 o = (posOf(verts[me.a]) + posOf(verts[me.b]) + posOf(verts[me.c])) * (1.0f / 3.0f);
     const Vec3 d = me.n * -1.0f;
-    f32 best = far;
+    f32 best = most;
+    Box way;
+    way.add(o), way.add(o + d * most);
     for (usize i = 0; i < tris.size(); ++i) {
+        if (!way.meets(boxes[i])) continue;
         const Tri& q = tris[i];
         const f32 nd = dot3(q.n, d);
         if (i == t || std::fabs(nd) < 0.5f) continue;
@@ -64,16 +82,48 @@ Key keyOf(const Vec3& p) {
     return {q(p.x), q(p.y), q(p.z)};
 }
 
-struct EdgeKey {
-    Key a, b;
-    EdgeKey(const Key& p, const Key& q) : a(p), b(q) {
-        if (std::tie(b.x, b.y, b.z) < std::tie(a.x, a.y, a.z)) std::swap(a, b);
+// A key's number, in the order the keys came: open addressing in one block (a node of the heap for each of the 100 000
+// points of a house was half the time of the cut).
+template <class K, class Hash>
+class Numbers {
+public:
+    explicit Numbers(usize expected) { grow(expected * 2); }
+    std::pair<u32, bool> add(const K& key) {  // its number, and whether it is new
+        if ((keys_.size() + 1) * 2 > slots_.size()) grow(slots_.size() * 2);
+        for (usize i = at(key);; i = (i + 1) & (slots_.size() - 1)) {
+            if (slots_[i] == kNone) {
+                slots_[i] = static_cast<u32>(keys_.size());
+                keys_.push_back(key);
+                return {slots_[i], true};
+            }
+            if (keys_[slots_[i]] == key) return {slots_[i], false};
+        }
     }
-    bool operator==(const EdgeKey&) const = default;
+    const std::vector<K>& keys() const { return keys_; }
+
+private:
+    static constexpr u32 kNone = 0xffffffffu;
+    usize at(const K& key) const {
+        const u64 h = static_cast<u64>(Hash{}(key)) * 0x9E3779B97F4A7C15ull;
+        return static_cast<usize>(h >> 32) & (slots_.size() - 1);
+    }
+    void grow(usize want) {
+        usize n = 64;
+        while (n < want) n *= 2;
+        slots_.assign(n, kNone);
+        for (usize k = 0; k < keys_.size(); ++k) {
+            usize i = at(keys_[k]);
+            while (slots_[i] != kNone) i = (i + 1) & (n - 1);
+            slots_[i] = static_cast<u32>(k);
+        }
+    }
+    std::vector<u32> slots_;
+    std::vector<K> keys_;
 };
-struct EdgeHash {
-    usize operator()(const EdgeKey& k) const { return KeyHash{}(k.a) * 31u + KeyHash{}(k.b); }
+struct PairHash {
+    usize operator()(u64 k) const { return static_cast<usize>(k ^ (k >> 32)); }
 };
+u64 pairKey(u32 a, u32 b) { return (static_cast<u64>(std::min(a, b)) << 32) | std::max(a, b); }
 
 // What moves the points at one place: each plane meeting there and how deep its texture is.
 struct Place {
@@ -134,12 +184,12 @@ std::vector<std::pair<Vec3, Vec3>> looseJoints(const std::vector<ClothVertex>& v
 }  // namespace
 
 bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
-               const ReliefCut& cut, const std::function<f32(usize, f32, f32)>& height) {
+               const ReliefCut& cut, const HeightReader& height) {
     std::vector<char> cuts(batches.size(), 0);
     std::vector<Tri> tris;
     f32 area = 0.0f;
     for (usize b = 0; b < batches.size(); ++b) {
-        cuts[b] = height(b, 0.5f, 0.5f) >= 0.0f;
+        cuts[b] = height.has(b);
         for (u32 i = batches[b].first; i + 2 < batches[b].first + batches[b].second; i += 3) {
             Tri t{idx[i], idx[i + 1], idx[i + 2], static_cast<u32>(b), {}, cuts[b] ? cut.depth : 0.0f};
             const Vec3 n = cross(posOf(verts[t.b]) - posOf(verts[t.a]), posOf(verts[t.c]) - posOf(verts[t.a]));
@@ -158,8 +208,13 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
     // thin things (a sign, a shutter) keep most of their body
     {
         std::vector<f32> d(tris.size());
+        std::vector<Box> boxes(tris.size());
+        for (usize t = 0; t < tris.size(); ++t) {
+            for (const u32 i : {tris[t].a, tris[t].b, tris[t].c}) boxes[t].add(posOf(verts[i]));
+            boxes[t].grow(0.05f);
+        }
         for (usize t = 0; t < tris.size(); ++t)
-            d[t] = tris[t].depth > 0.0f ? std::min(tris[t].depth, 0.3f * thickness(verts, tris, t, cut.depth * 4.0f)) : 0.0f;
+            d[t] = tris[t].depth > 0.0f ? std::min(tris[t].depth, 0.3f * thickness(verts, tris, boxes, t, cut.depth * 4.0f)) : 0.0f;
         for (usize t = 0; t < tris.size(); ++t) tris[t].depth = d[t];
     }
     const std::vector<std::pair<Vec3, Vec3>> joints = looseJoints(verts, tris);
@@ -169,10 +224,11 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
     if (edge > cut.edge * 2.0f) return false;  // too coarse to show a tile
 
     // Every edge longer than `edge` is halved, on both its sides, until none is left.
-    std::unordered_map<u64, u32> middles;
+    Numbers<u64, PairHash> middles(tris.size() * 8);  // the n-th edge halved has its middle at verts[first + n]
+    const u32 first = static_cast<u32>(verts.size());
     const auto middle = [&](u32 a, u32 b) {
-        const u64 key = (static_cast<u64>(std::min(a, b)) << 32) | std::max(a, b);
-        if (const auto it = middles.find(key); it != middles.end()) return it->second;
+        const auto [number, fresh] = middles.add(pairKey(a, b));
+        if (!fresh) return first + number;
         const ClothVertex p = verts[a], q = verts[b];
         ClothVertex m = p;
         const auto mid = [](f32 x, f32 y) { return 0.5f * (x + y); };
@@ -181,17 +237,15 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
         m.nx = mid(p.nx, q.nx), m.ny = mid(p.ny, q.ny), m.nz = mid(p.nz, q.nz);
         m.tx = mid(p.tx, q.tx), m.ty = mid(p.ty, q.ty), m.tz = mid(p.tz, q.tz);
         verts.push_back(m);
-        const u32 at = static_cast<u32>(verts.size() - 1);
-        middles.emplace(key, at);
-        return at;
+        return first + number;
     };
     const auto longer = [&](u32 a, u32 b) {
         const Vec3 d = posOf(verts[a]) - posOf(verts[b]);
         return dot3(d, d) > edge * edge * 1.0001f;
     };
     std::vector<Tri> done, work;
-    for (const Tri& first : tris) {
-        work.assign(1, first);
+    for (const Tri& whole : tris) {
+        work.assign(1, whole);
         while (!work.empty()) {
             const Tri t = work.back();
             work.pop_back();
@@ -222,49 +276,70 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
         }
     }
 
-    std::unordered_map<Key, Place, KeyHash> places;
-    places.reserve(done.size());
+    // Each vertex's place: the points at one spot move as one.
+    constexpr u32 kNowhere = 0xffffffffu;  // no triangle uses it
+    std::vector<u32> placeOf(verts.size(), kNowhere);
+    Numbers<Key, KeyHash> spots(verts.size());
+    for (const Tri& t : done)
+        for (const u32 i : {t.a, t.b, t.c})
+            if (placeOf[i] == kNowhere) placeOf[i] = spots.add(keyOf(posOf(verts[i]))).first;
+    std::vector<Place> places(spots.keys().size());
     // A roof's free edge (the eaves, the gable): no other triangle goes on there (S. 26.12 «я про крыши тоже имел ввиду»)
     struct Edge {
         u32 tri;
         u8 side;
         u32 count;
     };
-    std::unordered_map<EdgeKey, Edge, EdgeHash> edges;
+    std::vector<Edge> edges;
     if (cut.rim > 0.0f) {
+        Numbers<u64, PairHash> known(done.size() * 2);
         edges.reserve(done.size() * 2);
         for (usize i = 0; i < done.size(); ++i) {
-            const u32 c[3] = {done[i].a, done[i].b, done[i].c};
+            const u32 c[3] = {placeOf[done[i].a], placeOf[done[i].b], placeOf[done[i].c]};
             for (u8 k = 0; k < 3; ++k) {
-                const auto [it, fresh] = edges.try_emplace(EdgeKey(keyOf(posOf(verts[c[k]])), keyOf(posOf(verts[c[(k + 1) % 3]]))),
-                                                           Edge{static_cast<u32>(i), k, 0});
-                ++it->second.count;
+                const auto [number, fresh] = known.add(pairKey(c[k], c[(k + 1) % 3]));
+                if (fresh) edges.push_back({static_cast<u32>(i), k, 0});
+                ++edges[number].count;
             }
         }
     }
+    constexpr int kSteps = 4;
+    constexpr usize kSamples = (kSteps + 1) * (kSteps + 2) / 2;
+    struct Spread {  // the corners' shares at points spread over a triangle
+        f32 w[kSamples][3];
+        Spread() {
+            usize s = 0;
+            for (int j = 0; j <= kSteps; ++j)
+                for (int k = 0; j + k <= kSteps; ++k, ++s) {
+                    w[s][0] = static_cast<f32>(j) / kSteps;
+                    w[s][1] = static_cast<f32>(k) / kSteps;
+                    w[s][2] = static_cast<f32>(kSteps - j - k) / kSteps;
+                }
+        }
+    };
+    const Spread kAt;
     for (const Tri& t : done) {
         // What a point gets is the mean round it, weighed by the distance: what is finer than the mesh (a window's bars)
         // would come out as teeth.
         const u32 corner[3] = {t.a, t.b, t.c};
         f32 deep[3] = {0, 0, 0};
         if (t.depth > 0.0f) {
-            constexpr int kSteps = 4;
+            f32 us[kSamples], vs[kSamples], hs[kSamples];
+            for (usize s = 0; s < kSamples; ++s) {
+                us[s] = vs[s] = 0.0f;
+                for (usize c = 0; c < 3; ++c) us[s] += kAt.w[s][c] * verts[corner[c]].u, vs[s] += kAt.w[s][c] * verts[corner[c]].v;
+            }
+            height.read(t.batch, us, vs, hs, kSamples);
             f32 weight = 0.0f;
-            for (int j = 0; j <= kSteps; ++j)
-                for (int k = 0; j + k <= kSteps; ++k) {
-                    const f32 w[3] = {static_cast<f32>(j) / kSteps, static_cast<f32>(k) / kSteps,
-                                      static_cast<f32>(kSteps - j - k) / kSteps};
-                    f32 u = 0.0f, v = 0.0f;
-                    for (int c = 0; c < 3; ++c) u += w[c] * verts[corner[c]].u, v += w[c] * verts[corner[c]].v;
-                    const f32 d = 1.0f - std::clamp(height(t.batch, u, v), 0.0f, 1.0f);
-                    for (int c = 0; c < 3; ++c) deep[c] += w[c] * d;
-                    weight += w[0];
-                }
+            for (usize s = 0; s < kSamples; ++s) {
+                const f32 d = 1.0f - std::clamp(hs[s], 0.0f, 1.0f);
+                for (usize c = 0; c < 3; ++c) deep[c] += kAt.w[s][c] * d;
+                weight += kAt.w[s][0];
+            }
             for (f32& d : deep) d /= weight;
         }
         for (int c = 0; c < 3; ++c) {
-            const ClothVertex& v = verts[corner[c]];
-            Place& p = places[keyOf(posOf(v))];
+            Place& p = places[placeOf[corner[c]]];
             Place::Side* side = nullptr;
             for (Place::Side& s : p.sides) {
                 if (s.rim) continue;
@@ -281,7 +356,7 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
             ++side->count;
         }
     }
-    for (const auto& [key, e] : edges) {
+    for (const Edge& e : edges) {
         const Tri& t = done[e.tri];
         if (e.count != 1 || t.depth <= 0.0f || t.n.y * cut.down > -0.3f) continue;
         const u32 c[3] = {t.a, t.b, t.c};
@@ -290,7 +365,7 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
         const f32 len = std::sqrt(dot3(n, n));
         if (len < 1e-6f) continue;
         n = n * ((dot3(in - a, n) > 0.0f ? -1.0f : 1.0f) / len);
-        for (const Key& at : {key.a, key.b}) {
+        for (const u32 at : {placeOf[c[e.side]], placeOf[c[(e.side + 1) % 3]]}) {
             Place& p = places[at];
             Place::Side* side = nullptr;
             f32 deep = 0.0f, limit = t.depth;  // as deep as the roof is there
@@ -301,20 +376,24 @@ bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vect
             if (!side) p.sides.push_back({n, deep, limit, 1, true});
         }
     }
-    if (!joints.empty())
-        for (const Tri& t : done)
-            for (const u32 i : {t.a, t.b, t.c}) {
-                const Vec3 v = posOf(verts[i]);
-                Place& p = places[keyOf(v)];
-                for (usize j = 0; j < joints.size() && !p.still; ++j) p.still = onSegment(v, joints[j].first, joints[j].second, 0.05f);
-            }
+    if (!joints.empty()) {
+        std::vector<Box> round(joints.size());
+        for (usize j = 0; j < joints.size(); ++j) round[j].add(joints[j].first), round[j].add(joints[j].second), round[j].grow(0.06f);
+        for (usize i = 0; i < verts.size(); ++i) {
+            if (placeOf[i] == kNowhere) continue;
+            Place& p = places[placeOf[i]];
+            const Vec3 v = posOf(verts[i]);
+            for (usize j = 0; j < joints.size() && !p.still; ++j)
+                p.still = round[j].has(v) && onSegment(v, joints[j].first, joints[j].second, 0.05f);
+        }
+    }
     std::vector<char> moved(verts.size(), 0);
     for (const Tri& t : done)
         for (const u32 i : {t.a, t.b, t.c}) {
             if (moved[i]) continue;
             moved[i] = 1;
             verts[i].abgr = 0x00808080u;
-            const Place& p = places[keyOf(posOf(verts[i]))];
+            const Place& p = places[placeOf[i]];
             if (p.still) continue;
             // An edge (a house's corner, a ridge): 70 % of its relief goes in, 30 % stands out (S. 26.12), so its outline is
             // rough and no thinner than the house was.

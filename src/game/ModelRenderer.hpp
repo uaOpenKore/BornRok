@@ -36,6 +36,7 @@ struct ModelTexPrep;  // the CPU half of a model load (textures read + decoded),
 class ModelRenderer {
 public:
     bool load(Application& app, const MapData& map, std::shared_ptr<ModelTexPrep> prep = nullptr);
+    struct Built;  // a model put together, all but what the graphics card holds (buildModel)
     // Read + decode + key + mip every texture the map's models name (pure CPU and VFS reads, safe off the main
     // thread: the seamless-warp prefetch runs it in the background). load() takes the result instead of doing it.
     // half: at half size per side (low video memory, MapPrep::half); only: just these names (the upgrade)
@@ -202,6 +203,10 @@ private:
         std::vector<AnimStep> steps;  // never empty
         i32 animLength = 0;           // model animation length in frames (loop period)
     };
+    struct RawBatch;
+    struct PendingAnim;
+    static Built buildModel(const Rsm& rsm, const std::string& file);
+    static std::vector<std::string> modelFiles(const MapData& map);  // each model's file, parallel to map.rsmCache
     struct Model {
         bgfx::VertexBufferHandle vbh = BGFX_INVALID_HANDLE;
         bgfx::IndexBufferHandle ibh = BGFX_INVALID_HANDLE;

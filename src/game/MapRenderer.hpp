@@ -254,6 +254,7 @@ private:
     struct GroundRef;
     GroundRef* groundRef_ = nullptr;
     void dropGroundRef();
+    void uploadGround();
     static void groundRefRelease(void*, void* user);
     bgfx::IndexBufferHandle ibh_ = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle program_ = BGFX_INVALID_HANDLE;

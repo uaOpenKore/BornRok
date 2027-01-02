@@ -1,5 +1,4 @@
 #pragma once
-#include <functional>
 #include <utility>
 #include <vector>
 
@@ -27,10 +26,17 @@ struct ReliefCut {
     f32 down = 1.0f;        // +1 when y grows downwards (RSM), -1 upwards (RSM2)
 };
 
-// `height(batch, u, v)`: 0 (deepest) .. 1 (the surface), < 0 = this batch stays as it is (cut-out, glass, no relief).
+// Where the cut reads how deep a batch's texture is.
+struct HeightReader {
+    virtual ~HeightReader() = default;
+    virtual bool has(usize batch) const = 0;  // false = it stays as it is (cut-out, glass, no relief)
+    // 0 (deepest) .. 1 (the surface) at `n` points: many at once, a house asks for a million of them
+    virtual void read(usize batch, const f32* u, const f32* v, f32* out, usize n) const = 0;
+};
+
 // `batches` = the runs of `idx` (start, count), kept in their order. False: nothing to cut (or too
 // big a model for it), nothing changed.
 bool cutRelief(std::vector<ClothVertex>& verts, std::vector<u32>& idx, std::vector<std::pair<u32, u32>>& batches,
-               const ReliefCut& cut, const std::function<f32(usize batch, f32 u, f32 v)>& height);
+               const ReliefCut& cut, const HeightReader& height);
 
 }  // namespace uaro

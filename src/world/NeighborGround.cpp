@@ -21,16 +21,27 @@ bool gnd_filler_texture(const std::string& name) {
 
 namespace {
 // whether a cube's top is the filler picture
-bool fillerTop(const Gnd& g, const GndCube& c) {
-    if (c.tileUp < 0 || static_cast<usize>(c.tileUp) >= g.surfaces().size()) return false;
-    const int t = g.surfaces()[static_cast<usize>(c.tileUp)].textureId;
-    return t >= 0 && static_cast<usize>(t) < g.textures().size() && gnd_filler_texture(g.textures()[static_cast<usize>(t)]);
-}
+class FillerTop {  // asked of every cell: the pictures' names are read once
+public:
+    explicit FillerTop(const Gnd& g) : surfaces_(g.surfaces()) {
+        for (const std::string& name : g.textures()) filler_.push_back(gnd_filler_texture(name) ? 1 : 0);
+    }
+    bool operator()(const GndCube& c) const {
+        if (c.tileUp < 0 || static_cast<usize>(c.tileUp) >= surfaces_.size()) return false;
+        const int t = surfaces_[static_cast<usize>(c.tileUp)].textureId;
+        return t >= 0 && static_cast<usize>(t) < filler_.size() && filler_[static_cast<usize>(t)];
+    }
+
+private:
+    const std::vector<GndSurface>& surfaces_;
+    std::vector<u8> filler_;
+};
 
 float dryMedian(const Gnd& g, bool water, float level) {
     std::vector<float> all, dry;
+    const FillerTop fillerTop(g);
     for (const GndCube& c : g.cubes()) {
-        if (c.tileUp < 0 || fillerTop(g, c)) continue;
+        if (c.tileUp < 0 || fillerTop(c)) continue;
         for (float h : c.height) {
             all.push_back(h);
             if (!water || h < level) dry.push_back(h);  // up is -h: above the water = smaller
@@ -50,12 +61,13 @@ usize heal_gnd_filler(Gnd& g, int openEdge) {
     // multi-source BFS from every real top: each filler cell learns its nearest real cell
     std::vector<int> from(static_cast<usize>(w) * h, -1);
     std::vector<char> filler(from.size(), 0);
+    const FillerTop fillerTop(g);
     std::deque<int> q;
     for (int i = 0; i < w * h; ++i) {
         const GndCube& c = cubes[static_cast<usize>(i)];
         const int x = i % w, y = i / w;
         const bool margin = c.tileUp < 0 && std::min({x, y, w - 1 - x, h - 1 - y}) < openEdge;
-        if (fillerTop(g, c) || margin) {
+        if (fillerTop(c) || margin) {
             filler[static_cast<usize>(i)] = 1;
         } else if (c.tileUp >= 0) {
             from[static_cast<usize>(i)] = i;
@@ -169,10 +181,11 @@ std::vector<u8> gnd_rim(const Gnd& g, const Gat* gat) {
                     if (gat->cells()[static_cast<usize>(ay) * gw + ax].walkable()) walk[static_cast<usize>(y) * w + x] = 1;
                 }
     }
+    const FillerTop fillerTop(g);
     const auto cut = [&](int x, int y) {
         const usize i = static_cast<usize>(y) * w + x;
         const GndCube& c = g.cubes()[i];
-        if (c.tileUp < 0 || fillerTop(g, c)) return true;
+        if (c.tileUp < 0 || fillerTop(c)) return true;
         return !walk.empty() && !walk[i];
     };
     // S. 15.12: «обрезать до проходимых краёв» -- along every row and column, from each edge in up to the first walkable

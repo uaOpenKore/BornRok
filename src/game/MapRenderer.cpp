@@ -27,6 +27,7 @@
 #include "core/Log.hpp"
 #include "core/thread/FreeLater.hpp"
 #include "formats/ImageIO.hpp"
+#include "render/MipChain.hpp"
 #include "render/SamplerFilter.hpp"
 #include "render/SceneLook.hpp"
 #include "render/Shader.hpp"
@@ -78,25 +79,6 @@ void xbrUpscaleImage(Image& img) {
         p[3] = u8((c >> 24) & 255);
     }
 }
-// Build a tightly-packed RGBA mip chain (2x2 box filter) so ground textures can
-// use mipmaps + anisotropic filtering — removes the shimmer/moire at distance.
-std::vector<u8> buildMipChain(const Image& img) {
-    prepstat::Timer pt(prepstat::Mips);
-    std::vector<u8> out(img.rgba);  // level 0
-    std::vector<u8> prev = img.rgba;
-    u32 pw = img.width, ph = img.height;
-    while (pw > 1 || ph > 1) {
-        const u32 nw = std::max<u32>(1, pw >> 1);
-        const u32 nh = std::max<u32>(1, ph >> 1);
-        std::vector<u8> cur(static_cast<usize>(nw) * nh * 4);
-        kern::kernels().mipDown(prev.data(), pw, ph, cur.data(), nw, nh);  // AVX2 when the CPU has it
-        out.insert(out.end(), cur.begin(), cur.end());
-        prev.swap(cur);
-        pw = nw;
-        ph = nh;
-    }
-    return out;
-}
 } // namespace
 
 namespace {
@@ -135,7 +117,7 @@ MapPrep::Tile groundTile(Image keyed) {
     MapPrep::Tile t;
     keyAndDespillMagenta(keyed);
     xbrUpscaleImage(keyed);  // #xbr: optional 4x pixel-art upscale (normalised UVs -> safe)
-    t.chain = buildMipChain(keyed);
+    t.chain = mipChain(keyed.rgba, keyed.width, keyed.height);
     t.w = static_cast<u16>(keyed.width);
     t.h = static_cast<u16>(keyed.height);
     std::copy_n(t.chain.end() - 4, 4, t.avg);
@@ -176,7 +158,7 @@ std::vector<u8> MapRenderer::lightmapChain(const Gnd& gnd, int& w, int& h) {
     lmImg.height = static_cast<u32>(lh);
     lmImg.rgba = std::move(limg);
     w = lw, h = lh;
-    return buildMipChain(lmImg);  // 2x2 box mips, tightly packed
+    return mipChain(lmImg.rgba, lmImg.width, lmImg.height);  // 2x2 box mips, tightly packed
 }
 
 std::unique_ptr<MapPrep> MapRenderer::prepare(Vfs& vfs, const std::string& mapName, unsigned threads,
@@ -378,24 +360,11 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
     };
     auto tLap = tLoad0;
     const std::string mapName = prep->name;
+    dropGroundRef();  // (before its mesh is replaced)
     map_ = std::move(prep->map);
     cpuTexReleased_ = false;
 
-    bgfx::VertexLayout layout;
-    layout.begin()
-        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-        .end();
-    vbh_ = bgfx::createVertexBuffer(
-        bgfx::copy(map_.ground.vertices.data(),
-                   static_cast<u32>(map_.ground.vertices.size() * sizeof(GroundVertex))),
-        layout);
-    ibh_ = bgfx::createIndexBuffer(
-        bgfx::copy(map_.ground.indices.data(),
-                   static_cast<u32>(map_.ground.indices.size() * sizeof(u32))),
-        BGFX_BUFFER_INDEX32);
+    uploadGround();
 
     sampler_ = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
     const u8 whitePx[4] = {255, 255, 255, 255};
@@ -518,7 +487,7 @@ bool MapRenderer::finish(Application& app, std::unique_ptr<MapPrep> prep) {
             lightmap_ = bgfx::createTexture2D(
                 static_cast<u16>(prep->lightmapW), static_cast<u16>(prep->lightmapH), true /*mips*/, 1,
                 bgfx::TextureFormat::RGBA8, lmFlags,
-                bgfx::copy(prep->lightmap.data(), static_cast<u32>(prep->lightmap.size())));
+                takeMemory(std::move(prep->lightmap)));
         } else {
             const u8 neutral[4] = {0, 0, 0, 255};  // no coloured light, full brightness
             lightmap_ = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, lmFlags,
@@ -751,7 +720,7 @@ MapPrep::Tile MapRenderer::reliefTile(const std::vector<u8>* authored, const Ima
         derived = true;
     }
     if (img.valid()) {
-        t.chain = buildMipChain(img);
+        t.chain = mipChain(img.rgba, img.width, img.height);
         t.w = static_cast<u16>(img.width);
         t.h = static_cast<u16>(img.height);
         if (derived) compressMipChain(t.chain, t.w, t.h, t.fmt);
@@ -970,7 +939,7 @@ void MapRenderer::startUpscale(Vfs& vfs, int prio) {
                 up.height = e.h;
                 up.rgba = std::move(e.rgba);
                 e.rgba.clear();
-                e.chain = buildMipChain(up);
+                e.chain = mipChain(up.rgba, up.width, up.height);
                 if (e.chain.size() >= 4) std::copy_n(e.chain.end() - 4, 4, e.avg);
                 compressMipChain(e.chain, e.w, e.h, e.fmt);
                 texcache::global().linkUp(plainKey, upKey);
@@ -1315,10 +1284,6 @@ void MapRenderer::groundRefRelease(void*, void* user) {
     if (g->refs.fetch_sub(1) == 1) delete g;
 }
 
-namespace {
-void heapBytesRelease(void*, void* user) { deleteVector(static_cast<std::vector<u8>*>(user)); }
-}  // namespace
-
 // the mesh bgfx may still read: its buffers move into the GroundRef (their memory stays where it is), ours let go
 void MapRenderer::dropGroundRef() {
     if (!groundRef_) return;
@@ -1326,6 +1291,26 @@ void MapRenderer::dropGroundRef() {
     groundRef_->i = std::move(map_.ground.indices);
     groundRefRelease(nullptr, groundRef_);
     groundRef_ = nullptr;
+}
+
+// The ground's mesh to the graphics card, by reference (dropGroundRef keeps it alive).
+void MapRenderer::uploadGround() {
+    bgfx::VertexLayout layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .end();
+    groundRef_ = new GroundRef;
+    vbh_ = bgfx::createVertexBuffer(bgfx::makeRef(map_.ground.vertices.data(),
+                                                  static_cast<u32>(map_.ground.vertices.size() * sizeof(GroundVertex)),
+                                                  groundRefRelease, groundRef_),
+                                    layout);
+    ibh_ = bgfx::createIndexBuffer(bgfx::makeRef(map_.ground.indices.data(),
+                                                 static_cast<u32>(map_.ground.indices.size() * sizeof(u32)), groundRefRelease,
+                                                 groundRef_),
+                                   BGFX_BUFFER_INDEX32);
 }
 
 void MapRenderer::applyGround(std::vector<GndCube> cubes, std::vector<GndSurface> surfaces, GroundMesh mesh, bool blended,
@@ -1345,22 +1330,7 @@ void MapRenderer::applyGround(std::vector<GndCube> cubes, std::vector<GndSurface
     map_.ground = std::move(mesh);
     if (bgfx::isValid(vbh_)) bgfx::destroy(vbh_);
     if (bgfx::isValid(ibh_)) bgfx::destroy(ibh_);
-    bgfx::VertexLayout layout;
-    layout.begin()
-        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-        .end();
-    groundRef_ = new GroundRef;
-    vbh_ = bgfx::createVertexBuffer(bgfx::makeRef(map_.ground.vertices.data(),
-                                                  static_cast<u32>(map_.ground.vertices.size() * sizeof(GroundVertex)),
-                                                  groundRefRelease, groundRef_),
-                                    layout);
-    ibh_ = bgfx::createIndexBuffer(bgfx::makeRef(map_.ground.indices.data(),
-                                                 static_cast<u32>(map_.ground.indices.size() * sizeof(u32)), groundRefRelease,
-                                                 groundRef_),
-                                   BGFX_BUFFER_INDEX32);
+    uploadGround();
     const double msMesh = lap();
     groundBlended_ = blended;
     water_.reshape(map_.gnd);
@@ -1369,10 +1339,9 @@ void MapRenderer::applyGround(std::vector<GndCube> cubes, std::vector<GndSurface
     // painted copy of Prontera's south wall showed as a black band)
     if (lightmap && !lightmap->empty() && lmW > 0 && lmH > 0) {
         if (bgfx::isValid(lightmap_)) bgfx::destroy(lightmap_);
-        auto* lm = new std::vector<u8>(std::move(*lightmap));  // by reference too, freed once bgfx has it
         lightmap_ = bgfx::createTexture2D(static_cast<u16>(lmW), static_cast<u16>(lmH), true, 1, bgfx::TextureFormat::RGBA8,
                                           BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
-                                          bgfx::makeRef(lm->data(), static_cast<u32>(lm->size()), heapBytesRelease, lm));
+                                          takeMemory(std::move(*lightmap)));  // by reference too
     }
     const double msLight = lap();
     if (grass && grass->ok)

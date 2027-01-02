@@ -21,6 +21,7 @@
 #include "app/Application.hpp"
 #include "core/FrameProf.hpp"
 #include "core/thread/ThreadRole.hpp"
+#include "render/MipChain.hpp"
 #include "render/SharedTextures.hpp"
 #include "resource/TexDiskCache.hpp"
 #include "upscale/Upscaler.hpp"
@@ -109,24 +110,6 @@ Mat4 animRotAt(const std::vector<RsmRotKey>& keys, i32 animLen, double timeSec) 
     f32 q[4];
     quatSlerp(keys[k0].q, keys[k1].q, frac, q);
     return quatToMat4(q);
-}
-
-// Tightly-packed RGBA mip chain (2x2 box filter), so opaque building textures can use
-// mipmaps + anisotropic filtering instead of shimmering at distance (S.: trilinear on the map).
-std::vector<u8> buildMipChain(const std::vector<u8>& rgba0, u32 w, u32 h) {
-    prepstat::Timer pt(prepstat::Mips);
-    std::vector<u8> out(rgba0), prev(rgba0);
-    u32 pw = w, ph = h;
-    while (pw > 1 || ph > 1) {
-        const u32 nw = std::max<u32>(1, pw >> 1), nh = std::max<u32>(1, ph >> 1);
-        std::vector<u8> cur(static_cast<usize>(nw) * nh * 4);
-        kern::kernels().mipDown(prev.data(), pw, ph, cur.data(), nw, nh);  // AVX2 when the CPU has it
-        out.insert(out.end(), cur.begin(), cur.end());
-        prev.swap(cur);
-        pw = nw;
-        ph = nh;
-    }
-    return out;
 }
 
 // A cut-out's (foliage, flags) mip chain, RGBA8, that keeps its coverage (S. 21.12: their x2 had no mips, so a far
@@ -366,7 +349,7 @@ PreparedTex prepareTex(const std::vector<u8>& bytes, const char* dbgName, bool c
     // their thin geometry below the discard cutoff so it frays at distance ("only stumps"). Opaque
     // building textures take mips + anisotropic filtering so they stay crisp far away (S.).
     if (out.keyed <= 8) {
-        out.chain = buildMipChain(img->rgba, img->width, img->height);
+        out.chain = mipChain(img->rgba, img->width, img->height);
         std::copy_n(out.chain.end() - 4, 4, out.avg);
         if (compress) compressMipChain(out.chain, img->width, img->height, out.fmt);  // not relief maps (RGBA8)
         if (out.fmt != 0) img->rgba = std::vector<u8>();  // only the compressed chain is uploaded
@@ -404,7 +387,32 @@ bgfx::TextureHandle uploadPrepared(const PreparedTex& t) {
 
 } // namespace
 
+struct ModelRenderer::RawBatch {
+    std::string tex;
+    u32 start, count;
+    bool leaf = false;
+    u32 inner = 0;
+};
+struct ModelRenderer::PendingAnim {
+    std::vector<GpuVertex> v;
+    std::vector<u32> i;
+    std::vector<RawBatch> r;
+    std::vector<AnimStep> steps;
+    i32 animLen;
+};
+struct ModelRenderer::Built {
+    std::vector<GpuVertex> verts;
+    std::vector<u32> indices;
+    std::vector<RawBatch> raw;
+    std::vector<PendingAnim> pending;
+    f32 cx = 0.0f, cz = 0.0f, by = 0.0f, hx = 0.0f, hy = 0.0f, hz = 0.0f;  // its box: middle, foot, half sizes
+    f32 swingReach = 0.0f;
+    bool ok = false, anySpin = false, flag = false, plant = false;
+    bool sways = false, plantWood = false, canvasFrame = false;
+};
+
 struct ModelTexPrep {
+    std::vector<ModelRenderer::Built> built;  // parallel to map.rsmCache; empty = not built ahead
     std::unordered_map<std::string, PreparedTex> prepared;
     usize sharedSkipped = 0;  // resident for another map: not read nor decoded
     bool half = false;        // made at half size per side (low video memory)
@@ -445,7 +453,268 @@ std::shared_ptr<ModelTexPrep> ModelRenderer::prepareTextures(Vfs& vfs, const Map
     for (unsigned t = 1; t < std::max(1u, threads) && t < leafNames.size(); ++t) pool.emplace_back(work);
     work();
     for (std::thread& t : pool) t.join();
-    return prepareNamed(vfs, list, threads, half, hurry);
+    // the models put together (the leaf masks above are theirs); the upgrade to full-size textures needs none
+    std::vector<Built> built(only ? 0 : map.rsmCache.size());
+    const std::vector<std::string> files = modelFiles(map);
+    std::atomic<usize> nextModel{0};
+    const auto build = [&] {
+        for (usize i; (i = nextModel.fetch_add(1)) < built.size();) built[i] = buildModel(map.rsmCache[i], files[i]);
+    };
+    pool.clear();
+    prepstat::Stats* const ps = prepstat::t_cur;
+    for (unsigned t = 1; t < std::max(1u, threads) && t < built.size(); ++t)
+        pool.emplace_back([&build, ps] { prepstat::onHelper(ps, build); });
+    build();
+    for (std::thread& t : pool) t.join();
+    std::shared_ptr<ModelTexPrep> out = prepareNamed(vfs, list, threads, half, hurry);
+    out->built = std::move(built);
+    return out;
+}
+
+// The bytes of `v` for a bgfx buffer, not copied: `owner` holds them until the render thread has read them.
+template <class T>
+static const bgfx::Memory* sharedMemory(const std::vector<T>& v, std::shared_ptr<const void> owner) {
+    return bgfx::makeRef(v.data(), static_cast<u32>(v.size() * sizeof(T)),
+                         [](void*, void* p) { delete static_cast<std::shared_ptr<const void>*>(p); },
+                         new std::shared_ptr<const void>(std::move(owner)));
+}
+template <class T>
+static const bgfx::Memory* handedOver(std::vector<T>&& v) {
+    const auto own = std::make_shared<std::vector<T>>(std::move(v));
+    return sharedMemory(*own, own);
+}
+
+// What load() needs of a model beyond its textures: the nodes put together, the wind's marks, the leaves told from the
+// wood. Any thread (a map's were up to 41 ms of one frame, S. 02.01 log).
+ModelRenderer::Built ModelRenderer::buildModel(const Rsm& rsm, const std::string& file) {
+    Built out;
+    ModelMesh mesh = ModelMesh::build(rsm);
+    const auto& nodes = rsm.nodes();
+
+    // Node world matrices (compose the hierarchy by parent name).
+    std::vector<Mat4> world(nodes.size());
+    std::vector<char> done(nodes.size(), 0), visiting(nodes.size(), 0);
+    std::function<Mat4(int)> worldOf = [&](int i) -> Mat4 {
+        if (done[i]) return world[i];
+        if (visiting[i]) return Mat4::identity();  // guard against malformed cycles
+        visiting[i] = 1;
+        const RsmNode& n = nodes[i];
+        Mat4 local = Mat4::translation({n.pos[0], n.pos[1], n.pos[2]});
+        if (n.rotAngle != 0.0f)
+            local = local * Mat4::rotationAxis(n.rotAngle, {n.rotAxis[0], n.rotAxis[1], n.rotAxis[2]});
+        local = local * Mat4::scaling({n.scale[0], n.scale[1], n.scale[2]});
+        const int p = modelParent(rsm, static_cast<usize>(i));
+        Mat4 m = p >= 0 ? worldOf(p) * local : local;
+        visiting[i] = 0;
+        done[i] = 1;
+        world[i] = m;
+        return m;
+    };
+
+    // Flatten node meshes into one model-space buffer.
+    std::vector<GpuVertex>& verts = out.verts;
+    std::vector<u32>& indices = out.indices;
+    std::vector<RawBatch>& raw = out.raw;
+
+    // Transform a node mesh by `m` and append its verts/indices/batches to (vv,ii,rr).
+    auto bakeInto = [&](const ModelNodeMesh& nm, const Mat4& m, std::vector<GpuVertex>& vv,
+                        std::vector<u32>& ii, std::vector<RawBatch>& rr) {
+        const u32 base = static_cast<u32>(vv.size());
+        for (const ModelVertex& v : nm.vertices) {
+            const Vec4 r = m * Vec4{v.x, v.y, v.z, 1.0f};
+            // Rotate the normal/tangent into model space (w=0 drops translation). #107.
+            const Vec4 rn = m * Vec4{v.nx, v.ny, v.nz, 0.0f};
+            const Vec4 rt = m * Vec4{v.tx, v.ty, v.tz, 0.0f};
+            auto norm3 = [](f32 x, f32 y, f32 z, f32& ox, f32& oy, f32& oz, f32 dx, f32 dy, f32 dz) {
+                const f32 l = std::sqrt(x * x + y * y + z * z);
+                if (l > 1e-8f) { ox = x / l; oy = y / l; oz = z / l; }
+                else { ox = dx; oy = dy; oz = dz; }
+            };
+            GpuVertex gv{r.x, r.y, r.z, v.u, v.v, v.color, 0, 0, 0, 0, 0, 0};
+            norm3(rn.x, rn.y, rn.z, gv.nx, gv.ny, gv.nz, 0.0f, 1.0f, 0.0f);
+            norm3(rt.x, rt.y, rt.z, gv.tx, gv.ty, gv.tz, 1.0f, 0.0f, 0.0f);
+            vv.push_back(gv);
+        }
+        const u32 ibase = static_cast<u32>(ii.size());
+        for (u32 idx : nm.indices) ii.push_back(base + idx);
+        for (const ModelBatch& b : nm.batches) {
+            std::string texName;
+            if (b.textureId >= 0 && static_cast<usize>(b.textureId) < rsm.textures().size())
+                texName = rsm.textures()[b.textureId];
+            rr.push_back({texName, ibase + b.indexStart, b.indexCount});
+        }
+    };
+
+    // A node with >=2 rotation keyframes (and the model animates) SPINS -- e.g. an airship
+    // propeller. Bake it in its REST space (scale/offset/mat3, its animated rotation applied per
+    // frame at draw), keeping its parent-world*T(pos) as the step before. What hangs on such a node goes with it, turning by
+    // its own keys too (S. 01.01 «краны крутятся - а тросы с грузами на месте стоят»); the rest bakes statically.
+    std::vector<PendingAnim>& pending = out.pending;
+    const auto parentOf = [&rsm](int i) { return modelParent(rsm, static_cast<usize>(i)); };
+    const bool swings = isSwingingModel(file, rsm.textures());
+    f32& swingReach = out.swingReach;   // how far a swinging part goes from its rest
+    bool& anySpin = out.anySpin;
+
+    for (const ModelNodeMesh& nm : mesh.nodes) {
+        const RsmNode& n = nodes[nm.nodeIndex];
+        // Only a node whose rotation keyframes sweep a MEANINGFUL angle is a real spin (airship
+        // propeller). A slight SWAY (rope bridges, bells, chains) plays too (S. 01.01), but not where the
+        // wind has the part.
+        const auto bigSpin = [&rsm](const RsmNode& k) {
+            if (rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
+            const f32* q0 = k.rotKeys[0].q;
+            f32 minDot = 1.0f;
+            for (const auto& r : k.rotKeys) {
+                const f32 dot = std::fabs(q0[0] * r.q[0] + q0[1] * r.q[1] + q0[2] * r.q[2] + q0[3] * r.q[3]);
+                minDot = std::min(minDot, dot);
+            }
+            return minDot < 0.924f;  // 2*acos(0.924) ~= 45deg total sweep -> genuine rotation
+        };
+        const auto turns = [&](const RsmNode& k) {
+            if (bigSpin(k)) return true;
+            if (!swings || rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
+            const f32* q0 = k.rotKeys[0].q;
+            return std::any_of(k.rotKeys.begin(), k.rotKeys.end(), [q0](const RsmRotKey& r) {
+                return std::fabs(q0[0] * r.q[0] + q0[1] * r.q[1] + q0[2] * r.q[2] + q0[3] * r.q[3]) < 0.99998f;  // 0.7 deg
+            });
+        };
+        const bool windCloth = std::any_of(nm.batches.begin(), nm.batches.end(), [&rsm](const ModelBatch& b) {
+            return b.textureId >= 0 && static_cast<usize>(b.textureId) < rsm.textures().size() &&
+                   isCanvasTexture(rsm.textures()[static_cast<usize>(b.textureId)]);
+        });
+        std::vector<int> line;  // from the root down to this node
+        for (int i = static_cast<int>(nm.nodeIndex); i >= 0 && line.size() < nodes.size(); i = parentOf(i))
+            line.insert(line.begin(), i);
+        usize first = 0;  // the first of them that spins
+        const bool spun = std::any_of(line.begin(), line.end(), [&](int i) { return bigSpin(nodes[static_cast<usize>(i)]); });
+        while (first < line.size() && ((windCloth && !spun) || !turns(nodes[static_cast<usize>(line[first])]))) ++first;
+        if (first == line.size()) {
+            // Per-node vertex matrix = world * T(offset) * mat3 (roBrowser order); offset applied
+            // BEFORE mat3 and only for multi-node models (#105 Amatsu guild building fix).
+            Mat4 vm = worldOf(static_cast<int>(nm.nodeIndex));
+            if (nodes.size() > 1)
+                vm = vm * Mat4::translation({n.offset[0], n.offset[1], n.offset[2]});
+            vm = vm * mat3to4(n.mat3);
+            bakeInto(nm, vm, verts, indices, raw);
+        } else {
+            // animatedVm(t) = the locals from the root on, T(pos) * rot(t) * S each, * [T(offset)] * mat3. A step ends
+            // with a turning rotation; what follows the last (baked into the node buffer) = the tail.
+            PendingAnim pa;
+            pa.animLen = rsm.animLength();
+            Mat4 m = first > 0 ? worldOf(line[first - 1]) : Mat4::identity();
+            for (usize i = first; i < line.size(); ++i) {
+                const RsmNode& k = nodes[static_cast<usize>(line[i])];
+                m = m * Mat4::translation({k.pos[0], k.pos[1], k.pos[2]});
+                if (k.rotKeys.size() >= 2) {  // below a spinning one a slight swing counts too: a load on its rope
+                    pa.steps.push_back({m, k.rotKeys});
+                    m = Mat4::identity();
+                } else if (k.rotAngle != 0.0f) {
+                    m = m * Mat4::rotationAxis(k.rotAngle, {k.rotAxis[0], k.rotAxis[1], k.rotAxis[2]});
+                }
+                m = m * Mat4::scaling({k.scale[0], k.scale[1], k.scale[2]});
+            }
+            Mat4 own = mat3to4(n.mat3);
+            if (nodes.size() > 1) own = Mat4::translation({n.offset[0], n.offset[1], n.offset[2]}) * own;
+            bakeInto(nm, m * own, pa.v, pa.i, pa.r);
+            anySpin = anySpin || spun;
+            const Mat4 rest = worldOf(static_cast<int>(nm.nodeIndex)) * own;
+            if (!spun && !nm.vertices.empty()) {
+                Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+                for (const ModelVertex& v : nm.vertices)
+                    lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)},
+                    hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
+                for (const AnimStep& s : pa.steps)
+                    for (const RsmRotKey& key : s.keys) {
+                        const Mat4 then = turnAt(pa.steps, pa.animLen, key.frame * 0.001) * (m * own);
+                        for (int c = 0; c < 8; ++c) {
+                            const Vec4 q{c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z, 1.0f};
+                            const Vec4 a = then * q, b = rest * q;
+                            swingReach = std::max(swingReach, std::hypot(a.x - b.x, a.y - b.y, a.z - b.z));
+                        }
+                    }
+            }
+            if (!pa.v.empty() && !pa.i.empty()) pending.push_back(std::move(pa));
+        }
+    }
+    if ((verts.empty() || indices.empty()) && pending.empty()) return out;
+    out.ok = true;
+
+    // Centre horizontally (X/Z) and sit the base (max RSM Y) at 0, by every vertex the model has (modelBox);
+    // the same offset is folded into each animated node so it stays aligned to the body.
+    f32 &cx = out.cx, &cz = out.cz, &by = out.by, &hx = out.hx, &hy = out.hy, &hz = out.hz;
+    if (const ModelBox box = modelBox(rsm); box.valid) {
+        const Vec3 mn = box.lo, mx = box.hi;
+        cx = (mn.x + mx.x) * 0.5f; cz = (mn.z + mx.z) * 0.5f; by = mx.y;
+        hx = (mx.x - mn.x) * 0.5f; hy = (mx.y - mn.y) * 0.5f; hz = (mx.z - mn.z) * 0.5f;
+        for (auto& v : verts) { v.x -= cx; v.y -= by; v.z -= cz; }
+    }
+    // The flags (S. 25.12 «качание на ветру»): their cloth cut finer and marked, all the rest still.
+    stillCloth(verts);
+    for (PendingAnim& pa : pending) stillCloth(pa.v);
+    const f32 yDown = rsm.version() >= 0x202 ? -1.0f : 1.0f;  // RSM2: y up
+    const bool sails = std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isSailTexture(b.tex); });
+    bool& sways = out.sways;  // its vertex colours are the wind's
+    bool &plantWood = out.plantWood, &canvasFrame = out.canvasFrame;
+    std::vector<std::pair<u32, u32>> vineRuns;
+    std::vector<std::string> signTex;
+    for (const RawBatch& b : raw) vineRuns.emplace_back(b.start, b.count), signTex.push_back(b.tex);
+    if (swaySign(verts, indices, vineRuns, signTex, file, yDown) ||
+        (isVineModel(file) && swayVines(verts, indices, vineRuns, yDown))) {
+        for (usize b = 0; b < raw.size(); ++b) raw[b].start = vineRuns[b].first, raw[b].count = vineRuns[b].second;
+        sways = true;
+    } else if (isFlagModel(file) || sails) {
+        std::vector<std::pair<u32, u32>> runs;
+        std::vector<std::string> tex;
+        for (const RawBatch& b : raw) runs.emplace_back(b.start, b.count), tex.push_back(b.tex);
+        sways = (sails ? swaySails(verts, indices, runs, tex) : swayModel(verts, indices, runs, yDown)) != 0;
+        out.flag = sways;
+        for (usize b = 0; b < raw.size(); ++b) raw[b].start = runs[b].first, raw[b].count = runs[b].second;
+    } else if (isPlantModel(file)) {
+        std::vector<PlantRun> runs;
+        std::vector<std::string> tex;
+        for (const RawBatch& b : raw) runs.push_back({b.start, b.count, isRailTexture(b.tex) ? nullptr : leafMask(b.tex)}), tex.push_back(b.tex);
+        splitLeaves(verts, indices, runs);
+        const LeafRule own = leafRule(file);
+        if (own.soft <= 0.0f) thickenCrown(verts, indices, runs);
+        swayPlant(verts, indices, runs, yDown, own);
+        swayLamps(verts, indices, runs, tex, yDown);
+        std::vector<RawBatch> parts;
+        for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf, r.inner});
+        raw = std::move(parts);
+        // bark for the relief: a stem that holds leaves, or a bare tree; low grass bends whole
+        plantWood = std::none_of(verts.begin(), verts.end(), [&](const GpuVertex& v) { return v.abgr != 0; }) ||
+                    (std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return !b.leaf; }) &&
+                     std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return b.leaf; }));
+        sways = true;
+        out.plant = true;
+    } else if (std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isCanvasTexture(b.tex); })) {
+        std::vector<PlantRun> runs;
+        std::vector<std::string> tex;
+        for (const RawBatch& b : raw) runs.push_back({b.start, b.count}), tex.push_back(b.tex);
+        if (swayCanvas(verts, indices, runs, tex, yDown)) {
+            std::vector<RawBatch> parts;
+            for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf});
+            raw = std::move(parts);
+            sways = canvasFrame = true;  // the frame keeps its relief
+        }
+    } else if (swayBalloons(verts, indices, file, yDown)) {
+        sways = true;
+    } else if (isSpinningModel(file)) {
+        spinModel(verts);
+        sways = true;
+    } else if (isHangingModel(file)) {
+        swayHanging(verts, yDown);
+        sways = true;
+    }
+    return out;
+}
+
+std::vector<std::string> ModelRenderer::modelFiles(const MapData& map) {
+    std::vector<std::string> files(map.rsmCache.size());
+    for (const auto& [obj, mi] : map.placements)
+        if (mi >= 0 && static_cast<usize>(mi) < files.size() && files[static_cast<usize>(mi)].empty())
+            files[static_cast<usize>(mi)] = obj.filename;
+    return files;
 }
 
 std::shared_ptr<ModelTexPrep> ModelRenderer::prepareNamed(Vfs& vfs, const std::vector<std::string>& list,
@@ -663,233 +932,25 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
     cuts_.resize(models_.size());
     cutVfs_ = &app.vfs();
     cutHeights_ = std::make_shared<CutHeights>();
-    std::vector<std::string> modelFile(map.rsmCache.size());
-    for (const auto& [obj, mi] : map.placements)
-        if (mi >= 0 && static_cast<usize>(mi) < modelFile.size() && modelFile[mi].empty()) modelFile[mi] = obj.filename;
+    const std::vector<std::string> modelFile = modelFiles(map);
+    const bool builtAhead = prep->built.size() == map.rsmCache.size();
+    Built here;
     int fountains = 0, flags = 0, plants = 0;
     for (usize mi = 0; mi < map.rsmCache.size(); ++mi) {
         const Rsm& rsm = map.rsmCache[mi];
-        ModelMesh mesh = ModelMesh::build(rsm);
-        const auto& nodes = rsm.nodes();
-
-        // Node world matrices (compose the hierarchy by parent name).
-        std::vector<Mat4> world(nodes.size());
-        std::vector<char> done(nodes.size(), 0), visiting(nodes.size(), 0);
-        std::function<Mat4(int)> worldOf = [&](int i) -> Mat4 {
-            if (done[i]) return world[i];
-            if (visiting[i]) return Mat4::identity();  // guard against malformed cycles
-            visiting[i] = 1;
-            const RsmNode& n = nodes[i];
-            Mat4 local = Mat4::translation({n.pos[0], n.pos[1], n.pos[2]});
-            if (n.rotAngle != 0.0f)
-                local = local * Mat4::rotationAxis(n.rotAngle, {n.rotAxis[0], n.rotAxis[1], n.rotAxis[2]});
-            local = local * Mat4::scaling({n.scale[0], n.scale[1], n.scale[2]});
-            const int p = modelParent(rsm, static_cast<usize>(i));
-            Mat4 m = p >= 0 ? worldOf(p) * local : local;
-            visiting[i] = 0;
-            done[i] = 1;
-            world[i] = m;
-            return m;
-        };
-
-        // Flatten node meshes into one model-space buffer.
-        std::vector<GpuVertex> verts;
-        std::vector<u32> indices;
-        struct RawBatch { std::string tex; u32 start, count; bool leaf = false; u32 inner = 0; };
-        std::vector<RawBatch> raw;
-
-        // Transform a node mesh by `m` and append its verts/indices/batches to (vv,ii,rr).
-        auto bakeInto = [&](const ModelNodeMesh& nm, const Mat4& m, std::vector<GpuVertex>& vv,
-                            std::vector<u32>& ii, std::vector<RawBatch>& rr) {
-            const u32 base = static_cast<u32>(vv.size());
-            for (const ModelVertex& v : nm.vertices) {
-                const Vec4 r = m * Vec4{v.x, v.y, v.z, 1.0f};
-                // Rotate the normal/tangent into model space (w=0 drops translation). #107.
-                const Vec4 rn = m * Vec4{v.nx, v.ny, v.nz, 0.0f};
-                const Vec4 rt = m * Vec4{v.tx, v.ty, v.tz, 0.0f};
-                auto norm3 = [](f32 x, f32 y, f32 z, f32& ox, f32& oy, f32& oz, f32 dx, f32 dy, f32 dz) {
-                    const f32 l = std::sqrt(x * x + y * y + z * z);
-                    if (l > 1e-8f) { ox = x / l; oy = y / l; oz = z / l; }
-                    else { ox = dx; oy = dy; oz = dz; }
-                };
-                GpuVertex gv{r.x, r.y, r.z, v.u, v.v, v.color, 0, 0, 0, 0, 0, 0};
-                norm3(rn.x, rn.y, rn.z, gv.nx, gv.ny, gv.nz, 0.0f, 1.0f, 0.0f);
-                norm3(rt.x, rt.y, rt.z, gv.tx, gv.ty, gv.tz, 1.0f, 0.0f, 0.0f);
-                vv.push_back(gv);
-            }
-            const u32 ibase = static_cast<u32>(ii.size());
-            for (u32 idx : nm.indices) ii.push_back(base + idx);
-            for (const ModelBatch& b : nm.batches) {
-                std::string texName;
-                if (b.textureId >= 0 && static_cast<usize>(b.textureId) < rsm.textures().size())
-                    texName = rsm.textures()[b.textureId];
-                rr.push_back({texName, ibase + b.indexStart, b.indexCount});
-            }
-        };
-
-        // A node with >=2 rotation keyframes (and the model animates) SPINS -- e.g. an airship
-        // propeller. Bake it in its REST space (scale/offset/mat3, its animated rotation applied per
-        // frame at draw), keeping its parent-world*T(pos) as the step before. What hangs on such a node goes with it, turning by
-        // its own keys too (S. 01.01 «краны крутятся - а тросы с грузами на месте стоят»); the rest bakes statically.
-        struct PendingAnim { std::vector<GpuVertex> v; std::vector<u32> i; std::vector<RawBatch> r;
-                             std::vector<AnimStep> steps; i32 animLen; };
-        std::vector<PendingAnim> pending;
-        const auto parentOf = [&rsm](int i) { return modelParent(rsm, static_cast<usize>(i)); };
-        const bool swings = mi < modelFile.size() && isSwingingModel(modelFile[mi], rsm.textures());
-        f32 swingReach = 0.0f;   // how far a swinging part goes from its rest
-        bool anySpin = false;
-
-        for (const ModelNodeMesh& nm : mesh.nodes) {
-            const RsmNode& n = nodes[nm.nodeIndex];
-            // Only a node whose rotation keyframes sweep a MEANINGFUL angle is a real spin (airship
-            // propeller). A slight SWAY (rope bridges, bells, chains) plays too (S. 01.01), but not where the
-            // wind has the part.
-            const auto bigSpin = [&rsm](const RsmNode& k) {
-                if (rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
-                const f32* q0 = k.rotKeys[0].q;
-                f32 minDot = 1.0f;
-                for (const auto& r : k.rotKeys) {
-                    const f32 dot = std::fabs(q0[0] * r.q[0] + q0[1] * r.q[1] + q0[2] * r.q[2] + q0[3] * r.q[3]);
-                    minDot = std::min(minDot, dot);
-                }
-                return minDot < 0.924f;  // 2*acos(0.924) ~= 45deg total sweep -> genuine rotation
-            };
-            const auto turns = [&](const RsmNode& k) {
-                if (bigSpin(k)) return true;
-                if (!swings || rsm.animLength() <= 0 || k.rotKeys.size() < 2) return false;
-                const f32* q0 = k.rotKeys[0].q;
-                return std::any_of(k.rotKeys.begin(), k.rotKeys.end(), [q0](const RsmRotKey& r) {
-                    return std::fabs(q0[0] * r.q[0] + q0[1] * r.q[1] + q0[2] * r.q[2] + q0[3] * r.q[3]) < 0.99998f;  // 0.7 deg
-                });
-            };
-            const bool windCloth = std::any_of(nm.batches.begin(), nm.batches.end(), [&rsm](const ModelBatch& b) {
-                return b.textureId >= 0 && static_cast<usize>(b.textureId) < rsm.textures().size() &&
-                       isCanvasTexture(rsm.textures()[static_cast<usize>(b.textureId)]);
-            });
-            std::vector<int> line;  // from the root down to this node
-            for (int i = static_cast<int>(nm.nodeIndex); i >= 0 && line.size() < nodes.size(); i = parentOf(i))
-                line.insert(line.begin(), i);
-            usize first = 0;  // the first of them that spins
-            const bool spun = std::any_of(line.begin(), line.end(), [&](int i) { return bigSpin(nodes[static_cast<usize>(i)]); });
-            while (first < line.size() && ((windCloth && !spun) || !turns(nodes[static_cast<usize>(line[first])]))) ++first;
-            if (first == line.size()) {
-                // Per-node vertex matrix = world * T(offset) * mat3 (roBrowser order); offset applied
-                // BEFORE mat3 and only for multi-node models (#105 Amatsu guild building fix).
-                Mat4 vm = worldOf(static_cast<int>(nm.nodeIndex));
-                if (nodes.size() > 1)
-                    vm = vm * Mat4::translation({n.offset[0], n.offset[1], n.offset[2]});
-                vm = vm * mat3to4(n.mat3);
-                bakeInto(nm, vm, verts, indices, raw);
-            } else {
-                // animatedVm(t) = the locals from the root on, T(pos) * rot(t) * S each, * [T(offset)] * mat3. A step ends
-                // with a turning rotation; what follows the last (baked into the node buffer) = the tail.
-                PendingAnim pa;
-                pa.animLen = rsm.animLength();
-                Mat4 m = first > 0 ? worldOf(line[first - 1]) : Mat4::identity();
-                for (usize i = first; i < line.size(); ++i) {
-                    const RsmNode& k = nodes[static_cast<usize>(line[i])];
-                    m = m * Mat4::translation({k.pos[0], k.pos[1], k.pos[2]});
-                    if (k.rotKeys.size() >= 2) {  // below a spinning one a slight swing counts too: a load on its rope
-                        pa.steps.push_back({m, k.rotKeys});
-                        m = Mat4::identity();
-                    } else if (k.rotAngle != 0.0f) {
-                        m = m * Mat4::rotationAxis(k.rotAngle, {k.rotAxis[0], k.rotAxis[1], k.rotAxis[2]});
-                    }
-                    m = m * Mat4::scaling({k.scale[0], k.scale[1], k.scale[2]});
-                }
-                Mat4 own = mat3to4(n.mat3);
-                if (nodes.size() > 1) own = Mat4::translation({n.offset[0], n.offset[1], n.offset[2]}) * own;
-                bakeInto(nm, m * own, pa.v, pa.i, pa.r);
-                anySpin = anySpin || spun;
-                const Mat4 rest = worldOf(static_cast<int>(nm.nodeIndex)) * own;
-                if (!spun && !nm.vertices.empty()) {
-                    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
-                    for (const ModelVertex& v : nm.vertices)
-                        lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)},
-                        hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
-                    for (const AnimStep& s : pa.steps)
-                        for (const RsmRotKey& key : s.keys) {
-                            const Mat4 then = turnAt(pa.steps, pa.animLen, key.frame * 0.001) * (m * own);
-                            for (int c = 0; c < 8; ++c) {
-                                const Vec4 q{c & 1 ? hi.x : lo.x, c & 2 ? hi.y : lo.y, c & 4 ? hi.z : lo.z, 1.0f};
-                                const Vec4 a = then * q, b = rest * q;
-                                swingReach = std::max(swingReach, std::hypot(a.x - b.x, a.y - b.y, a.z - b.z));
-                            }
-                        }
-                }
-                if (!pa.v.empty() && !pa.i.empty()) pending.push_back(std::move(pa));
-            }
-        }
-        if ((verts.empty() || indices.empty()) && pending.empty()) continue;
-
-        // Centre horizontally (X/Z) and sit the base (max RSM Y) at 0, by every vertex the model has (modelBox);
-        // the same offset is folded into each animated node so it stays aligned to the body.
-        f32 cx = 0.0f, cz = 0.0f, by = 0.0f, hx = 0.0f, hy = 0.0f, hz = 0.0f;
-        if (const ModelBox box = modelBox(rsm); box.valid) {
-            const Vec3 mn = box.lo, mx = box.hi;
-            cx = (mn.x + mx.x) * 0.5f; cz = (mn.z + mx.z) * 0.5f; by = mx.y;
-            hx = (mx.x - mn.x) * 0.5f; hy = (mx.y - mn.y) * 0.5f; hz = (mx.z - mn.z) * 0.5f;
-            for (auto& v : verts) { v.x -= cx; v.y -= by; v.z -= cz; }
-        }
-        // The flags (S. 25.12 «качание на ветру»): their cloth cut finer and marked, all the rest still.
-        stillCloth(verts);
-        for (PendingAnim& pa : pending) stillCloth(pa.v);
-        const std::string file = mi < modelFile.size() ? modelFile[mi] : std::string();
-        const f32 yDown = rsm.version() >= 0x202 ? -1.0f : 1.0f;  // RSM2: y up
-        const bool sails = std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isSailTexture(b.tex); });
-        bool sways = false;  // its vertex colours are the wind's
-        bool plantWood = false, canvasFrame = false;
-        std::vector<std::pair<u32, u32>> vineRuns;
-        std::vector<std::string> signTex;
-        for (const RawBatch& b : raw) vineRuns.emplace_back(b.start, b.count), signTex.push_back(b.tex);
-        if (swaySign(verts, indices, vineRuns, signTex, file, yDown) ||
-            (isVineModel(file) && swayVines(verts, indices, vineRuns, yDown))) {
-            for (usize b = 0; b < raw.size(); ++b) raw[b].start = vineRuns[b].first, raw[b].count = vineRuns[b].second;
-            sways = true;
-        } else if (isFlagModel(file) || sails) {
-            std::vector<std::pair<u32, u32>> runs;
-            std::vector<std::string> tex;
-            for (const RawBatch& b : raw) runs.emplace_back(b.start, b.count), tex.push_back(b.tex);
-            sways = (sails ? swaySails(verts, indices, runs, tex) : swayModel(verts, indices, runs, yDown)) != 0;
-            if (sways) ++flags;
-            for (usize b = 0; b < raw.size(); ++b) raw[b].start = runs[b].first, raw[b].count = runs[b].second;
-        } else if (isPlantModel(file)) {
-            std::vector<PlantRun> runs;
-            std::vector<std::string> tex;
-            for (const RawBatch& b : raw) runs.push_back({b.start, b.count, isRailTexture(b.tex) ? nullptr : leafMask(b.tex)}), tex.push_back(b.tex);
-            splitLeaves(verts, indices, runs);
-            const LeafRule own = leafRule(file);
-            if (own.soft <= 0.0f) thickenCrown(verts, indices, runs);
-            swayPlant(verts, indices, runs, yDown, own);
-            swayLamps(verts, indices, runs, tex, yDown);
-            std::vector<RawBatch> parts;
-            for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf, r.inner});
-            raw = std::move(parts);
-            // bark for the relief: a stem that holds leaves, or a bare tree; low grass bends whole
-            plantWood = std::none_of(verts.begin(), verts.end(), [&](const GpuVertex& v) { return v.abgr != 0; }) ||
-                        (std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return !b.leaf; }) &&
-                         std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return b.leaf; }));
-            sways = true;
-            ++plants;
-        } else if (std::any_of(raw.begin(), raw.end(), [](const RawBatch& b) { return isCanvasTexture(b.tex); })) {
-            std::vector<PlantRun> runs;
-            std::vector<std::string> tex;
-            for (const RawBatch& b : raw) runs.push_back({b.start, b.count}), tex.push_back(b.tex);
-            if (swayCanvas(verts, indices, runs, tex, yDown)) {
-                std::vector<RawBatch> parts;
-                for (const PlantRun& r : runs) parts.push_back({raw[r.from].tex, r.start, r.count, r.leaf});
-                raw = std::move(parts);
-                sways = canvasFrame = true;  // the frame keeps its relief
-            }
-        } else if (swayBalloons(verts, indices, file, yDown)) {
-            sways = true;
-        } else if (isSpinningModel(file)) {
-            spinModel(verts);
-            sways = true;
-        } else if (isHangingModel(file)) {
-            swayHanging(verts, yDown);
-            sways = true;
-        }
+        if (!builtAhead) here = buildModel(rsm, modelFile[mi]);
+        Built& made = builtAhead ? prep->built[mi] : here;
+        if (!made.ok) continue;
+        flags += made.flag, plants += made.plant;
+        std::vector<PendingAnim>& pending = made.pending;
+        const std::vector<RawBatch>& raw = made.raw;
+        const f32 hx = made.hx, hy = made.hy, hz = made.hz;
+        // One copy of the mesh for the graphics card and for the relief cut
+        const auto geometry = std::make_shared<CutSource>();
+        geometry->mesh.verts = std::move(made.verts);
+        geometry->mesh.indices = std::move(made.indices);
+        const std::vector<GpuVertex>& verts = geometry->mesh.verts;
+        const std::vector<u32>& indices = geometry->mesh.indices;
 
         Model& M = models_[mi];
         // Horizontal bounding-circle radius about the (now centred) origin, for the camera-occlude fade.
@@ -900,8 +961,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         // [-2*hy, 0] after the base was moved to 0), wider by what its parts swing. Spinning parts (propellers) reach
         // outside it, so a model that has them is never culled.
         M.boundCenter = {0.0f, -hy, 0.0f};
-        M.boundRadius = std::sqrt(hx * hx + hy * hy + hz * hz) + 1.1f * swingReach;
-        M.cullable = !anySpin;
+        M.boundRadius = std::sqrt(hx * hx + hy * hy + hz * hz) + 1.1f * made.swingReach;
+        M.cullable = !made.anySpin;
         // a placeholder may be clear: only the texture itself, resident for another map, counts
         const auto residentSolid = [&](const std::string& name, bgfx::TextureHandle t) {
             return g_solid.count(name) != 0 &&
@@ -926,11 +987,8 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             }
         };
         if (!verts.empty() && !indices.empty()) {
-            M.vbh = bgfx::createVertexBuffer(
-                bgfx::copy(verts.data(), static_cast<u32>(verts.size() * sizeof(GpuVertex))), layout);
-            M.ibh = bgfx::createIndexBuffer(
-                bgfx::copy(indices.data(), static_cast<u32>(indices.size() * sizeof(u32))),
-                BGFX_BUFFER_INDEX32);
+            M.vbh = bgfx::createVertexBuffer(sharedMemory(verts, geometry), layout);
+            M.ibh = bgfx::createIndexBuffer(sharedMemory(indices, geometry), BGFX_BUFFER_INDEX32);
             buildBatches(raw, M.batches);
             if (const FountainRule* fr = mi < modelFile.size() ? fountainRule(modelFile[mi]) : nullptr) {
                 for (int lv = 0; lv < kFountainLevels; ++lv) {
@@ -966,13 +1024,11 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
             }
         }
         // Animated (spinning) sub-parts: own buffer + steps with the model centre folded in.
-        const Mat4 unCentre = Mat4::translation({-cx, -by, -cz});
+        const Mat4 unCentre = Mat4::translation({-made.cx, -made.by, -made.cz});
         for (PendingAnim& pa : pending) {
             AnimNode an;
-            an.vbh = bgfx::createVertexBuffer(
-                bgfx::copy(pa.v.data(), static_cast<u32>(pa.v.size() * sizeof(GpuVertex))), layout);
-            an.ibh = bgfx::createIndexBuffer(
-                bgfx::copy(pa.i.data(), static_cast<u32>(pa.i.size() * sizeof(u32))), BGFX_BUFFER_INDEX32);
+            an.vbh = bgfx::createVertexBuffer(handedOver(std::move(pa.v)), layout);
+            an.ibh = bgfx::createIndexBuffer(handedOver(std::move(pa.i)), BGFX_BUFFER_INDEX32);
             an.steps = std::move(pa.steps);
             an.steps.front().before = unCentre * an.steps.front().before;
             an.animLength = pa.animLen;
@@ -983,17 +1039,15 @@ bool ModelRenderer::load(Application& app, const MapData& map, std::shared_ptr<M
         M.thick = std::any_of(M.batches.begin(), M.batches.end(), [](const Batch& b) { return b.inner != 0; });
         M.ok = true;
         // Kept for the relief cut near the player: nothing that sways (its colours are the wind's), not a huge one
-        if (!M.batches.empty() && (!sways || plantWood || canvasFrame) && indices.size() <= 18000) {
-            auto src = std::make_shared<CutSource>();
+        if (!M.batches.empty() && (!made.sways || made.plantWood || made.canvasFrame) && indices.size() <= 18000) {
+            const auto& src = geometry;
             for (const Batch& b : M.batches) {
                 src->mesh.runs.emplace_back(b.indexStart, b.indexCount);
                 src->tex.push_back(b.blend || b.leaf ? std::string() : b.texName);
             }
-            src->mesh.verts = std::move(verts);
-            src->mesh.indices = std::move(indices);
             src->down = rsm.version() >= 0x202 ? -1.0f : 1.0f;
-            src->plant = plantWood;
-            cuts_[mi].source = std::move(src);
+            src->plant = made.plantWood;
+            cuts_[mi].source = src;
             cuts_[mi].upTo = mi < modelFile.size() && isBridgeModel(modelFile[mi]) ? kCutFarBridge : kCutFar;
         }
     }
@@ -1226,7 +1280,7 @@ void ModelRenderer::buildNormals(Application& app) {
                             r.w = static_cast<u16>(gen.width);
                             r.h = static_cast<u16>(gen.height);
                             r.mips = true;
-                            r.data = buildMipChain(gen.rgba, gen.width, gen.height);
+                            r.data = mipChain(gen.rgba, gen.width, gen.height);
                             compressMipChain(r.data, r.w, r.h, r.fmt);
                             if (cache) {
                                 texcache::Entry ce;
@@ -1609,7 +1663,7 @@ void ModelRenderer::startUpscale(Vfs& vfs, const std::string& mapName, u32 maxDi
             j.finish = [cutout, keyed, plainKey, bc7, upKey = j.key](texcache::Entry& e) {
                 e.keyed = static_cast<u32>(keyed);
                 if (!cutout) {
-                    e.chain = buildMipChain(e.rgba, e.w, e.h);
+                    e.chain = mipChain(e.rgba, e.w, e.h);
                     if (e.chain.size() >= 4) std::copy_n(e.chain.end() - 4, 4, e.avg);
                     compressMipChain(e.chain, e.w, e.h, e.fmt);
                     e.rgba.clear();
@@ -1838,14 +1892,22 @@ void ModelRenderer::cutWork(const Vfs& vfs, const CutSource& src, CutHeights& he
         }
         if (!it->second.up.empty() && (src.plant || !it->second.cutout)) maps[b] = &it->second;
     }
-    const auto height = [&](usize b, f32 u, f32 v) -> f32 {
-        const CutHeight* m = maps[b];
-        if (!m) return -1.0f;
-        const auto texel = [](f32 t, u32 n) {
-            return std::min(static_cast<u32>((t - std::floor(t)) * static_cast<f32>(n)), n - 1);
-        };
-        return static_cast<f32>(m->up[static_cast<usize>(texel(v, m->h)) * m->w + texel(u, m->w)]) / 255.0f;
+    struct Heights final : HeightReader {
+        explicit Heights(const std::vector<const CutHeight*>& m) : maps(m) {}
+        bool has(usize batch) const override { return maps[batch] != nullptr; }
+        void read(usize batch, const f32* u, const f32* v, f32* out, usize n) const override {
+            const CutHeight& m = *maps[batch];
+            const auto texel = [](f32 t, u32 side) {  // the texture repeats
+                f32 whole = static_cast<f32>(static_cast<i32>(t));
+                if (whole > t) whole -= 1.0f;
+                return std::min(static_cast<u32>((t - whole) * static_cast<f32>(side)), side - 1);
+            };
+            for (usize i = 0; i < n; ++i)
+                out[i] = static_cast<f32>(m.up[static_cast<usize>(texel(v[i], m.h)) * m.w + texel(u[i], m.w)]) / 255.0f;
+        }
+        const std::vector<const CutHeight*>& maps;
     };
+    const Heights height(maps);
     job.out = src.mesh;
     ReliefCut how;
     how.down = src.down;
@@ -1877,16 +1939,10 @@ void ModelRenderer::pumpCuts(double time, const Vec3& player) const {
             c.triangles = static_cast<u32>(job->out.indices.size() / 3);
             c.runs = std::move(job->out.runs);
             c.born = -1.0;
-            const auto hold = [](auto&& v) {  // handed over, not copied: the game thread does no work for it
-                using V = std::decay_t<decltype(v)>;
-                V* own = new V(std::move(v));
-                return bgfx::makeRef(own->data(), static_cast<u32>(own->size() * sizeof((*own)[0])),
-                                     [](void*, void* p) { delete static_cast<V*>(p); }, own);
-            };
             bgfx::VertexLayout layout;
             modelLayout(layout);
-            c.vbh = bgfx::createVertexBuffer(hold(std::move(job->out.verts)), layout);
-            c.ibh = bgfx::createIndexBuffer(hold(std::move(job->out.indices)), BGFX_BUFFER_INDEX32);
+            c.vbh = bgfx::createVertexBuffer(handedOver(std::move(job->out.verts)), layout);
+            c.ibh = bgfx::createIndexBuffer(handedOver(std::move(job->out.indices)), BGFX_BUFFER_INDEX32);
             if (cutLogged_ < 12) {
                 ++cutLogged_;
                 log::info("carved walls: a model of {} triangles cut to {} in {:.0f} ms on a worker",
@@ -2093,9 +2149,7 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         if (hidden && pi < hidden->size() && (*hidden)[pi]) continue;  // a seam copy of the current map's model
         if (g_gpuTest.without(GpuTest::Models)) break;
         const Model& M = models_[P.mi];
-        const Mat4 placeMoved = offset ? *offset * P.place : Mat4{};
         const Mat4& place0 = P.place;  // RSW placement -> world (composed once at load), in the map's own coordinates
-        const Mat4& place = offset ? placeMoved : place0;
 
         // LOD cull: skip objects outside the radius (all directions).
         if (lodOn) {
@@ -2113,6 +2167,8 @@ void ModelRenderer::render(const MapData& map, const Mat4& view, const Mat4& pro
         }
         // Frustum cull (see above).
         if (P.cull && !frustum.sphereVisible(P.center, P.radius)) continue;
+        const Mat4 placeMoved = offset ? *offset * place0 : Mat4{};  // only for what is drawn: most of a neighbour is not
+        const Mat4& place = offset ? placeMoved : place0;
         if (offset) {  // the neighbours' cost by distance (log)
             const f32 ox = place0.m[12] - playerPos.x, oz = place0.m[14] - playerPos.z;
             const f32 cells = std::sqrt(ox * ox + oz * oz) * 2.0f;
@@ -2244,12 +2300,11 @@ void ModelRenderer::renderShadow(const Mat4* offset, double time, const std::vec
     for (usize pi = 0; pi < placed_.size(); ++pi) {
         const Placed& P = placed_[pi];
         if (P.radius > kTooBig || (hidden && pi < hidden->size() && (*hidden)[pi])) continue;
-        const Mat4 at = offset ? *offset * P.place : P.place;
         const Vec4 c = offset ? *offset * Vec4{P.center.x, P.center.y, P.center.z, 1.0f} : Vec4{P.center.x, P.center.y, P.center.z, 1.0f};
         // a tall tree's shadow runs into the square from outside
         if (std::hypot(c.x - g_look.centre.x, c.z - g_look.centre.z) > g_look.half * 1.42f + 2.0f * P.radius) continue;
         if (treeMats_[P.mi].empty()) used.push_back(static_cast<u32>(P.mi));
-        treeMats_[P.mi].push_back(at);
+        treeMats_[P.mi].push_back(offset ? *offset * P.place : P.place);
     }
     const f32 one[4] = {1.0f, 0.0f, reliefX_, reliefZ_};
     const auto submit = [&](const Batch& b, bgfx::ProgramHandle prog) {
@@ -2336,11 +2391,21 @@ void ModelRenderer::flushNearFirst(u64 state, const Vec3& cam) const {
         u32 model;
     };
     std::vector<Group> groups;
+    std::vector<std::pair<int, u32>> byStep;  // each placement's step once, and its number: the matrices move once too
+    std::vector<Mat4> sorted;
     for (const Set& s : sets) {
         for (const u32 mi : *s.used) {
             std::vector<Mat4>& mats = (*s.mats)[mi];
-            if (mats.size() > 1)
-                std::stable_sort(mats.begin(), mats.end(), [&](const Mat4& a, const Mat4& b) { return step(a) < step(b); });
+            if (mats.size() > 1) {
+                byStep.clear();
+                for (const Mat4& m : mats) byStep.emplace_back(step(m), static_cast<u32>(byStep.size()));
+                if (!std::is_sorted(byStep.begin(), byStep.end())) {
+                    std::sort(byStep.begin(), byStep.end());  // by number among equals: they keep their order
+                    sorted.clear();
+                    for (const auto& [away, number] : byStep) sorted.push_back(mats[number]);
+                    mats.swap(sorted);
+                }
+            }
             groups.push_back({step(mats.front()), &s, mi});
         }
         s.used->clear();

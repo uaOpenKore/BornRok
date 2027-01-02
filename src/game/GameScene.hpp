@@ -1238,6 +1238,7 @@ private:
     std::unordered_map<u32, MapActor> actors_;         // other units, keyed by gid
     std::unordered_map<u32, WarpUnit> warps_;          // skill warp-portal swirls, keyed by gid
     std::unordered_map<u32, GroundUnit> groundUnits_;  // trap/wall/zone ground units, keyed by gid
+    std::unordered_set<u32> myGroundUnits_;  // cells of my ground skills, kept after they end: the last hit may come later
     std::unordered_map<u32, u16> groundSkillByCaster_;  // caster gid -> last ground skill cast (to resolve the shared 0x86 dummy unit)
     std::set<u32> dynBlocked_;                          // cells the server blocked at runtime (Ice Wall,
                                                         // 0x192), key = (y<<16)|x; makes cellWalkable false

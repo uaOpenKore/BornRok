@@ -2652,6 +2652,7 @@ void GameScene::onEnter(Application& app) {
     actors_.clear();
     warps_.clear();
     groundUnits_.clear();
+    myGroundUnits_.clear();
     groundSkillByCaster_.clear();
     dynBlocked_.clear();
     inventory_.clear();
@@ -2735,6 +2736,7 @@ void GameScene::onExit(Application& app) {
     actors_.clear();  // frees each actor's composed sprite textures (bgfx still up)
     warps_.clear();
     groundUnits_.clear();
+    myGroundUnits_.clear();
     groundSkillByCaster_.clear();
     dynBlocked_.clear();
     mapEffects_.clear();
@@ -6206,7 +6208,8 @@ void GameScene::pumpStream(Application& app) {
                 net::SkillDamage sd;
                 if (net::decodeSkillDamage(rx.data(), rx.size(), sd) != 0) {
                     if (sd.dst == app.session().accountId && sd.damage > 0) noteTakenHit(sd.src, sd.skillId, sd.damage);
-                    if (sd.src == app.session().accountId) huntHit(sd.dst, sd.damage);
+                    // (a ground skill -- Storm Gust, Meteor, a trap -- hits in the name of its cell, not of its caster)
+                    if (sd.src == app.session().accountId || myGroundUnits_.count(sd.src) != 0) huntHit(sd.dst, sd.damage);
                     // The caster plays its attack/cast motion, even on a resisted hit (damage 0).
                     if (sd.src != 0) {
                         if (sd.src == app.session().accountId) {
@@ -10101,6 +10104,8 @@ void GameScene::pumpStream(Application& app) {
             case net::PKT_ZC_SKILL_ENTRY2: {  // 0x1c9: same + a graffiti string (first 15B identical)
                 net::SkillEntry e;
                 if (net::decodeSkillEntry(rx.data(), rx.size(), e) != 0) {
+                    if (e.srcId == app.session().accountId) myGroundUnits_.insert(e.gid);
+                    else myGroundUnits_.erase(e.gid);  // the server uses the numbers again
                     if (e.unitId == net::UNT_WARP_WAITING || e.unitId == net::UNT_WARP_ACTIVE) {
                         // Warp Portal as roBrowserLegacy draws it (DB/Skills/SkillUnit.js), S. 22.12 «с РБЛ анимацию, а
                         // не наш спрайт-заглушку»: the open portal (uAthena's UNT_WARP_WAITING 0x80, the one that
@@ -10949,6 +10954,7 @@ void GameScene::changeMap(Application& app, const net::MapChange& mc) {
     viewpoints_.clear();   // NPC minimap markers are per-map
     warps_.clear();
     groundUnits_.clear();
+    myGroundUnits_.clear();
     groundSkillByCaster_.clear();
     dynBlocked_.clear();
     inventory_.clear();
